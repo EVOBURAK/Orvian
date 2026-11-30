@@ -52,6 +52,8 @@ export type PlaceDetails = {
   heritageRef?: string;
   /** UNESCO Dünya Mirası alanı. */
   unesco?: boolean;
+  /** Wikidata'daki Vikipedi bağlantı sayısı: bilinirlik ölçüsü (planlayıcı ve sıralama). */
+  sitelinks?: number;
   /** OpenTripMap popülerlik puanı (1–3, h: miras listesinde). */
   popularity?: string;
   /** Google Maps puanı ve yorum sayısı (yalnızca oturum içinde, saklanmaz). */

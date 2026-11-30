@@ -15,6 +15,7 @@ import { catalogTrails, detailedTrailSpan, getLodging, getPaths, markedTrailSpan
 import type { MapPath } from '../services/mapLayers';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AddDiscoveryModal } from '../components/AddDiscoveryModal';
+import { DayPlanSheet } from '../components/DayPlanSheet';
 import { CityBadgeNotice } from '../components/CityBadge';
 import { Glass, GlassGroup } from '../components/Glass';
 import { Rise, SpringPressable } from '../components/motion';
@@ -406,7 +407,14 @@ export function MapScreen({ navigation, route }: {
   // giriyordu. "Yol tarifi" dediğin 15 km'lik yol, unuttuğun duraklardan geçip 54 km'ye çıkıyordu. Artık planlı duraklar
   // yalnızca rota planı açıldığında ya da panelde "Rotaya ekle" denince kullanılır; normal yol tarifi doğrudan A → B.
   const [useStops, setUseStops] = useState(false);
-  const stops = useStops ? plannedStops : [];
+  // "Bugün ne gezeyim" planının ara durakları: kullanıcının kalıcı planına (plannedPlaceIds) dokunmadan rotaya girer.
+  const [dayStops, setDayStops] = useState<Place[]>([]);
+  const [dayPlanOpen, setDayPlanOpen] = useState(false);
+  const dayStopPoints = useMemo(() => dayStops.flatMap((place) => {
+    const point = getPlaceCoordinates(place);
+    return point ? [{ place, point }] : [];
+  }), [dayStops]);
+  const stops = dayStopPoints.length ? dayStopPoints : useStops ? plannedStops : [];
   const lastTripKey = useRef('');
 
   /**
@@ -544,6 +552,7 @@ export function MapScreen({ navigation, route }: {
     if (navigatingRef.current) return;
     // Yol tarifi = doğrudan A → B: planlı duraklar, eski yol üstü durakları ve eski alternatif seçimi taşınmaz.
     setUseStops(false);
+    setDayStops([]);
     setServiceStops([]);
     preferredAlternative.current = 0;
     setSelected(null);
@@ -583,6 +592,7 @@ export function MapScreen({ navigation, route }: {
     preferredAlternative.current = savedRoute?.alternativeIndex ?? 0;
     // Rota planı / kayıtlı rota açıldı: duraklar bilinçli olarak bu rotanın parçası.
     setUseStops(true);
+    setDayStops([]);
     if (savedRoute) {
       setOrigin({ name: savedRoute.origin, point: savedRoute.originPoint });
       setDestination({ name: savedRoute.destination, point: savedRoute.destinationPoint });
@@ -799,6 +809,8 @@ export function MapScreen({ navigation, route }: {
   }
 
   function setEndpoint(field: Field, endpoint: Endpoint) {
+    // Uçlar elle değişti: yeni bir yolculuk, gün planının durakları taşınmaz.
+    setDayStops([]);
     if (field === 'origin') setOrigin(endpoint);
     else setDestination(endpoint);
     setSearchField(null);
@@ -1291,6 +1303,32 @@ export function MapScreen({ navigation, route }: {
     try { await Share.share({ message: lines.join('\n') }); } catch { /* vazgeçildi */ }
   }
 
+  // Gün planının başlangıcı: konumun varsa orası, yoksa haritanın ortası.
+  const dayPlanStart = useMemo(() => userPoint ?? { latitude: viewport.latitude, longitude: viewport.longitude },
+    // Plan sayfası açıkken harita kımıldasa da plan yeniden kurulmasın (yalnız açılışta alınır).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [dayPlanOpen]);
+
+  /** Gün planını rotaya çevir: son durak varış, diğerleri sırayla ara durak; başlangıç konumun (ya da harita ortası). */
+  function startDayPlan(plan: { stops: Array<{ place: Place; point: GeoPoint }> }, mode: 'Araç' | 'Yaya') {
+    const last = plan.stops.at(-1);
+    if (!last) return;
+    haptics.success();
+    registerPlaces(plan.stops.map(({ place }) => place));
+    setDayStops(plan.stops.slice(0, -1).map(({ place }) => place));
+    setUseStops(false);
+    setServiceStops([]);
+    preferredAlternative.current = 0;
+    setRoutePreferences({ mode });
+    setOrigin(userPoint ? currentEndpoint : { name: 'Harita merkezi', point: dayPlanStart });
+    setDestination({ name: last.place.name, point: last.point });
+    setSelected(null);
+    setDayPlanOpen(false);
+    setScope('Rota');
+    setPanelOpen(true);
+    setRecalcRequest((value) => value + 1);
+  }
+
   async function directionsTo(place: Place) {
     if (!getPlaceCoordinates(place)) return;
     haptics.light();
@@ -1689,6 +1727,11 @@ export function MapScreen({ navigation, route }: {
             ] as const} />
           </Glass>
           {scope === 'Keşif' ? <Glass interactive style={styles.roundGlass}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Bugün ne gezeyim? Gün planı oluştur" onPress={() => { haptics.selection(); setDayPlanOpen(true); }} style={styles.roundHit}>
+              <Ionicons name="sparkles" size={20} color={colors.green} />
+            </Pressable>
+          </Glass> : null}
+          {scope === 'Keşif' ? <Glass interactive style={styles.roundGlass}>
             <Pressable accessibilityRole="button" accessibilityLabel="Haritada ara" onPress={() => { haptics.selection(); setPlaceSearch(true); }} style={styles.roundHit}>
               <Ionicons name="search" size={20} color={colors.ink} />
             </Pressable>
@@ -1921,7 +1964,14 @@ export function MapScreen({ navigation, route }: {
             {!current ? <>
               <View style={styles.inlineChoices}>{modes.map(({ label, icon }) => <Choice key={label} label={label} icon={icon}
                 selected={routePreferences.mode === label} onPress={() => { preferredAlternative.current = 0; setRoutePreferences({ mode: label }); }} />)}</View>
-              {plannedPlaceIds.length ? <View style={styles.stopsToggle}>
+              {dayStops.length ? <View style={styles.stopsToggle}>
+                <Ionicons name="sparkles" size={17} color={routeTone} />
+                <Text style={[ui.muted, styles.flex]}>{'Gün planı · ' + dayStops.length + ' ara durak'}</Text>
+                <Pressable accessibilityRole="button" hitSlop={8} onPress={() => { haptics.selection(); setDayStops([]); }}>
+                  <Text style={styles.link}>Çıkar</Text>
+                </Pressable>
+              </View> : null}
+              {plannedPlaceIds.length && !dayStops.length ? <View style={styles.stopsToggle}>
                 <Ionicons name="flag-outline" size={17} color={useStops ? routeTone : colors.muted} />
                 <Text style={[ui.muted, styles.flex]}>{useStops ? plannedPlaceIds.length + ' planlı durak bu rotaya dahil'
                   : plannedPlaceIds.length + ' planlı durağın var · rota doğrudan hesaplanır'}</Text>
@@ -1967,7 +2017,7 @@ export function MapScreen({ navigation, route }: {
               {stops.length ? <View style={styles.stopsToggle}>
                 <Ionicons name="flag" size={17} color={routeTone} />
                 <Text style={[ui.muted, styles.flex]}>{stops.length + ' ara durak dahil · ' + formatDistance(current.distanceMeters)}</Text>
-                <Pressable accessibilityRole="button" hitSlop={8} onPress={() => { haptics.selection(); setUseStops(false); setRecalcRequest((value) => value + 1); }}>
+                <Pressable accessibilityRole="button" hitSlop={8} onPress={() => { haptics.selection(); setUseStops(false); setDayStops([]); setRecalcRequest((value) => value + 1); }}>
                   <Text style={styles.link}>Duraksız hesapla</Text>
                 </Pressable>
               </View> : null}
@@ -2082,6 +2132,8 @@ export function MapScreen({ navigation, route }: {
         onLocation={(result) => setEndpoint(searchField, { name: result.name, point: result.point })}
         leadingAction={searchField === 'origin' ? <SearchResultRow title="Mevcut konum" detail={origin.current ? 'Başlangıç noktası seçili' : 'Buradan yola çık'}
           icon="navigate-outline" onPress={() => setEndpoint('origin', currentEndpoint)} /> : undefined} /> : null}
+      <DayPlanSheet visible={dayPlanOpen} start={dayPlanStart} startLabel={userPoint ? 'Bulunduğun yer' : region === 'Türkiye' || region === 'Tüm dünya' ? 'Harita merkezi' : region}
+        places={places} visitedIds={visitedPlaceIds} onClose={() => setDayPlanOpen(false)} onStart={startDayPlan} />
       <SearchSheet title="Haritada ara" visible={placeSearch} region={region} places={searchablePlaces} onClose={() => setPlaceSearch(false)}
         near={userPoint ?? (viewport ? { latitude: viewport.latitude, longitude: viewport.longitude } : regionPoint)}
         placeholder="Yer, adres, mahalle, dükkân veya koordinat"

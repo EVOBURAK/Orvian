@@ -157,7 +157,7 @@ export function toPlace(record: WikidataRecord, regionName: string, typeInfo?: T
     mapX: 0.5, mapY: 0.5, worldX: 0.5, worldY: 0.5,
     lesserKnown,
     typeLabel: info.label,
-    details: record.unesco ? { unesco: true } : undefined,
+    details: record.unesco || record.sitelinks ? { ...(record.unesco ? { unesco: true } : null), sitelinks: record.sitelinks } : undefined,
     imageUrl: record.image ? record.image.replace(/^http:/, 'https:') + '?width=640' : undefined,
   };
 }

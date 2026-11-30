@@ -162,6 +162,15 @@ export function toPlace(record: WikidataRecord, regionName: string, typeInfo?: T
   };
 }
 
+/** Çevrimdışı indirme için: alanın Wikidata karolarını cihaza yazar. */
+export async function prefetchWikidataArea(area: Area, options: { signal?: AbortSignal; onTile?: () => void } = {}) {
+  const result = await wikidataTiles.load(area, { signal: options.signal, maxTiles: 16, onTile: () => options.onTile?.() });
+  return { tiles: result.tiles, failed: result.failed, places: result.items.map((record) => toPlace(record, 'Çevrimdışı')) };
+}
+export function wikidataTileCount(area: Area) {
+  return wikidataTiles.tilesFor(area, 16).length;
+}
+
 export async function getWikidataPlaces(
   area: Area, regionName: string, signal?: AbortSignal,
   options: { onPartial?: (places: Place[]) => void; onComplete?: (info: { failedTiles: number; tiles: number }) => void } = {},

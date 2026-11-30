@@ -60,6 +60,8 @@ import { clusterPlaces, distanceMeters, inViewport, pickSpread, stopsAlongRoute,
 import { getScenicAlongRoute } from '../services/corridor';
 import { allCachedPlaces, areaKey, saveCachedPlaces } from '../services/placeCache';
 import { findNearbyPlaces } from '../services/nearbyPlaces';
+import { downloadArea, forgetOfflineArea, listOfflineAreas, MAX_OFFLINE_SPAN } from '../services/offlineArea';
+import type { OfflineArea } from '../services/offlineArea';
 import { containsArea, useAreaLoader } from '../services/scanAreas';
 import type { ScanArea } from '../services/scanAreas';
 import { arrivalTime, calculateRoutes, durationDelta, formatDistance, formatDuration, stepIcon, findMoreRoutes } from '../services/routing';
@@ -757,6 +759,50 @@ export function MapScreen({ navigation, route }: {
     }) }),
     onResult: (found) => { setLodging(found); registerPlaces(found); },
   });
+
+  // Çevrimdışı indirme (services/offlineArea.ts): ekrandaki bölgenin yer karoları + fotoğrafları.
+  const [offlineJob, setOfflineJob] = useState<{ busy: boolean; text: string } | null>(null);
+  const [offlineAreas, setOfflineAreas] = useState<OfflineArea[]>([]);
+  const offlineTask = useRef<AbortController | null>(null);
+  useEffect(() => { if (layersOpen) void listOfflineAreas().then(setOfflineAreas); }, [layersOpen]);
+  useEffect(() => () => offlineTask.current?.abort(), []);
+
+  function downloadVisibleArea() {
+    if (offlineTask.current) {
+      offlineTask.current.abort();
+      offlineTask.current = null;
+      setOfflineJob({ busy: false, text: 'İndirme durduruldu.' });
+      return;
+    }
+    const span = Math.max(viewport.latitudeDelta, viewport.longitudeDelta);
+    if (span > MAX_OFFLINE_SPAN) {
+      haptics.warning();
+      setOfflineJob({ busy: false, text: 'Bölge çok büyük: bir ilçe ya da şehir görünecek kadar yakınlaş.' });
+      return;
+    }
+    haptics.medium();
+    const center = { latitude: viewport.latitude, longitude: viewport.longitude };
+    const name = nearestProvince(center)?.name ?? 'Harita bölgesi';
+    const controller = new AbortController();
+    offlineTask.current = controller;
+    setOfflineJob({ busy: true, text: 'Hazırlanıyor…' });
+    downloadArea(name, { ...center, latitudeDelta: viewport.latitudeDelta, longitudeDelta: viewport.longitudeDelta }, {
+      signal: controller.signal,
+      onProgress: ({ phase, done, total }) => {
+        if (controller.signal.aborted || phase === 'done') return;
+        setOfflineJob({ busy: true, text: (phase === 'places' ? 'Yerler iniyor' : 'Fotoğraflar iniyor') + ' · ' + done + '/' + total });
+      },
+    }).then((entry) => {
+      if (controller.signal.aborted) return;
+      haptics.success();
+      setOfflineJob({ busy: false, text: entry.name + ' hazır: ' + entry.places + ' yer, ' + entry.photos + ' fotoğraf' });
+      void listOfflineAreas().then(setOfflineAreas);
+    }).catch((error: unknown) => {
+      if (controller.signal.aborted) return;
+      haptics.error();
+      setOfflineJob({ busy: false, text: error instanceof Error ? error.message : 'İndirilemedi. Tekrar dene.' });
+    }).finally(() => { if (offlineTask.current === controller) offlineTask.current = null; });
+  }
 
   function toggleOverlay(key: keyof typeof overlays) {
     haptics.selection();
@@ -1824,7 +1870,7 @@ export function MapScreen({ navigation, route }: {
               </Pressable>;
             })}</View>
             <Text style={styles.layersSub}>KATMANLAR</Text>
-            <LayerToggle icon="apps-outline" color={colors.greenDark} label="Yoğun gösterim" detail={dense ? 'Ekranda 260 yere kadar' : 'Sade: en önemli 120 yer'}
+            <LayerToggle icon="apps-outline" color={colors.greenDark} label="Yoğun gösterim" detail={dense ? 'Haritada 100 işarete kadar' : 'Sade: en önemli 50 işaret'}
               value={dense} onPress={() => { haptics.selection(); setDense((value) => !value); }} />
             <LayerToggle icon="trail-sign-outline" color={pathStyle['hiking-route'].color} label="Patikalar" detail="İşaretli yürüyüş rotaları ve yakın patikalar" value={overlays.trails} onPress={() => toggleOverlay('trails')} />
             <LayerToggle icon="bicycle-outline" color={pathStyle.cycleway.color} label="Bisiklet" detail="Bisiklet yolları, şeritleri ve rotaları" value={overlays.cycling} onPress={() => toggleOverlay('cycling')} />
@@ -1847,6 +1893,29 @@ export function MapScreen({ navigation, route }: {
               </Text>}
             </View> : null}
             {overlays.lodging && viewport.latitudeDelta > 0.6 ? <Text style={styles.legendNote}>Otelleri görmek için yakınlaş.</Text> : null}
+            <Text style={styles.layersSub}>ÇEVRİMDIŞI</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={offlineJob?.busy ? 'İndirmeyi durdur' : 'Bu bölgeyi çevrimdışı kullanmak için indir'}
+              onPress={downloadVisibleArea} style={[styles.toggleRow, styles.toggleDivider]}>
+              <View style={[styles.toggleIcon, { backgroundColor: colors.green + '1F' }]}>
+                {offlineJob?.busy ? <ActivityIndicator size="small" color={colors.green} /> : <Ionicons name="cloud-download-outline" size={17} color={colors.green} />}
+              </View>
+              <View style={styles.flex}>
+                <Text style={styles.toggleLabel}>{offlineJob?.busy ? 'İndiriliyor · durdurmak için dokun' : 'Bu bölgeyi indir'}</Text>
+                <Text style={styles.toggleDetail} numberOfLines={2}>{offlineJob?.text ?? 'Yerler ve fotoğraflar internetsiz görünsün (harita altlığı hariç)'}</Text>
+              </View>
+            </Pressable>
+            {offlineAreas.map((item) => <View key={item.id} style={styles.toggleRow}>
+              <Ionicons name="checkmark-circle" size={17} color={colors.green} />
+              <Pressable style={styles.flex} accessibilityRole="button" accessibilityLabel={item.name + ' bölgesine git'}
+                onPress={() => { haptics.selection(); setLayersOpen(false); center(item.area); }}>
+                <Text style={styles.toggleLabel} numberOfLines={1}>{item.name}</Text>
+                <Text style={styles.toggleDetail} numberOfLines={1}>{item.places + ' yer · ' + item.photos + ' fotoğraf · ' + shortDate(new Date(item.at))}</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={item.name + ' kaydını listeden kaldır'} hitSlop={10}
+                onPress={() => { void forgetOfflineArea(item.id).then(listOfflineAreas).then(setOfflineAreas); }}>
+                <Ionicons name="close" size={16} color={colors.muted} />
+              </Pressable>
+            </View>)}
             {overlays.trails || overlays.cycling ? <Text style={styles.layersCredit}>
               {['OpenStreetMap katkıcıları (ODbL)', overlays.trails ? tileLayers.hikingRoutes.credit : '', overlays.cycling ? tileLayers.cycleInfra.credit : ''].filter(Boolean).join(' · ')}
             </Text> : null}

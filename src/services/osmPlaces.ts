@@ -353,6 +353,23 @@ const notableTiles = createTileLayer<OverpassElement>({
   },
 });
 
+/**
+ * Çevrimdışı indirme: alanın bütün ayrıntı karolarını cihaza yazar (en çok `maxTiles`). Karo başına ilerleme bildirir.
+ * Karolar önbellekte olduğu için sonra internetsiz açılan haritada yerler gelir.
+ */
+export async function prefetchOpenStreetMapArea(
+  area: { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number },
+  options: { signal?: AbortSignal; maxTiles?: number; onTile?: () => void } = {},
+) {
+  const maxTiles = options.maxTiles ?? 49;
+  const result = await detailTiles.load(area, { signal: options.signal, maxTiles, onTile: () => options.onTile?.() });
+  const places = result.items.flatMap((element) => { const place = makePlace(element, 'Çevrimdışı'); return place ? [place] : []; });
+  return { tiles: result.tiles, failed: result.failed, places };
+}
+export function openStreetMapTileCount(area: { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number }, maxTiles = 49) {
+  return detailTiles.tilesFor(area, maxTiles).length;
+}
+
 export async function getOpenStreetMapPlaces(
   region: { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number },
   regionName: string,

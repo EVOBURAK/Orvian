@@ -24,3 +24,6 @@ ios/build/
 Thumbs.db
 npm-debug.log*
 *.tmp
+
+# Veri seti üretim önbelleği
+scripts/.turkey-places-raw.json

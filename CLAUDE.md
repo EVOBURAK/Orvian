@@ -99,7 +99,7 @@ Katmanlar:
 | `osm-stays-v1` | mapLayers.ts | 0,15° | 5 gün | konaklama katmanı (`getLodging`) |
 
 ### 3.3 Overpass istemcisi — `services/osmPlaces.ts`
-- Sunucular: `EXPO_PUBLIC_OVERPASS_URL` (varsa önce) + `overpass-api.de`, `overpass.private.coffee`, `overpass.kumi.systems`. **VK/mail.ru aynası bilerek dışarıda.**
+- Sunucular: `EXPO_PUBLIC_OVERPASS_URL` (varsa önce) + `ovp.dresel.systems` (Avrupa+Türkiye; karo dışarıdaysa sorulmaz, `outsideEurope`), `overpass.private.coffee`, `overpass.kumi.systems`. **VK/mail.ru aynası bilerek dışarıda.** **overpass-api.de 1 Aralık'ta çıkarıldı:** otomatik istemcileri reddediyor ("for automated use, run a local instance").
 - Sunucu başına en fazla 2 eşzamanlı istek; `pickEndpoint` önce en boş, sonra en hızlı sunucuyu seçer; "yedek istek" (cevap gecikirse aynı sorgu diğer sunucuya).
 - Hata veren sunucu dinlenmeye alınır: 502/503/504/429/abort → 30 sn × hata sayısı (en çok ×4), diğer hatalar 15 sn × hata sayısı.
 - **Hızlı vazgeçme:** bütün sunucular dinlenmedeyse (`allCooling`) istek beklemeden hata verir; harita gömülü veri + diğer kaynaklarla devam eder.
@@ -110,10 +110,11 @@ Katmanlar:
 **27 Kasım 2026'da kullanıcının internetinden ölçülen durum (haritanın boş kalma sebebi):**
 - overpass-api.de → 502 "kapasite dolu"; overpass.private.coffee ve overpass.kumi.systems → 15 sn'de cevap yok; overpass.openstreetmap.fr → bağlanamadı.
 - query.wikidata.org → kutu sorgusu 1,2–1,4 sn ✅; tr.wikipedia geosearch → 0,55 sn ✅; Photon ✅; routing.openstreetmap.de ✅.
+- **1 Aralık ölçümü:** overpass-api.de otomatik kullanımı yasakladı; private.coffee/kumi hâlâ cevapsız; **ovp.dresel.systems çalışıyor** (İstanbul 0,2° karo 4 sn/555 kayıt, Doğu Anadolu dahil <1 sn). Manisa taramasında OSM 0 → 32 yer.
 - Sonuç: kamuya açık Overpass güvenilmez. Bu yüzden gömülü veri seti eklendi. Kalıcı çözüm için kendi Overpass sunucusu ya da ücretli bir sağlayıcı (`EXPO_PUBLIC_OVERPASS_URL`) düşünülebilir.
 
 ### 3.4 Gömülü Türkiye yer veri seti — `src/data/turkeyPlaces.{json,ts,md}`
-- **8.439 yer**, ~600 KB, kaynak Wikidata (CC0), 27 Kasım 2026'da üretildi. Manisa çevresinde 136 yer (Aigai, Manisa Kalesi, Ulu Cami, Bin Tepe tümülüsleri…).
+- Kaynak Wikidata (CC0). İlk sürüm 27 Kasım (8.439 yer, 35 tür); **1 Aralık'ta `scripts/build-turkey-places.mjs` ile 54 türle yeniden üretildi: 10.516 yer, ~780 KB, eski setten kaybolan 0** (5 km içinde: Manisa 27→52, Bursa 108→207, Sultanahmet 680→1243) (şehir içi tarihî yapılar: medrese, han, hamam, çeşme, türbe, konak…; ölçülen İzmir/Manisa/Bursa/İstanbul tür sıklığına göre). Yeni türlerin etiketleri `turkeyPlaces.ts` `extraTypes`'ta; simgeleri `cartoonPlaceIcon.ts` `typeIcons` (yalnız türe bakar: "Çeşme Kalesi" çeşme değil). Manisa çevresinde 136 yer (Aigai, Manisa Kalesi, Ulu Cami, Bin Tepe tümülüsleri…).
 - JSON biçimi: `{ v: 1, source, types: string[35] (QID, öncelik sırasıyla), rows: Row[] }`
   Row = `[qid sayısı, ad, enlem×1e5, boylam×1e5, tür sırası, sitelink sayısı, bayraklar, CommonsDosyası?]`
   Bayraklar: `1` Türkçe Vikipedi maddesi var · `2` UNESCO · `4` konum yaklaşık (bağlı olduğu yerleşimin koordinatına oturtulmuş).
@@ -124,7 +125,7 @@ Katmanlar:
   - Görsel: `https://commons.wikimedia.org/wiki/Special:FilePath/<dosya>`.
   - `extraTypes` (canlı listede olmayan türlerin etiket/simgesi): Cami, Kilise, Saray, Tahkimat, Hisar, Kule, Su kemeri, Kent surları, Türbe, Mezar, Tapınak, Anıt, Tarihî mekân, Tarihî semt, Külliye, Tarihî köprü, Doğa koruma alanı, Plaj, Dağ.
 - Tür öncelik sırası (JSON `types`): Q15661340 antik kent, Q16560 saray, Q23413 kale, Q1785071 hisar, Q1497375 külliye, Q32815 cami, Q16970 kilise, Q44613 manastır, Q44539 tapınak, Q839954 ören yeri, Q756102 açık hava müzesi, Q3329412 arkeoloji müzesi, Q207694 sanat müzesi, Q33506 müze, Q16748868 kent surları, Q57821 tahkimat, Q474 su kemeri, Q12280 köprü, Q162875 türbe, Q34023 tümülüs, Q381885 mezar, Q109607 harabe, Q12518 kule, Q4989906 anıt, Q15243209 tarihî semt, Q1081138 tarihî mekân, Q46169 milli park, Q150784 kanyon, Q34038 şelale, Q35509 mağara, Q177380 kaplıca, Q23397 göl, Q179049 doğa koruma alanı, Q40080 plaj, Q8502 dağ.
-- **Yeniden üretme (script henüz yok, eklenmesi önerilir: `scripts/build-turkey-places.mjs`):**
+- **Yeniden üretme: `node scripts/build-turkey-places.mjs`** (aşağıdaki adımların uygulaması; yoğun kutuları dörde böler, 429'da bekler):
   1. Türkiye'yi 1°×1° kutulara böl (enlem 35–42, boylam 25,5–44,5 → 160 kutu), 3 paralel istekle `https://query.wikidata.org/sparql` sorgula.
   2. Sorgu iskeleti (yaklaşık):
      ```sparql
@@ -146,7 +147,7 @@ Katmanlar:
   4. Ham sonuç ~21.500 satır → 16.918 kayıt → 8.439 yer.
 
 ### 3.5 Diğer harita parçaları
-- `services/coordinateRefine.ts`: yaklaşık konumları (2 ondalık, GeoNames'e yapışmış) OSM/Wikidata'dan düzeltir; istekler `refineChain` ile sıraya alınır, iptal edilmez. Saklama `roamly.coordinate-refine.v3`. Ayrıca `coordinateFix.ts` (seçki yerleri, `roamly.coordinate-fixes.v2`) ve `data/coordinateOverrides.ts`.
+- `services/coordinateRefine.ts`: yaklaşık konumları (2 ondalık, GeoNames'e yapışmış) düzeltir. **1 Aralık'tan beri Photon ile** (ad + yakınlık, saniyede ≤1 istek, çağrı başına en şüpheli 8 yer); Overpass toplu düzeltme yalnız `EXPO_PUBLIC_OVERPASS_URL` tanımlıysa. `directionsTo` rota çizmeden önce yaklaşık konumu düzeltir (≤3 sn); istekler `refineChain` ile sıraya alınır, iptal edilmez. Saklama `roamly.coordinate-refine.v3`. Ayrıca `coordinateFix.ts` (seçki yerleri, `roamly.coordinate-fixes.v2`) ve `data/coordinateOverrides.ts`.
 - `services/placeCache.ts`: bölge tarama önbelleği (son 10 bölge, 7 gün; `roamly.nearby.v2*`, `roamly.nearby.index.v2`). Ayarlar → "Bölge önbelleğini temizle".
 - `services/mapLayers.ts`: altlık üstü şeffaf karolar (Waymarked Trails yürüyüş/bisiklet), patika çizgileri (`data/turkeyTrailSnapshot.json` + canlı OSM), konaklama.
 - `components/OpenMapSurface.tsx`: `MapView` ile Leaflet WebView arasında uyarlayıcı (`AdaptiveMarker/Polyline/Tile`). Leaflet yalnız **Android'de Google anahtarı yokken ve Expo Go değilken** (`openTiles`) kullanılır. `cartoonMapImages.ts`, `webVehicleImages.ts`, `vehicleSprites.ts` bu WebView içindir.
@@ -166,7 +167,8 @@ Katmanlar:
 
 ## 4. Rota ve navigasyon
 
-- `services/routing.ts`: FOSSGIS OSRM (`routing.openstreetmap.de`; araç, yaya, bisiklet `routed-bike`) + Valhalla (`valhalla1.openstreetmap.de`; patika, ücretli yoldan kaçınma). `waitForRouteSlot(signal)` iptal edilen isteklere sıra tutmaz. `alternatives: false` navigasyonda yeniden rota için.
+- `services/routing.ts`: FOSSGIS OSRM (`routing.openstreetmap.de`; araç, yaya, bisiklet `routed-bike`) + Valhalla (`valhalla1.openstreetmap.de`; patika, ücretli yoldan kaçınma).
+  **Servis seçimi (1 Aralık, ölçülerek):** Araç/Bisiklet → önce OSRM (Valhalla araçta sürekli uzun: Manisa→Aigai 52,6 vs 46,9 km), Valhalla rotaları `findMoreRoutes` ile alternatif. Yaya/Trekking → önce Valhalla (OSRM yürüyüş süresi eğimi bilmiyor: 8,5 km yokuşa 40 dk), OSRM yedek. Ücretsiz yol → yalnız Valhalla. Patika ayarı `max_hiking_difficulty: 2` kalır (`use_tracks: 1` Sardes'te 3,15 → 4,82 km uzatıyordu). `waitForRouteSlot(signal)` iptal edilen isteklere sıra tutmaz. `alternatives: false` navigasyonda yeniden rota için.
 - **27 Kasım rota sapması düzeltmesi** (15 km'lik yol 54–56 km / 1 sa 26 dk çıkıyordu):
   - Sebep 1: planlanan yerler (`plannedPlaceIds`) **sorulmadan her rotaya ara durak** olarak ekleniyordu.
   - Sebep 2: önceki yolculukta seçilen alternatif (`preferredAlternative`) yeni yolculuğa taşınıyordu.
@@ -244,7 +246,8 @@ Katmanlar:
 - Google Maps API anahtarı araştırıldı; kullanıcı Google Cloud'a giriş yaptı ama **ücretsiz denemeyi reddetti** → hiçbir şey açılmadı, kart kullanılmadı. Karar: şimdilik Google'sız (§3.6).
 - Expo, `start-roamly.cmd` ile başlatıldı.
 
-**1 Aralık:** bu devir dosyası yazıldı. 28 Kasım'dan sonra projede dosya değişikliği yok.
+**1 Aralık:** bu devir dosyası yazıldı. Claude Code'a geçildi: `git init`; tip hataları; harita işaret seçimi/kart şeridi/performans; rota servis seçimi; Photon konum düzeltme; Overpass Avrupa sunucusu; veri seti 54 tür.
+- **iOS'ta görünmeyen işaretler ("57 yer bu alanda" ama harita boş):** react-native-maps 1.29 iOS'ta Marker `image` resmini `[RCTBridge currentBridge]` ile yüklüyor; bridgeless New Architecture'da köprü yok → resim yüklenmiyor. `AdaptiveMarker` (OpenMapSurface.tsx) iOS'ta resmi çocuk `<Image>` olarak koyuyor. Yeni bir Marker'a iOS'ta doğrudan `image` verme, `AdaptiveMarker` kullan.
 
 ---
 
@@ -261,7 +264,7 @@ Katmanlar:
 
 ### 10.2 Sonra
 - README'yi güncelle: "Georgia" yazı tipi ve "Doğal" palet bölümleri eski; Ayarlar ve Hızlı tarama bölümleri yeni yapıyı anlatmıyor.
-- `scripts/build-turkey-places.mjs` yaz (§3.4 adımları).
+- ~~`scripts/build-turkey-places.mjs` yaz~~ (1 Aralık'ta yazıldı).
 - `expo-haptics` kur ve `haptics.ts`'i doldur (damga kutlaması ve seçimler titreşsin).
 - `npx expo install --check` ile paket uyumunu düzelt; `test-roamly.cmd`'deki `kill ENOSYS` export hatasını yeniden dene (gerekirse Node 22/24 LTS ile).
 - Kullanılmayan dosyalar: `screens/HomeScreen.tsx` (eski ana ekran), `services/netDiagnostics.ts` (geçici ağ teşhisi, hiçbir yerden çağrılmıyor). Silmeden önce kullanıcıya sor.

@@ -38,6 +38,26 @@ const extraTypes: Record<string, TypeInfo> = {
   Q179049: { category: 'Doğa', kind: 'Keşif adayı', icon: 'leaf-outline', label: 'Doğa koruma alanı' },
   Q40080: { category: 'Manzara', kind: 'Gizli seyir noktası', icon: 'sunny-outline', label: 'Plaj' },
   Q8502: { category: 'Doğa', kind: 'Keşif adayı', icon: 'triangle-outline', label: 'Dağ' },
+  // Şehir içi tarihî yapılar (1 Aralık 2026): Overpass çökük olduğu için şehirlerde bunlar hiç görünmüyordu.
+  Q1454820: { category: 'Mimari miras', kind: 'Bilinen tarihî yer', icon: 'moon-outline', label: 'Ulu Cami' },
+  Q1238457: { category: 'Mimari miras', kind: 'Keşif adayı', icon: 'moon-outline', label: 'Mescit' },
+  Q2031836: { category: 'Mimari miras', kind: 'Bilinen tarihî yer', icon: 'business-outline', label: 'Ortodoks kilisesi' },
+  Q34627: { category: 'Mimari miras', kind: 'Bilinen tarihî yer', icon: 'business-outline', label: 'Sinagog' },
+  Q833913: { category: 'Mimari miras', kind: 'Keşif adayı', icon: 'business-outline', label: 'Tekke' },
+  Q132834: { category: 'Mimari miras', kind: 'Bilinen tarihî yer', icon: 'school-outline', label: 'Medrese' },
+  Q186347: { category: 'Mimari miras', kind: 'Bilinen tarihî yer', icon: 'storefront-outline', label: 'Kervansaray' },
+  Q256020: { category: 'Mimari miras', kind: 'Bilinen tarihî yer', icon: 'storefront-outline', label: 'Han' },
+  Q28077: { category: 'Mimari miras', kind: 'Bilinen tarihî yer', icon: 'water-outline', label: 'Hamam' },
+  Q838858: { category: 'Tarih', kind: 'Keşif adayı', icon: 'water-outline', label: 'Sarnıç' },
+  Q57346: { category: 'Tarih', kind: 'Keşif adayı', icon: 'shield-outline', label: 'Sur' },
+  Q82117: { category: 'Tarih', kind: 'Keşif adayı', icon: 'shield-outline', label: 'Şehir kapısı' },
+  Q838159: { category: 'Tarih', kind: 'Keşif adayı', icon: 'flower-outline', label: 'Türbe' },
+  Q853854: { category: 'Mimari miras', kind: 'Keşif adayı', icon: 'time-outline', label: 'Saat kulesi' },
+  Q522124: { category: 'Mimari miras', kind: 'Keşif adayı', icon: 'home-outline', label: 'Konak' },
+  Q2142647: { category: 'Mimari miras', kind: 'Keşif adayı', icon: 'home-outline', label: 'Yalı' },
+  Q483453: { category: 'Mimari miras', kind: 'Keşif adayı', icon: 'water-outline', label: 'Tarihî çeşme' },
+  Q2914485: { category: 'Mimari miras', kind: 'Keşif adayı', icon: 'water-outline', label: 'Sebil' },
+  Q35112127: { category: 'Mimari miras', kind: 'Keşif adayı', icon: 'business-outline', label: 'Tarihî bina' },
 };
 
 let dataset: Dataset | null = null;

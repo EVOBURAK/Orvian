@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useId, useImperativeHandle, useMemo, useRef } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, ReactNode, Ref } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Image, Platform, StyleSheet, View } from 'react-native';
 import MapView, { Marker, Polyline, UrlTile } from 'react-native-maps';
 import type { Region } from 'react-native-maps';
 import { WebView } from 'react-native-webview';
@@ -62,8 +62,26 @@ export function AdaptiveMarker({ webGlyph, webColor, artwork, ...props }: Compon
   const pin = useMemo<Pin>(() => ({ kind: 'pin', point: { latitude, longitude }, label, glyph: webGlyph, color, order, ax, ay, tappable,
     artwork: name && size ? { name, size, checked, rotation, light, tilt } : undefined }),
     [latitude, longitude, label, webGlyph, color, order, ax, ay, tappable, name, size, checked, rotation, light, tilt]);
-  return useLayer(pin, props.onPress ? () => props.onPress?.({} as Parameters<NonNullable<typeof props.onPress>>[0]) : undefined)
-    ? null : <Marker {...props} />;
+  // iOS + New Architecture (bridgeless; Expo Go SDK 58): react-native-maps 1.29 `image` özelliğindeki resmi
+  // `[RCTBridge currentBridge]` ile yüklüyor. Köprü olmadığı için resim hiç yüklenmiyor, işaret GÖRÜNMEZ kalıyordu
+  // ("57 yer bu alanda" deyip haritada hiçbir şey göstermemesi). iOS'ta resim işaretin içine <Image> olarak konur.
+  const childImage = Platform.OS === 'ios' && props.image && !props.children ? props.image : undefined;
+  // Google (iOS) içeriği bir kez fotoğraflar: resim yüklenene kadar kısa süre canlı izlenir. Apple doğrudan çizer.
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    if (!childImage) return undefined;
+    const timer = setTimeout(() => setSettled(true), 700);
+    return () => clearTimeout(timer);
+  }, [childImage]);
+  const web = useLayer(pin, props.onPress ? () => props.onPress?.({} as Parameters<NonNullable<typeof props.onPress>>[0]) : undefined);
+  if (web) return null;
+  if (childImage) {
+    const { image: _image, tracksViewChanges, ...rest } = props;
+    return <Marker {...rest} tracksViewChanges={Boolean(tracksViewChanges) || !settled}>
+      <Image source={childImage} fadeDuration={0} accessibilityIgnoresInvertColors />
+    </Marker>;
+  }
+  return <Marker {...props} />;
 }
 
 export function AdaptivePolyline(props: ComponentProps<typeof Polyline>) {

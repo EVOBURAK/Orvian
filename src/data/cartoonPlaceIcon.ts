@@ -1,6 +1,15 @@
 import type { CartoonIconName } from '../components/CartoonIcon';
 import type { Place } from './places';
 
+/** Yalnız yer TÜRÜNE bakılan eşlemeler: adda geçince yanıltır ("Çeşme Kalesi" bir çeşme değil, Çeşme ilçesindeki kale). */
+const typeIcons: readonly [RegExp, CartoonIconName][] = [
+  [/^(kervansaray|han|bedesten)$/, 'bazaar'],
+  [/^(hamam|sarnıç)$/, 'thermal'],
+  [/^(saat kulesi|türbe|sebil|tarihî çeşme)$/, 'monument'],
+  [/^(sur|şehir kapısı)$/, 'castle'],
+  [/^(konak|yalı)$/, 'palace'],
+];
+
 const specificIcons: readonly [RegExp, CartoonIconName][] = [
   [/cami|mescit|mosque/, 'mosque'],
   [/kilise|katedral|church|cathedral/, 'church'],
@@ -35,6 +44,8 @@ export function cartoonPlaceIcon(place: Place): CartoonIconName {
   const type = place.typeLabel?.toLocaleLowerCase('tr-TR') ?? '';
   const name = place.name.toLocaleLowerCase('tr-TR');
   if (/müze|museum/.test(type) || /müzesi|museum/.test(name)) return 'museum';
+  const byType = typeIcons.find(([pattern]) => pattern.test(type))?.[1];
+  if (byType) return byType;
   const specific = specificIcons.find(([pattern]) => pattern.test(type) || pattern.test(name))?.[1];
   if (specific) return specific;
   if (place.category === 'Konaklama') return 'hotel';

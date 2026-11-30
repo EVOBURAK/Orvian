@@ -10,6 +10,9 @@ import type { Trip } from '../../context/DiscoveryContext';
 import { useUndo } from '../../context/UndoContext';
 import type { Place } from '../../data/places';
 import { getPlaceCoordinates } from '../../data/places';
+import { offlinePlacesIn } from '../../data/turkeyPlaces';
+import { locationStatus } from '../../services/coordinateRefine';
+import { planDay } from '../../services/dayPlanner';
 import { addDays, parseISODate, shortDate, weekday } from '../../services/dates';
 import { haptics } from '../../services/haptics';
 import { colors, radius, spacing, type } from '../../theme';
@@ -38,7 +41,7 @@ type Props = {
 };
 
 export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, onDelete, onPremium, onRoute, onPlace }: Props) {
-  const { savedPlaceIds, toggleSaved, updateTrip, setPlannedPlaceIds, requestRoutePlan, visitedPlaceIds } = useDiscovery();
+  const { savedPlaceIds, toggleSaved, updateTrip, setPlannedPlaceIds, requestRoutePlan, visitedPlaceIds, registerPlaces } = useDiscovery();
   const { showUndo } = useUndo();
   const { active: premium } = usePremium();
   const exporting = useRef(false);
@@ -79,6 +82,43 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
     requestRoutePlan();
     haptics.success();
     onRoute();
+  }
+
+  /**
+   * Günleri otomatik planla (services/dayPlanner.ts): gezinin varış noktası çevresinden her güne ~7 saatlik,
+   * en kısa sırayla dizilmiş bir program. Önceki günlere giren yer tekrar seçilmez. Geri alınabilir.
+   */
+  function autoPlan(onlyToday: boolean) {
+    const start = trip.destinationPoint
+      ?? trip.days.flatMap((value) => value.placeIds).map((id) => all.get(id)).map((place) => place && getPlaceCoordinates(place)).find(Boolean);
+    if (!start) {
+      Alert.alert('Gezinin yeri belli değil', 'Otomatik plan için geziyi düzenleyip bir varış noktası seç.');
+      return;
+    }
+    const targets = trip.days.flatMap((value, index) => (onlyToday ? index === dayIndex : !value.placeIds.length) ? [index] : []);
+    if (!targets.length) return;
+    const used = new Set(trip.days.flatMap((value) => value.placeIds));
+    const pool = [...all.values(), ...offlinePlacesIn({ ...start, latitudeDelta: 0.9, longitudeDelta: 1.15 }, trip.destination, 3000)];
+    const visited = new Set(visitedPlaceIds);
+    const plans = new Map<number, string[]>();
+    const chosen: Place[] = [];
+    for (const index of targets) {
+      const plan = planDay(start, pool.filter((place) => !used.has(place.id)), {
+        hours: 7, mode: 'Araç', interest: 'Karışık', visited, maxStops: 6,
+        approximate: (place) => locationStatus(place) === 'approximate',
+      });
+      plan.stops.forEach(({ place }) => { used.add(place.id); chosen.push(place); });
+      plans.set(index, [...(trip.days[index]?.placeIds ?? []), ...plan.stops.map(({ place }) => place.id)]);
+    }
+    if (!chosen.length) {
+      Alert.alert('Plan çıkmadı', 'Bu bölgede gezilecek yer bulunamadı. Haritada bölgeyi gezip yerleri yükledikten sonra tekrar dene.');
+      return;
+    }
+    const before = trip.days;
+    registerPlaces(chosen);
+    patch((current) => ({ ...current, days: current.days.map((value, index) => plans.has(index) ? { ...value, placeIds: plans.get(index)! } : value) }));
+    haptics.success();
+    showUndo(chosen.length + ' durak ' + (targets.length > 1 ? targets.length + ' güne' : 'bu güne') + ' eklendi', () => patch((current) => ({ ...current, days: before })));
   }
 
   function addPacking(text: string) {
@@ -192,8 +232,13 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
                 onPress={() => editDay((current) => ({ ...current, placeIds: current.placeIds.filter((id) => id !== place.id) }))} style={styles.iconHit}>
                 <Ionicons name="close" size={18} color={colors.muted} />
               </Pressable>
-            </View>)}</View> : <Text style={ui.muted}>Bu güne henüz durak eklenmedi.</Text>}
+            </View>)}</View> : <>
+              <Text style={ui.muted}>Bu güne henüz durak eklenmedi.</Text>
+              <ActionButton icon="sparkles" title="Bu günü otomatik planla" onPress={() => autoPlan(true)} />
+            </>}
           <ActionButton secondary icon="add" title="Durak ekle" onPress={onAddPlace} />
+          {trip.days.filter((value) => !value.placeIds.length).length > 1 ? <ActionButton secondary icon="sparkles-outline"
+            title={'Boş ' + trip.days.filter((value) => !value.placeIds.length).length + ' günü otomatik doldur'} onPress={() => autoPlan(false)} /> : null}
           <Text style={ui.itemTitle}>Gün notu</Text>
           <TextInput accessibilityLabel={(dayIndex + 1) + '. gün notu'} value={day?.note ?? ''} maxLength={240} multiline
             placeholder="Bilet saati, mola veya hatırlatmak istediğin bir şey" placeholderTextColor={colors.muted}

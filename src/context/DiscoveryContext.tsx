@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { PropsWithChildren } from 'react';
 import { View } from 'react-native';
 import { parsePlaceCoordinates, places as seedPlaces } from '../data/places';
@@ -213,6 +213,10 @@ export function profileInitials(name: string) {
 export function DiscoveryProvider({ children }: PropsWithChildren) {
   const [state, setState] = useState(defaults);
   const [catalog, setCatalog] = useState<Place[]>([]);
+  // Kataloğun anlık kopyası: registerPlaces ile aynı anda çağrılan updateTrip/toggleSaved yeni yeri hemen görsün.
+  // (Eskiden retainPlaces render anındaki eski `catalog`u okuyordu; aynı anda kaydedilen yer kalıcı kataloğa girmiyor,
+  // uygulama yeniden açılınca gezide/kayıtlılarda boş görünüyordu.)
+  const catalogRef = useRef<Place[]>([]);
   const [cachedCatalog, setCachedCatalog] = useState<Place[]>([]);
   const [hydrated, setHydrated] = useState(false);
   const [routeRequest, setRouteRequest] = useState<RouteRequest>({ version: 0 });
@@ -263,22 +267,23 @@ export function DiscoveryProvider({ children }: PropsWithChildren) {
 
   const registerPlaces = useCallback((items: Place[]) => {
     if (!items.length) return;
-    setCatalog((current) => {
-      const merged = new Map(current.map((place) => [place.id, place]));
-      // Harita taraması aynı yerleri defalarca kaydeder; değişiklik yoksa durumu bozma (tüm uygulama yeniden çizilmesin).
-      if (items.every((place) => merged.get(place.id) === place)) return current;
-      for (const place of items) {
-        merged.delete(place.id);
-        merged.set(place.id, place);
-      }
-      return [...merged.values()].slice(-600);
-    });
+    const current = catalogRef.current;
+    const merged = new Map(current.map((place) => [place.id, place]));
+    // Harita taraması aynı yerleri defalarca kaydeder; değişiklik yoksa durumu bozma (tüm uygulama yeniden çizilmesin).
+    if (items.every((place) => merged.get(place.id) === place)) return;
+    for (const place of items) {
+      merged.delete(place.id);
+      merged.set(place.id, place);
+    }
+    const next = [...merged.values()].slice(-600);
+    catalogRef.current = next;
+    setCatalog(next);
   }, []);
 
   function retainPlaces(current: PersistedState, saved: string[], planned: string[], trips: Trip[] = current.trips, visited: string[] = current.visitedPlaceIds) {
     const ids = new Set([...saved, ...planned, ...visited, ...current.profileShowcaseIds, ...trips.flatMap((trip) => trip.days.flatMap((day) => day.placeIds))]);
     // Google Maps içeriği şartlar gereği cihazda kalıcı saklanmaz.
-    return [...new Map([...cachedCatalog, ...current.catalogPlaces, ...catalog].filter((place) => ids.has(place.id) && !place.id.startsWith('g-')).map((place) => [place.id, place])).values()];
+    return [...new Map([...cachedCatalog, ...current.catalogPlaces, ...catalogRef.current].filter((place) => ids.has(place.id) && !place.id.startsWith('g-')).map((place) => [place.id, place])).values()];
   }
 
   function removeDiscovery(placeId: string) {
@@ -410,6 +415,7 @@ export function DiscoveryProvider({ children }: PropsWithChildren) {
       const photoUris = new Set([state.profilePhotoUri, ...state.userPlaces.map((place) => place.photoUri), ...state.userPosts.map((post) => post.photoUri)]);
       for (const uri of photoUris) if (uri) deletePhoto(uri);
       setState({ ...defaults, onboarded: true });
+      catalogRef.current = [];
       setCatalog([]);
       void clearPlaceCache();
     },

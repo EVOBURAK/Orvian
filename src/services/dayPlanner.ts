@@ -1,6 +1,7 @@
 import type { Place } from '../data/places';
 import { getPlaceCoordinates } from '../data/places';
 import type { GeoPoint } from './geocoding';
+import { nearSettlementCenter } from './coordinateRefine';
 import { distanceMeters } from './mapGeometry';
 
 /*
@@ -91,6 +92,9 @@ export function planDay(start: GeoPoint, pool: Place[], options: {
     seen.add(place.id);
     const point = getPlaceCoordinates(place);
     if (!point || distanceMeters(start, point) / 1000 > radiusKm) continue;
+    // Bugünkü şehrin merkezine oturan antik kent kaydı (Konstantinopolis, Magnesia ad Sipylum) şehrin kendisidir,
+    // gezilecek bir durak değil.
+    if (place.typeLabel === 'Antik kent' && nearSettlementCenter(point, 2_500)) continue;
     let score = baseScore(place, interest);
     if (score <= 0) continue;
     if (options.visited?.has(place.id)) score *= 0.3;

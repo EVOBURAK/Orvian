@@ -47,10 +47,19 @@ export async function queryEuropeanOverpass(query: string, signal?: AbortSignal,
  *  - "Yedek istek": cevap birkaç saniyede gelmezse aynı sorgu diğer sunucuya da gönderilir, ilk gelen kullanılır.
  *  - 429/5xx/zaman aşımı veren sunucu bir süre dinlenmeye alınır, istek diğerinde denenir.
  * EXPO_PUBLIC_OVERPASS_URL tanımlıysa önce o kullanılır.
+ *
+ * 1 Aralık 2026 ölçümü (haritada OSM yerlerinin hiç gelmemesinin sebebi):
+ *  - overpass-api.de otomatik istemcileri artık reddediyor (502 + "for automated use, run a local instance"):
+ *    kurallarına uyulur, listeden çıkarıldı.
+ *  - overpass.private.coffee ve overpass.kumi.systems 15 sn'de cevap vermiyor (yedek olarak kalıyor).
+ *  - ovp.dresel.systems (Avrupa + Türkiye verisi) çalışıyor: İstanbul tarihî yarımada 0,2° karo 4 sn / 555 kayıt;
+ *    Manisa, Van, Erzurum, Şanlıurfa < 1 sn. Yalnız Avrupa/Türkiye kutusunda kullanılır (dışında boş döner ve
+ *    o boş sonuç günlerce önbellekte kalırdı).
  */
+const EUROPE_ENDPOINT = 'https://ovp.dresel.systems/api/interpreter';
 const endpoints = Array.from(new Set([
   process.env.EXPO_PUBLIC_OVERPASS_URL,
-  'https://overpass-api.de/api/interpreter',
+  EUROPE_ENDPOINT,
   'https://overpass.private.coffee/api/interpreter',
   // kumi.systems: Almanya'da, yüksek kapasiteli ücretsiz ayna (OSM wiki listesi).
   'https://overpass.kumi.systems/api/interpreter',
@@ -137,10 +146,11 @@ async function runOn(url: string, query: string, signal: AbortSignal, timeoutMs:
  * (eskiden arka plan sorguları 4 yerin hepsini doldurunca "Çevre taranıyor" sonsuza dek bekleyebiliyordu).
  * Her çağrının kesin bir süre sınırı vardır (sıra bekleme dahil).
  */
-export function overpassQuery(query: string, signal?: AbortSignal, timeoutMs = 20_000, hedgeMs = 4_000, options: { background?: boolean } = {}): Promise<OverpassResponse> {
+export function overpassQuery(query: string, signal?: AbortSignal, timeoutMs = 20_000, hedgeMs = 4_000, options: { background?: boolean; outsideEurope?: boolean } = {}): Promise<OverpassResponse> {
   const limit = options.background ? MAX_PER_ENDPOINT - 1 : MAX_PER_ENDPOINT;
   return new Promise<OverpassResponse>((resolve, reject) => {
-    const tried = new Set<string>();
+    // Avrupa sunucusu Avrupa dışını bilmez: oraya sorulmaz (denenmiş sayılır).
+    const tried = new Set<string>(options.outsideEurope ? [EUROPE_ENDPOINT] : []);
     const controllers: AbortController[] = [];
     let running = 0;
     let finished = false;
@@ -285,9 +295,14 @@ export function compactElement(element: OverpassElement): OverpassElement {
   return { type: element.type, id: element.id, lat: element.lat, lon: element.lon, center: element.center, tags };
 }
 
-async function fetchOverpassTile(query: string) {
+/** Karo Avrupa/Türkiye veri kapsamının dışında mı? */
+function outsideEurope(box: TileBox) {
+  return box.south < 34 || box.north > 72 || box.west < -25 || box.east > 45.5;
+}
+
+async function fetchOverpassTile(query: string, box: TileBox) {
   // Karo isteği sinyalsiz gönderilir: harita kaysa da yarıda kesilmez (sunucuda boşa çalışan sorgu kalmaz).
-  const body = await overpassQuery(query, undefined, 14_000, 5_000);
+  const body = await overpassQuery(query, undefined, 14_000, 5_000, { outsideEurope: outsideEurope(box) });
   // Süresi dolmuş/yarım cevap önbelleğe yazılıp günlerce eksik gösterilmesin: hata sayılır, karo sonra yeniden denenir.
   if (body.remark && (!body.elements?.length || /runtime error|timed out|out of memory/i.test(body.remark))) throw new Error('Overpass: ' + body.remark);
   return (body.elements ?? []).map(compactElement);
@@ -314,7 +329,7 @@ const detailTiles = createTileLayer<OverpassElement>({
     ];
     return fetchOverpassTile('[out:json][timeout:25];' + selectWithCoordinates(filters.map((filter) => 'nwr' + filter + area + ';').join(''), 500)
       // Zirveler dağlık bölgede yüzlercedir: ayrı, küçük bir kotayla gelir ki tarihî yerlerin yerini kapmasın.
-      + 'node["natural"="peak"]["name"]' + area + ';out body 40;');
+      + 'node["natural"="peak"]["name"]' + area + ';out body 40;', box);
   },
 });
 
@@ -334,7 +349,7 @@ const notableTiles = createTileLayer<OverpassElement>({
       '["amenity"="museum"]["name"]["wikidata"]',
       '["natural"~"^(waterfall|cave_entrance|peak|canyon|gorge)$"]["name"]["wikidata"]',
     ];
-    return fetchOverpassTile('[out:json][timeout:25];' + selectWithCoordinates(filters.map((filter) => 'nwr' + filter + area + ';').join(''), 400));
+    return fetchOverpassTile('[out:json][timeout:25];' + selectWithCoordinates(filters.map((filter) => 'nwr' + filter + area + ';').join(''), 400), box);
   },
 });
 

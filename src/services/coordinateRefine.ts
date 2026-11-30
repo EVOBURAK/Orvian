@@ -7,6 +7,7 @@ import { distanceMeters } from './mapGeometry';
 import { overpassQuery, selectWithCoordinates } from './osmPlaces';
 import type { OverpassElement } from './osmPlaces';
 import { searchCatalog } from '../data/searchCatalog';
+import { requestJson } from './request';
 
 /**
  * Konum düzeltme. İki tür hatalı konum düzeltilir:
@@ -326,8 +327,79 @@ async function refineBatch(targets: Target[], signal?: AbortSignal) {
   return changed;
 }
 
+/* ───────────── Photon ile düzeltme (Overpass yerine) ─────────────
+ * 1 Aralık 2026 ölçümü: overpass-api.de otomatik istemcileri artık açıkça reddediyor ("for automated use, run a local
+ * Overpass instance"), overpass.private.coffee ve overpass.kumi.systems cevap vermiyor. Konum düzeltme yalnız
+ * Overpass'a bağlı olduğu için yaklaşık konumlar HİÇ düzeltilmiyor, yerler köy/ilçe merkezinde kalıyordu (rota da
+ * oraya çiziliyordu). Photon (photon.komoot.io, OpenStreetMap verisi) ad + yakınlıkla aynı kaydı buluyor
+ * (ör. Teos: Seferihisar merkezinden 5,2 km ötedeki gerçek yerine). Ücretsiz sunucuyu yormamak için saniyede en
+ * fazla bir istek ve yalnız şüpheli (yerleşime yapışık / yaklaşık) konumlar.
+ */
+const photonEndpoint = process.env.EXPO_PUBLIC_PHOTON_URL || 'https://photon.komoot.io/api/';
+type PhotonFeature = { geometry?: { coordinates?: number[] }; properties?: { name?: string; osm_key?: string; osm_value?: string } };
+let photonNext = 0;
+let photonBlockedUntil = 0;
+
+async function photonSearch(name: string, point: GeoPoint): Promise<PhotonFeature[]> {
+  const now = Date.now();
+  if (now < photonBlockedUntil) throw new Error('Photon kısa bir süre bekletiyor.');
+  const wait = Math.max(0, photonNext - now);
+  photonNext = Math.max(now, photonNext) + 1_100;
+  if (wait) await new Promise<void>((resolve) => setTimeout(resolve, wait));
+  const url = photonEndpoint + '?limit=8&q=' + encodeURIComponent(name)
+    + '&lat=' + point.latitude.toFixed(5) + '&lon=' + point.longitude.toFixed(5);
+  try {
+    const body = await requestJson<{ features?: PhotonFeature[] }>(url, { headers: { Accept: 'application/json', 'User-Agent': 'Roamly-Discovery/1.0' } }, 9_000);
+    return body.features ?? [];
+  } catch (error) {
+    // Hız sınırı ya da HTML hata sayfası: bir dakika dinlen.
+    photonBlockedUntil = Date.now() + 60_000;
+    throw error;
+  }
+}
+
+/** Tek yeri Photon'la eşleştirir. Sonuç kaydedilir; ağ hatasında kaydedilmez (sonra yeniden denenir). */
+async function refineWithPhoton(target: Target) {
+  const { place, point } = target;
+  const queries = [place.name, ...(target.word && target.word !== place.name ? [target.word] : [])];
+  let best: { point: GeoPoint; score: number; distance: number } | undefined;
+  let onSettlementOnly = false;
+  for (const query of queries) {
+    const features = await photonSearch(query, point);
+    for (const feature of features) {
+      const [longitude, latitude] = feature.geometry?.coordinates ?? [];
+      const props = feature.properties ?? {};
+      if (typeof latitude !== 'number' || typeof longitude !== 'number' || !props.name) continue;
+      const candidate = { latitude, longitude };
+      const distance = distanceMeters(point, candidate);
+      const tags: Record<string, string> = props.osm_key && props.osm_value ? { [props.osm_key]: props.osm_value } : {};
+      if (props.osm_key === 'place') {
+        // Aynı adlı köy/ilçe: yer gerçekten yerleşim merkezine yapışmış (dağdaki kale köyün adını taşır).
+        if (distance <= 400) onSettlementOnly = true;
+        continue;
+      }
+      if (/^(highway|railway|building|boundary|landuse|shop|office)$/.test(props.osm_key ?? '') && !siteLike(tags)) continue;
+      const radius = target.snapped || onSettlementOnly ? Math.max(target.radius, 8_000) : target.radius;
+      if (distance > radius) continue;
+      if ((distance > NEAR_RADIUS || target.snapped) && !siteLike(tags) && props.osm_key !== 'amenity') continue;
+      const score = similarity(place.name, props.name, tags);
+      if (score < (distance > NEAR_RADIUS ? 0.75 : 0.6)) continue;
+      if (!best || score > best.score + 0.05 || (Math.abs(score - best.score) <= 0.05 && distance < best.distance)) best = { point: candidate, score, distance };
+    }
+    if (best) break;
+  }
+  const moved = best && best.distance > 20 ? best.point : undefined;
+  stored[place.id] = { at: Date.now(), point: moved, approx: !best && (target.snapped || target.approx) ? true : undefined };
+  if (moved) coordinateOverrides.set(place.id, moved);
+  return moved ? 1 : 0;
+}
+
+/** Kendi Overpass sunucusu tanımlı değilse kamuya açık Overpass kullanılmaz (bkz. yukarıdaki ölçüm). */
+const ownOverpass = Boolean(process.env.EXPO_PUBLIC_OVERPASS_URL);
+
 /**
- * Verilen yerlerden yaklaşık ya da yerleşime yapışmış olanları (en fazla 36, 12'li gruplar) düzeltir.
+ * Verilen yerlerden yaklaşık ya da yerleşime yapışmış olanları düzeltir.
+ * Kendi Overpass sunucusu varsa: en fazla 36, 12'li gruplar. Yoksa Photon: en şüpheli 8 yer, tek tek.
  * Dönen sayı: konumu değişen yer sayısı.
  */
 // Aynı anda tek düzeltme işi: harita her durduğunda yenisi sıraya girer, eskisi bitmeden yenisi sunucuya gitmez.
@@ -346,6 +418,20 @@ async function refineNow(places: Place[], signal?: AbortSignal): Promise<number>
     .sort((a, b) => Number(b.snapped) - Number(a.snapped) || Number(b.approx) - Number(a.approx)).slice(0, 36);
   if (!targets.length) return 0;
   let changed = 0;
+  if (!ownOverpass) {
+    // Yalnız gerçekten şüpheli olanlar (Wikidata kimliği olan ama konumu sağlam görünen yerler Photon'a sorulmaz).
+    const suspicious = targets.filter((target) => target.snapped || target.approx).slice(0, 8);
+    for (const target of suspicious) {
+      if (signal?.aborted) break;
+      try {
+        changed += await refineWithPhoton(target);
+      } catch {
+        break; // ağ/hız sınırı: kalanlar sonra denenir
+      }
+    }
+    if (suspicious.length) { save(); notify(); }
+    return changed;
+  }
   for (let index = 0; index < targets.length && !signal?.aborted; index += 12) {
     try {
       changed += await refineBatch(targets.slice(index, index + 12), signal);

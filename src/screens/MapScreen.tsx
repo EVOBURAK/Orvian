@@ -1291,11 +1291,16 @@ export function MapScreen({ navigation, route }: {
     try { await Share.share({ message: lines.join('\n') }); } catch { /* vazgeçildi */ }
   }
 
-  function directionsTo(place: Place) {
-    const point = getPlaceCoordinates(place);
-    if (!point) return;
+  async function directionsTo(place: Place) {
+    if (!getPlaceCoordinates(place)) return;
     haptics.light();
-    routeInApp({ name: place.name, point });
+    // Konumu yaklaşıksa (köy/ilçe merkezine yapışmış) rotayı oraya çizme: önce gerçek konumu bul (en çok 3 sn).
+    // Eskiden dağdaki kaleye rota, kilometrelerce ötedeki köy meydanına çiziliyordu.
+    if (locationStatus(place) === 'approximate' || locationStatus(place) === 'unchecked') {
+      await Promise.race([refinePlaces([place]).catch(() => 0), new Promise((resolve) => setTimeout(resolve, 3_000))]);
+    }
+    const point = getPlaceCoordinates(place);
+    if (point) routeInApp({ name: place.name, point });
   }
 
   async function sharePlace(place: Place) {
@@ -1860,7 +1865,7 @@ export function MapScreen({ navigation, route }: {
             if (visitedPlaceIds.includes(selected.id)) haptics.light(); else celebrateVisit(selected);
             toggleVisited(selected.id);
           }}
-          onPlan={() => { haptics.light(); togglePlanned(selected.id); }} onDirections={() => directionsTo(selected)}
+          onPlan={() => { haptics.light(); togglePlanned(selected.id); }} onDirections={() => { void directionsTo(selected); }}
           onShare={() => { void sharePlace(selected); }} onTrip={() => setTripPicker(selected)}
           nearby={nearbySelected} onNearby={(place) => select(place, { pan: true })} /> : null}
 

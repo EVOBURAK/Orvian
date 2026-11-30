@@ -144,28 +144,44 @@ function decodePolyline6(shape: string): GeoPoint[] {
   return points;
 }
 
-/** `alternatives: false`: yalnızca en iyi rota (navigasyonda yeniden rota için: daha küçük cevap, daha hızlı). */
+const definiteFailure = (error: unknown, signal?: AbortSignal) =>
+  Boolean(signal?.aborted || (error instanceof Error && /rota bulunamadı|konumlarını seç|yürüyüş rotası bulunamadı/i.test(error.message)));
+
+/**
+ * `alternatives: false`: yalnızca en iyi rota (navigasyonda yeniden rota için: daha küçük cevap, daha hızlı).
+ *
+ * Servis seçimi 1 Aralık 2026'da gerçek isteklerle ölçülerek değiştirildi:
+ *  - Araç: eskiden önce Valhalla kullanılıyordu ve rotayı sürekli uzatıyordu (Manisa → Sardes 66,3 km / OSRM 63,1 km;
+ *    Manisa → Aigai 52,6 km / OSRM 46,9 km, %12 uzun). Artık önce OSRM; Valhalla'nın rotaları (ücret bilgisiyle)
+ *    findMoreRoutes ile alternatif olarak eklenir. Ücretli yoldan kaçınma yalnız Valhalla'da var.
+ *  - Yaya: OSRM yürüyüş profili yokuşu hesaba katmıyor, süreleri gerçek dışı (Ayder → Yukarı Kavrun 8,5 km yokuş
+ *    için 40 dk = saatte 12,7 km). Mesafe iki serviste aynı; artık önce Valhalla (eğime göre süre: 217 dk), OSRM yedek.
+ *  - Trekking (patika): Valhalla, patika ve toprak yolları tercih eder; Valhalla düşerse OSRM yürüyüş yedeği.
+ */
 export async function calculateRoutes(points: GeoPoint[], mode: RouteMode, avoidTolls: boolean, signal?: AbortSignal, options: { alternatives?: boolean } = {}) {
   const tollFree = mode === 'Araç' && avoidTolls;
   const alternatives = options.alternatives ?? true;
-  if (mode === 'Araç' && !tollFree) {
-    try {
-      return await calculateValhallaRoutes(points, mode, false, signal, 5_500, alternatives);
-    } catch (error) {
-      if (signal?.aborted || (error instanceof Error && /rota bulunamadı|konumlarını seç/i.test(error.message))) throw error;
-      return calculateOSMRoutes(points, mode, signal, alternatives);
-    }
-  }
-  if (mode !== 'Trekking' && !tollFree) {
+  if (tollFree) return calculateValhallaRoutes(points, mode, true, signal, 20_000, alternatives);
+  if (mode === 'Araç' || mode === 'Bisiklet') {
     try {
       return await calculateOSMRoutes(points, mode, signal, alternatives);
     } catch (error) {
       // OSRM yavaş/kapalıysa (rota "yok" değilse) aynı rotayı Valhalla ile hesapla.
-      if (signal?.aborted || (error instanceof Error && /rota bulunamadı|konumlarını seç/i.test(error.message))) throw error;
+      if (definiteFailure(error, signal)) throw error;
       return calculateValhallaRoutes(points, mode, false, signal, 20_000, alternatives);
     }
   }
-  return calculateValhallaRoutes(points, mode, tollFree, signal, 20_000, alternatives);
+  try {
+    return await calculateValhallaRoutes(points, mode, false, signal, mode === 'Trekking' ? 20_000 : 8_000, alternatives);
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    // Valhalla patikada yol bulamazsa da OSRM yürüyüş ağıyla bir kez dene (farklı yol ağı yorumu).
+    try {
+      return await calculateOSMRoutes(points, 'Yaya', signal, alternatives);
+    } catch {
+      throw error;
+    }
+  }
 }
 
 async function calculateValhallaRoutes(points: GeoPoint[], mode: RouteMode, tollFree: boolean, signal?: AbortSignal, timeoutMs = 20_000, alternatives = true) {

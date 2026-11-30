@@ -196,7 +196,7 @@ Katmanlar:
 - **Hareket (`components/motion.tsx`):** `SpringPressable`, `Rise`, `useReduceMotion`; yaylar `appleSpring(response, damping)` (`theme.springs`).
 - `components/Sheet.tsx`: iOS pageSheet, Android alttan sayfa (içinde `PassportStampHost` da var).
 - `components/PassportStamp.tsx`: "Gittim" anında pasaport damgası kutlaması (`useVisitCelebration()`, `PassportStampHost`).
-- **Dokunsal geri bildirim şu an SESSİZ:** `services/haptics.ts` boş işlevler; `expo-haptics` kurulu değil. Açmak için `npx expo install expo-haptics` + işlevleri doldur.
+- **Dokunsal geri bildirim açık** (`services/haptics.ts`, expo-haptics; art arda çağrılar 45 ms içinde birleştirilir).
 
 ### 6.1 Ekran notları
 - **Keşfet (`DiscoverScreen`):** havaya göre canlanan kapak (`WeatherScene`), "Bugünün keşfi", niyet çipleri, raflar, Araçlar.
@@ -247,6 +247,7 @@ Katmanlar:
 - Expo, `start-roamly.cmd` ile başlatıldı.
 
 **1 Aralık:** bu devir dosyası yazıldı. Claude Code'a geçildi: `git init`; tip hataları; harita işaret seçimi/kart şeridi/performans; rota servis seçimi; Photon konum düzeltme; Overpass Avrupa sunucusu; veri seti 54 tür.
+- **Yeni sistemler (1 Aralık):** "Bugün ne gezeyim?" (`services/dayPlanner.ts` + `components/DayPlanSheet.tsx`, Keşif'te ✨ düğmesi; bilinirlik `details.sitelinks`, önce mutlaka görülecekler sonra dolgu, 2-opt; plan durakları `dayStops`, kalıcı plana dokunmaz) · Gezilerde "Bu günü / boş günleri otomatik planla" (`TripWorkspace.autoPlan`) · Çevrimdışı bölge indirme (`services/offlineArea.ts`, Katmanlar → Çevrimdışı; OSM+Wikidata karoları + ≤120 fotoğraf; altlık indirilemez) · Titreşim açık (`expo-haptics`, 45 ms birleştirme) · expo 58.1.0'a güncellendi · `DiscoveryContext` katalog ref'i (registerPlaces ile aynı anda updateTrip yeni yeri kaybetmiyor).
 - **iOS'ta görünmeyen işaretler ("57 yer bu alanda" ama harita boş):** react-native-maps 1.29 iOS'ta Marker `image` resmini `[RCTBridge currentBridge]` ile yüklüyor; bridgeless New Architecture'da köprü yok → resim yüklenmiyor. `AdaptiveMarker` (OpenMapSurface.tsx) iOS'ta resmi çocuk `<Image>` olarak koyuyor. Yeni bir Marker'a iOS'ta doğrudan `image` verme, `AdaptiveMarker` kullan.
 
 ---
@@ -265,7 +266,7 @@ Katmanlar:
 ### 10.2 Sonra
 - README'yi güncelle: "Georgia" yazı tipi ve "Doğal" palet bölümleri eski; Ayarlar ve Hızlı tarama bölümleri yeni yapıyı anlatmıyor.
 - ~~`scripts/build-turkey-places.mjs` yaz~~ (1 Aralık'ta yazıldı).
-- `expo-haptics` kur ve `haptics.ts`'i doldur (damga kutlaması ve seçimler titreşsin).
+- ~~`expo-haptics`~~ (1 Aralık'ta açıldı).
 - `npx expo install --check` ile paket uyumunu düzelt; `test-roamly.cmd`'deki `kill ENOSYS` export hatasını yeniden dene (gerekirse Node 22/24 LTS ile).
 - Kullanılmayan dosyalar: `screens/HomeScreen.tsx` (eski ana ekran), `services/netDiagnostics.ts` (geçici ağ teşhisi, hiçbir yerden çağrılmıyor). Silmeden önce kullanıcıya sor.
 - Overpass güvenilirliği için kalıcı çözüm (kendi sunucu / `EXPO_PUBLIC_OVERPASS_URL`).

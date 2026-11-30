@@ -76,25 +76,45 @@ function normalize(name: string) {
   return name.toLocaleLowerCase('tr-TR').replace(/[^a-z0-9çğıöşüâîû]+/g, '');
 }
 
-function close(a: Place, b: Place) {
-  const pa = getPlaceCoordinates(a);
-  const pb = getPlaceCoordinates(b);
-  return Boolean(pa && pb && distanceMeters(pa, pb) < 400);
-}
+// Birleştirme ızgarası: 0,005° (~550 m) hücreler. 400 m içindeki ikiz, en fazla komşu hücrede olabilir.
+const MERGE_CELL = 0.005;
+const cellOf = (value: number) => Math.floor(value / MERGE_CELL);
 
 /** İki büyük kaynağı birleştirir: aynı yeri iki kez göstermez, Wikidata'daki makale bağlantısını korur. */
 function merge(primary: Place[], secondary: Place[], options: { idOnly?: boolean } = {}) {
+  if (!secondary.length) return primary;
   const result = [...primary];
-  // Önce ucuz ad karşılaştırması, sonra (pahalı) mesafe: karo karo gelen binlerce kayıtta birleştirme takılmasın.
   const keys = result.map((item) => normalize(item.name));
   const sameName = (a: string, b: string) => a === b || (Boolean(a) && Boolean(b) && (a.includes(b) || b.includes(a)));
+  // Eskiden her yeni kayıt TÜM listeyle karşılaştırılıyordu (1500 × 1000 ≈ 1,5 milyon karşılaştırma, 350 ms'de bir).
+  // Şimdi yalnız yakın hücrelerdeki kayıtlara bakılır.
+  const grid = new Map<string, number[]>();
+  const index = (position: number) => {
+    const point = getPlaceCoordinates(result[position]);
+    if (!point) return;
+    const key = cellOf(point.latitude) + ':' + cellOf(point.longitude);
+    const bucket = grid.get(key);
+    if (bucket) bucket.push(position); else grid.set(key, [position]);
+  };
+  for (let position = 0; position < result.length; position += 1) index(position);
   for (const place of secondary) {
     const key = normalize(place.name);
+    const point = getPlaceCoordinates(place);
     let twin = -1;
-    for (let index = 0; index < result.length; index += 1) {
-      if (sameName(keys[index], key) && close(result[index], place)) { twin = index; break; }
+    if (point) {
+      const y = cellOf(point.latitude);
+      const x = cellOf(point.longitude);
+      search: for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          for (const candidate of grid.get((y + dy) + ':' + (x + dx)) ?? []) {
+            if (!sameName(keys[candidate], key)) continue;
+            const other = getPlaceCoordinates(result[candidate]);
+            if (other && distanceMeters(other, point) < 400) { twin = candidate; break search; }
+          }
+        }
+      }
     }
-    if (twin === -1) { result.push(place); keys.push(key); continue; }
+    if (twin === -1) { result.push(place); keys.push(key); index(result.length - 1); continue; }
     const existing = result[twin];
     if (options.idOnly) {
       // Google içeriği başka kaynağın kaydına kopyalanmaz; yalnızca saklanabilir place_id eklenir.

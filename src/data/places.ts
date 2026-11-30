@@ -84,9 +84,21 @@ export function parsePlaceCoordinates(label: string): PlaceCoordinates | undefin
   return { latitude, longitude };
 }
 
+// Konum metni ayrıştırma önbelleği: harita her çizimde binlerce yerin konumunu soruyor (işaret seçimi, birleştirme,
+// kümeleme); her seferinde düzenli ifadeyle yeniden ayrıştırmak JS iş parçacığını kilitliyordu.
+const parsedLabels = new Map<string, PlaceCoordinates | null>();
+
 export function getPlaceCoordinates(place: Place): PlaceCoordinates | undefined {
   // Yaklaşık konumu doğrulanmış yerler (services/coordinateRefine.ts) önce gelir.
-  return coordinateOverrides.get(place.id) ?? parsePlaceCoordinates(place.coordinateLabel);
+  const override = coordinateOverrides.get(place.id);
+  if (override) return override;
+  const label = place.coordinateLabel;
+  const cached = parsedLabels.get(label);
+  if (cached !== undefined) return cached ?? undefined;
+  const parsed = parsePlaceCoordinates(label);
+  if (parsedLabels.size >= 30_000) parsedLabels.clear();
+  parsedLabels.set(label, parsed ?? null);
+  return parsed;
 }
 
 export const regionOptions = [

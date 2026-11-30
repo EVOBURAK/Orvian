@@ -375,10 +375,14 @@ export function MapScreen({ navigation, route }: {
       importTravel([{ latitude: Number(userPoint.latitude.toFixed(4)), longitude: Number(userPoint.longitude.toFixed(4)), at: new Date().toISOString() }], []);
     }
     let nearest: { place: Place; distance: number } | null = null;
+    const visited = new Set(visitedPlaceIds);
+    // ~0,002° ≈ 200 m: uzaktaki yerlere pahalı mesafe hesabı yapma.
+    const latSpan = 0.002;
+    const lonSpan = 0.002 / Math.max(0.2, Math.cos((userPoint.latitude * Math.PI) / 180));
     for (const place of places) {
-      if (place.id.startsWith('g-') || visitedPlaceIds.includes(place.id)) continue;
+      if (place.id.startsWith('g-') || visited.has(place.id)) continue;
       const point = getPlaceCoordinates(place);
-      if (!point) continue;
+      if (!point || Math.abs(point.latitude - userPoint.latitude) > latSpan || Math.abs(point.longitude - userPoint.longitude) > lonSpan) continue;
       const distance = distanceMeters(point, userPoint);
       if (distance <= 120 && (!nearest || distance < nearest.distance)) nearest = { place, distance };
     }
@@ -405,8 +409,14 @@ export function MapScreen({ navigation, route }: {
   const stops = useStops ? plannedStops : [];
   const lastTripKey = useRef('');
 
-  /** Seçili filtreye uyan ve görünür alandaki yerler, harita merkezine yakınlığa göre sıralı. */
-  const markers = useMemo(() => {
+  /**
+   * Seçili filtreye uyan ve görünür alandaki yerler.
+   *  - markers: listeler ve sayaç için (yoğun: 260, sade: 120), harita merkezine yakınlığa göre sıralı.
+   *  - pins: haritaya çizilen işaretler. Ekrana EŞİT yayılmış ve önem sırasına göre seçilir. Eskiden merkeze en yakın
+   *    60 yer çiziliyordu: ekran kenarları boş kalıyor, harita kaydırıldıkça işaretler kaybolup beliriyordu ve
+   *    "yoğun gösterim" ayarı hiçbir şeyi değiştirmiyordu.
+   */
+  const { markers, pins } = useMemo(() => {
     const pool = filter === 'Kaydedilen' || filter === 'Gittiğim' ? places
       : [...new Map([...seedPlaces, ...userPlaces, ...fetched, ...(selected ? [selected] : [])].map((place) => [place.id, place])).values()];
     const center = { latitude: viewport.latitude, longitude: viewport.longitude };
@@ -428,8 +438,11 @@ export function MapScreen({ navigation, route }: {
       : place.details?.unesco ? 2 : place.details?.heritageRef || (place.kind === 'Bilinen tarihî yer' && !place.lesserKnown) ? 3
         : place.kind === 'Gizli seyir noktası' ? 4 : place.lesserKnown ? 6 : 5;
     // Uzaktan bakışta (kümeler) hepsi sayılır; yakında ızgarayla seçilir.
-    if (zoomedOut) return visible;
-    return pickSpread<(typeof visible)[number]>(visible, viewport, dense ? 260 : 120, priority).sort((a, b) => a.distance - b.distance);
+    if (zoomedOut) return { markers: visible, pins: visible };
+    // Izgara hücreleri sabit (kaydırınca kaymaz), hücre içinde önem sırası: küçük kaydırmalarda aynı işaretler kalır.
+    const spread = pickSpread<(typeof visible)[number]>(visible, viewport, dense ? 100 : 50, priority);
+    const listed = pickSpread<(typeof visible)[number]>(visible, viewport, dense ? 260 : 120, priority).sort((a, b) => a.distance - b.distance);
+    return { markers: listed, pins: spread };
   }, [places, userPlaces, fetched, selected, viewport, filter, savedPlaceIds, visitedPlaceIds, dense, zoomedOut]);
   const clusters = useMemo(() => zoomedOut ? clusterPlaces(markers, viewport) : [], [zoomedOut, markers, viewport]);
   const clusterKey = clusters.map((cluster) => cluster.id + ':' + cluster.count).join('|');
@@ -594,7 +607,15 @@ export function MapScreen({ navigation, route }: {
     if (!items.length) return;
     setFetched((previous: Place[]) => {
       const byId = new Map<string, Place>(previous.map((place): [string, Place] => [place.id, place]));
-      for (const place of items) byId.set(place.id, place);
+      let changed = false;
+      for (const place of items) {
+        if (byId.get(place.id) === place) continue;
+        byId.set(place.id, place);
+        changed = true;
+      }
+      // Tarama aynı kayıtları tekrar tekrar verir (gömülü veri, önbellekten gelen karolar): hiçbir şey değişmediyse
+      // durumu değiştirme, koca harita ekranı boşuna yeniden çizilmesin.
+      if (!changed) return previous;
       // Aynı yerin başka kaynaktaki (çoğu zaman şehir merkezine yapışmış) kopyası, kesin konumlu kayıt gelince atılır.
       let next = collapseTwins(Array.from(byId.values()));
       if (next.length > 1500) {
@@ -1294,8 +1315,9 @@ export function MapScreen({ navigation, route }: {
 
   /** Şeritte kaydırma bir yeri "odaklar": işaret büyür, harita oraya kayar, ayrıntı kartı açılmaz. */
   function focusFromCarousel(index: number) {
-    const item = markers[index];
+    const item = carouselItems[index];
     if (!item || item.place.id === focusedId) return;
+    carouselLock.current = true;
     haptics.selection();
     setFocusedId(item.place.id);
     panTo(item.point);
@@ -1339,14 +1361,26 @@ export function MapScreen({ navigation, route }: {
       { text: 'Durak ekle', onPress: () => { haptics.light(); latest.current.togglePlanned(place.id); setRecalcRequest((value) => value + 1); } },
     ]);
   }, []);
-  // Aynı anda en fazla 60 işaret: seçili/odaklı olan her zaman dahil.
+  // Haritadaki işaretler (ekrana yayılmış, yoğun: 100 / sade: 50): seçili/odaklı olan her zaman dahil.
   const visibleMarkers = useMemo(() => {
-    const capped = markers.slice(0, 60);
-    const pinned = markers.filter(({ place }) => (place.id === selected?.id || place.id === focusedId) && !capped.some((item) => item.place.id === place.id));
-    return [...capped, ...pinned];
-  }, [markers, selected, focusedId]);
+    const ids = new Set(pins.map(({ place }) => place.id));
+    const pinned = markers.filter(({ place }) => (place.id === selected?.id || place.id === focusedId) && !ids.has(place.id));
+    return pinned.length ? [...pins, ...pinned] : pins;
+  }, [pins, markers, selected, focusedId]);
 
-  const focusedIndex = focusedId ? markers.findIndex(({ place }) => place.id === focusedId) : -1;
+  // Kart şeridi: kartlar arasında kaydırırken harita o yere kayıyor, bu da listeyi merkeze göre yeniden sıralıyordu.
+  // Kaydırdığın kartın yerine başka kart geliyor, şerit zıplıyordu. Şeritten gezinirken sıra dondurulur; haritayı
+  // elle kaydırınca (ya da filtre değişince) yeniden sıralanır.
+  const carouselLock = useRef(false);
+  const carouselSnapshot = useRef<typeof markers>([]);
+  const carouselItems = useMemo(() => {
+    if (carouselLock.current && carouselSnapshot.current.length) return carouselSnapshot.current;
+    carouselSnapshot.current = markers.slice(0, 60);
+    return carouselSnapshot.current;
+  }, [markers]);
+  useEffect(() => { carouselLock.current = false; }, [filter, scope]);
+
+  const focusedIndex = focusedId ? carouselItems.findIndex(({ place }) => place.id === focusedId) : -1;
 
   // Görünen yaklaşık konumlu yerleri OpenStreetMap'teki gerçek kayıtlarıyla eşleştir (harita durunca, 1,5 sn sonra).
   // Konum düzeltme, alan taraması bittikten sonra başlar (tarama hep önceliklidir).
@@ -1403,13 +1437,26 @@ export function MapScreen({ navigation, route }: {
     map.current?.animateToRegion(pendingCamera, 0);
   }
 
+  // Rota/navigasyon başlayınca kamera yönünü bir kez oku (keşifte döndürülmüş harita için araç işareti doğru dönsün).
+  const cameraNeeded = !openTiles && (navigating || (scope === 'Rota' && Boolean(current)));
+  useEffect(() => {
+    if (!cameraNeeded) return;
+    map.current?.getCamera().then((camera) => {
+      if (Number.isFinite(camera.heading)) setCameraHeading(Math.round(camera.heading));
+      if (Number.isFinite(camera.pitch)) setCameraPitch(Math.round(camera.pitch));
+    }).catch(() => undefined);
+  }, [cameraNeeded]);
+
   function onRegionChange(next: Region) {
     if (!navigatingRef.current) setViewport((previous) => sameArea(previous, next) ? previous : next);
     else if (overlays.trails || overlays.cycling) setTrailViewport((previous) => previous && sameArea(previous, next) ? previous : next);
-    if (!openTiles && (!navigating || !following)) {
+    // Kamera yönü yalnızca araç işareti için gerekir (rota/navigasyon). Keşifte her kaydırmada kamerayı sorup
+    // ondalık farklarla koca ekranı yeniden çizdirmeye gerek yok; değerler tam dereceye yuvarlanır.
+    const needsCamera = navigating || (scope === 'Rota' && Boolean(current));
+    if (!openTiles && needsCamera && (!navigating || !following)) {
       map.current?.getCamera().then((camera) => {
-        if (Number.isFinite(camera.heading)) setCameraHeading(camera.heading);
-        if (Number.isFinite(camera.pitch)) setCameraPitch(camera.pitch);
+        if (Number.isFinite(camera.heading)) setCameraHeading(Math.round(camera.heading));
+        if (Number.isFinite(camera.pitch)) setCameraPitch(Math.round(camera.pitch));
       }).catch(() => undefined);
     }
   }
@@ -1497,6 +1544,8 @@ export function MapScreen({ navigation, route }: {
   }
 
   function onMapDrag() {
+    // Harita elle kaydırıldı: kart şeridi yeni görünüme göre yeniden sıralanabilir.
+    carouselLock.current = false;
     if (navigating && following) setFollowing(false);
   }
 
@@ -1815,16 +1864,16 @@ export function MapScreen({ navigation, route }: {
           onShare={() => { void sharePlace(selected); }} onTrip={() => setTripPicker(selected)}
           nearby={nearbySelected} onNearby={(place) => select(place, { pan: true })} /> : null}
 
-        {scope === 'Keşif' && !selected && !pin && !zoomedOut && markers.length ? <FlatList
+        {scope === 'Keşif' && !selected && !pin && !zoomedOut && carouselItems.length ? <FlatList
           ref={carousel}
           key={filter}
-          data={markers.slice(0, 60)}
+          data={carouselItems}
           horizontal
           keyExtractor={({ place }) => place.id}
           showsHorizontalScrollIndicator={false}
           snapToInterval={CARD_WIDTH + CARD_GAP}
           decelerationRate="fast"
-          initialScrollIndex={focusedIndex > 0 && focusedIndex < Math.min(markers.length, 60) ? focusedIndex : undefined}
+          initialScrollIndex={focusedIndex > 0 ? focusedIndex : undefined}
           initialNumToRender={4}
           maxToRenderPerBatch={4}
           windowSize={5}

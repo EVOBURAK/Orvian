@@ -265,6 +265,8 @@ export function DiscoveryProvider({ children }: PropsWithChildren) {
     if (!items.length) return;
     setCatalog((current) => {
       const merged = new Map(current.map((place) => [place.id, place]));
+      // Harita taraması aynı yerleri defalarca kaydeder; değişiklik yoksa durumu bozma (tüm uygulama yeniden çizilmesin).
+      if (items.every((place) => merged.get(place.id) === place)) return current;
       for (const place of items) {
         merged.delete(place.id);
         merged.set(place.id, place);

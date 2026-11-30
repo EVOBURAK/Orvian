@@ -1,0 +1,282 @@
+# Lets Travel / Veyora (proje klasörü: Roamly) — Claude Code devir notu
+
+> Bu dosya, claude.ai üzerindeki uzun geliştirme oturumlarından (25 Kasım – 1 Aralık 2026) Claude Code'a devir için yazıldı.
+> Claude Code bu klasörde açılınca dosyayı kendiliğinden okur. Özellik listesi için `README.md`'ye de bak (bazı bölümleri eski, aşağıda belirtildi).
+> Son güncelleme: 1 Aralık 2026.
+
+---
+
+## 0. Önce bunları bil (kısa özet)
+
+- **Uygulama:** Türkiye odaklı keşif + rota + navigasyon uygulaması. Kullanıcıya görünen adı **Veyora** (`app.json`), kullanıcının verdiği ad **Lets Travel**, klasör ve kod içi önek **Roamly** (`roamly.*` depolama anahtarları), paket adı `kesif-yolu`, bundle/paket kimliği `com.roamly.discovery`.
+- **Yığın:** Expo SDK 58, React Native 0.88.1 (New Architecture açık), React 19.3, TypeScript 6.0, react-native-maps 1.29.11, React Navigation 7.
+- **Kullanıcı:** Türkçe konuşur, samimi ("kanka"). **Bütün yanıtlar, arayüz metinleri ve kod yorumları Türkçe.** Bilgisayar Windows; telefon **iPhone + Expo Go**.
+- **Çalıştırma:** `start-roamly.cmd`'ye çift tık (veya `npx expo start --clear`). Telefonda Expo Go ile `exp://<bilgisayar-IP>:8081` (son seferde `exp://192.168.1.2:8081`).
+- **Git yok!** Klasör bir git deposu değil. Devam etmeden önce `git init` + ilk commit önerilir (bkz. §11).
+- **Başka araçlar da bu klasörde çalıştı** (kullanıcının bilgisayarında Codex, Kiro, Cline vb. var; bazı dosyalar onlardan geldi). Bir dosyayı düzenlemeden önce mutlaka diskten yeniden oku.
+- **En büyük öncelik harita** (kullanıcı defalarca vurguladı: "Harita kısmını adam akıllı yap"). Kozmetik değil, gerçek iyileştirme ister ("renk ekle demedim, adam akıllı geliştir").
+- **Son yapılanlar cihazda henüz denenmedi:** yeni Ayarlar ekranı, gömülü Türkiye veri seti, hızlı tarama bitişi, rota durak düzeltmesi, sis, yeni profil (bkz. §10).
+
+---
+
+## 1. Komutlar
+
+| İş | Komut |
+|---|---|
+| Paketleri kur | `npm install` (yeni native paketler için `npx expo install <paket>`) |
+| Geliştirme sunucusu | `npx expo start --clear` veya `start-roamly.cmd` |
+| Tip kontrolü | `npm run typecheck` (= `tsc --noEmit`) |
+| Toplu test (paket + tip + iOS/Android export) | `test-roamly.cmd` → sonuç `roamly-test-log.txt` |
+| İlk kurulum yardımcısı | `setup-roamly.cmd` (lottie, apple-auth, secure-store, crypto, speech, keep-awake) |
+| Android native | `npm run android:native` (`scripts/android-native.mjs`, JDK 25 LTS seçer) |
+| iOS native | `npm run ios:native` (Mac + Xcode gerekir; kullanıcıda Mac yok) |
+| Paket uyumu | `npx expo install --check` (Expo terminali güncelleme uyarısı veriyor) |
+
+- `scripts/`: `build-city-starters.py`, `build-search-catalog.mjs`, `build-world-heritage.mjs`, `stay-rates-server.mjs` (Booking fiyat servisi), `android-native.mjs`.
+- `roamly-test-log.txt` (25 Kasım): iOS export adımı **`Error: kill ENOSYS`** ile düştü (Node v26.13 + `node_modules/2g`). Tip kontrolü o gün temizdi. Yeniden denenmedi.
+
+---
+
+## 2. Proje yapısı
+
+```
+Roamly/
+├─ App.tsx                 Font yükleme (Zodiak) → SafeArea → Motion → Discovery → Auth → Premium → Undo → Root + PassportStampHost
+├─ app.json / app.config.js  Expo ayarları; app.config.js .env'deki GOOGLE_MAPS_* anahtarlarını react-native-maps eklentisine verir,
+│                            bundleIdentifier/package = com.roamly.discovery, extra.googleMaps.{iosEnabled,androidEnabled}
+├─ .env (gizli, okunmadı/paylaşılmaz) · .env.example (değişken adları)
+├─ assets/  brand, fonts (Zodiak), cartoon-icons (180), pins (166), navigation/{esin,mine,effects} (sesler), vehicle, weather, passport, places, map, experience, animations/lordicon
+├─ scripts/ (yukarıda)
+├─ Claude outputs/  claude.ai oturumlarından ekran önizlemeleri (gece.png, onizleme.png, yazi-tipi-onizleme.jpg) — uygulamada kullanılmaz
+├─ dist/  eski expo export çıktısı
+└─ src/
+   ├─ navigation/  TabNavigator (iOS: yerel sekme çubuğu `@react-navigation/bottom-tabs/unstable`, SF Symbols, tabBarMinimizeBehavior 'onScrollDown';
+   │               Android: JS sekmeler + GlassTabBar), chrome.ts (navigasyonda sekme çubuğunu gizleme), types.ts
+   ├─ screens/     DiscoverScreen (Keşfet), MapScreen (Harita, ~2400 satır), TripsScreen, FeedScreen (Akış), ProfileScreen,
+   │               SettingsSheet, OnboardingScreen, auth/AuthFlow, HomeScreen (ESKİ, kullanılmıyor)
+   ├─ components/  ortak arayüz (aşağıda §6)
+   ├─ context/     DiscoveryContext (ana uygulama durumu), AuthContext, PremiumContext (RevenueCat), UndoContext, useTimelineImport
+   ├─ services/    veri kaynakları, rota, navigasyon, önbellek (aşağıda §3–§5)
+   ├─ data/        gömülü veriler (aşağıda §3.4)
+   ├─ features/    "Araçlar" (20 küçük araç: döviz, bütçe, sözlük, acil durum…), veriler `roamly.tool.*`
+   ├─ vendor/      leaflet.ts (Leaflet 1.9.4, Android'de anahtarsız WebView haritası için)
+   ├─ theme.ts     renkler, yazı tipleri, boşluklar, yaylar
+   └─ icons.ts     IconName = Ionicons adı
+```
+
+Sekmeler (`RootTabParamList`): `'Ana Menü'` (DiscoverScreen, başlık "Keşfet"), `Harita` (`focusPlace`, `focusRequest`, `directionsTo` parametreleri), `Geziler` (`openTripId`), `Akış`, `Profil`. Her sekme `withErrorBoundary` ile sarılı.
+
+Açılış akışı (`App.tsx` → `Root`): auth `loading` → boş; `signedOut` → `AuthFlow`; `onboarded` değilse → `OnboardingScreen`; sonra `TabNavigator`.
+
+---
+
+## 3. Harita veri hattı (en kritik bölüm)
+
+### 3.1 Akış: haritada bir alan taranınca ne olur
+`MapScreen` → `useAreaLoader` (`services/scanAreas.ts`; görünen alanın biraz genişini bir kez tarar, içinde gezinince yeniden taramaz).
+Yer yükleyici ayarları: `maxDelta: 3.6`, `delayMs: 300`, `deadlineMs: 35_000`.
+
+`load()` sırası:
+1. **Gömülü Türkiye verisi** — `offlinePlacesIn(area, regionName)` (`data/turkeyPlaces.ts`) ağ beklemeden hemen `addFetched` ile haritaya düşer.
+2. **Canlı kaynaklar paralel** — `findNearbyPlaces` (`services/nearbyPlaces.ts`): OpenStreetMap/Overpass (`osm`), Wikidata (`wiki`), OpenTripMap (`otm`, anahtar varsa), Google Places (`google`, yalnız Google haritasında). Sonuçlar `onPartial` ile 350 ms'de bir harita üstüne eklenir; aynı yer iki kez gösterilmez (`merge`: önce ad, sonra mesafe).
+3. **Tarama bitişi** — `early = race(osmFinished, ilk sonuç + 3 sn) + 1,2 sn`. Yani elde yer varsa tarama göstergesi en geç ~4 sn'de kapanır; geç gelenler arka planda eklenmeye devam eder.
+4. OSM düştüyse ve gömülü veri de yoksa diğer kaynaklar beklenir. Sonuç TTL: OSM başarılı ve bitmişse 10 dk, değilse 60 sn (biten karolar önbellekte olduğundan yeniden deneme yalnız eksikleri ister).
+5. Tarama hapı mesajları: "Çevre taranıyor → Tarihî yerler aranıyor → Müzeler ve manzaralar → Saklı köşelere bakılıyor → Canlı kaynaklar bekleniyor" (eskiden sonuncusu "Konumlar doğrulanıyor" idi ve sonsuza kadar orada kalıyordu).
+
+### 3.2 Karo (tile) önbellek motoru — `services/tileCache.ts`
+`createTileLayer<T>({ id, tileSize, ttlMs, maxAgeMs, maxStored, concurrency, retryMs, fetchTile })` → `{ load(area, { signal, maxTiles, onTile }), tilesFor, stats }`.
+- Sabit derece ızgarası; karolar AsyncStorage'da `roamly.tile.<layerId>:<x_y>` + indeks, bellekte LRU.
+- Kuyruk merkeze en yakın karodan başlar; katman başına eşzamanlılık sınırı.
+- **Başlamış istek iptal edilmez** (bitince önbelleğe girer); bekleyeni kalmayan, başlamamış karolar kuyruktan düşer.
+- Bayat karo hemen gösterilir, arka planda tazelenir; hatalı karo `retryMs` boyunca yeniden istenmez. `AbortedError`, `abortable()`, `tileBoxString()`.
+
+Katmanlar:
+| Katman | Dosya | Karo | TTL | Not |
+|---|---|---|---|---|
+| `osm-detail-v1` | osmPlaces.ts | 0,2° | 3 gün | yakın ölçek ayrıntı |
+| `osm-notable-v1` | osmPlaces.ts | 1° | 7 gün | uzak ölçek önemli yerler |
+| `wikidata-v1` | wikidataPlaces.ts | 0,5° | 10 gün | eşzamanlılık 1, 35 sn zaman aşımı, 429/503'te 75 sn bekleme |
+| `osm-stays-v1` | mapLayers.ts | 0,15° | 5 gün | konaklama katmanı (`getLodging`) |
+
+### 3.3 Overpass istemcisi — `services/osmPlaces.ts`
+- Sunucular: `EXPO_PUBLIC_OVERPASS_URL` (varsa önce) + `overpass-api.de`, `overpass.private.coffee`, `overpass.kumi.systems`. **VK/mail.ru aynası bilerek dışarıda.**
+- Sunucu başına en fazla 2 eşzamanlı istek; `pickEndpoint` önce en boş, sonra en hızlı sunucuyu seçer; "yedek istek" (cevap gecikirse aynı sorgu diğer sunucuya).
+- Hata veren sunucu dinlenmeye alınır: 502/503/504/429/abort → 30 sn × hata sayısı (en çok ×4), diğer hatalar 15 sn × hata sayısı.
+- **Hızlı vazgeçme:** bütün sunucular dinlenmedeyse (`allCooling`) istek beklemeden hata verir; harita gömülü veri + diğer kaynaklarla devam eder.
+- Karo sorgu zaman aşımı 14 sn (`overpassQuery(query, undefined, 14_000, 5_000)`); sonuçta "timeout" notu varsa hata sayılır.
+- `getOpenStreetMapPlaces(region, regionName, signal, { onPartial, onComplete })` en yakın 1500 kayıtla sınırlı. `compactElement` kayıtları küçültür.
+- `queryEuropeanOverpass` (`ovp.dresel.systems`): `corridor.ts` (yol üstü hizmetler) ve `mapLayers.ts` (patikalar) kullanır.
+
+**27 Kasım 2026'da kullanıcının internetinden ölçülen durum (haritanın boş kalma sebebi):**
+- overpass-api.de → 502 "kapasite dolu"; overpass.private.coffee ve overpass.kumi.systems → 15 sn'de cevap yok; overpass.openstreetmap.fr → bağlanamadı.
+- query.wikidata.org → kutu sorgusu 1,2–1,4 sn ✅; tr.wikipedia geosearch → 0,55 sn ✅; Photon ✅; routing.openstreetmap.de ✅.
+- Sonuç: kamuya açık Overpass güvenilmez. Bu yüzden gömülü veri seti eklendi. Kalıcı çözüm için kendi Overpass sunucusu ya da ücretli bir sağlayıcı (`EXPO_PUBLIC_OVERPASS_URL`) düşünülebilir.
+
+### 3.4 Gömülü Türkiye yer veri seti — `src/data/turkeyPlaces.{json,ts,md}`
+- **8.439 yer**, ~600 KB, kaynak Wikidata (CC0), 27 Kasım 2026'da üretildi. Manisa çevresinde 136 yer (Aigai, Manisa Kalesi, Ulu Cami, Bin Tepe tümülüsleri…).
+- JSON biçimi: `{ v: 1, source, types: string[35] (QID, öncelik sırasıyla), rows: Row[] }`
+  Row = `[qid sayısı, ad, enlem×1e5, boylam×1e5, tür sırası, sitelink sayısı, bayraklar, CommonsDosyası?]`
+  Bayraklar: `1` Türkçe Vikipedi maddesi var · `2` UNESCO · `4` konum yaklaşık (bağlı olduğu yerleşimin koordinatına oturtulmuş).
+- `turkeyPlaces.ts`: JSON tembel `require` ile yüklenir, 0,1° ızgara indeksi kurulur. `offlinePlacesIn(area, regionName, limit = 900)`:
+  - Dar görünüm: merkeze yakınlık (yaklaşık konumlular ×1,6 geriye itilir).
+  - Geniş görünüm (`latitudeDelta > 1,2` veya `longitudeDelta > 1,6`): önem sırası (sitelink + UNESCO +40 + trWiki +2).
+  - Yer kimlikleri canlı Wikidata ile aynı (`wd-Q…`), böylece çift görünmez. `offlineDatasetSize()` Ayarlar'da gösterilir.
+  - Görsel: `https://commons.wikimedia.org/wiki/Special:FilePath/<dosya>`.
+  - `extraTypes` (canlı listede olmayan türlerin etiket/simgesi): Cami, Kilise, Saray, Tahkimat, Hisar, Kule, Su kemeri, Kent surları, Türbe, Mezar, Tapınak, Anıt, Tarihî mekân, Tarihî semt, Külliye, Tarihî köprü, Doğa koruma alanı, Plaj, Dağ.
+- Tür öncelik sırası (JSON `types`): Q15661340 antik kent, Q16560 saray, Q23413 kale, Q1785071 hisar, Q1497375 külliye, Q32815 cami, Q16970 kilise, Q44613 manastır, Q44539 tapınak, Q839954 ören yeri, Q756102 açık hava müzesi, Q3329412 arkeoloji müzesi, Q207694 sanat müzesi, Q33506 müze, Q16748868 kent surları, Q57821 tahkimat, Q474 su kemeri, Q12280 köprü, Q162875 türbe, Q34023 tümülüs, Q381885 mezar, Q109607 harabe, Q12518 kule, Q4989906 anıt, Q15243209 tarihî semt, Q1081138 tarihî mekân, Q46169 milli park, Q150784 kanyon, Q34038 şelale, Q35509 mağara, Q177380 kaplıca, Q23397 göl, Q179049 doğa koruma alanı, Q40080 plaj, Q8502 dağ.
+- **Yeniden üretme (script henüz yok, eklenmesi önerilir: `scripts/build-turkey-places.mjs`):**
+  1. Türkiye'yi 1°×1° kutulara böl (enlem 35–42, boylam 25,5–44,5 → 160 kutu), 3 paralel istekle `https://query.wikidata.org/sparql` sorgula.
+  2. Sorgu iskeleti (yaklaşık):
+     ```sparql
+     SELECT ?item ?itemLabel ?coord ?type ?sitelinks ?trArticle ?image ?unesco ?adminCoord WHERE {
+       SERVICE wikibase:box { ?item wdt:P625 ?coord .
+         bd:serviceParam wikibase:cornerSouthWest "Point(LON1 LAT1)"^^geo:wktLiteral .
+         bd:serviceParam wikibase:cornerNorthEast "Point(LON2 LAT2)"^^geo:wktLiteral . }
+       VALUES ?type { wd:Q15661340 wd:Q839954 … (35 tür) }
+       ?item wdt:P31 ?type ; wdt:P17 wd:Q43 .
+       OPTIONAL { ?item wikibase:sitelinks ?sitelinks }
+       OPTIONAL { ?trArticle schema:about ?item ; schema:isPartOf <https://tr.wikipedia.org/> }
+       OPTIONAL { ?item wdt:P18 ?image }
+       OPTIONAL { ?item wdt:P1435 wd:Q9259 . BIND(true AS ?unesco) }
+       OPTIONAL { ?item wdt:P131/wdt:P625 ?adminCoord }
+       SERVICE wikibase:label { bd:serviceParam wikibase:language "tr,en". }
+     }
+     ```
+  3. Ayıklama: QID'e göre birleştir; adı yalnız "Q123" olanları at; enlem < 35,78 (Kıbrıs) ve Türkiye kutusu dışını at. Kalabalık türler (cami, kilise, köprü, kule, anıt, dağ, plaj, türbe, mezar, tarihî semt, külliye, göl, tarihî mekân) yalnız sitelink ≥ 1 veya trWiki varsa. Dağ: trWiki ya da sitelink ≥ 3. Bir kaydın birden çok türü varsa öncelik listesinde en üstteki. Yaklaşık bayrağı: kendi koordinatı bağlı yerleşime 0,003° (enlem) / 0,004° (boylam) içindeyse.
+  4. Ham sonuç ~21.500 satır → 16.918 kayıt → 8.439 yer.
+
+### 3.5 Diğer harita parçaları
+- `services/coordinateRefine.ts`: yaklaşık konumları (2 ondalık, GeoNames'e yapışmış) OSM/Wikidata'dan düzeltir; istekler `refineChain` ile sıraya alınır, iptal edilmez. Saklama `roamly.coordinate-refine.v3`. Ayrıca `coordinateFix.ts` (seçki yerleri, `roamly.coordinate-fixes.v2`) ve `data/coordinateOverrides.ts`.
+- `services/placeCache.ts`: bölge tarama önbelleği (son 10 bölge, 7 gün; `roamly.nearby.v2*`, `roamly.nearby.index.v2`). Ayarlar → "Bölge önbelleğini temizle".
+- `services/mapLayers.ts`: altlık üstü şeffaf karolar (Waymarked Trails yürüyüş/bisiklet), patika çizgileri (`data/turkeyTrailSnapshot.json` + canlı OSM), konaklama.
+- `components/OpenMapSurface.tsx`: `MapView` ile Leaflet WebView arasında uyarlayıcı (`AdaptiveMarker/Polyline/Tile`). Leaflet yalnız **Android'de Google anahtarı yokken ve Expo Go değilken** (`openTiles`) kullanılır. `cartoonMapImages.ts`, `webVehicleImages.ts`, `vehicleSprites.ts` bu WebView içindir.
+- Harita sağlayıcı mantığı (`MapScreen`): `google = Android ? !openTiles : (mapProvider === 'google' && iosAnahtarı && !expoGo)`. **iPhone'da Expo Go'da her zaman Apple Haritalar.**
+- Raptiye bırakma: haritaya uzun bas → `dropPin`; kartta yol tarifi, başlangıç/varış yap, burayı keşfet, paylaş.
+- Katmanlar: Standart, Uydu + yollar, Uydu, (Google'da) Arazi. Eski "Sade" katmanı kaldırıldı.
+
+### 3.6 Google (şimdilik KAPALI, bilinçli karar)
+- **Karar (28 Kasım):** Kullanıcı Google Cloud ücretsiz denemesini istemedi. Google'sız devam; anahtar, uygulamanın **kendi derlemesi** yapılırken alınacak.
+- Neden: iOS Maps SDK anahtarı native derlemeye gömülür, Expo Go'da işe yaramaz. Kullanıcıda Mac yok → iPhone'a geliştirme derlemesi için **ücretli Apple Developer Program (99 $/yıl)** + EAS Build gerekir.
+- Google, kart/faturalandırma olmadan Maps anahtarı vermiyor (kartsız "Demo Key" yalnız web).
+- Hazır olunca: `.env` → `GOOGLE_MAPS_IOS_API_KEY` (Maps SDK for iOS, uygulama kısıtı: iOS apps + `com.roamly.discovery`), isteğe bağlı `EXPO_PUBLIC_GOOGLE_PLACES_KEY` (Places API (New); uygulama kısıtı KOYMA çünkü fotoğraf URL'leri başlıksız yüklenir; API kısıtı + günlük kota koy).
+- **Google şartları:** Google yerleri yalnız Google haritası üstünde gösterilir; Google içeriği cihazda kalıcı saklanmaz (yalnız `place_id`). `services/googlePlaces.ts` alan maskesi puan/saat/özet içerdiği için üst ücret kademesine girer.
+- Uygulama içi rehber: Ayarlar → Harita ve Google → "Google API anahtarı nasıl alınır?" (5 adım + Google Cloud bağlantısı).
+
+---
+
+## 4. Rota ve navigasyon
+
+- `services/routing.ts`: FOSSGIS OSRM (`routing.openstreetmap.de`; araç, yaya, bisiklet `routed-bike`) + Valhalla (`valhalla1.openstreetmap.de`; patika, ücretli yoldan kaçınma). `waitForRouteSlot(signal)` iptal edilen isteklere sıra tutmaz. `alternatives: false` navigasyonda yeniden rota için.
+- **27 Kasım rota sapması düzeltmesi** (15 km'lik yol 54–56 km / 1 sa 26 dk çıkıyordu):
+  - Sebep 1: planlanan yerler (`plannedPlaceIds`) **sorulmadan her rotaya ara durak** olarak ekleniyordu.
+  - Sebep 2: önceki yolculukta seçilen alternatif (`preferredAlternative`) yeni yolculuğa taşınıyordu.
+  - Çözüm (`MapScreen`): `plannedStops` + `useStops` (varsayılan `false`) → `stops = useStops ? plannedStops : []`. Panelde "N planlı durak bu rotaya dahil / rota doğrudan hesaplanır" + "Çıkar / Rotaya ekle" satırı (`stopsToggle`). Hazır rotada "N ara durak dahil · X km — Duraksız hesapla". `lastTripKey = JSON.stringify([start, via, finish, mode, avoidTolls])` değişince `preferredAlternative = 0`. Dışarıdan rota isteği (`routeRequest`) `useStops = true`, `routeInApp` `false` yapar.
+- `services/navigation.ts`: saf navigasyon motoru (rotaya oturtma, kalan mesafe/süre, sıradaki manevra, rotadan çıkış).
+- `components/NavigationHUD.tsx`: manevra kartına bağlı aşağı açılan adım listesi (PanResponder, tutamak), yol adı hapı, ilerleme çubuğu, üçlü özet (varış · süre · km), **hız sınırı tabelası** (`services/speedLimit.ts`, OSM `maxspeed`, 30 m çevre), kuzey-yukarı ve ETA paylaş düğmeleri, varış özeti ("gittim" işaretleme). Props: `model, northUp, onToggleNorthUp, onShareEta, trip, onMarkVisited, visited`.
+- Sesler: `services/navigationAudio.ts` + `data/navigationAudio.ts` — gerçek seslendirme kayıtları (`assets/navigation/esin`, `assets/navigation/mine`; ses adı "Esin"), efektler (`effects`: start, reroute, arrival; Freesound CC0). Hız: 0,8× (varsayılan) / 0,7×. `voiceGuidance.ts` (expo-speech yedeği; "düz devam" okunmaz), `drivingAdvisories.ts` (gece/gündüz, mola).
+- Yol üstü: `services/corridor.ts` + `roadServices.ts` (akaryakıt, lezzet, mola, şarj; ~60 km parçalar), `routeTowns.ts` + `components/RouteTowns.tsx` (yol üstü şehirler, GeoNames kataloğundan internetsiz), `routeDisplay.ts` (Douglas–Peucker sadeleştirme), `components/VehicleMarker.tsx` (36 açılı araç sprite'ı).
+
+---
+
+## 5. Arama ve konum
+- `services/geocoding.ts`: **Photon** (`photon.komoot.io`, yazarken adres/işletme/mahalle, anahtarsız) → `searchAddresses`; `reverseAddress(point, signal)` (Photon /reverse, sonra Nominatim zoom 18, `waitForSearchSlot` ile 1 istek/sn). `LocationResult.icon`.
+- `components/SearchSheet.tsx`: 350 ms debounce'lu canlı arama, "Adresler ve işletmeler" grubu, son aramalar (`useStored('search.recent')`), `near` prop'u (yakındakini öne al), 81 il gruplu liste.
+- `services/currentLocation.ts`: uygulama geneli son bilinen konum (react-native-maps konum olaylarıyla beslenir; ayrı konum paketi yok). `expo-location` da kurulu.
+
+---
+
+## 6. Tasarım sistemi
+
+- **Renkler (`theme.ts`):** kobalt `#1F4FB8` (anahtar adı `green`), koyu kobalt `#0F2A5C` (`greenDark`), gri `#5F6673`, fildişi `#FAF7F0` (`background`), balkabağı `#EE7623` (`coral`). Eski anahtar adları korunur. `brand`, `illustration` paletleri de var.
+- **Yazı:** başlıklar **Zodiak** (Fontshare, ITF Free Font License; `assets/fonts`, `App.tsx`'te `useFonts`). `fonts.serif/serifBold/serifItalic`, `displayFont`. **Zodiak yüzlerinde `fontWeight` VERME** (her ağırlık ayrı dosya; Android'de sahte kalınlaştırır). Gövde ve sayılar sistem yazısı.
+- **Cam (`components/Glass.tsx`):** iOS 26+ gerçek Liquid Glass (`expo-glass-effect`), eski iOS blur, Android ve "Saydamlığı azalt"/"Kontrastı artır" açıkken opak. Props: `tint, dark, clear, prominent, pointerEvents="none"` (arka plan katmanı). `isInteractive` **kapalı** (iOS 26'da içindeki düğmelere dokunuşu engelliyordu). `GlassGroup` yakın camları eritir. Opaklığı <1 bir ebeveynin içinde ilk kez çizilen cam görünmez kalır.
+- **`components/ScreenKit.tsx`:** `Screen` (props `title`, `titleAfter`, `titleAction`, `hero`, `ambient`), `useScrollChrome({ title, threshold, action, overDarkHero })` → `{ track, chrome }` (kaydırınca beliren yüzen cam başlık), `FloatingTitle`, `IconButton`, `ActionButton` (prominent cam), `Choice`, `Segmented`, `StatusCard`, `GlassCard`, `ui` stilleri.
+- **Hareket (`components/motion.tsx`):** `SpringPressable`, `Rise`, `useReduceMotion`; yaylar `appleSpring(response, damping)` (`theme.springs`).
+- `components/Sheet.tsx`: iOS pageSheet, Android alttan sayfa (içinde `PassportStampHost` da var).
+- `components/PassportStamp.tsx`: "Gittim" anında pasaport damgası kutlaması (`useVisitCelebration()`, `PassportStampHost`).
+- **Dokunsal geri bildirim şu an SESSİZ:** `services/haptics.ts` boş işlevler; `expo-haptics` kurulu değil. Açmak için `npx expo install expo-haptics` + işlevleri doldur.
+
+### 6.1 Ekran notları
+- **Keşfet (`DiscoverScreen`):** havaya göre canlanan kapak (`WeatherScene`), "Bugünün keşfi", niyet çipleri, raflar, Araçlar.
+  - **Sis düzeltmesi (27 Kasım):** sisli havada bulut lekeleri yerine `FogBand` (18 dikey gradyan dilim, dalgalı yoğunluk, kayma + nefes alma) × 3 + yer pusu; foggy'de bulut sayısı 0.
+- **Profil (`ProfileScreen` + `components/ProfileHero.tsx`, 27 Kasım sıfırdan):** kenardan kenara kapak fotoğrafı (vitrindeki/son gidilen yer, yoksa profil renginden gradyan), taşan 104 px portre, Zodiak ad, gezgin seviyesi (Yeni gezgin → Yolcu (1) → Gezgin (8) → Kâşif (20) → Usta kâşif (50)), konum, biyografi, cam istatistik şeridi (Ziyaret/Şehir/Rota/Kayıt), "x / 81 il" çubuğu, "Vitrinim" (`ShowcaseGrid`), "Son gittiklerim" (`RecentVisits`). Kapakta paylaş ve ayarlar düğmeleri. Ekran odaktayken açık durum çubuğu.
+- **Ayarlar (`SettingsSheet`, 28 Kasım sıfırdan, ~660 satır):**
+  - Ana sayfa: arama (Türkçe karakterden bağımsız `fold()`), profil kartı, 4 hızlı anahtar kutusu (otomatik check-in, ses efektleri, yol üstü duraklar, ücretli yol yok), durum özetli kategoriler.
+  - Alt sayfalar sağdan kayar, sol kenardan kaydırınca geri (PanResponder): Hesap ve profil · Rota ve navigasyon · Harita ve Google (Google durum satırları + 5 adımlı anahtar rehberi + çevrimdışı veri sayısı + kaynaklar) · Gezi geçmişi · Verilerim ve gizlilik · Hakkında.
+  - iOS'ta aşağı kaydırıp kapatma her zaman `onClose` (sayfa açıkken bile; aksi halde modal yeniden açılmıyordu), Android geri tuşu önce alt sayfadan çıkar.
+- **Auth:** yalnız cihazda hesap (Apple ile Giriş veya e-posta; şifre tuzlu SHA-256 özeti `expo-secure-store`'da). Sunucu yok, şifre sıfırlama yok.
+- **Premium:** RevenueCat (`react-native-purchases`), `veyora_plus` entitlement; Expo Go'da önizleme.
+
+---
+
+## 7. Veri saklama (AsyncStorage anahtarları)
+`roamly.discovery.v1` (ana durum: kayıtlı/gidilen/planlı yerler, rotalar, geziler, profil, tercihler, konum noktaları) · `roamly.accounts.v1`, `roamly.auth.session.v1` · `roamly.tile.*` (karo önbelleği) · `roamly.nearby.v2*`, `roamly.nearby.index.v2` · `roamly.coordinate-fixes.v2`, `roamly.coordinate-refine.v3` · `roamly.tool.*` (araçlar; `useStored(key)` → `features/storage.ts`, ör. `search.recent`, `nav.voice`, `nav.effects`, `nav.voiceSpeed`, `budget`, `wallet`…) · `roamly.nearme.*`. Fotoğraflar uygulamanın belge klasöründe.
+
+---
+
+## 8. Ortam değişkenleri (`.env.example`'daki adlar; değerleri paylaşma)
+`GOOGLE_MAPS_IOS_API_KEY`, `GOOGLE_MAPS_ANDROID_API_KEY`, `EXPO_PUBLIC_OSM_TILE_URL`, `EXPO_PUBLIC_GEOCODER_URL`, `EXPO_PUBLIC_OVERPASS_URL`, `EXPO_PUBLIC_VALHALLA_URL`, `EXPO_PUBLIC_OPENTRIPMAP_KEY`, `EXPO_PUBLIC_GOOGLE_PLACES_KEY`, `EXPO_PUBLIC_STAY_RATES_URL`, (yalnız sunucu) `BOOKING_DEMAND_TOKEN`, `BOOKING_AFFILIATE_ID`, `BOOKING_BOOKER_COUNTRY`, `EXPO_PUBLIC_REVENUECAT_IOS_KEY`, `EXPO_PUBLIC_REVENUECAT_ANDROID_KEY`, `EXPO_PUBLIC_VEYORA_PRIVACY_URL`, `EXPO_PUBLIC_VEYORA_TERMS_URL`.
+`.env` mevcut (Expo, `GOOGLE_MAPS_ANDROID_API_KEY` ve `GOOGLE_MAPS_IOS_API_KEY` yüklediğini yazıyor; değerleri incelenmedi). **`.env` asla paylaşılmaz/commit edilmez** (`.gitignore`'da var).
+
+---
+
+## 9. Çalışma geçmişi (kronolojik)
+
+**25–26 Kasım (önceki oturumlar, ayrıntısı README'de):** temel uygulama; Keşfet/Harita/Geziler/Akış/Profil; OSM + Wikidata + Wikipedia kaynakları; rota planı, alternatifler, yol üstü duraklar/şehirler/hizmetler; sesli navigasyon (Esin kayıtları); pasaport, şehir rozetleri; Google Zaman Çizelgesi içe aktarma ve otomatik check-in; 20 araç; Apple ile Giriş; RevenueCat; Liquid Glass sekme çubuğu; kobalt/balkabağı paleti.
+
+**26–27 Kasım (bu oturum, ilk bölüm):**
+- Photon ile yazarken adres/işletme araması; arama sayfası yenilendi.
+- Harita katmanlarından "Sade" kaldırıldı.
+- Navigasyon: adım listesi, yol hapı, ilerleme, hız sınırı, kuzey-yukarı, ETA paylaşma, varış özeti.
+- Tasarım kaynakları: Zodiak yazı tipi indirildi ve bağlandı; köşe "tarama hapı" (`scanStep`, `foundFlash`).
+- Harita bağlantı sorunları: karo önbellek motoru (`tileCache.ts`), OSM/Wikidata/konaklama karo katmanları, iptal ve sıra düzeltmeleri, raptiye bırakma.
+- Liquid Glass genişletmesi: `prominent` cam, `useScrollChrome` + yüzen başlık; Keşfet/Geziler/Profil/Akış bağlandı.
+- native-app-designer becerisiyle `PassportStamp` kutlaması.
+
+**27 Kasım:**
+- Rota sapması düzeltmesi (§4).
+- Keşfet sis görseli düzeltmesi (§6.1).
+- Profil sıfırdan (§6.1).
+- Harita boş kalma sorunu: kök neden ölçüldü (Overpass çökük, §3.3); gömülü 8.439 yerlik Türkiye veri seti; hızlı tarama bitişi; Overpass hızlı vazgeçme ve daha kısa zaman aşımı.
+
+**28 Kasım:**
+- Ayarlar sıfırdan (§6.1).
+- Google Maps API anahtarı araştırıldı; kullanıcı Google Cloud'a giriş yaptı ama **ücretsiz denemeyi reddetti** → hiçbir şey açılmadı, kart kullanılmadı. Karar: şimdilik Google'sız (§3.6).
+- Expo, `start-roamly.cmd` ile başlatıldı.
+
+**1 Aralık:** bu devir dosyası yazıldı. 28 Kasım'dan sonra projede dosya değişikliği yok.
+
+---
+
+## 10. Kaldığımız nokta ve yapılacaklar
+
+### 10.1 Hemen yapılması gerekenler
+1. **Tam tip kontrolü:** `npm run typecheck`. claude.ai ortamında `node_modules` olmadığı için yalnız proje içi tipler kontrol edildi; React Native prop tipleri ve **Ionicons ad doğrulaması yapılamadı** (özellikle yeni `SettingsSheet.tsx`, `ProfileHero.tsx`). Önceden bilinen hata: `ProfileScreen.tsx` ~416. satır, `ProfileShareSheet` props uyuşmazlığı.
+2. **Telefonda test:**
+   - Harita → Keşif: Manisa üzerinde dur, gömülü yerler anında gelmeli, tarama göstergesi ~4 sn'de bitmeli.
+   - Rota: kısa bir yolculukta mesafe doğru mu, planlı durak satırı.
+   - Ayarlar: alt sayfa geçişleri, kenardan kaydırma, arama, hızlı anahtarlar, aşağı kaydırıp kapatma ve yeniden açma.
+   - Keşfet sis sahnesi, yeni profil kapağı.
+3. **Git:** `git init`, `.gitignore`'u kontrol et (`.env` dışarıda), ilk commit.
+
+### 10.2 Sonra
+- README'yi güncelle: "Georgia" yazı tipi ve "Doğal" palet bölümleri eski; Ayarlar ve Hızlı tarama bölümleri yeni yapıyı anlatmıyor.
+- `scripts/build-turkey-places.mjs` yaz (§3.4 adımları).
+- `expo-haptics` kur ve `haptics.ts`'i doldur (damga kutlaması ve seçimler titreşsin).
+- `npx expo install --check` ile paket uyumunu düzelt; `test-roamly.cmd`'deki `kill ENOSYS` export hatasını yeniden dene (gerekirse Node 22/24 LTS ile).
+- Kullanılmayan dosyalar: `screens/HomeScreen.tsx` (eski ana ekran), `services/netDiagnostics.ts` (geçici ağ teşhisi, hiçbir yerden çağrılmıyor). Silmeden önce kullanıcıya sor.
+- Overpass güvenilirliği için kalıcı çözüm (kendi sunucu / `EXPO_PUBLIC_OVERPASS_URL`).
+- Google + kendi derleme (EAS, Apple Developer Program) kullanıcı hazır olunca (§3.6).
+- `Downloads` klasöründe veri seti indirmesinden kalan `fb5f9e13-8dc0-4862-bf1b-081e1c53f642.tmp` (600 KB) silinebilir.
+
+---
+
+## 11. Çalışma kuralları (bu projeye özel)
+- Türkçe yanıt ve Türkçe kod yorumu; kullanıcıyı uzun açıklamalarla boğma, sonucu söyle.
+- Değişiklikten önce dosyayı diskten yeniden oku (başka araçlar da yazıyor). Dosyalar Windows satır sonu (CRLF) ile kaydedildi; tutarlı kal.
+- `.env`'i okuma/paylaşma/commit etme. API anahtarlarını yanıtlara yazma.
+- Google içeriğini kalıcı saklama; Google yerlerini Google haritası dışında gösterme.
+- VK/mail.ru Overpass aynasını ekleme.
+- Kullanıcının ekranını/bilgisayarını yalnızca o isteyince kullan; tarayıcıda hesap, kart, şartlar gibi adımları kullanıcıya bırak.
+- Dosya indirme ve satın alma/abonelik adımlarında önce açık onay al. Acil numara araması gibi eylemlerden önce de.
+- Harita ve rota doğruluğu her şeyden önce gelir; değişiklikleri gerçek ölçümle (ağ istekleri, süreler) doğrula.

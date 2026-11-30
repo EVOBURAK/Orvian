@@ -1,0 +1,174 @@
+import { Ionicons } from '@react-native-vector-icons/ionicons';
+import * as ImagePicker from 'expo-image-picker';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import type { NewDiscovery } from '../context/DiscoveryContext';
+import { parsePlaceCoordinates } from '../data/places';
+import type { PlaceKind } from '../data/places';
+import type { GeoPoint } from '../services/geocoding';
+import { deletePhoto, storePhoto } from '../services/localPhotos';
+import { haptics } from '../services/haptics';
+import { brand, colors, radius, spacing, type } from '../theme';
+import { ActionButton, Choice, IconButton, ui } from './ScreenKit';
+import { Sheet } from './Sheet';
+
+type Props = {
+  visible: boolean;
+  region: string;
+  initialPoint?: GeoPoint;
+  onClose: () => void;
+  onSubmit: (discovery: NewDiscovery) => void;
+};
+
+export function AddDiscoveryModal({ visible, region, initialPoint, onClose, onSubmit }: Props) {
+  const [name, setName] = useState('');
+  const [area, setArea] = useState('');
+  const [coordinates, setCoordinates] = useState('');
+  const [hasLocation, setHasLocation] = useState(false);
+  const [description, setDescription] = useState('');
+  const [kind, setKind] = useState<PlaceKind>('Gizli seyir noktası');
+  const [photo, setPhoto] = useState<ImagePicker.ImagePickerAsset>();
+  const [picking, setPicking] = useState(false);
+  const [error, setError] = useState('');
+  const saving = useRef(false);
+  const locationVisible = Boolean(initialPoint) || hasLocation;
+
+  useEffect(() => {
+    if (!visible) return;
+    if (initialPoint) {
+      setArea(region);
+      setCoordinates(initialPoint.latitude.toFixed(6) + ', ' + initialPoint.longitude.toFixed(6));
+    }
+    setError('');
+  }, [visible, region, initialPoint]);
+
+  async function choosePhoto() {
+    if (picking) return;
+    setPicking(true);
+    setError('');
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.82 });
+      if (!result.canceled) setPhoto(result.assets[0]);
+    } catch {
+      setError('Fotoğraf arşivi açılamadı.');
+    } finally {
+      setPicking(false);
+    }
+  }
+
+  function submit() {
+    if (saving.current || picking) return;
+    const coordinateInput = locationVisible ? coordinates.trim() : '';
+    if ((initialPoint || coordinateInput) && !name.trim()) {
+      haptics.warning();
+      setError('Haritada görünecek keşif noktasına bir ad ver.');
+      return;
+    }
+    if (!name.trim() && !description.trim() && !photo) {
+      haptics.warning();
+      setError('Bir fotoğraf ekle veya kısa bir not yaz.');
+      return;
+    }
+    if ((initialPoint || coordinateInput)
+      && (!/^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(coordinateInput) || !parsePlaceCoordinates(coordinateInput))) {
+      haptics.warning();
+      setError('Koordinatı enlem, boylam biçiminde yaz. Örneğin 38.59, 27.42.');
+      return;
+    }
+    saving.current = true;
+    let photoUri: string | undefined;
+    try {
+      photoUri = photo ? storePhoto(photo.uri) : undefined;
+      onSubmit({
+        name, region: locationVisible ? area : '', coordinates: coordinateInput || undefined, description, kind, photoUri,
+        photoAspectRatio: photo && photo.height > 0 && photo.width > 0 ? photo.width / photo.height : undefined,
+      });
+      setName('');
+      setArea('');
+      setCoordinates('');
+      setDescription('');
+      setPhoto(undefined);
+      setHasLocation(false);
+      setKind('Gizli seyir noktası');
+      haptics.success();
+      onClose();
+    } catch {
+      if (photoUri) deletePhoto(photoUri);
+      setError(photo ? 'Fotoğraf kaydedilemedi. Başka bir fotoğraf seçip tekrar dene.' : 'Not kaydedilemedi. Tekrar dene.');
+    } finally {
+      saving.current = false;
+    }
+  }
+
+  return <Sheet title="Yeni keşif notu" visible={visible} onClose={onClose} swipeToClose>
+    <View style={styles.form}>
+      <View style={styles.media}>
+        {photo ? <Image source={{ uri: photo.uri }} style={styles.preview} accessibilityLabel="Seçili fotoğraf" /> : null}
+        <Pressable accessibilityRole="button" accessibilityLabel={photo ? 'Fotoğrafı değiştir' : 'Fotoğraf ekle'}
+          accessibilityState={{ busy: picking, disabled: picking }} disabled={picking} onPress={() => { void choosePhoto(); }}
+          style={({ pressed }) => [photo ? styles.replace : styles.photoButton, pressed && ui.pressed]}>
+          {picking ? <ActivityIndicator color={brand.navy} /> : <Ionicons name={photo ? 'images-outline' : 'image-outline'} size={photo ? 20 : 26} color={brand.navy} />}
+          {photo ? null : <Text style={styles.photoLabel}>Fotoğraf ekle</Text>}
+        </Pressable>
+        {photo ? <View style={styles.removePhoto}>
+          <IconButton icon="close" label="Fotoğrafı kaldır" onPress={() => setPhoto(undefined)} />
+        </View> : null}
+      </View>
+      <Field label={initialPoint || (locationVisible && coordinates.trim()) ? 'Nokta adı' : 'Başlık (isteğe bağlı)'} value={name}
+        onChange={setName} placeholder="Göl kıyısında bir akşam" max={80} />
+      <Field label="Keşif notu" value={description} onChange={setDescription} placeholder="Burada neyi keşfettin?" max={420} multiline />
+      {!initialPoint ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: locationVisible }}
+        onPress={() => {
+          setError('');
+          if (locationVisible) { setArea(''); setCoordinates(''); }
+          setHasLocation(!locationVisible);
+        }}
+        style={({ pressed }) => [styles.locationToggle, pressed && ui.pressed]}>
+        <Ionicons name="location-outline" size={20} color={brand.navy} />
+        <Text style={styles.locationLabel}>{locationVisible ? 'Konumu kaldır' : 'Konum ekle'}</Text>
+        {locationVisible ? null : <Text style={styles.optional}>İsteğe bağlı</Text>}
+        <Ionicons name={locationVisible ? 'close' : 'add'} size={18} color={colors.muted} />
+      </Pressable> : null}
+      {locationVisible ? <View style={styles.locationFields}>
+        <Field label="Bölge" value={area} onChange={setArea} placeholder={region || 'Şehir veya bölge'} max={75} />
+        <Field label={initialPoint ? 'Koordinat' : 'Koordinat (isteğe bağlı)'} value={coordinates} onChange={setCoordinates} placeholder="38.59, 27.42" max={45} />
+        {initialPoint || coordinates.trim() ? <View style={styles.row}>{(['Gizli seyir noktası', 'Keşif adayı'] as const).map((item) =>
+          <Choice label={item} key={item} selected={kind === item} onPress={() => setKind(item)} />)}</View> : null}
+      </View> : null}
+      {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
+      <ActionButton icon="checkmark" title={initialPoint ? 'Keşfi kaydet' : 'Notu kaydet'} busy={picking} onPress={submit} />
+      <Text style={styles.privacy}>Not ve fotoğraf bu cihazda saklanır.</Text>
+    </View>
+  </Sheet>;
+}
+
+function Field({ label, value, onChange, placeholder, max, multiline }: { label: string; value: string; onChange: (value: string) => void; placeholder: string; max: number; multiline?: boolean }) {
+  return <View style={styles.field}>
+    <Text style={styles.label}>{label}</Text>
+    <TextInput accessibilityLabel={label} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={colors.muted}
+      maxLength={max} multiline={multiline} style={[styles.input, multiline && styles.multiline]} />
+  </View>;
+}
+
+const styles = StyleSheet.create({
+  form: { gap: spacing.md },
+  row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.xs },
+  media: { width: '100%', backgroundColor: colors.surface, borderRadius: radius.lg, overflow: 'hidden', borderColor: colors.line, borderWidth: StyleSheet.hairlineWidth },
+  preview: { width: '100%', aspectRatio: 1.6 },
+  photoButton: { minHeight: 108, justifyContent: 'center', alignItems: 'center', gap: spacing.xs },
+  photoLabel: { ...type.headline, color: brand.navy },
+  replace: { position: 'absolute', left: spacing.sm, bottom: spacing.sm, width: 44, height: 44, borderRadius: 22,
+    backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
+  removePhoto: { position: 'absolute', right: spacing.sm, top: spacing.sm, borderRadius: 22, backgroundColor: colors.surface },
+  locationToggle: { flexDirection: 'row', alignItems: 'center', minHeight: 48, paddingHorizontal: spacing.sm, gap: spacing.xs,
+    backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
+  locationLabel: { ...type.headline, color: brand.navy, flex: 1 },
+  optional: { ...type.caption, color: colors.muted },
+  locationFields: { gap: spacing.sm },
+  field: { gap: 6 },
+  label: { ...type.caption, fontWeight: '700', color: brand.navy },
+  input: { minHeight: 48, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, backgroundColor: colors.surface, color: colors.ink, fontSize: 16, paddingHorizontal: spacing.sm },
+  multiline: { minHeight: 86, paddingTop: spacing.sm, textAlignVertical: 'top', lineHeight: 22 },
+  error: { color: colors.coral, fontSize: 14 },
+  privacy: { ...type.caption, color: colors.muted, textAlign: 'center', paddingBottom: spacing.xs },
+});

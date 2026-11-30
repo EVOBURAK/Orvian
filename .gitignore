@@ -1,0 +1,26 @@
+node_modules/
+.expo/
+dist/
+web-build/
+.env
+.env.*
+!.env.example
+
+# Android derleme çıktıları
+android/.gradle/
+android/build/
+android/app/build/
+android/app/.cxx/
+android/local.properties
+*.keystore
+*.jks
+
+# iOS (prebuild)
+ios/Pods/
+ios/build/
+
+# Sistem ve günlükler
+.DS_Store
+Thumbs.db
+npm-debug.log*
+*.tmp

@@ -1,0 +1,525 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import type { PropsWithChildren } from 'react';
+import { View } from 'react-native';
+import { parsePlaceCoordinates, places as seedPlaces } from '../data/places';
+import type { FeedPost, Place, PlaceKind } from '../data/places';
+import type { TravelMode } from '../data/routes';
+import { defaultPassportStyle, normalizePassportStyle } from '../data/passportStyle';
+import type { PassportStyle } from '../data/passportStyle';
+import type { GeoPoint } from '../services/geocoding';
+import { deletePhoto } from '../services/localPhotos';
+import { applyCoordinateFixes, fetchCoordinateFixes, loadStoredFixes } from '../services/coordinateFix';
+import { allCachedPlaces, clearPlaceCache, onPlaceCacheCleared } from '../services/placeCache';
+import type { TravelPoint } from '../services/timelineImport';
+import { colors } from '../theme';
+
+export type SavedRoute = {
+  id: string;
+  title: string;
+  origin: string;
+  destination: string;
+  distance: string;
+  duration: string;
+  mode: TravelMode;
+  originPoint?: GeoPoint;
+  destinationPoint?: GeoPoint;
+  stops?: Place[];
+  avoidTolls?: boolean;
+  scenic?: boolean;
+  alternativeIndex?: number;
+};
+export type MapProviderChoice = 'apple' | 'google';
+export type PackingItem = { id: string; text: string; done: boolean };
+export type TripDay = { placeIds: string[]; note: string };
+export type Trip = {
+  id: string;
+  title: string;
+  destination: string;
+  destinationPoint?: GeoPoint;
+  /** YYYY-MM-DD */
+  startDate: string;
+  days: TripDay[];
+  packing: PackingItem[];
+  notes: string;
+  color: string;
+  createdAt: number;
+};
+export type NewTrip = { title: string; destination: string; destinationPoint?: GeoPoint; startDate: string; dayCount: number; color: string };
+export type RegionSelection = { subtitle?: string; kind?: 'city' | 'region' | 'country' | 'coordinate' | 'address' };
+export type RecentSearch = RegionSelection & { name: string; point: GeoPoint };
+export type RoutePreferences = { avoidTolls: boolean; scenic: boolean; mode: TravelMode };
+
+export type NewDiscovery = {
+  name: string;
+  region: string;
+  coordinates?: string;
+  description: string;
+  kind: PlaceKind;
+  photoUri?: string;
+  photoAspectRatio?: number;
+};
+
+type RouteRequest = { version: number; presetId?: string; saved?: SavedRoute };
+
+type PersistedState = {
+  region: string;
+  regionPoint: GeoPoint;
+  regionSelection?: RegionSelection;
+  savedPlaceIds: string[];
+  plannedPlaceIds: string[];
+  savedRouteIds: string[];
+  savedUserRoutes: SavedRoute[];
+  routePreferences: RoutePreferences;
+  userPlaces: Place[];
+  userPosts: FeedPost[];
+  profileName: string;
+  profileBio: string;
+  profilePhotoUri?: string;
+  profileAccent: string;
+  profileShowcaseIds: string[];
+  passportStyle: PassportStyle;
+  mapProvider: MapProviderChoice;
+  likedPostIds: string[];
+  savedPostIds: string[];
+  catalogPlaces: Place[];
+  trips: Trip[];
+  visitedPlaceIds: string[];
+  recentSearches: RecentSearch[];
+  onboarded: boolean;
+  /** Pasaportun veriliş tarihi (ISO). */
+  memberSince?: string;
+  /** Zaman Çizelgesi'nden içe aktarılan, ~300 m'ye seyreltilmiş ziyaret noktaları. Yalnızca cihazda. */
+  travelPoints: TravelPoint[];
+  /** Harita açıkken bir yerin yanına gelince otomatik "gittim". */
+  autoCheckIn: boolean;
+};
+
+type DiscoveryContextValue = Omit<PersistedState, 'catalogPlaces'> & {
+  catalogPlaces: Place[];
+  setRegion: (name: string, point: GeoPoint, selection?: RegionSelection) => void;
+  toggleSaved: (id: string) => void;
+  togglePlanned: (id: string) => void;
+  setPlannedPlaceIds: (ids: string[]) => void;
+  toggleSavedRoute: (id: string) => void;
+  addSavedRoute: (route: SavedRoute) => void;
+  removeSavedRoute: (id: string) => void;
+  routeRequest: RouteRequest;
+  /** Seçki koordinatları doğrulandıkça artar; harita ve listeler yeniden hesaplanır. */
+  coordsVersion: number;
+  requestRoutePlan: (id?: string) => void;
+  requestSavedRoutePlan: (route: SavedRoute) => void;
+  setRoutePreferences: (next: Partial<RoutePreferences>) => void;
+  registerPlaces: (items: Place[]) => void;
+  addDiscovery: (input: NewDiscovery) => void;
+  removeDiscovery: (placeId: string) => void;
+  removeFeedPost: (postId: string) => void;
+  toggleSavedPost: (postId: string) => void;
+  updateProfile: (next: { name?: string; bio?: string; photoUri?: string | null; accent?: string }) => void;
+  updatePassportStyle: (style: PassportStyle) => void;
+  toggleProfileShowcase: (place: Place) => void;
+  setMapProvider: (provider: MapProviderChoice) => void;
+  toggleLike: (id: string) => void;
+  toggleVisited: (id: string) => void;
+  addRecentSearch: (item: RecentSearch) => void;
+  clearRecentSearches: () => void;
+  completeOnboarding: () => void;
+  restartOnboarding: () => void;
+  /** Zaman Çizelgesi noktalarını ekler, eşleşen yerleri gidildi olarak işaretler. */
+  importTravel: (points: TravelPoint[], visitedIds: string[]) => void;
+  clearTravel: () => void;
+  /** Yeri gidildi olarak ekler (zaten varsa dokunmaz). */
+  markVisited: (id: string) => void;
+  setAutoCheckIn: (value: boolean) => void;
+  /** Cihazdaki tüm Veyora verisini JSON olarak verir. */
+  exportData: () => string;
+  /** Tüm kayıtları siler ve başlangıç durumuna döner. */
+  resetAllData: () => void;
+  createTrip: (input: NewTrip) => string;
+  updateTrip: (id: string, update: (trip: Trip) => Trip) => void;
+  deleteTrip: (id: string) => void;
+  restoreTrip: (trip: Trip) => void;
+};
+
+const DiscoveryContext = createContext<DiscoveryContextValue | null>(null);
+const STORAGE_KEY = 'roamly.discovery.v1';
+const defaults: PersistedState = {
+  region: 'Manisa',
+  regionPoint: { latitude: 38.62, longitude: 27.43 },
+  savedPlaceIds: [],
+  plannedPlaceIds: [],
+  savedRouteIds: [],
+  savedUserRoutes: [],
+  routePreferences: { avoidTolls: false, scenic: true, mode: 'Araç' },
+  userPlaces: [],
+  userPosts: [],
+  profileName: 'Gezgin',
+  profileBio: '',
+  profileAccent: '#146957',
+  profileShowcaseIds: [],
+  passportStyle: defaultPassportStyle,
+  mapProvider: 'apple',
+  likedPostIds: [],
+  savedPostIds: [],
+  catalogPlaces: [],
+  trips: [],
+  visitedPlaceIds: [],
+  recentSearches: [],
+  onboarded: false,
+  travelPoints: [],
+  autoCheckIn: true,
+};
+
+const arrayKeys = ['profileShowcaseIds', 'savedPlaceIds', 'plannedPlaceIds', 'savedRouteIds', 'savedUserRoutes', 'userPlaces', 'userPosts', 'likedPostIds', 'savedPostIds', 'catalogPlaces', 'trips', 'visitedPlaceIds', 'recentSearches', 'travelPoints'] as const;
+
+/** Bozuk veya eski sürümden kalan kayıtların uygulamayı çökertmesini engeller. */
+function sanitize(saved: Partial<PersistedState>): PersistedState {
+  const next = { ...defaults, ...saved, routePreferences: { ...defaults.routePreferences, ...saved.routePreferences } } as PersistedState;
+  for (const key of arrayKeys) {
+    if (!Array.isArray(next[key])) (next as Record<string, unknown>)[key] = [];
+  }
+  const point = next.regionPoint;
+  // Eski sürüm GPS'in boş 0°,0° değerini "konumum" diye kaydedebiliyordu (harita Atlantik'e gidiyordu).
+  if (!point || !Number.isFinite(point.latitude) || !Number.isFinite(point.longitude)
+    || (Math.abs(point.latitude) < 0.01 && Math.abs(point.longitude) < 0.01)) {
+    next.region = defaults.region;
+    next.regionPoint = defaults.regionPoint;
+  }
+  next.travelPoints = next.travelPoints.filter((item) => item && Number.isFinite(item.latitude) && Number.isFinite(item.longitude)
+    && !(Math.abs(item.latitude) < 0.01 && Math.abs(item.longitude) < 0.01));
+  if (typeof next.profileName !== 'string' || !next.profileName.trim()) next.profileName = defaults.profileName;
+  if (next.mapProvider !== 'apple' && next.mapProvider !== 'google') next.mapProvider = defaults.mapProvider;
+  next.trips = next.trips.filter((trip) => trip && typeof trip.id === 'string' && Array.isArray(trip.days)).map((trip) => ({
+    ...trip,
+    packing: Array.isArray(trip.packing) ? trip.packing : [],
+    notes: typeof trip.notes === 'string' ? trip.notes : '',
+    days: trip.days.map((day) => ({ placeIds: Array.isArray(day?.placeIds) ? day.placeIds : [], note: typeof day?.note === 'string' ? day.note : '' })),
+  }));
+  next.passportStyle = normalizePassportStyle(next.passportStyle);
+  next.onboarded = next.onboarded === true;
+  next.autoCheckIn = next.autoCheckIn !== false;
+  if (typeof next.memberSince !== 'string' || Number.isNaN(Date.parse(next.memberSince))) next.memberSince = new Date().toISOString();
+  return next;
+}
+
+function toggle(items: string[], id: string) {
+  return items.includes(id) ? items.filter((item) => item !== id) : [...items, id];
+}
+
+export function profileInitials(name: string) {
+  return name.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join('').toLocaleUpperCase('tr-TR');
+}
+
+export function DiscoveryProvider({ children }: PropsWithChildren) {
+  const [state, setState] = useState(defaults);
+  const [catalog, setCatalog] = useState<Place[]>([]);
+  const [cachedCatalog, setCachedCatalog] = useState<Place[]>([]);
+  const [hydrated, setHydrated] = useState(false);
+  const [routeRequest, setRouteRequest] = useState<RouteRequest>({ version: 0 });
+
+  const [coordsVersion, setCoordsVersion] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    const unsubscribe = onPlaceCacheCleared(() => { cancelled = true; setCachedCatalog([]); });
+    void allCachedPlaces({ freshOnly: true }).then((items) => {
+      if (!cancelled) setCachedCatalog(items);
+    });
+    return () => { cancelled = true; unsubscribe(); };
+  }, []);
+
+  // Seçki yerlerinin koordinatları: önce cihazdaki doğrulanmış konumlar, gerekirse Wikidata'dan arka planda yenileme.
+  useEffect(() => {
+    const controller = new AbortController();
+    (async () => {
+      const stored = await loadStoredFixes();
+      if (applyCoordinateFixes(stored.fixes)) setCoordsVersion((value) => value + 1);
+      if (stored.fresh) return;
+      const fixes = await fetchCoordinateFixes(stored.fixes, controller.signal);
+      if (!controller.signal.aborted && applyCoordinateFixes(fixes)) setCoordsVersion((value) => value + 1);
+    })().catch(() => undefined);
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    AsyncStorage.getItem(STORAGE_KEY).then((raw) => {
+      if (!raw || cancelled) return;
+      const saved = JSON.parse(raw) as Partial<PersistedState> | null;
+      if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return;
+      setState(sanitize(saved));
+    }).catch(() => undefined).finally(() => {
+      if (!cancelled) setHydrated(true);
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  const catalogPlaces = useMemo(() => [...new Map([...cachedCatalog, ...state.catalogPlaces, ...catalog].map((place) => [place.id, place])).values()],
+    [cachedCatalog, state.catalogPlaces, catalog]);
+
+  useEffect(() => {
+    if (hydrated) AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state)).catch(() => undefined);
+  }, [state, hydrated]);
+
+  const registerPlaces = useCallback((items: Place[]) => {
+    if (!items.length) return;
+    setCatalog((current) => {
+      const merged = new Map(current.map((place) => [place.id, place]));
+      for (const place of items) {
+        merged.delete(place.id);
+        merged.set(place.id, place);
+      }
+      return [...merged.values()].slice(-600);
+    });
+  }, []);
+
+  function retainPlaces(current: PersistedState, saved: string[], planned: string[], trips: Trip[] = current.trips, visited: string[] = current.visitedPlaceIds) {
+    const ids = new Set([...saved, ...planned, ...visited, ...current.profileShowcaseIds, ...trips.flatMap((trip) => trip.days.flatMap((day) => day.placeIds))]);
+    // Google Maps içeriği şartlar gereği cihazda kalıcı saklanmaz.
+    return [...new Map([...cachedCatalog, ...current.catalogPlaces, ...catalog].filter((place) => ids.has(place.id) && !place.id.startsWith('g-')).map((place) => [place.id, place])).values()];
+  }
+
+  function removeDiscovery(placeId: string) {
+    const photoUris = new Set([
+      state.userPlaces.find((place) => place.id === placeId)?.photoUri,
+      ...state.userPosts.filter((post) => post.placeId === placeId).map((post) => post.photoUri),
+    ]);
+    setState((current) => {
+      const postIds = new Set(current.userPosts.filter((post) => post.placeId === placeId).map((post) => post.id));
+      const savedPlaceIds = current.savedPlaceIds.filter((id) => id !== placeId);
+      const plannedPlaceIds = current.plannedPlaceIds.filter((id) => id !== placeId);
+      const visitedPlaceIds = current.visitedPlaceIds.filter((id) => id !== placeId);
+      const trips = current.trips.map((trip) => ({ ...trip, days: trip.days.map((day) => ({ ...day, placeIds: day.placeIds.filter((id) => id !== placeId) })) }));
+      const next = {
+        ...current,
+        userPlaces: current.userPlaces.filter((place) => place.id !== placeId),
+        userPosts: current.userPosts.filter((post) => !postIds.has(post.id)),
+        likedPostIds: current.likedPostIds.filter((id) => !postIds.has(id)),
+        savedPostIds: current.savedPostIds.filter((id) => !postIds.has(id)),
+        savedPlaceIds,
+        plannedPlaceIds,
+        visitedPlaceIds,
+        profileShowcaseIds: current.profileShowcaseIds.filter((id) => id !== placeId),
+        trips,
+      };
+      return { ...next, catalogPlaces: retainPlaces(next, savedPlaceIds, plannedPlaceIds, trips, visitedPlaceIds) };
+    });
+    for (const uri of photoUris) if (uri) deletePhoto(uri);
+  }
+
+  const value: DiscoveryContextValue = {
+    ...state,
+    catalogPlaces,
+    coordsVersion,
+    routeRequest,
+    registerPlaces,
+    setRegion: (region, regionPoint, regionSelection) => {
+      setState((current) => current.region === region && current.regionPoint.latitude === regionPoint.latitude
+        && current.regionPoint.longitude === regionPoint.longitude && current.regionSelection?.kind === regionSelection?.kind
+        && current.regionSelection?.subtitle === regionSelection?.subtitle ? current : { ...current, region, regionPoint, regionSelection });
+    },
+    toggleSaved: (id) => setState((current) => {
+      const savedPlaceIds = toggle(current.savedPlaceIds, id);
+      return { ...current, savedPlaceIds, catalogPlaces: retainPlaces(current, savedPlaceIds, current.plannedPlaceIds) };
+    }),
+    togglePlanned: (id) => setState((current) => {
+      const plannedPlaceIds = toggle(current.plannedPlaceIds, id);
+      return { ...current, plannedPlaceIds, catalogPlaces: retainPlaces(current, current.savedPlaceIds, plannedPlaceIds) };
+    }),
+    setPlannedPlaceIds: (plannedPlaceIds) => setState((current) => ({
+      ...current, plannedPlaceIds, catalogPlaces: retainPlaces(current, current.savedPlaceIds, plannedPlaceIds),
+    })),
+    toggleSavedRoute: (id) => setState((current) => ({ ...current, savedRouteIds: toggle(current.savedRouteIds, id) })),
+    addSavedRoute: (route) => setState((current) => ({
+      ...current, savedUserRoutes: [route, ...current.savedUserRoutes.filter((item) => item.id !== route.id)],
+    })),
+    removeSavedRoute: (id) => setState((current) => ({ ...current, savedUserRoutes: current.savedUserRoutes.filter((item) => item.id !== id) })),
+    requestRoutePlan: (presetId) => setRouteRequest((current) => ({ version: current.version + 1, presetId })),
+    requestSavedRoutePlan: (saved) => setRouteRequest((current) => ({ version: current.version + 1, saved })),
+    setRoutePreferences: (next) => setState((current) => ({ ...current, routePreferences: { ...current.routePreferences, ...next } })),
+    updateProfile: ({ name, bio, photoUri, accent }) => setState((current) => ({
+      ...current,
+      profileName: name === undefined ? current.profileName : name.trim() || 'Gezgin',
+      profileBio: bio === undefined ? current.profileBio : bio.trim(),
+      profilePhotoUri: photoUri === undefined ? current.profilePhotoUri : photoUri ?? undefined,
+      profileAccent: accent ?? current.profileAccent,
+    })),
+    updatePassportStyle: (passportStyle) => setState((current) => ({ ...current, passportStyle: normalizePassportStyle(passportStyle) })),
+    toggleProfileShowcase: (place) => {
+      if (place.id.startsWith('g-')) return;
+      setState((current) => {
+        const profileShowcaseIds = toggle(current.profileShowcaseIds, place.id);
+        if (profileShowcaseIds.length > 6) return current;
+        const next = { ...current, profileShowcaseIds };
+        if (!current.userPlaces.some((item) => item.id === place.id) && !seedPlaces.some((item) => item.id === place.id)) {
+          next.catalogPlaces = [...current.catalogPlaces.filter((item) => item.id !== place.id), place];
+        }
+        return { ...next, catalogPlaces: retainPlaces(next, current.savedPlaceIds, current.plannedPlaceIds) };
+      });
+    },
+    setMapProvider: (mapProvider) => setState((current) => ({ ...current, mapProvider })),
+    toggleLike: (id) => setState((current) => ({ ...current, likedPostIds: toggle(current.likedPostIds, id) })),
+    toggleSavedPost: (id) => setState((current) => ({ ...current, savedPostIds: toggle(current.savedPostIds, id) })),
+    toggleVisited: (id) => setState((current) => {
+      const visitedPlaceIds = toggle(current.visitedPlaceIds, id);
+      return { ...current, visitedPlaceIds, catalogPlaces: retainPlaces(current, current.savedPlaceIds, current.plannedPlaceIds, current.trips, visitedPlaceIds) };
+    }),
+    addRecentSearch: (item) => setState((current) => ({
+      ...current,
+      recentSearches: [item, ...current.recentSearches.filter((entry) => entry.name !== item.name)].slice(0, 6),
+    })),
+    clearRecentSearches: () => setState((current) => ({ ...current, recentSearches: [] })),
+    completeOnboarding: () => setState((current) => ({ ...current, onboarded: true, memberSince: current.memberSince ?? new Date().toISOString() })),
+    restartOnboarding: () => setState((current) => ({ ...current, onboarded: false })),
+    importTravel: (points, visitedIds) => setState((current) => {
+      const merged = new Map(current.travelPoints.map((point) => [point.latitude.toFixed(3) + ',' + point.longitude.toFixed(3), point]));
+      for (const point of points) {
+        if (!Number.isFinite(point.latitude) || !Number.isFinite(point.longitude) || (Math.abs(point.latitude) < 0.01 && Math.abs(point.longitude) < 0.01)) continue;
+        merged.set(point.latitude.toFixed(3) + ',' + point.longitude.toFixed(3), point);
+      }
+      const visitedPlaceIds = [...new Set([...current.visitedPlaceIds, ...visitedIds])];
+      return {
+        ...current,
+        travelPoints: [...merged.values()].slice(-6000),
+        visitedPlaceIds,
+        catalogPlaces: retainPlaces(current, current.savedPlaceIds, current.plannedPlaceIds, current.trips, visitedPlaceIds),
+      };
+    }),
+    clearTravel: () => setState((current) => ({ ...current, travelPoints: [] })),
+    markVisited: (id) => setState((current) => {
+      if (current.visitedPlaceIds.includes(id)) return current;
+      const visitedPlaceIds = [...current.visitedPlaceIds, id];
+      return { ...current, visitedPlaceIds, catalogPlaces: retainPlaces(current, current.savedPlaceIds, current.plannedPlaceIds, current.trips, visitedPlaceIds) };
+    }),
+    setAutoCheckIn: (autoCheckIn) => setState((current) => ({ ...current, autoCheckIn })),
+    exportData: () => JSON.stringify({
+      app: 'Veyora', exportedAt: new Date().toISOString(), version: 1,
+      profile: { name: state.profileName, bio: state.profileBio, accent: state.profileAccent, passportStyle: state.passportStyle, showcase: state.profileShowcaseIds },
+      savedPlaces: state.savedPlaceIds.map((id) => [...seedPlaces, ...state.userPlaces, ...catalogPlaces].find((place) => place.id === id) ?? { id }),
+      visitedPlaces: state.visitedPlaceIds,
+      discoveries: state.userPlaces,
+      posts: state.userPosts,
+      savedPostIds: state.savedPostIds,
+      routes: state.savedUserRoutes,
+      trips: state.trips,
+      preferences: { route: state.routePreferences, mapProvider: state.mapProvider },
+    }, null, 2),
+    resetAllData: () => {
+      const photoUris = new Set([state.profilePhotoUri, ...state.userPlaces.map((place) => place.photoUri), ...state.userPosts.map((post) => post.photoUri)]);
+      for (const uri of photoUris) if (uri) deletePhoto(uri);
+      setState({ ...defaults, onboarded: true });
+      setCatalog([]);
+      void clearPlaceCache();
+    },
+    createTrip: (input) => {
+      const id = 'trip-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+      const dayCount = Math.max(1, Math.min(30, Math.round(input.dayCount)));
+      const trip: Trip = {
+        id,
+        title: input.title.trim() || input.destination.trim() || 'Yeni gezi',
+        destination: input.destination.trim(),
+        destinationPoint: input.destinationPoint,
+        startDate: input.startDate,
+        days: Array.from({ length: dayCount }, () => ({ placeIds: [], note: '' })),
+        packing: [],
+        notes: '',
+        color: input.color,
+        createdAt: Date.now(),
+      };
+      setState((current) => ({ ...current, trips: [trip, ...current.trips] }));
+      return id;
+    },
+    updateTrip: (id, update) => setState((current) => {
+      const trips = current.trips.map((trip) => trip.id === id ? update(trip) : trip);
+      return { ...current, trips, catalogPlaces: retainPlaces(current, current.savedPlaceIds, current.plannedPlaceIds, trips) };
+    }),
+    restoreTrip: (trip) => setState((current) => {
+      if (current.trips.some((item) => item.id === trip.id)) return current;
+      const trips = [trip, ...current.trips];
+      return { ...current, trips, catalogPlaces: retainPlaces(current, current.savedPlaceIds, current.plannedPlaceIds, trips) };
+    }),
+    deleteTrip: (id) => setState((current) => {
+      const trips = current.trips.filter((trip) => trip.id !== id);
+      return { ...current, trips, catalogPlaces: retainPlaces(current, current.savedPlaceIds, current.plannedPlaceIds, trips) };
+    }),
+    removeDiscovery,
+    removeFeedPost: (postId) => {
+      const post = state.userPosts.find((item) => item.id === postId);
+      if (!post) return;
+      if (post.placeId) {
+        removeDiscovery(post.placeId);
+        return;
+      }
+      setState((current) => {
+        return {
+          ...current,
+          userPosts: current.userPosts.filter((item) => item.id !== postId),
+          likedPostIds: current.likedPostIds.filter((id) => id !== postId),
+          savedPostIds: current.savedPostIds.filter((id) => id !== postId),
+        };
+      });
+      if (post.photoUri) deletePhoto(post.photoUri);
+    },
+    addDiscovery: (input) => {
+      const title = input.name.trim();
+      const text = input.description.trim();
+      const coordinates = input.coordinates?.trim() || undefined;
+      if (coordinates && !parsePlaceCoordinates(coordinates)) throw new Error('Geçersiz koordinat');
+      if (!title && (coordinates || (!text && !input.photoUri))) throw new Error('Keşif notu eksik');
+      const createdAt = Date.now();
+      const id = 'community-' + createdAt + '-' + Math.random().toString(36).slice(2, 8);
+      setState((current) => {
+        const region = input.region.trim() || (coordinates ? current.region : '');
+        const post: FeedPost = {
+          id: 'post-' + id,
+          author: current.profileName,
+          initials: profileInitials(current.profileName),
+          location: region,
+          title: title || undefined,
+          text,
+          placeId: coordinates ? id : undefined,
+          coordinates,
+          tags: coordinates ? [input.kind] : [],
+          color: '#EAF4ED',
+          photoUri: input.photoUri,
+          photoAspectRatio: input.photoAspectRatio,
+          createdAt,
+        };
+        const userPosts = [post, ...current.userPosts];
+        if (!coordinates) return { ...current, userPosts };
+        const viewpoint = input.kind === 'Gizli seyir noktası';
+        const place: Place = {
+          id,
+          name: title,
+          district: region,
+          region,
+          regionKeys: [region, 'Tüm dünya'],
+          country: '',
+          category: viewpoint ? 'Manzara' : 'Doğa',
+          kind: input.kind,
+          description: text,
+          duration: '',
+          coordinateLabel: coordinates,
+          verificationLabel: 'Cihazındaki keşif kaydı',
+          icon: viewpoint ? 'eye-outline' : 'sparkles-outline',
+          color: '#A64436',
+          mapX: 0.5,
+          mapY: 0.5,
+          worldX: 0.5,
+          worldY: 0.5,
+          photoUri: input.photoUri,
+          author: current.profileName,
+        };
+        return { ...current, userPlaces: [place, ...current.userPlaces], userPosts };
+      });
+    },
+  };
+
+  return <DiscoveryContext.Provider value={value}>{hydrated ? children : <View style={{ flex: 1, backgroundColor: colors.background }} />}</DiscoveryContext.Provider>;
+}
+
+export function useDiscovery() {
+  const context = useContext(DiscoveryContext);
+  if (!context) throw new Error('DiscoveryProvider is required');
+  return context;
+}

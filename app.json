@@ -1,0 +1,61 @@
+{
+  "expo": {
+    "name": "Veyora",
+    "slug": "kesif-yolu",
+    "version": "1.0.0",
+    "icon": "./assets/brand/veyora-icon.png",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "plugins": [
+      "@react-native-community/datetimepicker",
+      "expo-secure-store",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Veyora, keşif paylaşımlarına eklemek için fotoğraflarına erişir.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ]
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "buildNumber": "1",
+      "icon": "./assets/brand/veyora-icon.png",
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "CFBundleDevelopmentRegion": "tr",
+        "CFBundleAllowMixedLocalizations": true,
+        "NSLocationWhenInUseUsageDescription": "Veyora, haritada konumunu göstermek ve yakındaki yerlere uzaklığı hesaplamak için konumunu kullanır."
+      },
+      "usesAppleSignIn": true
+    },
+    "android": {
+      "edgeToEdgeEnabled": true,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/brand/veyora-adaptive-foreground.png",
+        "backgroundColor": "#0A1D32"
+      },
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ]
+    },
+    "web": {
+      "favicon": "./assets/brand/veyora-favicon.png"
+    },
+    "backgroundColor": "#FAF7F0",
+    "primaryColor": "#0A1D32"
+  }
+}

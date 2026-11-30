@@ -1,0 +1,134 @@
+import { getPlaceCoordinates, places } from '../data/places';
+import type { Place } from '../data/places';
+import { geoRegions, provinces } from '../data/provinces';
+import { normalizeSearch, searchCatalog } from '../data/searchCatalog';
+import { heritageGroupId } from '../data/worldHeritage';
+import type { GeoPoint, LocationResult } from './geocoding';
+
+type LocationKind = 'city' | 'region' | 'country' | 'coordinate' | 'address';
+export type SearchLocation = LocationResult & { kind: LocationKind; span: number };
+type IndexedLocation = { keys: string[]; result: SearchLocation };
+type IndexedPlace = { place: Place; name: string; text: string };
+
+const countryLabels = new Map(searchCatalog.countries.map(([code, name]) => [code, name]));
+const provinceKeys = new Set(provinces.map(({ name }) => normalizeSearch(name)));
+const curatedRegions: Array<[string, string, number, number, number]> = [
+  ['Kapadokya', 'Nevşehir ve çevresi', 38.64, 34.84, 0.6],
+  ['İzmir → Bodrum', 'Ege kıyıları', 37.95, 27.45, 1.8],
+  ['İsviçre Alpleri', 'İsviçre', 46.59, 7.91, 2.5],
+  ['Amalfi Kıyıları', 'İtalya', 40.63, 14.60, 0.4],
+  ['Norveç Fiyortları', 'Norveç', 62.10, 7.17, 2.5],
+  ['Tüm dünya', '', 25, 8, 120],
+];
+const locations: IndexedLocation[] = [
+  ...provinces.map(({ name, region, point, plate }): IndexedLocation => ({
+    keys: [normalizeSearch(name)],
+    result: { id: 'province-' + plate, name, subtitle: region + ' · Türkiye', country: 'Türkiye', fullName: name, point, kind: 'city', span: 0.6 },
+  })),
+  ...curatedRegions.map(([name, subtitle, latitude, longitude, span]): IndexedLocation => ({
+    keys: [normalizeSearch(name)],
+    result: { id: 'region-' + name, name, subtitle, country: '', fullName: name, point: { latitude, longitude }, kind: 'region', span },
+  })),
+  ...geoRegions.map((name): IndexedLocation => {
+    const cities = provinces.filter((item) => item.region === name);
+    const point = {
+      latitude: cities.reduce((sum, item) => sum + item.point.latitude, 0) / cities.length,
+      longitude: cities.reduce((sum, item) => sum + item.point.longitude, 0) / cities.length,
+    };
+    return { keys: [normalizeSearch(name)], result: { id: 'region-' + name, name, subtitle: 'Türkiye',
+      country: 'Türkiye', fullName: name, point, kind: 'region', span: 5 } };
+  }),
+  ...searchCatalog.countries.map(([code, name, english, capital, latitude, longitude, aliases]): IndexedLocation => ({
+    keys: [name, english, ...aliases].map(normalizeSearch),
+    result: { id: 'country-' + code, name, subtitle: code === 'TR' ? 'Ülke' : 'Ülke · ' + capital, country: name, fullName: name,
+      point: code === 'TR' ? { latitude: 39.2, longitude: 35.3 } : { latitude, longitude }, kind: 'country', span: 18 },
+  })),
+];
+
+function cityStart(key: string) {
+  let low = 0;
+  let high = searchCatalog.cities.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (searchCatalog.cities[middle][0] < key) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+export function searchLocations(query: string, limit = 8): SearchLocation[] {
+  const key = normalizeSearch(query);
+  if (key.length < 2) return [];
+  const matches: Array<{ result: SearchLocation; score: number }> = [];
+  for (const { keys, result } of locations) {
+    const exact = keys.includes(key);
+    if (exact || keys.some((name) => name.startsWith(key))) matches.push({ result, score: exact ? 1e10 : 2e8 });
+  }
+  const seen = new Set<number>();
+  const words = key.split(' ');
+  for (let length = words.length; length >= 1; length--) {
+    const prefix = words.slice(0, length).join(' ');
+    if (prefix.length < 2) continue;
+    for (let index = cityStart(prefix); index < searchCatalog.cities.length; index++) {
+      const [nameKey, id, name, countryCode, area, latitude, longitude, population] = searchCatalog.cities[index];
+      if (!nameKey.startsWith(prefix)) break;
+      if (seen.has(id) || (countryCode === 'TR' && provinceKeys.has(nameKey))) continue;
+      const country = countryLabels.get(countryCode) ?? countryCode;
+      if (length < words.length) {
+        const qualifier = normalizeSearch([area, country, countryCode].join(' '));
+        if (nameKey !== prefix || !words.slice(length).every((word) => qualifier.includes(word))) continue;
+      }
+      seen.add(id);
+      const subtitle = [...new Set([area, country].filter((label) => label && label !== name))].join(' · ');
+      matches.push({
+        score: (nameKey === key || length < words.length ? 1e9 : 0) + population,
+        result: { id: 'city-' + id, name, subtitle, country, fullName: [name, subtitle].filter(Boolean).join(', '),
+          point: { latitude, longitude }, kind: 'city', span: 0.45 },
+      });
+    }
+  }
+  return matches.sort((a, b) => b.score - a.score).slice(0, limit).map(({ result }) => result);
+}
+
+export function indexPlaces(items: readonly Place[]): IndexedPlace[] {
+  return items.map((place) => ({
+    place,
+    name: normalizeSearch(place.name),
+    text: normalizeSearch([
+      place.name, place.district, place.region, place.country, place.category, place.kind, place.typeLabel, place.locality?.name,
+    ].filter(Boolean).join(' ')),
+  }));
+}
+
+const bundledPlaces = indexPlaces(places);
+
+export function searchPlaces(query: string, dynamic: readonly IndexedPlace[], region?: string, limit = 8): Place[] {
+  const key = normalizeSearch(query);
+  if (key.length < 2) return [];
+  const words = key.split(' ');
+  const matches = new Map<string, { place: Place; score: number }>();
+  for (const entries of [bundledPlaces, dynamic]) {
+    for (const { place, name, text } of entries) {
+      if (!words.every((word) => text.includes(word)) || !getPlaceCoordinates(place)) continue;
+      const score = (name === key ? 100 : name.startsWith(key) ? 70 : words.every((word) => name.includes(word)) ? 45 : 20)
+        + (region === place.region || (region && place.regionKeys.includes(region)) ? 5 : 0)
+        + (place.id.startsWith('gn-') ? 0 : 2);
+      matches.set(place.id, { place, score });
+    }
+  }
+  const seen = new Set<string>();
+  return [...matches.values()].sort((a, b) => b.score - a.score).flatMap(({ place }) => {
+    const group = heritageGroupId(place.id);
+    if (seen.has(group)) return [];
+    seen.add(group);
+    return [place];
+  }).slice(0, limit);
+}
+
+export function searchCoordinate(query: string): GeoPoint | null | undefined {
+  const parts = query.trim().match(/^([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)$/);
+  if (!parts) return undefined;
+  const latitude = Number(parts[1]);
+  const longitude = Number(parts[2]);
+  return Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180 ? { latitude, longitude } : null;
+}

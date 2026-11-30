@@ -1,0 +1,407 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { coordinateOverrides } from '../data/coordinateOverrides';
+import { getPlaceCoordinates, parsePlaceCoordinates } from '../data/places';
+import type { Place } from '../data/places';
+import type { GeoPoint } from './geocoding';
+import { distanceMeters } from './mapGeometry';
+import { overpassQuery, selectWithCoordinates } from './osmPlaces';
+import type { OverpassElement } from './osmPlaces';
+import { searchCatalog } from '../data/searchCatalog';
+
+/**
+ * Konum düzeltme. İki tür hatalı konum düzeltilir:
+ *  1) Yaklaşık konum: elle girilmiş (2 ondalık ≈ 1 km), yuvarlanmış ya da GeoNames kaynaklı koordinatlar.
+ *  2) Yerleşime "yapışmış" konum: Wikidata/Wikipedia'da dağdaki kale, antik kent ya da şelale kaydına
+ *     çoğu zaman bağlı olduğu köyün/ilçenin merkez koordinatı kopyalanmıştır. Bunlar 5 ondalıklı olduğu için
+ *     hassas görünür ama yer haritada şehrin ortasında çıkar.
+ * Her iki durumda yer, OpenStreetMap'te aynı adlı ve aynı türden kayıtla eşleştirilip gerçek konumuna taşınır.
+ * Yerleşim merkezine yapışmış konumlar için 14 km'ye kadar aranır (dağdaki kale ilçeden uzakta olabilir).
+ * Bulunamazsa konum değişmez ama "yaklaşık" olarak işaretlenir; kullanıcıya bu söylenir.
+ * Sonuçlar (bulunamayanlar dahil) cihazda 60 gün saklanır; aynı yer tekrar sorgulanmaz.
+ */
+// v3: eski sonuçlar nokta kayıtları koordinatsız gelirken hesaplanmıştı (çoğu "bulunamadı"), yeniden denenir.
+const STORAGE_KEY = 'roamly.coordinate-refine.v3';
+const MAX_AGE = 60 * 24 * 60 * 60 * 1000;
+const NEAR_RADIUS = 2_500;
+const FAR_RADIUS = 14_000;
+
+type Entry = { at: number; point?: GeoPoint; approx?: boolean; manual?: boolean };
+type Stored = Record<string, Entry>;
+let stored: Stored = {};
+let loaded: Promise<void> | null = null;
+const listeners = new Set<() => void>();
+let version = 0;
+
+export function onCoordinatesRefined(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+export function coordinatesVersion() { return version; }
+
+function notify() {
+  version += 1;
+  listeners.forEach((listener) => listener());
+}
+
+/** Kayıtlı düzeltmeleri bir kez yükler ve uygular. */
+export function loadCoordinateRefinements() {
+  loaded ??= AsyncStorage.getItem(STORAGE_KEY).then((raw) => {
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Stored;
+    const now = Date.now();
+    for (const [id, entry] of Object.entries(parsed)) {
+      if (!entry || (!entry.manual && now - entry.at > MAX_AGE)) continue;
+      stored[id] = entry;
+      if (entry.point) coordinateOverrides.set(id, entry.point);
+    }
+    if (coordinateOverrides.size) notify();
+  }).catch(() => undefined);
+  return loaded;
+}
+
+function save() {
+  // Depo büyümesin: en yeni 4000 kayıt tutulur.
+  const entries = Object.entries(stored);
+  if (entries.length > 4000) stored = Object.fromEntries(entries.sort((a, b) => Number(Boolean(b[1].manual)) - Number(Boolean(a[1].manual)) || b[1].at - a[1].at).slice(0, 4000));
+  void AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(stored)).catch(() => undefined);
+}
+
+function decimals(label: string) {
+  const numbers = label.match(/-?\d+(?:\.(\d+))?/g) ?? [];
+  if (numbers.length < 2) return 0;
+  // "37.9200" aslında 2 ondalıktır: sondaki sıfırlar hassasiyet değildir.
+  return Math.min(...numbers.slice(0, 2).map((value) => (value.split('.')[1] ?? '').replace(/0+$/, '').length));
+}
+
+// ---- Yerleşim merkezleri (GeoNames, uygulamayla gelen dizin) ----
+let settlementGrid: Map<string, GeoPoint[]> | null = null;
+const CELL = 0.05;
+function grid() {
+  if (settlementGrid) return settlementGrid;
+  settlementGrid = new Map();
+  for (const row of searchCatalog.cities) {
+    const point = { latitude: row[5], longitude: row[6] };
+    const key = Math.floor(point.latitude / CELL) + ':' + Math.floor(point.longitude / CELL);
+    const list = settlementGrid.get(key);
+    if (list) list.push(point); else settlementGrid.set(key, [point]);
+  }
+  return settlementGrid;
+}
+/** Nokta bir şehir/kasaba merkezinin `meters` yakınında mı? (koordinat yerleşimden kopyalanmış olabilir) */
+export function nearSettlementCenter(point: GeoPoint, meters = 350) {
+  const index = grid();
+  const row = Math.floor(point.latitude / CELL);
+  const column = Math.floor(point.longitude / CELL);
+  for (let dr = -1; dr <= 1; dr += 1) {
+    for (let dc = -1; dc <= 1; dc += 1) {
+      for (const center of index.get((row + dr) + ':' + (column + dc)) ?? []) if (distanceMeters(point, center) <= meters) return true;
+    }
+  }
+  return false;
+}
+
+/** Yerleşim içinde olması olağan olmayan, çoğu zaman kırda/dağda olan yer türleri. */
+const outdoorLabel = /kale|ören|antik|harabe|kalıntı|tümülüs|manastır|arkeolojik|tiyatro|şelale|mağara|kanyon|göl|milli park|millî park|zirve|seyir|kaya|kervansaray|su kemeri|köprü|yayla|vadi|tabiat|anıt|kilise kalıntı|nekropol|mezar/i;
+const outdoorName = /\b(kalesi|kale|hisar[ıi]?|antik|kenti|ören|kaya|anıtı|nekropol|harabe(leri|si)?|tümülüs|manastır[ıi]?|şelalesi|selalesi|mağaras[ıi]|kanyonu?|gölü|dağı|tepesi|yaylas[ıi]|vadisi|castle|fortress|ancient|ruins|monastery|waterfall|cave|canyon|lake|mount|valley)\b/i;
+export function isOutdoorPlace(place: Place) {
+  if (place.category === 'Konaklama') return false;
+  if (/müze|museum|cami|mosque|kilise|church|otel|hotel/i.test(place.typeLabel ?? '')) return false;
+  return place.category === 'Doğa' || place.category === 'Manzara' || place.category === 'Yürüyüş'
+    || outdoorLabel.test(place.typeLabel ?? '') || outdoorName.test(place.name);
+}
+
+/** Kaynağı kesin konum veren (OpenStreetMap, Google, kullanıcının kendi işareti) yerler. */
+function trusted(place: Place) {
+  return place.id.startsWith('osm-') || place.id.startsWith('g-') || Boolean(place.author);
+}
+
+/** Kaynağın kendisinin "yerleşim merkezi" dediği ya da şehir merkezine yapışık görünen konum. */
+function settlementSnapped(place: Place, point: GeoPoint) {
+  if (/yerleşim merkez/i.test(place.verificationLabel ?? '')) return true;
+  return isOutdoorPlace(place) && nearSettlementCenter(point);
+}
+
+/** Konumu yaklaşık mı? (az ondalık, GeoNames kaynağı ya da "yaklaşık" etiketi) */
+export function isApproximate(place: Place) {
+  if (trusted(place)) return false;
+  return decimals(place.coordinateLabel) <= 3 || place.id.startsWith('gn-')
+    || /yaklaşık|approx/i.test(place.coordinateLabel + ' ' + (place.verificationLabel ?? ''));
+}
+
+/** Kullanıcının elle düzelttiği konum: süresiz saklanır, otomatik düzeltmenin önüne geçer. */
+export function setManualLocation(id: string, point: GeoPoint) {
+  stored[id] = { at: Date.now(), point, manual: true };
+  coordinateOverrides.set(id, point);
+  save();
+  notify();
+}
+export function clearManualLocation(id: string, previous?: GeoPoint) {
+  delete stored[id];
+  if (previous) coordinateOverrides.set(id, previous); else coordinateOverrides.delete(id);
+  save();
+  notify();
+}
+
+/** Konum doğrulama durumu: kullanıcıya gösterilir. */
+export function locationStatus(place: Place): 'exact' | 'refined' | 'approximate' | 'unchecked' | 'manual' {
+  const entry = stored[place.id];
+  if (entry?.manual) return 'manual';
+  if (trusted(place)) return 'exact';
+  if (entry?.point || coordinateOverrides.has(place.id)) return 'refined';
+  if (entry?.approx) return 'approximate';
+  if (entry) return 'exact';
+  const point = parsePlaceCoordinates(place.coordinateLabel);
+  return isApproximate(place) || (point && settlementSnapped(place, point)) ? 'approximate' : 'unchecked';
+}
+
+const generic = /\b(antik|kenti|kent|harabeleri|harabesi|ören|yeri|müzesi|muzesi|museum|kalesi|castle|camii|cami|mosque|milli|millî|parkı|parki|park|national|şelalesi|selalesi|waterfall|gölü|golu|lake|köprüsü|koprusu|bridge|otel|hotel|the|of)\b/g;
+function tokens(value: string) {
+  const plain = value.toLocaleLowerCase('tr-TR')
+    .replace(/[çğıöşüâîû]/g, (ch) => ({ ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u', â: 'a', î: 'i', û: 'u' } as Record<string, string>)[ch] ?? ch)
+    .normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]+/g, ' ');
+  const all = plain.split(/\s+/).filter((word) => word.length > 1);
+  const core = plain.replace(generic, ' ').split(/\s+/).filter((word) => word.length > 1);
+  return { all: new Set(all), core: new Set(core.length ? core : all) };
+}
+
+/** Ad içindeki tür kelimeleri: "Bodrum Kalesi" yalnızca bir kaleyle eşleşsin, "Bodrum Belediyesi" ile değil. */
+const typeWords: Record<string, string> = {
+  kale: 'castle', kalesi: 'castle', castle: 'castle', hisar: 'castle', hisari: 'castle', fortress: 'castle',
+  muze: 'museum', muzesi: 'museum', museum: 'museum',
+  cami: 'mosque', camii: 'mosque', mosque: 'mosque',
+  park: 'park', parki: 'park', national: 'park',
+  gol: 'lake', golu: 'lake', lake: 'lake',
+  selale: 'waterfall', selalesi: 'waterfall', waterfall: 'waterfall',
+  kopru: 'bridge', koprusu: 'bridge', bridge: 'bridge',
+  otel: 'hotel', hotel: 'hotel', pansiyon: 'hotel', resort: 'hotel',
+  antik: 'ancient', kenti: 'ancient', harabeleri: 'ancient', oren: 'ancient',
+};
+function typesOf(words: Set<string>) {
+  const found = new Set<string>();
+  words.forEach((word) => { const type = typeWords[word]; if (type) found.add(type); });
+  return found;
+}
+function tagTypes(tags: Record<string, string>) {
+  const found = new Set<string>();
+  if (/^(castle|fort|citywalls)$/.test(tags.historic ?? '') || tags.castle_type) found.add('castle');
+  if (tags.tourism === 'museum') found.add('museum');
+  if (tags.amenity === 'place_of_worship' && tags.religion === 'muslim') found.add('mosque');
+  if (tags.leisure === 'park' || tags.leisure === 'nature_reserve' || tags.boundary === 'national_park' || tags.boundary === 'protected_area') found.add('park');
+  if (tags.natural === 'water' || tags.water === 'lake') found.add('lake');
+  if (tags.waterway === 'waterfall' || tags.natural === 'waterfall') found.add('waterfall');
+  if (tags.man_made === 'bridge' || tags.bridge || tags.historic === 'bridge') found.add('bridge');
+  if (/^(hotel|guest_house|hostel|motel|apartment|chalet)$/.test(tags.tourism ?? '')) found.add('hotel');
+  if (/^(archaeological_site|ruins)$/.test(tags.historic ?? '')) found.add('ancient');
+  return found;
+}
+
+/** 0–1 arası ad benzerliği: ayırt edici kelimelerin örtüşmesi; adda tür varsa aday da o türden olmalı. */
+function similarity(a: string, b: string, tags: Record<string, string> = {}) {
+  const x = tokens(a);
+  const y = tokens(b);
+  const wanted = typesOf(x.all);
+  if (wanted.size) {
+    const offered = new Set([...typesOf(y.all), ...tagTypes(tags)]);
+    let compatible = false;
+    wanted.forEach((type) => { if (offered.has(type)) compatible = true; });
+    if (!compatible) return 0;
+  }
+  let common = 0;
+  x.core.forEach((word) => { if (y.core.has(word) || y.all.has(word)) common += 1; });
+  return common / Math.max(1, Math.min(x.core.size, y.core.size));
+}
+
+function elementNames(element: OverpassElement) {
+  const tags = element.tags ?? {};
+  return [tags.name, tags['name:tr'], tags['name:en'], tags.alt_name, tags.old_name].filter((value): value is string => Boolean(value));
+}
+
+type Target = { place: Place; point: GeoPoint; radius: number; snapped: boolean; approx: boolean; word?: string; qid?: string };
+
+/** Yerin Wikidata kimliği (Wikidata/OpenTripMap kaydı ya da kaynak bağlantısından). */
+export function wikidataId(place: Place) {
+  return place.details?.wikidata ?? /^wd-(Q\d+)$/.exec(place.id)?.[1] ?? /wikidata\.org\/wiki\/(Q\d+)/.exec(place.sourceUrl ?? '')?.[1];
+}
+
+const genericWord = /^(antik|kenti|kent|harabeleri|harabesi|oren|yeri|muzesi|museum|kalesi|kale|castle|camii|cami|mosque|milli|parki|park|national|selalesi|waterfall|golu|lake|koprusu|bridge|otel|hotel|the|of|kaya|aniti|dagi|tepesi|vadisi|magarasi|kanyonu|manastiri|tiyatrosu|ancient|city|ruins|monastery|mount)$/;
+/** Adın ayırt edici en uzun kelimesi (OSM'de ad araması için): "Kybele Kaya Anıtı" → "Kybele". */
+function keyWord(name: string) {
+  const words = name.split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 4);
+  const fold = (word: string) => [...tokens(word).all][0] ?? '';
+  const distinct = words.filter((word) => !genericWord.test(fold(word)));
+  return distinct.sort((a, b) => b.length - a.length)[0];
+}
+
+function targetOf(place: Place): Target | undefined {
+  if (trusted(place) || stored[place.id]) return undefined;
+  const point = parsePlaceCoordinates(place.coordinateLabel);
+  if (!point) return undefined;
+  const approx = isApproximate(place);
+  const outdoor = isOutdoorPlace(place);
+  const snapped = settlementSnapped(place, point);
+  const qid = wikidataId(place);
+  // Wikidata kimliği olan yerler her zaman doğrulanır (kimlikle eşleşme ucuz ve kesin). Kimliksiz, hassas görünen
+  // ve kırsal türden olmayan (müze, cami…) kayıtlara dokunulmaz.
+  if (!qid && !approx && !snapped && !outdoor) return undefined;
+  const radius = snapped ? FAR_RADIUS : approx && outdoor ? 8_000 : NEAR_RADIUS;
+  return { place, point, radius, snapped, approx, qid, word: keyWord(place.name) };
+}
+
+function siteLike(tags: Record<string, string>) {
+  return Boolean(tags.historic || tags.natural || tags.heritage || tags['ref:kulturvarliklari'] || tags.waterway === 'waterfall'
+    || /^(attraction|viewpoint|museum)$/.test(tags.tourism ?? '') || /^(national_park|protected_area)$/.test(tags.boundary ?? '')
+    || tags.leisure === 'nature_reserve' || tags.leisure === 'park');
+}
+
+const settlementTags = /^(city|town|village|hamlet|suburb|quarter|neighbourhood)$/;
+
+const pointOf = (element: OverpassElement): GeoPoint | undefined => {
+  const latitude = element.lat ?? element.center?.lat;
+  const longitude = element.lon ?? element.center?.lon;
+  return typeof latitude === 'number' && typeof longitude === 'number' ? { latitude, longitude } : undefined;
+};
+
+async function refineBatch(targets: Target[], signal?: AbortSignal) {
+  const ll = (point: GeoPoint) => point.latitude.toFixed(5) + ',' + point.longitude.toFixed(5);
+  // 1) Wikidata kimliğiyle tam eşleşme (OSM'deki "wikidata=Q…" etiketi; etiket dizininden, çok hızlı).
+  const qids = [...new Set(targets.flatMap((target) => (target.qid ? [target.qid] : [])))];
+  const byId = qids.map((qid) => 'nwr["wikidata"="' + qid + '"];').join('');
+  // 2) Ad araması: ayırt edici kelimeyle (yoğun şehirde bütün kayıtları çekmemek için), uzak arama yalnızca
+  //    yerleşime yapışık/yaklaşık konumlarda. 3) Konumun dibindeki yerleşim noktası.
+  const byName = targets.map(({ point, radius, word }) => {
+    const near = word ? 'nwr(around:' + NEAR_RADIUS + ',' + ll(point) + ')["name"~"' + word + '",i];'
+      : 'nwr(around:1500,' + ll(point) + ')["name"][~"^(historic|tourism|natural|heritage)$"~"."];';
+    const far = radius > NEAR_RADIUS && word ? 'nwr(around:' + radius + ',' + ll(point) + ')["name"~"' + word + '",i];' : '';
+    return near + far + 'node(around:220,' + ll(point) + ')["place"];';
+  }).join('');
+  // Sinyalsiz: başlamış düzeltme sorgusu yarıda kesilmez (sunucuda boşa çalışıp IP kotasını doldurmasın); sonucu
+  // önbelleğe yazılır, harita başka yere gitse bile işe yarar.
+  void signal;
+  const body = await overpassQuery('[out:json][timeout:25];' + selectWithCoordinates(byId + byName, 700), undefined, 26_000, 6_000, { background: true });
+  const elements = (body.elements ?? []) as OverpassElement[];
+  let changed = 0;
+  const now = Date.now();
+  for (const target of targets) {
+    const { place, point } = target;
+    let best: { point: GeoPoint; score: number; distance: number } | undefined;
+    // Kimlik eşleşmesi: aynı varlık — ad/tür kontrolü gerekmez (yalnızca 80 km akıl sınırı).
+    if (target.qid) {
+      for (const element of elements) {
+        const candidate = element.tags?.wikidata === target.qid ? pointOf(element) : undefined;
+        if (!candidate) continue;
+        const distance = distanceMeters(point, candidate);
+        if (distance <= 80_000 && (!best || distance < best.distance)) best = { point: candidate, score: 2, distance };
+      }
+    }
+    const onSettlement = elements.some((element) => {
+      if (element.type !== 'node' || !settlementTags.test(element.tags?.place ?? '')) return false;
+      const candidate = pointOf(element);
+      return Boolean(candidate && distanceMeters(point, candidate) <= 220 && similarity(place.name, element.tags?.name ?? '') < 0.6);
+    });
+    const snapped = target.snapped || (onSettlement && isOutdoorPlace(place));
+    const radius = snapped ? Math.max(target.radius, 8_000) : target.radius;
+    if (!best) {
+      for (const element of elements) {
+        if (element.tags?.place) continue;
+        const candidate = pointOf(element);
+        if (!candidate) continue;
+        const distance = distanceMeters(point, candidate);
+        if (distance > radius) continue;
+        // Uzaktaki ya da yerleşime yapışmış kayıt için aday gerçek bir ören/doğa yeri olmalı (aynı adlı otel, lokanta değil).
+        if ((distance > NEAR_RADIUS || snapped) && !siteLike(element.tags ?? {})) continue;
+        const score = Math.max(...elementNames(element).map((name) => similarity(place.name, name, element.tags ?? {})));
+        // Uzaktaki aday için daha sıkı eşleşme: ad + tür birlikte tutmalı.
+        if (score < (distance > NEAR_RADIUS ? 0.75 : 0.6)) continue;
+        if (!best || score > best.score + 0.05 || (Math.abs(score - best.score) <= 0.05 && distance < best.distance)) best = { point: candidate, score, distance };
+      }
+    }
+    const moved = best && best.distance > 20 ? best.point : undefined;
+    // OSM aynı noktayı doğruladıysa (≤20 m) konum kesindir; hiç eşleşme yoksa şüpheli konum "yaklaşık" kalır.
+    stored[place.id] = { at: now, point: moved, approx: !best && (snapped || target.approx) ? true : undefined };
+    if (moved) {
+      coordinateOverrides.set(place.id, moved);
+      changed += 1;
+    }
+  }
+  return changed;
+}
+
+/**
+ * Verilen yerlerden yaklaşık ya da yerleşime yapışmış olanları (en fazla 36, 12'li gruplar) düzeltir.
+ * Dönen sayı: konumu değişen yer sayısı.
+ */
+// Aynı anda tek düzeltme işi: harita her durduğunda yenisi sıraya girer, eskisi bitmeden yenisi sunucuya gitmez.
+let refineChain: Promise<unknown> = Promise.resolve();
+
+export function refinePlaces(places: Place[], signal?: AbortSignal): Promise<number> {
+  const run = refineChain.then(() => (signal?.aborted ? 0 : refineNow(places, signal)));
+  refineChain = run.catch(() => undefined);
+  return run;
+}
+
+async function refineNow(places: Place[], signal?: AbortSignal): Promise<number> {
+  await loadCoordinateRefinements();
+  // Önce en şüpheliler: yerleşime yapışmışlar, sonra yaklaşıklar, sonra diğer kırsal yerler.
+  const targets = places.flatMap((place) => { const target = targetOf(place); return target ? [target] : []; })
+    .sort((a, b) => Number(b.snapped) - Number(a.snapped) || Number(b.approx) - Number(a.approx)).slice(0, 36);
+  if (!targets.length) return 0;
+  let changed = 0;
+  for (let index = 0; index < targets.length && !signal?.aborted; index += 12) {
+    try {
+      changed += await refineBatch(targets.slice(index, index + 12), signal);
+    } catch {
+      if (signal?.aborted) break;
+    }
+  }
+  save();
+  notify();
+  return changed;
+}
+
+/** Adın ayırt edici çekirdeği: "Aigai Antik Kenti" ve "Aigai" aynı anahtarı verir. */
+export function placeNameKey(name: string) {
+  return [...tokens(name).core].sort().join(' ');
+}
+
+/**
+ * Farklı kaynaklardan gelen aynı yerin kopyalarını teke indirir: OpenStreetMap/Google kaydı (kesin konum) varken,
+ * aynı adlı Wikidata/Wikipedia/OpenTripMap kaydı 15 km'ye kadar uzakta olsa da atılır (o kayıt büyük ihtimalle
+ * yerleşim merkezine yapışmıştır). Aynı ad ama 15 km'den uzak: farklı yer sayılır.
+ */
+export function collapseTwins(places: Place[]) {
+  const buckets = new Map<string, Place[]>();
+  for (const place of places) {
+    const key = placeNameKey(place.name);
+    if (key.length < 5) continue;
+    const list = buckets.get(key);
+    if (list) list.push(place); else buckets.set(key, [place]);
+  }
+  const drop = new Set<string>();
+  // Aynı Wikidata kimliği: mesafeden bağımsız aynı yer. Kesin konumlu (OSM) kayıt varsa diğerleri atılır.
+  const trustedIds = new Set(places.flatMap((place) => { const qid = trusted(place) ? wikidataId(place) : undefined; return qid ? [qid] : []; }));
+  for (const place of places) {
+    const qid = trusted(place) ? undefined : wikidataId(place);
+    if (qid && trustedIds.has(qid)) drop.add(place.id);
+  }
+  buckets.forEach((list) => {
+    if (list.length < 2) return;
+    const anchors = list.flatMap((place) => { const point = trusted(place) ? getPlaceCoordinates(place) : undefined; return point ? [point] : []; });
+    if (!anchors.length) return;
+    for (const place of list) {
+      if (trusted(place)) continue;
+      const point = getPlaceCoordinates(place);
+      if (point && anchors.some((anchor) => distanceMeters(anchor, point) <= 15_000)) drop.add(place.id);
+    }
+  });
+  return drop.size ? places.filter((place) => !drop.has(place.id)) : places;
+}
+
+/** Aynı yerin iki kaynaktaki kaydı mı? (ad + tür tutuyor; konum en fazla `meters` uzak) */
+export function samePlaceName(a: string, b: string) {
+  return similarity(a, b) >= 0.8 && similarity(b, a) >= 0.8;
+}
+
+/** Bir yerin (düzeltilmiş) konumu: kolaylık için. */
+export function refinedPoint(place: Place) {
+  return getPlaceCoordinates(place);
+}

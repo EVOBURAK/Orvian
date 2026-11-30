@@ -1,0 +1,126 @@
+import type { Place } from './places';
+import { toPlace, types as liveTypes } from '../services/wikidataPlaces';
+import type { TypeInfo, WikidataRecord } from '../services/wikidataPlaces';
+
+/*
+ * TÜRKİYE YER VERİ SETİ (uygulamaya gömülü, internetsiz):
+ * Wikidata'daki (CC0) Türkiye'de bulunan ören yerleri, antik kentler, kaleler, müzeler, camiler, kiliseler, saraylar,
+ * su kemerleri, köprüler, şelaleler, mağaralar, kanyonlar, göller, milli parklar... (bkz. turkeyPlaces.md).
+ * Neden: harita yerleri canlı sunuculardan geliyordu; OpenStreetMap sunucuları (Overpass) çökünce/yoğunken Keşif
+ * haritası tamamen boş kalıyordu ("Konumlar doğrulanıyor… hiçbir şey gelmiyor"). Artık ekrandaki alanın yerleri
+ * önce bu setten ANINDA düşer; canlı kaynaklar (OSM, Wikidata) üstüne ekler, konum düzeltmeleri uygulanır.
+ * Kimlikler canlı Wikidata ile aynıdır ("wd-Q…"): aynı yer iki kez görünmez.
+ *
+ * Satır biçimi: [qid sayı, ad, enlem×1e5, boylam×1e5, tür sırası, site bağlantısı, bayraklar, Commons dosyası?]
+ * bayraklar: 1 = Türkçe Vikipedi maddesi var, 2 = UNESCO Dünya Mirası, 4 = konum yerleşim merkezinden (yaklaşık)
+ */
+
+type Row = [number, string, number, number, number, number, number, string?];
+type Dataset = { v: number; source: string; types: string[]; rows: Row[] };
+
+const extraTypes: Record<string, TypeInfo> = {
+  Q32815: { category: 'Mimari miras', kind: 'Bilinen tarihî yer', icon: 'moon-outline', label: 'Cami' },
+  Q16970: { category: 'Mimari miras', kind: 'Bilinen tarihî yer', icon: 'business-outline', label: 'Kilise' },
+  Q16560: { category: 'Mimari miras', kind: 'Bilinen tarihî yer', icon: 'business-outline', label: 'Saray' },
+  Q57821: { category: 'Mimari miras', kind: 'Bilinen tarihî yer', icon: 'shield-outline', label: 'Tahkimat' },
+  Q1785071: { category: 'Mimari miras', kind: 'Bilinen tarihî yer', icon: 'shield-outline', label: 'Hisar' },
+  Q12518: { category: 'Mimari miras', kind: 'Keşif adayı', icon: 'business-outline', label: 'Kule' },
+  Q474: { category: 'Tarih', kind: 'Keşif adayı', icon: 'git-network-outline', label: 'Su kemeri' },
+  Q16748868: { category: 'Tarih', kind: 'Bilinen tarihî yer', icon: 'shield-outline', label: 'Kent surları' },
+  Q162875: { category: 'Tarih', kind: 'Keşif adayı', icon: 'flower-outline', label: 'Türbe / anıt mezar' },
+  Q381885: { category: 'Tarih', kind: 'Keşif adayı', icon: 'flower-outline', label: 'Mezar' },
+  Q44539: { category: 'Tarih', kind: 'Bilinen tarihî yer', icon: 'business-outline', label: 'Tapınak' },
+  Q4989906: { category: 'Tarih', kind: 'Keşif adayı', icon: 'flag-outline', label: 'Anıt' },
+  Q1081138: { category: 'Tarih', kind: 'Keşif adayı', icon: 'flag-outline', label: 'Tarihî mekân' },
+  Q15243209: { category: 'Mimari miras', kind: 'Keşif adayı', icon: 'map-outline', label: 'Tarihî semt' },
+  Q1497375: { category: 'Mimari miras', kind: 'Bilinen tarihî yer', icon: 'business-outline', label: 'Külliye / yapı topluluğu' },
+  Q12280: { category: 'Mimari miras', kind: 'Keşif adayı', icon: 'git-commit-outline', label: 'Tarihî köprü' },
+  Q179049: { category: 'Doğa', kind: 'Keşif adayı', icon: 'leaf-outline', label: 'Doğa koruma alanı' },
+  Q40080: { category: 'Manzara', kind: 'Gizli seyir noktası', icon: 'sunny-outline', label: 'Plaj' },
+  Q8502: { category: 'Doğa', kind: 'Keşif adayı', icon: 'triangle-outline', label: 'Dağ' },
+};
+
+let dataset: Dataset | null = null;
+let grid: Map<string, number[]> | null = null;
+const built = new Map<number, Place>();
+const CELL = 0.1;
+
+function load() {
+  if (!dataset) {
+    // Büyük JSON yalnızca ilk kullanımda okunur (uygulama açılışını yavaşlatmasın).
+    dataset = require('./turkeyPlaces.json') as Dataset;
+    grid = new Map();
+    dataset.rows.forEach((row, index) => {
+      const key = Math.floor(row[2] / 1e5 / CELL) + ':' + Math.floor(row[3] / 1e5 / CELL);
+      const bucket = grid!.get(key);
+      if (bucket) bucket.push(index); else grid!.set(key, [index]);
+    });
+  }
+  return { data: dataset, cells: grid! };
+}
+
+function placeFor(row: Row, typeId: string, regionName: string): Place | undefined {
+  const cached = built.get(row[0]);
+  if (cached) return cached;
+  const info = liveTypes[typeId] ?? extraTypes[typeId];
+  if (!info) return undefined;
+  const record: WikidataRecord = {
+    qid: 'Q' + row[0], name: row[1], lat: row[2] / 1e5, lon: row[3] / 1e5, type: typeId, sitelinks: row[5],
+    unesco: (row[6] & 2) === 2 || undefined, snapped: (row[6] & 4) === 4 || undefined,
+    image: row[7] ? 'https://commons.wikimedia.org/wiki/Special:FilePath/' + encodeURIComponent(row[7]) : undefined,
+  };
+  const place = toPlace(record, regionName, info);
+  built.set(row[0], place);
+  if (built.size > 6000) {
+    const oldest = built.keys().next().value;
+    if (oldest !== undefined) built.delete(oldest);
+  }
+  return place;
+}
+
+/** Alandaki gömülü yerler (merkeze yakından uzağa, en fazla `limit`). Ağ gerektirmez, birkaç milisaniyede biter. */
+export function offlinePlacesIn(
+  area: { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number },
+  regionName: string,
+  limit = 900,
+): Place[] {
+  let source: ReturnType<typeof load>;
+  try { source = load(); } catch { return []; }
+  const { data, cells } = source;
+  const south = area.latitude - area.latitudeDelta / 2;
+  const north = area.latitude + area.latitudeDelta / 2;
+  const west = area.longitude - area.longitudeDelta / 2;
+  const east = area.longitude + area.longitudeDelta / 2;
+  // Türkiye ve yakını dışında boşuna tarama yapma.
+  if (north < 35 || south > 43 || east < 25 || west > 46) return [];
+  const cos = Math.cos((area.latitude * Math.PI) / 180);
+  const wide = area.latitudeDelta > 1.2 || area.longitudeDelta > 1.6;
+  const hits: Array<{ row: Row; gap: number }> = [];
+  for (let y = Math.floor(south / CELL); y <= Math.floor(north / CELL); y += 1) {
+    for (let x = Math.floor(west / CELL); x <= Math.floor(east / CELL); x += 1) {
+      for (const index of cells.get(y + ':' + x) ?? []) {
+        const row = data.rows[index];
+        const lat = row[2] / 1e5;
+        const lon = row[3] / 1e5;
+        if (lat < south || lat > north || lon < west || lon > east) continue;
+        const gap = Math.hypot(lat - area.latitude, (lon - area.longitude) * cos);
+        // Geniş görünümde (bölge/ülke) önce en bilinen yerler: merkeze yakınlık değil önem sırası. Yakın görünümde
+        // merkezden dışa doğru. Konumu yaklaşık (yerleşim merkezine oturtulmuş) kayıtlar biraz geriye itilir.
+        const score = wide ? -(row[5] + ((row[6] & 2) ? 40 : 0) + ((row[6] & 1) ? 2 : 0)) : gap * ((row[6] & 4) ? 1.6 : 1);
+        hits.push({ row, gap: score });
+      }
+    }
+  }
+  hits.sort((a, b) => a.gap - b.gap);
+  const places: Place[] = [];
+  for (const { row } of hits) {
+    const place = placeFor(row, data.types[row[4]], regionName);
+    if (place) places.push(place);
+    if (places.length >= limit) break;
+  }
+  return places;
+}
+
+export function offlineDatasetSize() {
+  try { return load().data.rows.length; } catch { return 0; }
+}

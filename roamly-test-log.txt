@@ -1,0 +1,39 @@
+Roamly test - Çar 25.11.2026 20:47:56,27 
+=== 0/3 PAKETLER === 
+env: load .env
+env: export GOOGLE_MAPS_ANDROID_API_KEY GOOGLE_MAPS_IOS_API_KEY
+› Installing 6 SDK 58.0.0 compatible native modules using npm
+> npm install
+
+up to date, audited 508 packages in 2s
+
+50 packages are looking for funding
+  run `npm fund` for details
+
+3 moderate severity vulnerabilities
+
+To address all issues (including breaking changes), run:
+  npm audit fix --force
+
+Run `npm audit` for details.
+=== 1/3 TIP KONTROLU === 
+=== 2/3 PAKETLEME iOS === 
+env: load .env
+env: export GOOGLE_MAPS_ANDROID_API_KEY GOOGLE_MAPS_IOS_API_KEY
+Starting Metro Bundler
+
+C:\Users\burak\OneDrive\Desktop\Roamly\node_modules\expo\node_modules\@expo\cli\build\src\utils\errors.js:154
+    throw error;
+    ^
+
+Error: kill ENOSYS
+    at process.kill (node:internal/process/per_thread:277:13)
+    at process.<anonymous> (C:\Users\burak\OneDrive\Desktop\Roamly\node_modules\2g\dist\2g.js:813:15)
+    at process.wrapper (node:events:639:12)
+    at process.emit (node:events:514:20) {
+  errno: -4054,
+  code: 'ENOSYS',
+  syscall: 'kill'
+}
+
+Node.js v26.13.0

@@ -1,0 +1,181 @@
+import { useEffect, useRef, useState } from 'react';
+import { DEFAULT_NAVIGATION_VOICE_SPEED, navigationClips, navigationDetailsClips, NAVIGATION_VOICE_SPEED_KEY, navigationEffects } from '../data/navigationAudio';
+import type { DistanceVoiceCue, NavigationVoiceSpeed } from '../data/navigationAudio';
+import type { DrivingAdvisory } from './drivingAdvisories';
+import { useStored } from '../features/storage';
+import type { NavProgress } from './navigation';
+import { useNavigationAudio } from './navigationAudio';
+import { isArrivalCue } from './navigationManeuvers';
+import type { NavigationCue } from './navigationManeuvers';
+import type { RoadService, ServiceKind } from './roadServices';
+
+const GPS_TIMEOUT_MS = 15_000;
+const serviceCues = { fuel: 'service-fuel', ev: 'service-ev', rest: 'service-rest' } as const;
+const effectFor = { start: 'start', reroute: 'reroute', arrival: 'arrival', 'arrival-left': 'arrival', 'arrival-right': 'arrival' } as const;
+const noServices: readonly RoadService[] = [];
+
+function distanceClip(distance: number): DistanceVoiceCue | undefined {
+  if (distance >= 420 && distance <= 580) return 'distance-500';
+  if (distance >= 165 && distance <= 240) return 'distance-200';
+  if (distance >= 80 && distance <= 120) return 'distance-100';
+  if (distance >= 40 && distance <= 65) return 'distance-50';
+  return undefined;
+}
+
+export function useVoiceGuidance({ progress, rerouting, enabled, effects, speedMs, walking, driving, fixAt, routeRevision, advisory, services = noServices }: {
+  progress: NavProgress | null;
+  rerouting: boolean;
+  enabled: boolean;
+  effects: boolean;
+  speedMs?: number;
+  walking: boolean;
+  driving: boolean;
+  fixAt?: number;
+  routeRevision: number;
+  advisory?: DrivingAdvisory | null;
+  services?: readonly RoadService[];
+}) {
+  const [voiceSpeed, , voiceSpeedLoaded] = useStored<NavigationVoiceSpeed>(NAVIGATION_VOICE_SPEED_KEY, DEFAULT_NAVIGATION_VOICE_SPEED);
+  const { play, stop } = useNavigationAudio(voiceSpeed);
+  const [gpsLost, setGpsLost] = useState(false);
+  const announcedSteps = useRef(new Set<string>());
+  const spokenAdvisories = useRef(new Set<string>());
+  const announcedServices = useRef(new Set<string>());
+  const lastServiceTime = useRef(0);
+  const lastServiceAlong = useRef<Partial<Record<ServiceKind, number>>>({});
+  const route = useRef(routeRevision);
+  const started = useRef(false);
+  const arrived = useRef(false);
+  const wasRerouting = useRef(false);
+  const wasGpsLost = useRef(false);
+
+  useEffect(() => {
+    const age = fixAt ? Date.now() - fixAt : 0;
+    setGpsLost(age >= GPS_TIMEOUT_MS);
+    const timeout = setTimeout(() => setGpsLost(true), Math.max(0, GPS_TIMEOUT_MS - age));
+    return () => clearTimeout(timeout);
+  }, [fixAt]);
+
+  useEffect(() => {
+    if (!enabled || !voiceSpeedLoaded) {
+      stop();
+      return;
+    }
+
+    function announce(cue: NavigationCue, introduction?: number, interrupt = true) {
+      const effect = effectFor[cue as keyof typeof effectFor];
+      const clips = effects && effect ? [navigationEffects[effect]] : [];
+      if (introduction !== undefined) clips.push(introduction);
+      clips.push(navigationClips[cue]);
+      return play(clips, interrupt);
+    }
+
+    if (progress?.arrived || arrived.current) {
+      if (!arrived.current) {
+        arrived.current = true;
+        announce(progress?.arrivalCue ?? 'arrival');
+      }
+      return;
+    }
+
+    if (!started.current && !rerouting) {
+      if (announce('start')) started.current = true;
+      return;
+    }
+
+    if (gpsLost) {
+      if (!wasGpsLost.current) announce('gps-lost');
+      wasGpsLost.current = true;
+      return;
+    }
+    if (wasGpsLost.current) {
+      wasGpsLost.current = false;
+      announce('gps-back');
+      return;
+    }
+
+    if (rerouting) {
+      if (!wasRerouting.current) announce('reroute');
+      wasRerouting.current = true;
+      return;
+    }
+    wasRerouting.current = false;
+
+    if (!progress || progress.offRoute) return;
+    if (route.current !== routeRevision) {
+      route.current = routeRevision;
+      announcedSteps.current.clear();
+      lastServiceAlong.current = {};
+      announce('updated');
+      return;
+    }
+
+    if (progress.waypoint !== undefined) {
+      const key = 'waypoint:' + progress.waypoint;
+      if (!announcedSteps.current.has(key)) {
+        announcedSteps.current.add(key);
+        announce('waypoint');
+        return;
+      }
+    }
+
+    const speed = Math.max(walking ? 1.3 : 5, speedMs && speedMs > 0 ? speedMs : 0);
+    const prepareAt = walking ? 65 : Math.min(650, Math.max(160, speed * 18));
+    const directAt = walking ? 18 : Math.min(130, Math.max(30, speed * 5));
+    const distance = progress.toManeuver;
+    const cue = progress.next?.cue;
+    const nextKey = String(progress.stepIndex + 1);
+    const prepareKey = nextKey + ':prepare';
+    const directKey = nextKey + ':direct';
+
+    if (isArrivalCue(cue) && !progress.next?.waypoint && distance <= prepareAt && !announcedSteps.current.has(prepareKey)) {
+      if (announce('approach-arrival', undefined, false)) announcedSteps.current.add(prepareKey);
+      return;
+    }
+    // "Düz devam" adımları (yalnızca yol adı değişiyor) okunmaz: şehir içinde birkaç yüz metrede bir
+    // "Düz devam edin" denmesi yönlendirmeyi gürültüye boğuyordu.
+    if (cue && !isArrivalCue(cue) && cue !== 'continue') {
+      if (distance <= directAt && !announcedSteps.current.has(directKey)) {
+        announcedSteps.current.add(directKey);
+        announcedSteps.current.add(prepareKey);
+        announce(cue);
+        return;
+      }
+      if (distance <= prepareAt && distance > directAt * 2 && !announcedSteps.current.has(prepareKey)) {
+        const detail = distanceClip(distance);
+        const introduction = detail ? navigationDetailsClips[detail] : navigationClips.nearby;
+        if (announce(cue, introduction, false)) announcedSteps.current.add(prepareKey);
+        return;
+      }
+    }
+
+    if (driving && (!progress.next || distance > Math.max(300, speed * 30))) {
+      if (advisory && !spokenAdvisories.current.has(advisory.id) && play([navigationDetailsClips[advisory.cue]], false)) {
+        spokenAdvisories.current.add(advisory.id);
+        return;
+      }
+      const straight = distance >= 18_500 && distance <= 21_500 ? 'continue-20km'
+        : distance >= 4_500 && distance <= 5_500 ? 'continue-5km' : undefined;
+      const straightKey = nextKey + ':straight';
+      if (straight && !announcedSteps.current.has(straightKey) && play([navigationDetailsClips[straight]], false)) {
+        announcedSteps.current.add(straightKey);
+        return;
+      }
+    }
+
+    // Roadside suggestions are lower priority than maneuver instructions.
+    if (!driving || (progress.next && distance < directAt * 3) || Date.now() - lastServiceTime.current < 45_000) return;
+    const service = services.find((item) => {
+      if (item.kind === 'food' || item.offsetMeters > 160 || announcedServices.current.has(item.id)) return false;
+      const ahead = item.alongMeters - progress.along;
+      const previous = lastServiceAlong.current[item.kind];
+      return ahead >= 150 && ahead <= Math.max(500, speed * 22) && (previous === undefined || item.alongMeters - previous > 3_000);
+    });
+    if (!service || service.kind === 'food' || !play([navigationClips[serviceCues[service.kind]]], false)) return;
+    announcedServices.current.add(service.id);
+    lastServiceTime.current = Date.now();
+    lastServiceAlong.current[service.kind] = service.alongMeters;
+  }, [advisory, driving, effects, enabled, gpsLost, play, progress, rerouting, routeRevision, services, speedMs, stop, voiceSpeedLoaded, walking]);
+
+  return { gpsLost, confirmVoice: () => play([navigationClips['voice-on']], false) };
+}

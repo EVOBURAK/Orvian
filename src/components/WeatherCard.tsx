@@ -1,0 +1,169 @@
+import { Ionicons } from '@react-native-vector-icons/ionicons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import type { ImageSourcePropType } from 'react-native';
+import type { IconName } from '../icons';
+import { parseISODate, weekday } from '../services/dates';
+import type { DailyForecast, WeatherKind, WeatherReport } from '../services/weather';
+import { colors, radius, spacing, systemFont, type } from '../theme';
+import { ActionButton, ui } from './ScreenKit';
+import { Sheet } from './Sheet';
+
+type ThemeKey = WeatherKind | 'night' | 'neutral';
+type WeatherTheme = { art: ImageSourcePropType; tint: [string, string]; accent: string; icon: IconName };
+const themes: Record<ThemeKey, WeatherTheme> = {
+  sunny: { art: require('../../assets/weather/sunny.webp'), tint: ['#FBF8EF', '#F3E6C9'], accent: '#805522', icon: 'sunny-outline' },
+  cloudy: { art: require('../../assets/weather/cloudy.webp'), tint: ['#F8FAF8', '#E4ECEE'], accent: '#355E70', icon: 'partly-sunny-outline' },
+  rainy: { art: require('../../assets/weather/rainy.webp'), tint: ['#F3F9FA', '#D8E9ED'], accent: '#2D596B', icon: 'rainy-outline' },
+  stormy: { art: require('../../assets/weather/stormy.webp'), tint: ['#F5F4FA', '#E5E1EF'], accent: '#52486D', icon: 'thunderstorm-outline' },
+  snowy: { art: require('../../assets/weather/snowy.webp'), tint: ['#F7FAFB', '#E6EEF5'], accent: '#315D77', icon: 'snow-outline' },
+  foggy: { art: require('../../assets/weather/foggy.webp'), tint: ['#F7F8F3', '#E6EBE1'], accent: '#3E5D53', icon: 'cloud-outline' },
+  night: { art: require('../../assets/weather/night.webp'), tint: ['#F4F6FC', '#DFE7F4'], accent: '#39537E', icon: 'moon-outline' },
+  neutral: { art: require('../../assets/weather/neutral.webp'), tint: ['#FBFAF5', '#E4EFE9'], accent: '#31594D', icon: 'cloud-outline' },
+};
+
+type Props = {
+  location: string;
+  report?: WeatherReport;
+  loading: boolean;
+  stale: boolean;
+};
+
+export function WeatherCard({ location, report, loading, stale, onPress }: Props & { onPress: () => void }) {
+  const current = report?.current;
+  const theme = themeFor(report);
+  const detail = current ? [degree(current.temperature), current.label].join(', ')
+    : loading ? 'Güncelleniyor' : report?.days.length ? 'Günlük tahmin hazır' : 'Veri alınamadı';
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={['Hava durumu', location, detail, stale ? 'Son alınan veri' : ''].filter(Boolean).join(', ')}
+      accessibilityHint="Hava durumu ayrıntılarını açar" onPress={onPress}
+      style={({ pressed }) => [styles.card, pressed && ui.pressed]}>
+      <LinearGradient colors={theme.tint} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0.65 }} style={styles.summary}>
+        <Image source={theme.art} resizeMode="contain" accessible={false} style={styles.artwork} />
+        <View style={styles.summaryCopy}>
+          <Text style={[styles.sectionLabel, { color: theme.accent }]}>Hava durumu</Text>
+          {current ? <Text style={styles.temperature}>{degree(current.temperature)}</Text> : null}
+          <Text style={styles.condition}>{current?.label ?? detail}</Text>
+          <Text style={styles.location} numberOfLines={2}>{location}</Text>
+        </View>
+      </LinearGradient>
+      <View style={styles.footer}>
+        <View style={styles.footerText}>
+          <Text style={styles.openText}>{report?.days.length ? report.days.length + ' günlük tahmin' : 'Hava durumu ayrıntıları'}</Text>
+          {stale ? <Text style={ui.muted}>Son alınan veri</Text> : null}
+        </View>
+        {loading && !report ? <ActivityIndicator size="small" color={colors.greenDark} />
+          : <Ionicons name="chevron-forward" size={17} color={colors.greenDark} />}
+      </View>
+    </Pressable>
+  );
+}
+
+export function weatherIcon(report?: WeatherReport) {
+  return themeFor(report).icon;
+}
+
+export function WeatherForecastSheet({ location, report, loading, stale, visible, onClose, onRetry }: Props & {
+  visible: boolean; onClose: () => void; onRetry: () => void;
+}) {
+  const current = report?.current;
+  const days = report?.days ?? [];
+  const theme = themeFor(report);
+  const low = days.length ? Math.min(...days.map((day) => day.min)) : 0;
+  const high = days.length ? Math.max(...days.map((day) => day.max)) : low;
+  const spread = Math.max(1, high - low);
+  return (
+    <Sheet title="Hava durumu" visible={visible} onClose={onClose} swipeToClose>
+      {visible ? <View style={styles.sheet}>
+        <LinearGradient colors={theme.tint} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0.7 }} style={styles.summary}>
+          <Image source={theme.art} resizeMode="contain" accessible={false} style={styles.artwork} />
+          <View style={styles.summaryCopy}>
+            <Text style={[styles.sectionLabel, { color: theme.accent }]}>{location}</Text>
+            {current ? <Text style={styles.temperature}>{degree(current.temperature)}</Text> : null}
+            <Text style={styles.condition}>{current?.label ?? 'Hava durumu'}</Text>
+            {current?.apparentTemperature !== undefined ? <Text style={styles.location}>Hissedilen {degree(current.apparentTemperature)}</Text> : null}
+            {current?.windKmh !== undefined ? <Text style={styles.location}>Rüzgâr {current.windKmh} km/sa</Text> : null}
+          </View>
+        </LinearGradient>
+        {stale ? <Text accessibilityLiveRegion="polite" style={ui.muted}>Bağlantı kurulamadı. Son alınan hava durumu gösteriliyor.</Text> : null}
+        {days.length ? (
+          <View style={styles.forecast}>
+            <Text accessibilityRole="header" style={styles.forecastTitle}>{days.length} günlük tahmin</Text>
+            {days.map((day) => <ForecastRow key={day.date} day={day} today={day.date === report?.forecastStart} low={low} spread={spread} />)}
+          </View>
+        ) : null}
+        {!report && loading ? <View style={styles.status}><ActivityIndicator color={colors.greenDark} /><Text style={ui.muted}>Hava durumu güncelleniyor</Text></View> : null}
+        {!report && !loading ? <Text accessibilityLiveRegion="polite" style={ui.muted}>Hava durumu şu anda alınamadı.</Text> : null}
+        <ActionButton secondary title="Güncelle" icon="refresh-outline" busy={loading} onPress={onRetry} />
+        <Text style={styles.credit}>Hava durumu verisi · Open-Meteo</Text>
+      </View> : null}
+    </Sheet>
+  );
+}
+
+function ForecastRow({ day, today, low, spread }: { day: DailyForecast; today: boolean; low: number; spread: number }) {
+  const date = parseISODate(day.date);
+  const label = today ? 'Bugün' : date ? weekday(date) : day.date;
+  const theme = themes[day.kind];
+  const left = ((day.min - low) / spread) * 100;
+  const width = Math.max(5, ((day.max - day.min) / spread) * 100);
+  return (
+    <View accessible accessibilityLabel={[
+      label, day.label, 'En düşük ' + day.min + ' derece', 'En yüksek ' + day.max + ' derece',
+      ...(day.rainChance === undefined ? [] : ['Yağış olasılığı yüzde ' + day.rainChance]),
+    ].join(', ')} style={styles.forecastRow}>
+      <View style={styles.dayLabel}>
+        <Text style={styles.day}>{label}</Text>
+        {day.rainChance !== undefined && day.rainChance > 0 ? <Text style={styles.rain}>Yağış %{day.rainChance}</Text> : null}
+      </View>
+      <Ionicons name={theme.icon} size={19} color={theme.accent} />
+      <View style={styles.range}>
+        <Text style={styles.minimum}>{degree(day.min)}</Text>
+        <View style={styles.track}>
+          <View style={[styles.fill, { left: Math.min(left, 100 - width) + '%', width: width + '%', backgroundColor: theme.accent }]} />
+        </View>
+        <Text style={styles.maximum}>{degree(day.max)}</Text>
+      </View>
+    </View>
+  );
+}
+
+function themeFor(report?: WeatherReport) {
+  const current = report?.current;
+  if (!current) return themes[report?.days[0]?.kind ?? 'neutral'];
+  if (!current.isDay && current.kind === 'sunny') return themes.night;
+  return themes[current.kind];
+}
+
+function degree(value: number) {
+  return value + '°';
+}
+
+const styles = StyleSheet.create({
+  card: { backgroundColor: colors.surface, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, marginBottom: spacing.md },
+  summary: { borderRadius: radius.lg, minHeight: 137, padding: spacing.md, position: 'relative', justifyContent: 'center', overflow: 'hidden' },
+  summaryCopy: { maxWidth: '64%', gap: spacing.xxs },
+  sectionLabel: { ...type.caption, fontWeight: '700' },
+  temperature: { ...type.hero, fontFamily: systemFont, fontWeight: '700', color: colors.ink, fontSize: 39, lineHeight: 45, fontVariant: ['tabular-nums'], letterSpacing: -1.2 },
+  condition: { ...type.headline, color: colors.ink },
+  location: { ...type.caption, color: colors.muted },
+  artwork: { position: 'absolute', width: '40%', height: '92%', top: '4%', right: spacing.xs },
+  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 46, paddingHorizontal: spacing.md, paddingVertical: spacing.xs },
+  footerText: { flex: 1, gap: 2 },
+  openText: { ...type.caption, color: colors.greenDark, fontWeight: '700' },
+  sheet: { gap: spacing.md },
+  forecast: { backgroundColor: colors.surface, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, paddingHorizontal: spacing.md },
+  forecastTitle: { ...type.headline, color: colors.ink, paddingVertical: spacing.sm },
+  forecastRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.xs, minHeight: 50,
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+  dayLabel: { flex: 1, minWidth: 0 },
+  day: { ...type.caption, color: colors.ink, fontWeight: '700' },
+  rain: { ...type.caption, color: '#315D77', fontSize: 11 },
+  range: { flex: 1.5, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
+  minimum: { ...type.caption, minWidth: 28, color: colors.muted, fontVariant: ['tabular-nums'] },
+  maximum: { ...type.caption, minWidth: 28, textAlign: 'right', color: colors.ink, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  track: { height: 4, flex: 1, borderRadius: 2, backgroundColor: colors.paperDeep, overflow: 'hidden' },
+  fill: { position: 'absolute', height: 4, borderRadius: 2 },
+  status: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  credit: { ...type.caption, color: colors.muted },
+});

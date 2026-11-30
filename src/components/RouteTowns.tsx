@@ -1,0 +1,138 @@
+import { Ionicons } from '@react-native-vector-icons/ionicons';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { getPlaceCoordinates as coordinatesOf } from '../data/places';
+import type { Place } from '../data/places';
+import { haptics } from '../services/haptics';
+import { getLodging } from '../services/mapLayers';
+import { distanceMeters } from '../services/mapGeometry';
+import type { RouteTown } from '../services/routeTowns';
+import { arrivalTime, formatDistance } from '../services/routing';
+import { colors, radius, spacing } from '../theme';
+import { ui } from './ScreenKit';
+
+type Props = {
+  towns: RouteTown[];
+  /** Rotanın toplam süresi ve uzunluğu: her şehre tahmini varış saati için. */
+  durationSeconds: number;
+  distanceMeters: number;
+  tone: string;
+  onShowTown: (town: RouteTown) => void;
+  onShowPlace: (place: Place) => void;
+  onAddStay: (place: Place) => void;
+};
+
+type Stays = { status: 'loading' | 'ready' | 'error'; places: Place[] };
+
+/**
+ * "Yol üstündeki şehirler": rota sırasıyla şehir/ilçeler, her birine kaç km sonra ve saat kaçta varılacağı.
+ * Şehre dokununca o şehirdeki oteller, pansiyonlar ve kamp alanları (OpenStreetMap) açılır; durak olarak eklenebilir.
+ */
+export function RouteTowns({ towns, durationSeconds, distanceMeters: total, tone, onShowTown, onShowPlace, onAddStay }: Props) {
+  const [open, setOpen] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
+  const [stays, setStays] = useState<Record<string, Stays>>({});
+  const tasks = useRef(new Map<string, AbortController>());
+
+  useEffect(() => () => { tasks.current.forEach((controller) => controller.abort()); }, []);
+
+  function loadStays(town: RouteTown) {
+    if (stays[town.id]?.status === 'ready' || tasks.current.has(town.id)) return;
+    const controller = new AbortController();
+    tasks.current.set(town.id, controller);
+    setStays((current) => ({ ...current, [town.id]: { status: 'loading', places: [] } }));
+    const span = town.population >= 500_000 ? 0.16 : town.population >= 100_000 ? 0.1 : 0.07;
+    getLodging({ ...town.point, latitudeDelta: span, longitudeDelta: span * 1.25 }, town.province, controller.signal)
+      .then((found) => {
+        const sorted = found
+          .map((place) => ({ place, distance: coordinatesOf(place) ? distanceMeters(town.point, coordinatesOf(place)!) : Number.MAX_VALUE }))
+          .sort((a, b) => (Number(b.place.details?.stars?.[0] ?? 0) - Number(a.place.details?.stars?.[0] ?? 0)) || a.distance - b.distance)
+          .map(({ place }) => place);
+        setStays((current) => ({ ...current, [town.id]: { status: 'ready', places: sorted } }));
+      })
+      .catch(() => { if (!controller.signal.aborted) setStays((current) => ({ ...current, [town.id]: { status: 'error', places: [] } })); })
+      .finally(() => { tasks.current.delete(town.id); });
+  }
+
+  if (!towns.length) return null;
+  const shown = all ? towns : towns.slice(0, 8);
+  const now = new Date();
+  const etaAt = (town: RouteTown) => arrivalTime(total > 0 ? durationSeconds * (town.alongMeters / total) : 0, now);
+
+  return <View style={styles.wrap}>
+    <View style={styles.head}>
+      <Text style={[ui.eyebrow, styles.flex]}>YOL ÜSTÜNDEKİ ŞEHİRLER</Text>
+      <Text style={ui.muted}>{towns.length} yer</Text>
+    </View>
+    {shown.map((town, index) => {
+      const expanded = open === town.id;
+      const state = stays[town.id];
+      const last = index === shown.length - 1 && (all || towns.length <= 8);
+      return <View key={town.id}>
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
+          accessibilityLabel={town.name + ', ' + town.province + ', ' + formatDistance(town.alongMeters) + ', tahmini ' + etaAt(town) + '. Konaklama yerlerini göster'}
+          onPress={() => { haptics.selection(); const next = expanded ? null : town.id; setOpen(next); if (next) loadStays(town); }}
+          style={styles.row}>
+          <View style={styles.rail}>
+            <View style={[styles.dot, town.role !== 'via' && { backgroundColor: tone, borderColor: tone, width: 14, height: 14, borderRadius: 7 }, town.population >= 500_000 && town.role === 'via' && styles.dotBig]} />
+            {!last ? <View style={styles.line} /> : null}
+          </View>
+          <View style={styles.flex}>
+            <Text style={[ui.itemTitle, town.population >= 100_000 && styles.bold]} numberOfLines={1}>{town.name}</Text>
+            <Text style={ui.muted} numberOfLines={1}>
+              {[town.province !== town.name ? town.province : '', town.role === 'start' ? 'başlangıç' : town.alongMeters < 1000 ? '' : formatDistance(town.alongMeters),
+                town.role === 'start' ? '' : '≈ ' + etaAt(town)].filter(Boolean).join(' · ')}
+            </Text>
+          </View>
+          <Ionicons name="bed-outline" size={15} color={colors.muted} />
+          <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={16} color={colors.muted} />
+        </Pressable>
+        {expanded ? <View style={styles.stays}>
+          {!state || state.status === 'loading' ? <View style={styles.inline}><ActivityIndicator size="small" color={colors.green} /><Text style={ui.muted}>{town.name} konaklamaları aranıyor…</Text></View> : null}
+          {state?.status === 'error' ? <Text style={ui.muted}>Konaklama yerleri yüklenemedi. Tekrar dokun.</Text> : null}
+          {state?.status === 'ready' && !state.places.length ? <Text style={ui.muted}>{town.name} çevresinde kayıtlı konaklama yeri bulunamadı.</Text> : null}
+          {state?.status === 'ready' ? state.places.slice(0, 5).map((place) => <Pressable key={place.id} accessibilityRole="button" onPress={() => onShowPlace(place)} style={styles.stay}>
+            <View style={[styles.stayIcon, { backgroundColor: colors.paleCoral }]}><Ionicons name={place.icon} size={15} color={colors.coral} /></View>
+            <View style={styles.flex}>
+              <Text style={styles.stayName} numberOfLines={1}>{place.name}</Text>
+              <Text style={ui.muted} numberOfLines={1}>{[place.typeLabel, place.details?.stars ? place.details.stars + ' yıldız' : '',
+                coordinatesOf(place) ? formatDistance(distanceMeters(town.point, coordinatesOf(place)!)) + ' merkeze' : ''].filter(Boolean).join(' · ')}</Text>
+            </View>
+            <Pressable accessibilityRole="button" accessibilityLabel={place.name + ' durak olarak ekle'} hitSlop={8} onPress={() => { haptics.light(); onAddStay(place); }} style={[styles.add, { borderColor: tone }]}>
+              <Ionicons name="add" size={16} color={tone} />
+            </Pressable>
+          </Pressable>) : null}
+          {state?.status === 'ready' && state.places.length > 5 ? <Text style={ui.muted}>+{state.places.length - 5} konaklama daha haritada.</Text> : null}
+          <Pressable accessibilityRole="button" onPress={() => { haptics.selection(); if (state?.status === 'error') { setStays((current) => { const next = { ...current }; delete next[town.id]; return next; }); loadStays(town); } else onShowTown(town); }} style={styles.mapLink}>
+            <Ionicons name={state?.status === 'error' ? 'refresh' : 'map-outline'} size={15} color={tone} />
+            <Text style={[styles.mapLinkText, { color: tone }]}>{state?.status === 'error' ? 'Yeniden dene' : town.name + ' ve konaklamaları haritada göster'}</Text>
+          </Pressable>
+        </View> : null}
+      </View>;
+    })}
+    {towns.length > 8 ? <Pressable accessibilityRole="button" onPress={() => { haptics.selection(); setAll((value) => !value); }} style={styles.more}>
+      <Text style={[styles.mapLinkText, { color: tone }]}>{all ? 'Daha az göster' : 'Tüm şehirleri göster (' + towns.length + ')'}</Text>
+    </Pressable> : null}
+  </View>;
+}
+
+const styles = StyleSheet.create({
+  wrap: { gap: 0 },
+  head: { flexDirection: 'row', alignItems: 'center', marginBottom: spacing.xs },
+  flex: { flex: 1, minWidth: 0 },
+  bold: { fontWeight: '700' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 50 },
+  rail: { width: 16, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
+  dot: { width: 10, height: 10, borderRadius: 5, borderWidth: 2, borderColor: colors.green, backgroundColor: colors.surface, zIndex: 1 },
+  dotBig: { width: 13, height: 13, borderRadius: 7 },
+  line: { position: 'absolute', top: '50%', bottom: -25, width: 2, backgroundColor: colors.line },
+  stays: { marginLeft: 16 + spacing.sm, paddingBottom: spacing.sm, gap: 6 },
+  inline: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: 32 },
+  stay: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 46 },
+  stayIcon: { width: 30, height: 30, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  stayName: { fontSize: 15, fontWeight: '600', color: colors.ink },
+  add: { width: 32, height: 32, borderRadius: 16, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  mapLink: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36 },
+  mapLinkText: { fontSize: 14, fontWeight: '600' },
+  more: { minHeight: 40, justifyContent: 'center' },
+});

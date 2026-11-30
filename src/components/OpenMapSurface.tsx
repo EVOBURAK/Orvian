@@ -1,0 +1,258 @@
+import { createContext, useCallback, useContext, useEffect, useId, useImperativeHandle, useMemo, useRef } from 'react';
+import type { ComponentProps, ReactNode, Ref } from 'react';
+import { StyleSheet, View } from 'react-native';
+import MapView, { Marker, Polyline, UrlTile } from 'react-native-maps';
+import type { Region } from 'react-native-maps';
+import { WebView } from 'react-native-webview';
+import type { WebViewMessageEvent } from 'react-native-webview';
+import { cartoonMapImages } from '../data/cartoonMapImages';
+import { webVehicleImages } from '../data/webVehicleImages';
+import { vehicleMarkerProjection } from '../data/vehicleSprites';
+import type { GeoPoint } from '../services/geocoding';
+import { leafletScript, leafletStyle } from '../vendor/leaflet';
+import type { CartoonIconName } from './CartoonIcon';
+
+export type MapCamera = Pick<MapView, 'animateToRegion' | 'animateCamera' | 'fitToCoordinates' | 'getCamera'>;
+type VehicleLight = 'headlights' | 'beam';
+type PinArtwork = {
+  name: CartoonIconName | 'vehicleCar' | 'vehicleBike' | 'vehicleWalk' | 'vehicleHike';
+  size: number;
+  checked?: boolean;
+  rotation?: number;
+  light?: VehicleLight;
+  tilt?: number;
+};
+type Pin = { kind: 'pin'; point: GeoPoint; label?: string; glyph?: string; color?: string; order?: number;
+  artwork?: PinArtwork; ax?: number; ay?: number; tappable?: boolean };
+type Line = { kind: 'line'; points: GeoPoint[]; color?: string; width?: number; dash?: number[]; order?: number; interactive?: boolean };
+type Tiles = { kind: 'tiles'; url: string; maxZoom?: number; order?: number };
+type Layer = Pin | Line | Tiles;
+type Register = (id: string, layer: Layer | null, press?: () => void) => void;
+const OpenMapLayers = createContext<Register | null>(null);
+
+function useLayer(layer: Layer, onPress?: () => void) {
+  const register = useContext(OpenMapLayers);
+  const id = useId();
+  const latest = useRef(onPress);
+  latest.current = onPress;
+  const actionable = Boolean(onPress);
+  useEffect(() => {
+    register?.(id, layer, actionable ? () => latest.current?.() : undefined);
+  }, [register, id, layer, actionable]);
+  useEffect(() => () => register?.(id, null), [register, id]);
+  return Boolean(register);
+}
+
+export function AdaptiveMarker({ webGlyph, webColor, artwork, ...props }: ComponentProps<typeof Marker> & {
+  webGlyph?: string; webColor?: string; artwork?: PinArtwork;
+}) {
+  const { latitude, longitude } = props.coordinate;
+  const label = props.title || props.accessibilityLabel;
+  const color = webColor || props.pinColor;
+  const order = props.zIndex;
+  const ax = props.anchor?.x;
+  const ay = props.anchor?.y;
+  const name = artwork?.name;
+  const size = artwork?.size;
+  const checked = artwork?.checked;
+  const rotation = artwork?.rotation;
+  const light = artwork?.light;
+  const tilt = artwork?.tilt;
+  const tappable = props.tappable;
+  const pin = useMemo<Pin>(() => ({ kind: 'pin', point: { latitude, longitude }, label, glyph: webGlyph, color, order, ax, ay, tappable,
+    artwork: name && size ? { name, size, checked, rotation, light, tilt } : undefined }),
+    [latitude, longitude, label, webGlyph, color, order, ax, ay, tappable, name, size, checked, rotation, light, tilt]);
+  return useLayer(pin, props.onPress ? () => props.onPress?.({} as Parameters<NonNullable<typeof props.onPress>>[0]) : undefined)
+    ? null : <Marker {...props} />;
+}
+
+export function AdaptivePolyline(props: ComponentProps<typeof Polyline>) {
+  const { coordinates, strokeColor, strokeWidth, lineDashPattern, zIndex, tappable } = props;
+  const line = useMemo<Line>(() => ({ kind: 'line', points: coordinates, color: strokeColor, width: strokeWidth, dash: lineDashPattern, order: zIndex, interactive: tappable }),
+    [coordinates, strokeColor, strokeWidth, lineDashPattern, zIndex, tappable]);
+  return useLayer(line, props.onPress ? () => props.onPress?.({} as Parameters<NonNullable<typeof props.onPress>>[0]) : undefined)
+    ? null : <Polyline {...props} />;
+}
+
+export function AdaptiveTile(props: ComponentProps<typeof UrlTile>) {
+  const { urlTemplate, maximumZ, zIndex } = props;
+  const layer = useMemo<Tiles>(() => ({ kind: 'tiles', url: urlTemplate, maxZoom: maximumZ, order: zIndex }), [urlTemplate, maximumZ, zIndex]);
+  return useLayer(layer) ? null : <UrlTile {...props} />;
+}
+
+const tileUrl = process.env.EXPO_PUBLIC_OSM_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const openMapSource = { html: '<!doctype html><html lang="tr"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"><style>' +
+  leafletStyle + 'html,body,#map{margin:0;width:100%;height:100%;background:#e6e9df}' +
+  '.veyora-pin{display:flex;align-items:center;justify-content:center;border:2px solid white;border-radius:50%;background:#194658;color:white;font:700 13px system-ui;box-shadow:0 2px 6px #071d3066}' +
+  '.veyora-art img{display:block;width:100%;height:100%;filter:drop-shadow(0 1px 2px #22194466)}' +
+  '.veyora-art .veyora-light{position:absolute;inset:0;filter:none;pointer-events:none}' +
+  '.veyora-marker-plane{position:absolute;inset:0;pointer-events:none}' +
+  '.veyora-marker-shadow{position:absolute;inset:15% 20%;border-radius:50%;background:radial-gradient(ellipse,#0B172D55 0%,#14223F25 50%,#14223F00 76%)}' +
+  '.veyora-art .veyora-marker-body img{filter:none}' +
+  '.veyora-art i{position:absolute;right:0;top:2px;box-sizing:border-box;width:15px;height:15px;border:1.5px solid #fff;border-radius:50%;background:#5F45BD;color:white;text-align:center;font:bold 10px/12px system-ui}' +
+  '</style><div id="map" aria-label="Keşif haritası"></div><script>' + leafletScript + '</script><script>' + `
+  const send = (data) => window.ReactNativeWebView.postMessage(JSON.stringify(data));
+  const map = L.map('map', {zoomControl:false, attributionControl:false, preferCanvas:true, worldCopyJump:true, minZoom:2, maxZoom:19});
+  L.tileLayer(__TILE_URL__, {maxZoom:19}).addTo(map);
+  const drawn = new Map();
+  const artwork = __MAP_ARTWORK__;
+  const markerPerspective = ${vehicleMarkerProjection.perspective};
+  const markerLift = ${vehicleMarkerProjection.lift};
+  const coord = (point) => [point.latitude, point.longitude];
+  map.on('moveend', () => {
+    const center = map.getCenter();
+    const bounds = map.getBounds();
+    send({type:'region', region:{latitude:center.lat, longitude:center.wrap().lng,
+      latitudeDelta:bounds.getNorth()-bounds.getSouth(), longitudeDelta:Math.min(360,bounds.getEast()-bounds.getWest())}});
+  });
+  map.on('dragstart', () => send({type:'drag'}));
+  map.on('click contextmenu', (event) => send({type:event.type, point:{latitude:event.latlng.lat,longitude:event.latlng.lng}}));
+  function create(id, layer) {
+    if (layer.kind === 'tiles') return L.tileLayer(layer.url,{maxNativeZoom:layer.maxZoom,zIndex:layer.order || 2}).addTo(map);
+    if (layer.kind === 'line') {
+      const line = L.polyline(layer.points.map(coord),{color:layer.color,weight:layer.width,opacity:1,
+        dashArray:layer.dash?.join(' '),interactive:layer.interactive,bubblingMouseEvents:false}).addTo(map);
+      if (layer.interactive) line.on('click', () => send({type:'press',id}));
+      return line;
+    }
+    const glyph = document.createElement('span');
+    const art = layer.artwork;
+    const source = art && artwork[art.name];
+    let icon;
+    if (source) {
+      const rotation = Number.isFinite(art.rotation) ? 'rotate(' + art.rotation + 'deg)' : '';
+      const light = art.light && artwork[art.light];
+      let ground = glyph;
+      let body = glyph;
+      if (Number.isFinite(art.tilt)) {
+        const projection = 'perspective(' + markerPerspective + 'px) rotateX(' + art.tilt + 'deg)';
+        const shadow = document.createElement('span');
+        shadow.className = 'veyora-marker-shadow';
+        shadow.style.transform = rotation;
+        ground = document.createElement('span');
+        ground.className = 'veyora-marker-plane';
+        ground.style.transform = projection;
+        ground.append(shadow);
+        body = document.createElement('span');
+        body.className = 'veyora-marker-plane veyora-marker-body';
+        body.style.transform = 'translateY(-' + markerLift + 'px) ' + projection;
+        glyph.append(ground, body);
+      }
+      if (light) {
+        const glow = document.createElement('img');
+        glow.src = light;
+        glow.alt = '';
+        glow.className = 'veyora-light';
+        glow.style.transform = rotation;
+        ground.append(glow);
+      }
+      const image = document.createElement('img');
+      image.src = source;
+      image.alt = '';
+      if (rotation) {
+        image.style.position = 'relative';
+        image.style.transform = rotation;
+      }
+      body.append(image);
+      if (art.checked) {
+        const check = document.createElement('i');
+        check.textContent = '✓';
+        glyph.append(check);
+      }
+      icon = L.divIcon({html:glyph,className:'veyora-art',iconSize:[art.size,art.size],
+        iconAnchor:[art.size * (layer.ax ?? 0.5),art.size * (layer.ay ?? 0.5)]});
+    } else {
+      glyph.textContent = layer.glyph || '•';
+      icon = L.divIcon({html:glyph,className:'veyora-pin',iconSize:[26,26],iconAnchor:[13,13]});
+    }
+    const interactive = layer.tappable !== false;
+    const marker = L.marker(coord(layer.point),{icon,title:layer.label || '',zIndexOffset:layer.order || 0,interactive,keyboard:interactive}).addTo(map);
+    if (!source && layer.color) marker.getElement().style.backgroundColor = layer.color;
+    if (interactive) marker.on('click', () => send({type:'press',id}));
+    return marker;
+  }
+  let initial = true;
+  window.veyoraMap = function(command, data) {
+    if (command === 'layers') {
+      const seen = new Set();
+      data.sort((a,b)=>(a[1].order || 0)-(b[1].order || 0)).forEach(([id,layer]) => {
+        seen.add(id);
+        const key = JSON.stringify(layer);
+        const previous = drawn.get(id);
+        if (previous?.key === key) return;
+        if (previous) map.removeLayer(previous.view);
+        drawn.set(id,{view:create(id,layer),key});
+      });
+      for (const [id,entry] of drawn) if (!seen.has(id)) {map.removeLayer(entry.view);drawn.delete(id);}
+    } else if (command === 'region') {
+      const x = data.longitudeDelta / 2, y = data.latitudeDelta / 2;
+      const bounds = [[Math.max(-85,data.latitude-y),data.longitude-x],[Math.min(85,data.latitude+y),data.longitude+x]];
+      map.setView(coord(data),Math.min(18,map.getBoundsZoom(bounds,false)),{animate:!initial});
+      initial = false;
+    } else if (command === 'camera') {
+      map.setView(data.center ? coord(data.center) : map.getCenter(),data.zoom ?? map.getZoom(),{animate:true});
+    } else if (command === 'fit') {
+      const padding = data.padding || {};
+      if (data.points.length) map.fitBounds(data.points.map(coord),{paddingTopLeft:[padding.left||0,padding.top||0],
+        paddingBottomRight:[padding.right||0,padding.bottom||0],animate:data.animated,maxZoom:17});
+    }
+  };
+  map.setView([39,35],5,{animate:false});
+  send({type:'ready'});
+  `.replace('__TILE_URL__', JSON.stringify(tileUrl)).replace('__MAP_ARTWORK__', JSON.stringify({ ...cartoonMapImages, ...webVehicleImages })) + '</script></html>' };
+
+type MapEvent = { type: 'ready' } | { type: 'region'; region: Region } | { type: 'click' | 'contextmenu'; point: GeoPoint } | { type: 'drag' } | { type: 'press'; id: string };
+type OpenMapProps = {
+  ref?: Ref<MapCamera>; children: ReactNode; initialRegion: Region;
+  onMapReady: () => void; onRegionChange: (region: Region) => void;
+  onPress: () => void; onLongPress: (point: GeoPoint) => void; onDrag: () => void;
+};
+
+export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onRegionChange,
+  onPress, onLongPress, onDrag }: OpenMapProps) {
+  const web = useRef<WebView<object>>(null);
+  const ready = useRef(false);
+  const registry = useRef(new Map<string, { layer: Layer; press?: () => void }>());
+  const scheduled = useRef<ReturnType<typeof requestAnimationFrame> | null>(null);
+  const camera = useRef({ heading: 0, pitch: 0, center: initialRegion });
+  const send = useCallback((command: string, data: unknown) => {
+    if (ready.current) web.current?.injectJavaScript('window.veyoraMap(' + JSON.stringify(command) + ',' + JSON.stringify(data) + ');true;');
+  }, []);
+  const flush = useCallback(() => {
+    if (scheduled.current !== null) cancelAnimationFrame(scheduled.current);
+    scheduled.current = requestAnimationFrame(() => {
+      scheduled.current = null;
+      send('layers', Array.from(registry.current, ([id, item]) => [id, item.layer]));
+    });
+  }, [send]);
+  const register = useCallback<Register>((id, layer, press) => {
+    if (layer) registry.current.set(id, { layer, press });
+    else registry.current.delete(id);
+    flush();
+  }, [flush]);
+  useEffect(() => () => { if (scheduled.current !== null) cancelAnimationFrame(scheduled.current); }, []);
+  useImperativeHandle(ref, () => ({
+    animateToRegion: (region) => send('region', region),
+    animateCamera: (next) => send('camera', next),
+    getCamera: async () => camera.current,
+    fitToCoordinates: (points = [], options) => send('fit', { points, padding: options?.edgePadding, animated: options?.animated }),
+  }), [send]);
+  function handleMessage({ nativeEvent }: WebViewMessageEvent) {
+    let event: MapEvent;
+    try { event = JSON.parse(nativeEvent.data) as MapEvent; } catch { return; }
+    switch (event.type) {
+      case 'ready': ready.current = true; onMapReady(); flush(); break;
+      case 'region': if (ready.current) { camera.current.center = event.region; onRegionChange(event.region); } break;
+      case 'press': registry.current.get(event.id)?.press?.(); break;
+      case 'click': onPress(); break;
+      case 'contextmenu': onLongPress(event.point); break;
+      case 'drag': onDrag(); break;
+    }
+  }
+  return <View accessibilityLabel="Keşif haritası" style={StyleSheet.absoluteFill}>
+    <WebView<object> ref={web} source={openMapSource} style={StyleSheet.absoluteFill} onMessage={handleMessage}
+      applicationNameForUserAgent="Veyora/1.0" originWhitelist={['*']}
+      onShouldStartLoadWithRequest={({ url }) => url === 'about:blank'} />
+    <OpenMapLayers.Provider value={register}>{children}</OpenMapLayers.Provider>
+  </View>;
+}

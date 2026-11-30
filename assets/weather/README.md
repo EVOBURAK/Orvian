@@ -1,0 +1,8 @@
+# Roamly hava durumu illüstrasyonları
+
+Sekiz görsel yerleşik ImageGen aracıyla üretildi. Tek şeffaf atlas, uygulamada ayrı ayrı yüklenen WebP dosyalarına bölündü. Güneşli, bulutlu, yağmurlu, fırtınalı, karlı, sisli, açık gece ve veri gelmeden önceki görünüm için ayrı görseller kullanılır.
+
+## Üretim istemi
+
+Use case: illustration-story. Asset type: original weather illustration atlas for Roamly, an iPhone travel app. Create a strict landscape 2:1 sheet with four equal columns and two equal rows, eight separate square cells, pale neutral or genuinely transparent space between isolated drawings, centered at the exact middle of each cell with generous empty margins. In order top left to right: warm golden sun rising above a mint hill; ivory and blue-gray fluffy clouds with a tiny sun behind; blue rain cloud with three diagonal large drops; violet slate storm cloud with a bold apricot lightning bolt. Bottom left to right: pale blue snow cloud with snowflakes; muted sage hill and layered horizontal silver fog bands; dark blue crescent moon with two little stars; a clean teal hill with a tiny cloud to use as the neutral weather symbol. Style: original playful destination illustration made of simple rounded flat layered geometric forms, slightly editorial, crisp silhouettes; ivory, forest teal, mint, powder blue and soft golden apricot, with very light shading and no texture. Keep each separate drawing well within the safe central 65% of its cell so I can cut the atlas into eight individual graphics; no intersection, border, tile background, frames, letters, labels, numbers, UI, logos, characters or watermark. All illustrations should remain readable at 72 points. Transparent background.
+

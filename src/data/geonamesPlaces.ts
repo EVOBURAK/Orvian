@@ -1,0 +1,39 @@
+import type { IconName } from '../icons';
+import type { Place } from './places';
+import { searchCatalog } from './searchCatalog';
+
+const types: Record<string, { label: string; icon: IconName }> = {
+  MUS: { label: 'Müze', icon: 'business-outline' },
+  HSTS: { label: 'Tarihî yer', icon: 'flag-outline' },
+  RUIN: { label: 'Kalıntı', icon: 'layers-outline' },
+  CSTL: { label: 'Kale', icon: 'shield-outline' },
+  ANS: { label: 'Arkeolojik alan', icon: 'compass-outline' },
+  MNMT: { label: 'Anıt', icon: 'flag-outline' },
+  TMPL: { label: 'Tapınak', icon: 'business-outline' },
+  AMTH: { label: 'Antik tiyatro', icon: 'layers-outline' },
+  PAL: { label: 'Saray', icon: 'business-outline' },
+};
+
+export const geonamesPlaces: Place[] = searchCatalog.heritage.map(([id, name, province, kind, latitude, longitude]) => {
+  const detail = types[kind] ?? types.HSTS;
+  return {
+    id: 'gn-' + id,
+    name,
+    district: province,
+    region: province || 'Türkiye',
+    regionKeys: [province, 'Türkiye', 'Tüm dünya'],
+    country: 'Türkiye',
+    locality: province ? { name: province, countryCode: 'TR', province } : undefined,
+    category: kind === 'CSTL' || kind === 'PAL' ? 'Mimari miras' : 'Tarih',
+    kind: 'Bilinen tarihî yer',
+    typeLabel: detail.label,
+    description: 'GeoNames kataloğundaki ' + detail.label.toLocaleLowerCase('tr-TR') + ' konumu.',
+    duration: '',
+    coordinateLabel: latitude + ', ' + longitude,
+    verificationLabel: 'GeoNames · konum kaydı',
+    sourceUrl: 'https://www.geonames.org/' + id + '/',
+    icon: detail.icon,
+    color: '#CDB896',
+    mapX: 0, mapY: 0, worldX: 0, worldY: 0,
+  };
+});

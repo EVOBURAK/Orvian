@@ -43,6 +43,10 @@ function useLayer(layer: Layer, onPress?: () => void) {
   return Boolean(register);
 }
 
+// Google haritası işaret içeriğini bir kez fotoğraflar (tracksViewChanges); Apple doğrudan çizer. MapScreen bildirir.
+let snapshotMarkers = false;
+export function setSnapshotMarkers(value: boolean) { snapshotMarkers = value; }
+
 export function AdaptiveMarker({ webGlyph, webColor, artwork, ...props }: ComponentProps<typeof Marker> & {
   webGlyph?: string; webColor?: string; artwork?: PinArtwork;
 }) {
@@ -66,10 +70,11 @@ export function AdaptiveMarker({ webGlyph, webColor, artwork, ...props }: Compon
   // `[RCTBridge currentBridge]` ile yüklüyor. Köprü olmadığı için resim hiç yüklenmiyor, işaret GÖRÜNMEZ kalıyordu
   // ("57 yer bu alanda" deyip haritada hiçbir şey göstermemesi). iOS'ta resim işaretin içine <Image> olarak konur.
   const childImage = Platform.OS === 'ios' && props.image && !props.children ? props.image : undefined;
-  // Google (iOS) içeriği bir kez fotoğraflar: resim yüklenene kadar kısa süre canlı izlenir. Apple doğrudan çizer.
-  const [settled, setSettled] = useState(false);
+  // Google (iOS) içeriği bir kez fotoğraflar: resim yüklenene kadar kısa süre canlı izlenir. Apple doğrudan çizer;
+  // orada bu sayaç hiç kurulmaz (eskiden her işaret 700 ms sonra bir kez daha çiziliyordu: 70 işarete 70 güncelleme).
+  const [settled, setSettled] = useState(!snapshotMarkers);
   useEffect(() => {
-    if (!childImage) return undefined;
+    if (!childImage || settled) return undefined;
     const timer = setTimeout(() => setSettled(true), 700);
     return () => clearTimeout(timer);
   }, [childImage]);

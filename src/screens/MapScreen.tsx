@@ -10,7 +10,7 @@ import {
 import MapView, { PROVIDER_GOOGLE, type MKPointOfInterestCategoryType, type Region } from 'react-native-maps';
 import { Accuracy, getCurrentPositionAsync, getLastKnownPositionAsync, requestForegroundPermissionsAsync, watchPositionAsync, type LocationSubscription } from 'expo-location';
 import { simplifyForDisplay, splitDisplayLine } from '../services/routeDisplay';
-import { AdaptiveMarker as Marker, AdaptivePolyline as Polyline, AdaptiveTile as UrlTile, OpenMapSurface, type MapCamera } from '../components/OpenMapSurface';
+import { AdaptiveMarker as Marker, AdaptivePolyline as Polyline, AdaptiveTile as UrlTile, OpenMapSurface, setSnapshotMarkers, type MapCamera } from '../components/OpenMapSurface';
 import { catalogTrails, detailedTrailSpan, getLodging, getPaths, markedTrailSpan, pathStyle, peakVisorTurkeyGuide, tileLayers } from '../services/mapLayers';
 import type { MapPath } from '../services/mapLayers';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -139,6 +139,13 @@ function regionCamera(name: string, point: GeoPoint): Region {
 function sameArea(a: Region, b: Region) {
   return Math.abs(a.latitude - b.latitude) < 0.005 && Math.abs(a.longitude - b.longitude) < 0.005
     && Math.abs(a.latitudeDelta - b.latitudeDelta) < 0.005 && Math.abs(a.longitudeDelta - b.longitudeDelta) < 0.005;
+}
+
+/** Haritada görünen her şeyi aynı mı? (Kaynak birleştirmesi aynı yeri her seferinde yeni nesne olarak verir.) */
+function samePlaceContent(a: Place, b: Place) {
+  return a.name === b.name && a.coordinateLabel === b.coordinateLabel && a.category === b.category && a.typeLabel === b.typeLabel
+    && a.kind === b.kind && a.imageUrl === b.imageUrl && a.lesserKnown === b.lesserKnown && a.sourceUrl === b.sourceUrl
+    && a.details?.unesco === b.details?.unesco && a.details?.sitelinks === b.details?.sitelinks && a.verificationLabel === b.verificationLabel;
 }
 
 function toneFor(place: Place) {
@@ -291,6 +298,7 @@ export function MapScreen({ navigation, route }: {
   const openTiles = Platform.OS === 'android' && !mapsKeys?.androidEnabled && !expoGo;
   const google = Platform.OS === 'android' ? !openTiles : Boolean(mapProvider === 'google' && mapsKeys?.iosEnabled && !expoGo);
   const provider = google ? PROVIDER_GOOGLE : undefined;
+  setSnapshotMarkers(google);
   // Navigasyon dışında konum olayları seyreltilir: Apple haritası dururken bile sık konum gönderir ve her olay
   // bu büyük ekranı baştan çizdiriyordu. Yalnızca 15 m'den fazla hareket ya da 4 sn'de bir güncelle.
   const lastAcceptedFix = useRef<{ point: GeoPoint; at: number } | null>(null);
@@ -426,7 +434,9 @@ export function MapScreen({ navigation, route }: {
    *    60 yer çiziliyordu: ekran kenarları boş kalıyor, harita kaydırıldıkça işaretler kaybolup beliriyordu ve
    *    "yoğun gösterim" ayarı hiçbir şeyi değiştirmiyordu.
    */
-  const { markers, pins } = useMemo(() => {
+  // iOS'ta her işaret canlı bir görünüm (bkz. AdaptiveMarker): sayı Android'den düşük tutulur.
+  const pinLimit = Platform.OS === 'ios' ? (dense ? 70 : 40) : (dense ? 100 : 50);
+  const { markers, pins: spreadPins, visible: visibleAll, priority: pinPriority } = useMemo(() => {
     const pool = filter === 'Kaydedilen' || filter === 'Gittiğim' ? places
       : [...new Map([...seedPlaces, ...userPlaces, ...fetched, ...(selected ? [selected] : [])].map((place) => [place.id, place])).values()];
     const center = { latitude: viewport.latitude, longitude: viewport.longitude };
@@ -448,12 +458,43 @@ export function MapScreen({ navigation, route }: {
       : place.details?.unesco ? 2 : place.details?.heritageRef || (place.kind === 'Bilinen tarihî yer' && !place.lesserKnown) ? 3
         : place.kind === 'Gizli seyir noktası' ? 4 : place.lesserKnown ? 6 : 5;
     // Uzaktan bakışta (kümeler) hepsi sayılır; yakında ızgarayla seçilir.
-    if (zoomedOut) return { markers: visible, pins: visible };
+    if (zoomedOut) return { markers: visible, pins: visible, visible, priority };
     // Izgara hücreleri sabit (kaydırınca kaymaz), hücre içinde önem sırası: küçük kaydırmalarda aynı işaretler kalır.
-    const spread = pickSpread<(typeof visible)[number]>(visible, viewport, dense ? 100 : 50, priority);
+    const spread = pickSpread<(typeof visible)[number]>(visible, viewport, pinLimit, priority);
     const listed = pickSpread<(typeof visible)[number]>(visible, viewport, dense ? 260 : 120, priority).sort((a, b) => a.distance - b.distance);
-    return { markers: listed, pins: spread };
-  }, [places, userPlaces, fetched, selected, viewport, filter, savedPlaceIds, visitedPlaceIds, dense, zoomedOut]);
+    return { markers: listed, pins: spread, visible, priority };
+  }, [places, userPlaces, fetched, selected, viewport, filter, savedPlaceIds, visitedPlaceIds, dense, zoomedOut, pinLimit]);
+
+  // SABİT İŞARETLER (kasma düzeltmesi): yeni yerler geldikçe ya da harita biraz kayınca önem dağılımı değişiyor ve
+  // ekrandaki işaretlerin bir kısmı kaybolup başka yerde beliriyordu ("karışık yükleniyor"). Her değişim iOS'ta yerel
+  // görünümün baştan kurulması demek. Şimdi ekranda kalan işaretler korunur; boş yer olursa en önemliler eklenir,
+  // daha önemli yerler geldiyse bir seferde en çok 12 işaret değiştirilir.
+  const previousPins = useRef<string[]>([]);
+  const pins = useMemo(() => {
+    if (zoomedOut) return spreadPins;
+    const byId = new Map(visibleAll.map((item) => [item.place.id, item]));
+    const target = spreadPins;
+    const targetIds = new Set(target.map(({ place }) => place.id));
+    let result = previousPins.current.flatMap((id) => { const item = byId.get(id); return item ? [item] : []; });
+    // Sınır düştüyse (sade gösterim) önce hedefte olanları tut.
+    if (result.length > pinLimit) result = [...result.filter(({ place }) => targetIds.has(place.id)), ...result.filter(({ place }) => !targetIds.has(place.id))].slice(0, pinLimit);
+    const shown = new Set(result.map(({ place }) => place.id));
+    const incoming = target.filter(({ place }) => !shown.has(place.id));
+    let next = 0;
+    while (result.length < pinLimit && next < incoming.length) result.push(incoming[next++]);
+    // Değiştirme yalnız gelen yer GERÇEKTEN daha önemliyse (ör. sonradan gelen UNESCO/bilinen yer, az bilinen bir
+    // kaydın yerine). Eşit önemdeki yerleri birbiriyle değiştirmek yalnız görüntüyü karıştırıyordu: ölçümde işaretler
+    // aynı kalıp sırayla değişmeye devam ediyordu. En az önemli eski işaretten başlanır, bir seferde en çok 12.
+    const better = incoming.slice(next).sort((a, b) => pinPriority(a.place) - pinPriority(b.place));
+    const weakest = result.map((item, index) => ({ index, rank: pinPriority(item.place) }))
+      .filter(({ index }) => !targetIds.has(result[index].place.id)).sort((a, b) => b.rank - a.rank);
+    for (let swap = 0; swap < Math.min(12, better.length, weakest.length); swap += 1) {
+      if (pinPriority(better[swap].place) >= weakest[swap].rank) break;
+      result[weakest[swap].index] = better[swap];
+    }
+    previousPins.current = result.map(({ place }) => place.id);
+    return result;
+  }, [spreadPins, visibleAll, zoomedOut, pinLimit, pinPriority]);
   const clusters = useMemo(() => zoomedOut ? clusterPlaces(markers, viewport) : [], [zoomedOut, markers, viewport]);
   const clusterKey = clusters.map((cluster) => cluster.id + ':' + cluster.count).join('|');
 
@@ -615,13 +656,27 @@ export function MapScreen({ navigation, route }: {
   // Taranan yerler birikir: haritayı kaydırınca önceki alanın yerleri kaybolmaz. En fazla 1500 yer tutulur.
   const viewportRef = useRef(viewport);
   viewportRef.current = viewport;
-  const addFetched = useCallback((items: Place[]) => {
+  // KASMA DÜZELTMESİ (1 Aralık): tarama sırasında kaynaklar her 350 ms'de bütün listeyi yeniden veriyor ve birleştirme
+  // aynı yer için her seferinde YENİ nesne üretiyordu. Durum her seferinde "değişti" sayılıp koca ekran, işaret seçimi ve
+  // bütün işaretler baştan hesaplanıyordu (yeni yer gelmese bile). Şimdi:
+  //  - içeriği aynı olan yerin eski nesnesi korunur (gerçek değişiklik yoksa durum hiç değişmez),
+  //  - gelenler bir tamponda toplanır, haritaya en sık ~1 sn'de bir işlenir (ilk parti hemen).
+  const pendingFetched = useRef<Map<string, Place>>(new Map());
+  const fetchedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastFetchedFlush = useRef(0);
+  useEffect(() => () => { if (fetchedTimer.current) clearTimeout(fetchedTimer.current); }, []);
+  const flushFetched = useCallback(() => {
+    fetchedTimer.current = null;
+    lastFetchedFlush.current = Date.now();
+    const items = Array.from(pendingFetched.current.values());
+    pendingFetched.current = new Map();
     if (!items.length) return;
     setFetched((previous: Place[]) => {
       const byId = new Map<string, Place>(previous.map((place): [string, Place] => [place.id, place]));
       let changed = false;
       for (const place of items) {
-        if (byId.get(place.id) === place) continue;
+        const old = byId.get(place.id);
+        if (old === place || (old && samePlaceContent(old, place))) continue;
         byId.set(place.id, place);
         changed = true;
       }
@@ -640,6 +695,13 @@ export function MapScreen({ navigation, route }: {
       return next;
     });
   }, []);
+  const addFetched = useCallback((items: Place[]) => {
+    if (!items.length) return;
+    for (const place of items) pendingFetched.current.set(place.id, place);
+    if (fetchedTimer.current) return;
+    const wait = Math.max(0, 1_000 - (Date.now() - lastFetchedFlush.current));
+    fetchedTimer.current = setTimeout(flushFetched, wait);
+  }, [flushFetched]);
   // Açılışta: daha önce taranmış bölgelerin yerleri cihaz önbelleğinden anında haritaya düşer (ağı beklemeden).
   useEffect(() => { allCachedPlaces({ freshOnly: true }).then((cached) => addFetched(cached)).catch(() => undefined); }, [addFetched]);
   // Google yerleri yalnızca Google haritasında gösterilebilir.
@@ -1870,7 +1932,7 @@ export function MapScreen({ navigation, route }: {
               </Pressable>;
             })}</View>
             <Text style={styles.layersSub}>KATMANLAR</Text>
-            <LayerToggle icon="apps-outline" color={colors.greenDark} label="Yoğun gösterim" detail={dense ? 'Haritada 100 işarete kadar' : 'Sade: en önemli 50 işaret'}
+            <LayerToggle icon="apps-outline" color={colors.greenDark} label="Yoğun gösterim" detail={dense ? 'Haritada ' + pinLimit + ' işarete kadar' : 'Sade: en önemli ' + pinLimit + ' işaret'}
               value={dense} onPress={() => { haptics.selection(); setDense((value) => !value); }} />
             <LayerToggle icon="trail-sign-outline" color={pathStyle['hiking-route'].color} label="Patikalar" detail="İşaretli yürüyüş rotaları ve yakın patikalar" value={overlays.trails} onPress={() => toggleOverlay('trails')} />
             <LayerToggle icon="bicycle-outline" color={pathStyle.cycleway.color} label="Bisiklet" detail="Bisiklet yolları, şeritleri ve rotaları" value={overlays.cycling} onPress={() => toggleOverlay('cycling')} />

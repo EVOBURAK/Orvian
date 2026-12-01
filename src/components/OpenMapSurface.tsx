@@ -10,6 +10,8 @@ import { webVehicleImages } from '../data/webVehicleImages';
 import { vehicleMarkerProjection } from '../data/vehicleSprites';
 import type { GeoPoint } from '../services/geocoding';
 import { leafletScript, leafletStyle } from '../vendor/leaflet';
+import { veyoraMapSource } from './map/veyoraMapHtml';
+import type { MapTheme } from './map/veyoraStyle';
 import type { CartoonIconName } from './CartoonIcon';
 
 export type MapCamera = Pick<MapView, 'animateToRegion' | 'animateCamera' | 'fitToCoordinates' | 'getCamera'>;
@@ -224,20 +226,29 @@ const openMapSource = { html: '<!doctype html><html lang="tr"><meta name="viewpo
   send({type:'ready'});
   `.replace('__TILE_URL__', JSON.stringify(tileUrl)).replace('__MAP_ARTWORK__', JSON.stringify({ ...cartoonMapImages, ...webVehicleImages })) + '</script></html>' };
 
-type MapEvent = { type: 'ready' } | { type: 'region'; region: Region } | { type: 'click' | 'contextmenu'; point: GeoPoint } | { type: 'drag' } | { type: 'press'; id: string };
+type MapEvent = { type: 'ready' } | { type: 'region'; region: Region; heading?: number; pitch?: number; zoom?: number }
+  | { type: 'click' | 'contextmenu'; point: GeoPoint } | { type: 'drag' } | { type: 'press'; id: string } | { type: 'log'; message: string };
+type Padding = { top: number; right: number; bottom: number; left: number };
 type OpenMapProps = {
   ref?: Ref<MapCamera>; children: ReactNode; initialRegion: Region;
   onMapReady: () => void; onRegionChange: (region: Region) => void;
   onPress: () => void; onLongPress: (point: GeoPoint) => void; onDrag: () => void;
+  /** 'leaflet': OSM raster (Android, anahtarsız). 'veyora': uygulamanın kendi vektör haritası (MapLibre, components/map). */
+  engine?: 'leaflet' | 'veyora';
+  /** Yalnız veyora: haritanın üst/alt panellerle örtülen kısmı (kamera ve sığdırma buna göre ortalanır). */
+  padding?: Padding;
+  theme?: MapTheme;
 };
 
 export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onRegionChange,
-  onPress, onLongPress, onDrag }: OpenMapProps) {
+  onPress, onLongPress, onDrag, engine = 'leaflet', padding, theme = 'day' }: OpenMapProps) {
   const web = useRef<WebView<object>>(null);
   const ready = useRef(false);
   const registry = useRef(new Map<string, { layer: Layer; press?: () => void }>());
+  // Veyora motoru yalnız değişen katmanları alır (rota çizgisi gibi büyük katmanlar her işaret değişiminde yeniden gitmesin).
+  const sent = useRef(new Map<string, Layer>());
   const scheduled = useRef<ReturnType<typeof requestAnimationFrame> | null>(null);
-  const camera = useRef({ heading: 0, pitch: 0, center: initialRegion });
+  const camera = useRef({ heading: 0, pitch: 0, zoom: 6, altitude: 0, center: { latitude: initialRegion.latitude, longitude: initialRegion.longitude } });
   const send = useCallback((command: string, data: unknown) => {
     if (ready.current) web.current?.injectJavaScript('window.veyoraMap(' + JSON.stringify(command) + ',' + JSON.stringify(data) + ');true;');
   }, []);
@@ -245,18 +256,29 @@ export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onReg
     if (scheduled.current !== null) cancelAnimationFrame(scheduled.current);
     scheduled.current = requestAnimationFrame(() => {
       scheduled.current = null;
-      send('layers', Array.from(registry.current, ([id, item]) => [id, item.layer]));
+      if (engine === 'leaflet') { send('layers', Array.from(registry.current, ([id, item]) => [id, item.layer])); return; }
+      if (!ready.current) return;
+      const upserts: Array<[string, Layer]> = [];
+      for (const [id, item] of registry.current) if (sent.current.get(id) !== item.layer) { upserts.push([id, item.layer]); sent.current.set(id, item.layer); }
+      const removed = [...sent.current.keys()].filter((id) => !registry.current.has(id));
+      removed.forEach((id) => sent.current.delete(id));
+      if (removed.length) send('remove', removed);
+      if (upserts.length) send('upsert', upserts);
     });
-  }, [send]);
+  }, [send, engine]);
   const register = useCallback<Register>((id, layer, press) => {
     if (layer) registry.current.set(id, { layer, press });
     else registry.current.delete(id);
     flush();
   }, [flush]);
   useEffect(() => () => { if (scheduled.current !== null) cancelAnimationFrame(scheduled.current); }, []);
+  const paddingKey = padding ? [padding.top, padding.right, padding.bottom, padding.left].map(Math.round).join(',') : '';
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (engine === 'veyora' && padding) send('padding', padding); }, [engine, paddingKey, send]);
+  useEffect(() => { if (engine === 'veyora') send('theme', theme); }, [engine, theme, send]);
   useImperativeHandle(ref, () => ({
     animateToRegion: (region) => send('region', region),
-    animateCamera: (next) => send('camera', next),
+    animateCamera: (next, options) => send('camera', { ...next, duration: options?.duration }),
     getCamera: async () => camera.current,
     fitToCoordinates: (points = [], options) => send('fit', { points, padding: options?.edgePadding, animated: options?.animated }),
   }), [send]);
@@ -264,8 +286,20 @@ export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onReg
     let event: MapEvent;
     try { event = JSON.parse(nativeEvent.data) as MapEvent; } catch { return; }
     switch (event.type) {
-      case 'ready': ready.current = true; onMapReady(); flush(); break;
-      case 'region': if (ready.current) { camera.current.center = event.region; onRegionChange(event.region); } break;
+      case 'ready':
+        ready.current = true;
+        sent.current.clear();
+        if (engine === 'veyora') { if (padding) send('padding', padding); send('theme', theme); }
+        onMapReady();
+        flush();
+        break;
+      case 'region':
+        if (!ready.current) break;
+        camera.current = { ...camera.current, center: { latitude: event.region.latitude, longitude: event.region.longitude },
+          heading: event.heading ?? camera.current.heading, pitch: event.pitch ?? camera.current.pitch, zoom: event.zoom ?? camera.current.zoom };
+        onRegionChange(event.region);
+        break;
+      case 'log': if (__DEV__) console.log('[harita] ' + event.message); break;
       case 'press': registry.current.get(event.id)?.press?.(); break;
       case 'click': onPress(); break;
       case 'contextmenu': onLongPress(event.point); break;
@@ -273,9 +307,17 @@ export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onReg
     }
   }
   return <View accessibilityLabel="Keşif haritası" style={StyleSheet.absoluteFill}>
-    <WebView<object> ref={web} source={openMapSource} style={StyleSheet.absoluteFill} onMessage={handleMessage}
-      applicationNameForUserAgent="Veyora/1.0" originWhitelist={['*']}
-      onShouldStartLoadWithRequest={({ url }) => url === 'about:blank'} />
+    <WebView<object> ref={web} source={engine === 'veyora' ? veyoraMapSource() : openMapSource}
+      style={[StyleSheet.absoluteFill, engine === 'veyora' && styles.veyora]}
+      onMessage={handleMessage} applicationNameForUserAgent="Veyora/1.0" originWhitelist={['*']}
+      onShouldStartLoadWithRequest={({ url }) => url === 'about:blank'}
+      onContentProcessDidTerminate={() => { ready.current = false; web.current?.reload(); }}
+      scrollEnabled={false} bounces={false} overScrollMode="never" setBuiltInZoomControls={false}
+      allowsLinkPreview={false} textInteractionEnabled={false} webviewDebuggingEnabled={__DEV__} />
     <OpenMapLayers.Provider value={register}>{children}</OpenMapLayers.Provider>
   </View>;
 }
+
+const styles = StyleSheet.create({
+  veyora: { backgroundColor: '#F4F0E7' },
+});

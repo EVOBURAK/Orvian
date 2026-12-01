@@ -197,7 +197,8 @@ export function MapScreen({ navigation, route }: {
   // Haritaya basılı tutunca bırakılan iğne (Apple/Google Haritalar gibi): adres, yol tarifi, buradan başla.
   const [pin, setPin] = useState<{ point: GeoPoint; title?: string; subtitle?: string; loading: boolean } | null>(null);
   const pinTask = useRef<AbortController | null>(null);
-  const [mapType, setMapType] = useState<'standard' | 'vivid' | 'hybrid' | 'satellite' | 'terrain'>('standard');
+  // Varsayılan: uygulamanın kendi haritası (Veyora; components/map). Apple/Google haritası Katmanlar'da seçilebilir.
+  const [mapType, setMapType] = useState<'veyora' | 'standard' | 'vivid' | 'hybrid' | 'satellite' | 'terrain'>('veyora');
   const [layerNotice, setLayerNotice] = useState('');
   const [layersOpen, setLayersOpen] = useState(false);
   const [overlays, setOverlays] = useState({ trails: false, cycling: false, lodging: false, traffic: false });
@@ -303,6 +304,9 @@ export function MapScreen({ navigation, route }: {
   const openTiles = Platform.OS === 'android' && !mapsKeys?.androidEnabled && !expoGo;
   const google = Platform.OS === 'android' ? !openTiles : Boolean(mapProvider === 'google' && mapsKeys?.iosEnabled && !expoGo);
   const provider = google ? PROVIDER_GOOGLE : undefined;
+  // Kendi harita (MapLibre, WebView) ya da Android'de anahtarsız Leaflet: ikisi de "web" yüzeyi (konum ayrı izlenir).
+  const veyora = mapType === 'veyora';
+  const webMap = openTiles || veyora;
   setSnapshotMarkers(google);
   // Navigasyon dışında konum olayları seyreltilir: Apple haritası dururken bile sık konum gönderir ve her olay
   // bu büyük ekranı baştan çizdiriyordu. Yalnızca 15 m'den fazla hareket ya da 4 sn'de bir güncelle.
@@ -333,7 +337,7 @@ export function MapScreen({ navigation, route }: {
   // 15 sn beklemek "GPS sinyali zayıf" uyarısına yol açıyordu; iki kaynak birden de konumları sırasız getiriyordu.
   const navWatch = useRef(false);
   useEffect(() => {
-    if (!(openTiles || navigating) || !showsUser || !focused) return;
+    if (!(webMap || navigating) || !showsUser || !focused) return;
     let active = true;
     let subscription: LocationSubscription | undefined;
     void watchPositionAsync(
@@ -344,18 +348,19 @@ export function MapScreen({ navigation, route }: {
       if (active) { subscription = watcher; navWatch.current = navigating; } else watcher.remove();
     }).catch(() => undefined);
     return () => { active = false; navWatch.current = false; subscription?.remove(); };
-  }, [openTiles, showsUser, focused, navigating]);
+  }, [webMap, showsUser, focused, navigating]);
 
-  const mapLabel = openTiles ? 'OpenStreetMap' : google ? 'Google Maps' : 'Apple Maps';
+  const mapLabel = veyora ? 'Veyora' : openTiles ? 'OpenStreetMap' : google ? 'Google Maps' : 'Apple Maps';
   const zoomedOut = viewport.latitudeDelta > 3.6 || viewport.longitudeDelta > 5;
   const bottomOffset = Math.max(insets.bottom, 8) + 82;
-  const darkMap = !openTiles && (mapType === 'hybrid' || mapType === 'satellite' || (navigating && isNightDriving(new Date(), userPoint ?? regionPoint)));
+  const darkMap = (!openTiles && (mapType === 'hybrid' || mapType === 'satellite')) || (!openTiles && navigating && isNightDriving(new Date(), userPoint ?? regionPoint));
   // Apple Haritalar: klasik renkli "Standart" stil ("Sade" soluk stili kaldırıldı), uydu ve uydu + yollar.
-  const layers = openTiles ? (['standard'] as const) : google ? (['standard', 'hybrid', 'satellite', 'terrain'] as const) : (['standard', 'hybrid', 'satellite'] as const);
-  const layerNames = { standard: 'Standart', vivid: 'Standart', hybrid: 'Uydu + yollar', satellite: 'Uydu', terrain: 'Arazi' } as const;
+  const layers = openTiles ? (['veyora', 'standard'] as const) : google ? (['veyora', 'standard', 'hybrid', 'satellite', 'terrain'] as const)
+    : (['veyora', 'standard', 'hybrid', 'satellite'] as const);
+  const layerNames = { veyora: 'Veyora', standard: google ? 'Google' : openTiles ? 'OSM' : 'Apple', vivid: 'Standart', hybrid: 'Uydu + yollar', satellite: 'Uydu', terrain: 'Arazi' } as const;
   const appleMap = !google && !openTiles;
-  const nativeMapType = google ? (mapType === 'vivid' ? 'standard' : mapType)
-    : mapType === 'vivid' || mapType === 'terrain' ? 'standard' : mapType;
+  const nativeMapType = google ? (mapType === 'vivid' || mapType === 'veyora' ? 'standard' : mapType)
+    : mapType === 'vivid' || mapType === 'terrain' || mapType === 'veyora' ? 'standard' : mapType;
   // Apple'ın kendi yer simgeleri: gezgine ilgisizleri (banka, mağaza…) gizle; navigasyonda yalnızca yolda işe yarayanlar.
   const poiFilter = navigating ? navigationPoi : scope === 'Rota' ? routePoi : explorePoi;
   const anyOverlay = overlays.trails || overlays.cycling || overlays.lodging || overlays.traffic;
@@ -1741,7 +1746,8 @@ export function MapScreen({ navigation, route }: {
           heading={navigating ? vehicleHeading : userFix?.heading !== undefined && userFix.heading >= 0 ? userFix.heading : vehicleHeading}
           mapHeading={cameraHeading} mapPitch={openTiles ? 0 : navigating && following ? 55 : cameraPitch}
           night={nightNavigation} smooth={!openTiles} /> : null}
-        {openTiles && showsUser && userPoint && !navigating && !(scope === 'Rota' && current) ? <Marker coordinate={userPoint} title="Konumun" webColor={colors.blue} /> : null}
+        {webMap && showsUser && userPoint && !navigating && !(scope === 'Rota' && current) ? <Marker coordinate={userPoint} title="Konumun" webGlyph={veyora ? 'me' : undefined}
+          webColor={colors.blue} tappable={false} zIndex={20} /> : null}
         {draftPoint ? <Marker coordinate={draftPoint} anchor={{ x: 0.5, y: 1 }} tracksViewChanges={false} pinColor={colors.coral} /> : null}
         {pin ? <Marker key={'pin-' + pin.point.latitude + ',' + pin.point.longitude} coordinate={pin.point} pinColor={colors.coral}
           title={pin.title || 'İşaretli konum'} onPress={() => haptics.selection()} /> : null}
@@ -1750,7 +1756,9 @@ export function MapScreen({ navigation, route }: {
   return (
     <View style={styles.root}>
       {focused ? <StatusBar style={darkMap ? 'light' : 'dark'} /> : null}
-      {openTiles ? <OpenMapSurface ref={attachMap} initialRegion={pendingCamera}
+      {webMap ? <OpenMapSurface key={veyora ? 'veyora' : 'leaflet'} ref={attachMap} initialRegion={pendingCamera} engine={veyora ? 'veyora' : 'leaflet'}
+        theme={nightNavigation ? 'night' : 'day'}
+        padding={navigating ? { top: insets.top + 200, right: 0, bottom: 150, left: 0 } : { top: headerHeight, right: 0, bottom: Math.max(0, bottomHeight - insets.bottom), left: 0 }}
         onMapReady={onMapReady} onRegionChange={onRegionChange} onPress={() => { if (pin) clearPin(); else if (selected && !fixing) setSelected(null); }}
         onLongPress={onMapLongPress} onDrag={onMapDrag}>{mapContent}</OpenMapSurface> : <MapView
         ref={attachMap}
@@ -1790,9 +1798,9 @@ export function MapScreen({ navigation, route }: {
         {mapContent}
       </MapView>}
 
-      {openTiles || overlays.trails || overlays.cycling ? <Pressable style={[styles.mapAttribution, { bottom: navigating ? insets.bottom + 155 : bottomHeight + 28 }]}
+      {webMap || overlays.trails || overlays.cycling ? <Pressable style={[styles.mapAttribution, { bottom: navigating ? insets.bottom + 155 : bottomHeight + 28 }]}
         accessibilityRole="link" onPress={() => { void Linking.openURL('https://www.openstreetmap.org/copyright').catch(() => undefined); }}>
-        <Text style={styles.mapAttributionText}>© OpenStreetMap contributors</Text>
+        <Text style={styles.mapAttributionText}>{veyora ? '© OpenFreeMap © OpenMapTiles © OpenStreetMap' : '© OpenStreetMap contributors'}</Text>
       </Pressable> : null}
 
       {navigating ? <NavigationHUD progress={progress} tone={routeTone} destination={destination.name} speedMs={userFix?.speed}
@@ -1919,8 +1927,8 @@ export function MapScreen({ navigation, route }: {
               const active = mapType === kind;
               return <Pressable key={kind} accessibilityRole="radio" accessibilityState={{ checked: active }} onPress={() => { haptics.selection(); setMapType(kind); setLayerNotice(layerNames[kind]); }}
                 style={[styles.baseTile, active && styles.baseTileActive]}>
-                <View style={[styles.baseSwatch, { backgroundColor: kind === 'standard' ? '#F2E3B8' : kind === 'terrain' ? '#D9E2C8' : '#3E4B3A' }]}>
-                  {kind === 'hybrid' ? <View style={styles.baseRoad} /> : null}
+                <View style={[styles.baseSwatch, { backgroundColor: kind === 'veyora' ? '#F4F0E7' : kind === 'standard' ? '#F2E3B8' : kind === 'terrain' ? '#D9E2C8' : '#3E4B3A' }]}>
+                  {kind === 'hybrid' || kind === 'veyora' ? <View style={[styles.baseRoad, kind === 'veyora' && { backgroundColor: '#F39A4E' }]} /> : null}
                 </View>
                 <Text style={[styles.baseLabel, active && styles.baseLabelActive]} numberOfLines={1}>{layerNames[kind]}</Text>
               </Pressable>;
@@ -1931,7 +1939,7 @@ export function MapScreen({ navigation, route }: {
             <LayerToggle icon="trail-sign-outline" color={pathStyle['hiking-route'].color} label="Patikalar" detail="İşaretli yürüyüş rotaları ve yakın patikalar" value={overlays.trails} onPress={() => toggleOverlay('trails')} />
             <LayerToggle icon="bicycle-outline" color={pathStyle.cycleway.color} label="Bisiklet" detail="Bisiklet yolları, şeritleri ve rotaları" value={overlays.cycling} onPress={() => toggleOverlay('cycling')} />
             <LayerToggle icon="bed-outline" color="#6A55B0" label="Oteller" detail="Otel, pansiyon, hostel, kamp" value={overlays.lodging} onPress={() => toggleOverlay('lodging')} />
-            {!openTiles ? <LayerToggle icon="car-outline" color={colors.coral} label="Trafik" detail="Canlı trafik yoğunluğu" value={overlays.traffic} onPress={() => toggleOverlay('traffic')} last /> : null}
+            {!webMap ? <LayerToggle icon="car-outline" color={colors.coral} label="Trafik" detail="Canlı trafik yoğunluğu" value={overlays.traffic} onPress={() => toggleOverlay('traffic')} last /> : null}
             {overlays.trails || overlays.cycling ? <View style={styles.legend}>
               {([...(overlays.trails ? ['hiking-route', 'trail', 'track'] : []), ...(overlays.cycling ? ['cycleway'] : [])] as Array<keyof typeof pathStyle>).map((kind) => <View key={kind} style={styles.legendItem}>
                 <View style={[styles.legendLine, { backgroundColor: pathStyle[kind].color }, pathStyle[kind].dash ? styles.legendDashed : null]} />

@@ -1,4 +1,5 @@
 import { requestJson } from './request';
+import { isInTurkey } from '../data/turkeyBorder';
 
 export type GeoPoint = { latitude: number; longitude: number };
 export type LocationResult = {
@@ -47,7 +48,7 @@ export async function searchGlobalLocations(query: string, signal?: AbortSignal)
 
   await waitForSearchSlot(signal);
   if (signal?.aborted) throw new Error('Arama iptal edildi.');
-  const url = endpoint + '?format=jsonv2&addressdetails=1&limit=6&accept-language=tr,en&q=' + encodeURIComponent(cleanQuery);
+  const url = endpoint + '?format=jsonv2&addressdetails=1&limit=6&countrycodes=tr&accept-language=tr,en&q=' + encodeURIComponent(cleanQuery);
   const records = await requestJson<NominatimResult[]>(url, {
     signal, headers: { Accept: 'application/json', 'User-Agent': 'Roamly-Discovery/1.0' },
   }, 7_000);
@@ -124,7 +125,8 @@ export async function searchAddresses(query: string, near?: GeoPoint, signal?: A
   const cached = liveCache.get(key);
   if (cached) return cached;
   const bias = near ? '&lat=' + near.latitude.toFixed(4) + '&lon=' + near.longitude.toFixed(4) + '&location_bias_scale=0.4' : '';
-  const body = await requestJson<{ features?: PhotonFeature[] }>(photonEndpoint + '?limit=10&q=' + encodeURIComponent(clean) + bias, {
+  // Yalnız Türkiye (bbox: batı,güney,doğu,kuzey); sonuçlar ayrıca sınırla süzülür.
+  const body = await requestJson<{ features?: PhotonFeature[] }>(photonEndpoint + '?limit=12&bbox=25.5,35.7,44.9,42.2&q=' + encodeURIComponent(clean) + bias, {
     signal, headers: { Accept: 'application/json', 'User-Agent': 'Veyora/1.0 (travel app)' },
   }, 6_000);
   const seen = new Set<string>();
@@ -132,6 +134,7 @@ export async function searchAddresses(query: string, near?: GeoPoint, signal?: A
     const p = feature.properties ?? {};
     const [lon, lat] = feature.geometry?.coordinates ?? [];
     if (typeof lat !== 'number' || typeof lon !== 'number') return [];
+    if (!isInTurkey({ latitude: lat, longitude: lon })) return [];
     const streetLine = p.street ? p.street + (p.housenumber ? ' No: ' + p.housenumber : '') : '';
     const name = p.name || streetLine || p.district || p.city;
     if (!name) return [];

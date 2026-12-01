@@ -39,6 +39,7 @@ import { RouteTowns } from '../components/RouteTowns';
 import { VehicleMarker } from '../components/VehicleMarker';
 import type { VehicleKind } from '../components/VehicleMarker';
 import { townsAlongRoute } from '../services/routeTowns';
+import { isInTurkey } from '../data/turkeyBorder';
 import type { RouteTown } from '../services/routeTowns';
 import { setTabBarHidden } from '../navigation/chrome';
 import { getLastLocation, isFresh, isUsableFix, nearestProvince, reportLocation, subscribeLocation } from '../services/currentLocation';
@@ -1607,6 +1608,8 @@ export function MapScreen({ navigation, route }: {
   function onMapLongPress(point: GeoPoint) {
     if (fixing) { applyLocationFix(point); return; }
     if (navigating) return;
+    // Şimdilik yalnız Türkiye: sınır dışına raptiye bırakılmaz.
+    if (!isInTurkey(point)) { haptics.light(); setLayerNotice('Şimdilik yalnız Türkiye'); return; }
     haptics.medium();
     setSelected(null);
     dropPin(point);

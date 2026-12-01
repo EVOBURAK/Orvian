@@ -7,6 +7,7 @@ import { getOpenTripMapPlaces, openTripMapEnabled } from './openTripMap';
 import { getGooglePlaces, googlePlacesEnabled } from './googlePlaces';
 import { requestJson } from './request';
 import { collapseTwins } from './coordinateRefine';
+import { areaTouchesTurkey, isInTurkey } from '../data/turkeyBorder';
 
 type Area = { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number };
 type WikipediaPage = {
@@ -151,8 +152,11 @@ export async function findNearbyPlaces(
   area: Area, region: string, signal?: AbortSignal,
   options: { google?: boolean; onPartial?: (places: Place[]) => void; onSource?: (source: SourceKey, ok: boolean) => void } = {},
 ) {
+  // Şimdilik yalnız Türkiye: sınır dışındaki alan hiç taranmaz (ağ isteği yok), sınırdaki alandan yalnız içerisi gelir.
+  if (!areaTouchesTurkey(area)) return [];
+  const inside = (place: Place) => { const point = getPlaceCoordinates(place); return !point || isInTurkey(point); };
   const results: { osm: Place[]; wiki: Place[]; otm: Place[]; google: Place[] } = { osm: [], wiki: [], otm: [], google: [] };
-  const combine = () => collapseTwins(merge(merge(merge(results.osm, results.wiki), results.otm), results.google, { idOnly: true }));
+  const combine = () => collapseTwins(merge(merge(merge(results.osm, results.wiki), results.otm), results.google, { idOnly: true })).filter(inside);
   // Karolar tek tek geldikçe harita güncellenir; birleştirme pahalı olduğu için en sık 350 ms'de bir.
   let lastEmit = 0;
   let trailing: ReturnType<typeof setTimeout> | undefined;
@@ -189,7 +193,7 @@ export async function findNearbyPlaces(
   ]);
   if (signal?.aborted) throw new Error('Yer araması iptal edildi.');
   if (osm.status === 'rejected' && wikidata.status === 'rejected' && !results.otm.length && !results.google.length) {
-    return wikipediaNearby(area, region, signal);
+    return (await wikipediaNearby(area, region, signal)).filter(inside);
   }
   if (trailing) { clearTimeout(trailing); trailing = undefined; }
   return combine();

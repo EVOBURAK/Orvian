@@ -1,10 +1,13 @@
+import { turkeyBorder } from '../../data/turkeyBorder';
+
 /*
  * VEYORA HARİTA STİLİ (1 Aralık 2026) — Apple Haritalar yerine uygulamanın kendi haritası.
  *
  * Veri: OpenFreeMap (OpenMapTiles şeması, OSM; anahtarsız, ücretsiz). Karo en çok z14'tür, MapLibre z22'ye kadar
  * ölçekleyerek çizer: cadde, sokak, patika, bina, kapı numarası (z17+) dahil. Stil burada sıfırdan yazıldı:
- *  - Zemin fildişi, su kobalt-gök, yeşil alanlar yumuşak; yollar sınıfına göre: otoyol balkabağı, devlet yolu bal
- *    sarısı, ana cadde beyaz + belirgin kenar, sokak beyaz ince, patika kesikli toprak rengi, demiryolu çizgili.
+ *  - Apple Haritalar'a yakın palet: açık sıcak gri kara, parlak mavi su, canlı yeşil park; otoyol sarı-turuncu, devlet
+ *    yolu açık sarı, caddeler beyaz + ince gri kenar, patika kesikli toprak rengi, demiryolu çizgili.
+ *  - ŞİMDİLİK YALNIZ TÜRKİYE: dış ülkeler düz gri ve yazısız, kamera Türkiye kutusunda kalır (MAP_LIMITS).
  *  - Adlar Türkçe (name:tr → name), yol numaraları levha içinde (O- yeşil, D-/E- mavi; Türkiye levha renkleri).
  *  - z15'ten sonra binalar 3B yükselir (render_height); harita eğilince "perspektif" görünüm.
  *  - Gece teması aynı katman kimlikleriyle: tema değişimi yalnız boya özelliklerini günceller (rota çizgileri kalır).
@@ -19,26 +22,33 @@ type Palette = {
   secondary: string; secondaryCase: string; minor: string; minorCase: string; service: string; path: string; track: string;
   rail: string; tunnelOpacity: number; label: string; labelMuted: string; halo: string; city: string; boundary: string;
   poi: string; poiDot: string; aeroway: string; pitch: string;
+  /** Türkiye dışı: düz gri kara (yazı yok, etkileşim yok). */
+  mask: string; maskLabel: string; border: string;
 };
 
 export const palettes: Record<MapTheme, Palette> = {
+  // Gündüz: Apple Haritalar havası — açık sıcak gri kara, parlak gök mavisi su, canlı yeşil parklar, sarı otoyol,
+  // beyaz caddeler ince gri kenarla, açık gri binalar. Dış ülkeler maskeyle düz gri (mask).
   day: {
-    background: '#F2EDE2', residential: '#ECE5D7', commercial: '#F2E5D9', industrial: '#EAE5DD', park: '#D2E8C2', wood: '#BFDDA9',
-    grass: '#DCEDCC', farmland: '#EFEDDA', sand: '#F3E8C8', wetland: '#D2E6DA', cemetery: '#D9E5CC', hospital: '#F7DEDC', school: '#F3E8D2',
-    ice: '#F4FAFD', water: '#9FCBEF', waterLine: '#86BAE6', waterLabel: '#2F679F', building: '#E0D5C2', buildingTop: '#EAE1D0',
-    buildingLine: '#CDBFA8', motorway: '#F39A4E', motorwayCase: '#C96F24', trunk: '#FFC774', trunkCase: '#D99A42', primary: '#FFF3C9',
-    primaryCase: '#D6C08A', secondary: '#FFFFFF', secondaryCase: '#D4C9B6', minor: '#FFFFFF', minorCase: '#DDD3C2', service: '#FBFAF7',
-    path: '#A4865D', track: '#C3AB83', rail: '#9EA1A8', tunnelOpacity: 0.55, label: '#2D3344', labelMuted: '#6A6F7C', halo: '#FFFFFF',
-    city: '#17203A', boundary: '#9B8FB8', poi: '#5B5F6B', poiDot: '#8E7CC3', aeroway: '#E2E0E8', pitch: '#CDE6C0',
+    background: '#F5F3EF', residential: '#EEECE8', commercial: '#F1ECE7', industrial: '#ECEAE6', park: '#C9E8B5', wood: '#BCE0A6',
+    grass: '#D4EDC2', farmland: '#F1F0E8', sand: '#F5EBCB', wetland: '#CBE6D8', cemetery: '#D2E6C4', hospital: '#F9DEDE', school: '#F6EAD5',
+    ice: '#F7FBFF', water: '#A3D2F7', waterLine: '#8EC5F2', waterLabel: '#3A78BE', building: '#E5E2DD', buildingTop: '#EEEBE6',
+    buildingLine: '#D6D2CC', motorway: '#FCC75C', motorwayCase: '#E2A33C', trunk: '#FDDC86', trunkCase: '#E7BA5E', primary: '#FFFFFF',
+    primaryCase: '#D4CFC6', secondary: '#FFFFFF', secondaryCase: '#D9D5CE', minor: '#FFFFFF', minorCase: '#E1DDD6', service: '#FFFFFF',
+    path: '#C2AE8B', track: '#CDBB98', rail: '#B1B2B6', tunnelOpacity: 0.55, label: '#55585F', labelMuted: '#8A8C92', halo: '#FFFFFF',
+    city: '#26282D', boundary: '#A9A3B8', poi: '#6B6E75', poiDot: '#8E7CC3', aeroway: '#E6E5EA', pitch: '#C5E6B0',
+    mask: '#DCDCDA', maskLabel: '#A8A8A6', border: '#9C9AA3',
   },
+  // Gece: Apple'ın koyu teması gibi — mavimsi koyu gri kara, gece mavisi su, sönük turuncu otoyol.
   night: {
-    background: '#0E1524', residential: '#131B2C', commercial: '#161D2F', industrial: '#141A28', park: '#142A24', wood: '#132B22',
-    grass: '#15281F', farmland: '#131C25', sand: '#1E1F24', wetland: '#13252A', cemetery: '#15241F', hospital: '#2A1A22', school: '#1E1D2A',
-    ice: '#1B2433', water: '#0A2342', waterLine: '#123465', waterLabel: '#6D9BD1', building: '#1B2539', buildingTop: '#212D44',
-    buildingLine: '#121A2A', motorway: '#D2742F', motorwayCase: '#7A3E12', trunk: '#A97A3D', trunkCase: '#5C3F1A', primary: '#4A5874',
-    primaryCase: '#1E2638', secondary: '#3A4762', secondaryCase: '#1A2233', minor: '#2C3750', minorCase: '#171F30', service: '#253049',
-    path: '#6E6250', track: '#5A513F', rail: '#4B5163', tunnelOpacity: 0.45, label: '#CBD4E5', labelMuted: '#8D97AB', halo: '#0E1524',
-    city: '#EEF2FA', boundary: '#6F6493', poi: '#9AA3B6', poiDot: '#8E7CC3', aeroway: '#1A2032', pitch: '#17302A',
+    background: '#1D2026', residential: '#22252C', commercial: '#24262D', industrial: '#202329', park: '#1F2E25', wood: '#1D2D23',
+    grass: '#202C24', farmland: '#1F2227', sand: '#2A2A28', wetland: '#1F2C2D', cemetery: '#202B23', hospital: '#30242A', school: '#2A2830',
+    ice: '#272C35', water: '#11263F', waterLine: '#17324F', waterLabel: '#6E98C8', building: '#2B2F38', buildingTop: '#343A45',
+    buildingLine: '#1A1D23', motorway: '#B7853A', motorwayCase: '#6B4A1C', trunk: '#8A6E3F', trunkCase: '#4E3F25', primary: '#4A505C',
+    primaryCase: '#262931', secondary: '#41464F', secondaryCase: '#22252C', minor: '#363A43', minorCase: '#1F2228', service: '#30343C',
+    path: '#6C6456', track: '#5C5649', rail: '#4D515A', tunnelOpacity: 0.45, label: '#C9CCD3', labelMuted: '#8D9099', halo: '#1D2026',
+    city: '#F1F2F5', boundary: '#6E6880', poi: '#9EA2AB', poiDot: '#8E7CC3', aeroway: '#262931', pitch: '#22302A',
+    mask: '#2A2C31', maskLabel: '#5C5E63', border: '#5E5C66',
   },
 };
 
@@ -51,6 +61,35 @@ const NAME = ['coalesce', ['get', 'name:tr'], ['get', 'name'], ['get', 'name:lat
 const width = (...stops: Array<[number, number]>) => ['interpolate', ['exponential', 1.45], ['zoom'], ...stops.flat()];
 
 type Layer = Record<string, unknown> & { id: string };
+
+/**
+ * ŞİMDİLİK YALNIZ TÜRKİYE: dünya dikdörtgeninden Türkiye halkaları oyulur; bu gri örtü yollar/binalar/yazıların
+ * üstüne serilir (dış ülkeler düz gri), ardından su yeniden çizilir (denizler mavi kalsın). Yazılar Türkiye
+ * içinde süzülür (within, sadeleştirilmiş sınır).
+ */
+export function turkeyMask() {
+  const { mask } = turkeyBorder();
+  return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]], ...mask] } };
+}
+export function turkeyOutline() {
+  const { rings } = turkeyBorder();
+  return { type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: rings.filter((ring) => ring.length > 60) } };
+}
+/** Yazı süzgecinin poligonu (sadeleştirilmiş Türkiye). */
+export function turkeyWithin() {
+  return { type: 'MultiPolygon', coordinates: turkeyBorder().simple.map((ring) => [ring]) };
+}
+// Sayfaya gömülürken büyük geometriler bir kez yazılır; stilde yer tutucu kalır (veyoraMapHtml doldurur).
+const COMPACT = { mask: '__TR_MASK__', outline: '__TR_OUTLINE__', within: '__TR_WITHIN__' };
+let compact = false;
+function insideTurkey() {
+  return ['within', compact ? COMPACT.within : turkeyWithin()];
+}
+/** Yazı katmanının süzgecine "Türkiye içinde" koşulu ekler. */
+function onlyTurkey(layer: Layer): Layer {
+  const filter = layer.filter as unknown[] | undefined;
+  return { ...layer, filter: filter ? ['all', insideTurkey(), filter] : insideTurkey() };
+}
 
 function roads(p: Palette, prefix: '' | 'tunnel-' | 'bridge-', filter: unknown[]): Layer[] {
   const brunnel = prefix === 'tunnel-' ? ['==', ['get', 'brunnel'], 'tunnel'] : prefix === 'bridge-' ? ['==', ['get', 'brunnel'], 'bridge']
@@ -83,7 +122,9 @@ function roads(p: Palette, prefix: '' | 'tunnel-' | 'bridge-', filter: unknown[]
   ];
 }
 
-export function veyoraStyle(theme: MapTheme) {
+/** `placeholders`: sınır geometrileri yerine yer tutucu (WebView sayfasına bir kez gömülür). */
+export function veyoraStyle(theme: MapTheme, placeholders = false) {
+  compact = placeholders;
   const p = palettes[theme];
   const fill = (id: string, layer: string, filter: unknown, color: string, minzoom = 0, extra: Record<string, unknown> = {}): Layer => ({
     id, type: 'fill', source: 'omt', 'source-layer': layer, minzoom, ...(filter ? { filter } : {}), paint: { 'fill-color': color, 'fill-antialias': true, ...extra },
@@ -94,7 +135,7 @@ export function veyoraStyle(theme: MapTheme) {
     fill(id, 'landuse', ['in', ['get', 'class'], ['literal', classes]], color, minzoom);
   const halo = { 'text-halo-color': p.halo, 'text-halo-width': 1.6, 'text-halo-blur': 0.4 };
 
-  const layers: Layer[] = [
+  const base: Layer[] = [
     { id: 'background', type: 'background', paint: { 'background-color': p.background } },
     landcover('farmland', ['farmland'], p.farmland, 9),
     landuse('residential', ['residential', 'suburb', 'neighbourhood'], p.residential, 9),
@@ -123,14 +164,6 @@ export function veyoraStyle(theme: MapTheme) {
     ...roads(p, 'tunnel-', []),
     ...roads(p, '', []),
     ...roads(p, 'bridge-', []),
-    { id: 'building-3d', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 15,
-      paint: {
-        'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 6], 0, p.building, 40, p.buildingTop],
-        'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 15, 0, 15.6, ['coalesce', ['get', 'render_height'], 6]],
-        'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-        'fill-extrusion-opacity': 0.9,
-        'fill-extrusion-vertical-gradient': true,
-      } },
     { id: 'boundary-state', type: 'line', source: 'omt', 'source-layer': 'boundary', minzoom: 5,
       filter: ['all', ['==', ['get', 'admin_level'], 4], ['!=', ['get', 'maritime'], 1]],
       paint: { 'line-color': p.boundary, 'line-width': width([5, 0.6], [12, 1.6]), 'line-dasharray': [3, 2], 'line-opacity': 0.7 } },
@@ -150,6 +183,23 @@ export function veyoraStyle(theme: MapTheme) {
         'icon-image': ['case', ['==', ['slice', ['get', 'ref'], 0, 1], 'O'], 'shield-motorway', 'shield-state'],
         'icon-text-fit': 'both', 'icon-text-fit-padding': [2, 5, 2, 5], 'icon-rotation-alignment': 'viewport' },
       paint: { 'text-color': '#FFFFFF' } },
+    // ── Türkiye dışı örtü (yol adlarının üstünde, yer adlarının altında) ──
+    // İl sınırları kıyıdan kesik: Boğaz, Haliç, Marmara örtünün altında kalır. Bu yüzden su örtünün üstünde yeniden
+    // çizilir (denizler mavi), ardından köprüler suyun üstünde yeniden çizilir (Boğaz/Haliç/Çanakkale köprüleri).
+    { id: 'turkey-mask', type: 'fill', source: 'turkey-mask', paint: { 'fill-color': p.mask, 'fill-antialias': false } },
+    { id: 'water-over', type: 'fill', source: 'omt', 'source-layer': 'water', filter: ['!=', ['get', 'brunnel'], 'tunnel'],
+      paint: { 'fill-color': p.water } },
+    ...roads(p, 'bridge-', []).map((layer) => ({ ...layer, id: layer.id + '-top' })),
+    // 3B binalar örtünün ÜSTÜNDE: eğik görünümde kıyıdaki yüksek binaların Boğaz'a taşan kısmı kesilmesin.
+    { id: 'building-3d', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 15,
+      paint: {
+        'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 6], 0, p.building, 40, p.buildingTop],
+        'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 15, 0, 15.6, ['coalesce', ['get', 'render_height'], 6]],
+        'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+        'fill-extrusion-opacity': 0.9,
+        'fill-extrusion-vertical-gradient': true,
+      } },
+    // ── Rota çizgileri buraya eklenir (FIRST_LABEL'dan önce): örtünün ve köprülerin üstünde, yer adlarının altında ──
     { id: 'water-label', type: 'symbol', source: 'omt', 'source-layer': 'water_name', minzoom: 5,
       layout: { 'text-field': NAME, 'text-font': FONT_ITALIC, 'text-size': ['interpolate', ['linear'], ['zoom'], 5, 11, 14, 15], 'text-letter-spacing': 0.1, 'text-max-width': 8 },
       paint: { 'text-color': p.waterLabel, 'text-halo-color': p.water, 'text-halo-width': 1 } },
@@ -192,14 +242,26 @@ export function veyoraStyle(theme: MapTheme) {
       paint: { 'text-color': p.labelMuted, ...halo } },
   ];
 
+  // Türkiye dışında yazı yok; denizlerin adı (water-label) kalır.
+  // (Yol adları örtünün altında kaldığı için süzülmez; nokta yazılar "within" ile süzülür.)
+  const labelled = new Set(['housenumber', 'poi-dot', 'poi-label', 'place-minor', 'place-village', 'place-town', 'place-city', 'place-country']);
+  const layers = base.filter((layer) => layer.id !== 'boundary-country' && layer.id !== 'boundary-state')
+    .map((layer) => labelled.has(layer.id) ? onlyTurkey(layer) : layer);
+
   return {
     version: 8,
     name: 'Veyora ' + theme,
-    sources: { omt: { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '© OpenFreeMap © OpenMapTiles © OpenStreetMap' } },
+    sources: {
+      omt: { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '© OpenFreeMap © OpenMapTiles © OpenStreetMap' },
+      'turkey-mask': { type: 'geojson', data: placeholders ? COMPACT.mask : turkeyMask(), tolerance: 0.5, buffer: 16 },
+    },
     glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
     layers,
   };
 }
 
-/** Rota çizgilerinin altına ekleneceği ilk yazı katmanı (yol adları rotanın üstünde okunur). */
-export const FIRST_LABEL_LAYER = 'road-label';
+/** Haritanın kaydırılabileceği kutu (Türkiye + pay) ve en uzak yakınlık. */
+export const MAP_LIMITS = { bounds: [[24.6, 34.9], [45.9, 42.9]] as [[number, number], [number, number]], minZoom: 4.6 };
+
+/** Rota çizgileri bu katmandan hemen önce eklenir: Türkiye örtüsünün ve köprülerin üstünde, yer adlarının altında. */
+export const FIRST_LABEL_LAYER = 'water-label';

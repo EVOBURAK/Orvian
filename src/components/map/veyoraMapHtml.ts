@@ -2,7 +2,7 @@ import { cartoonMapImages } from '../../data/cartoonMapImages';
 import { vehicleMarkerProjection } from '../../data/vehicleSprites';
 import { webVehicleImages } from '../../data/webVehicleImages';
 import { maplibreScript, maplibreStyle } from '../../vendor/maplibre';
-import { FIRST_LABEL_LAYER, veyoraStyle } from './veyoraStyle';
+import { FIRST_LABEL_LAYER, MAP_LIMITS, turkeyMask, turkeyWithin, veyoraStyle } from './veyoraStyle';
 
 /*
  * VEYORA HARİTA SAYFASI — MapLibre GL JS, WebView içinde (Expo Go'da da çalışır; native SDK gerekmez).
@@ -19,13 +19,24 @@ function script() {
   return `
 const send = (data) => window.ReactNativeWebView.postMessage(JSON.stringify(data));
 const STYLES = { day: __DAY__, night: __NIGHT__ };
+// Türkiye sınırı bir kez gömülür; iki temanın yer tutucuları burada doldurulur.
+const TR = { mask: __GEO_MASK__, within: __GEO_WITHIN__ };
+for (const style of [STYLES.day, STYLES.night]) {
+  style.sources['turkey-mask'].data = TR.mask;
+  for (const layer of style.layers) {
+    if (Array.isArray(layer.filter)) layer.filter = layer.filter.map((part) => Array.isArray(part) && part[0] === 'within' ? ['within', TR.within] : part);
+    if (Array.isArray(layer.filter) && layer.filter[0] === 'within') layer.filter = ['within', TR.within];
+  }
+}
 const FIRST_LABEL = ${JSON.stringify(FIRST_LABEL_LAYER)};
 const artwork = __ART__;
 const markerPerspective = ${vehicleMarkerProjection.perspective};
 const markerLift = ${vehicleMarkerProjection.lift};
 let theme = 'day';
 const map = new maplibregl.Map({
-  container: 'map', style: STYLES.day, center: [35, 39], zoom: 4.4, attributionControl: false,
+  container: 'map', style: STYLES.day, center: [35, 39], zoom: 5, attributionControl: false,
+  // Şimdilik yalnız Türkiye: kamera Türkiye kutusundan çıkamaz.
+  maxBounds: ${JSON.stringify(MAP_LIMITS.bounds)}, minZoom: ${MAP_LIMITS.minZoom},
   maxPitch: 70, dragRotate: true, touchPitch: true, pitchWithRotate: true, fadeDuration: 180,
   localIdeographFontFamily: false, maxTileCacheSize: 400, cancelPendingTileRequestsWhileZooming: true,
 });
@@ -281,8 +292,10 @@ map.on('load', () => {
   region();
 });
 map.on('error', (e) => send({ type: 'log', message: String(e && e.error && e.error.message || e) }));
-`.replace('__DAY__', () => JSON.stringify(veyoraStyle('day')))
-    .replace('__NIGHT__', () => JSON.stringify(veyoraStyle('night')))
+`.replace('__DAY__', () => JSON.stringify(veyoraStyle('day', true)))
+    .replace('__NIGHT__', () => JSON.stringify(veyoraStyle('night', true)))
+    .replace('__GEO_MASK__', () => JSON.stringify(turkeyMask()))
+    .replace('__GEO_WITHIN__', () => JSON.stringify(turkeyWithin()))
     .replace('__ART__', () => JSON.stringify({ ...cartoonMapImages, ...webVehicleImages }));
 }
 

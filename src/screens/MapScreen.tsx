@@ -41,8 +41,10 @@ import { townsAlongRoute } from '../services/routeTowns';
 import type { RouteTown } from '../services/routeTowns';
 import { setTabBarHidden } from '../navigation/chrome';
 import { getLastLocation, isFresh, isUsableFix, nearestProvince, reportLocation, subscribeLocation } from '../services/currentLocation';
-import { buildNav, followZoom, isOffRoute, locate } from '../services/navigation';
+import { buildNav, followZoom, locate } from '../services/navigation';
 import type { NavProgress } from '../services/navigation';
+import { camerasAlongRoute, NavigationSession } from '../routing';
+import type { SessionState } from '../routing';
 import { getRoadServices, mergeServices, pickHighlights, reprojectServices, serviceMeta, servicesForMap, upcoming } from '../services/roadServices';
 import type { RoadService, ServiceKind } from '../services/roadServices';
 import { usePlacePhoto } from '../components/usePlacePhoto';
@@ -257,7 +259,6 @@ export function MapScreen({ navigation, route }: {
   // Navigasyon: kuzey yukarı / gidiş yönü yukarı ve yolculuk özeti (süre, gerçekte kat edilen yol).
   const [northUp, setNorthUp] = useState(false);
   const [trip, setTrip] = useState({ startedAt: 0, travelledMeters: 0 });
-  const tripLast = useRef<GeoPoint | undefined>(undefined);
   const [cameraPitch, setCameraPitch] = useState(0);
   const [serviceKind, setServiceKind] = useState<ServiceKind>('fuel');
   const [serviceStops, setServiceStops] = useState<RoadService[]>([]);
@@ -266,17 +267,16 @@ export function MapScreen({ navigation, route }: {
   const [following, setFollowing] = useState(true);
   const [rerouting, setRerouting] = useState(false);
   const [routeRevision, setRouteRevision] = useState(0);
-  const rerouteTask = useRef<AbortController | null>(null);
+  // Navigasyon oturumu (src/routing/session.ts): oturtma, rotadan çıkış, yeniden rota, varış, radar, daha hızlı yol.
+  const sessionRef = useRef<NavigationSession | null>(null);
+  const sessionRevision = useRef(0);
+  const [navCamera, setNavCamera] = useState<SessionState['camera']>();
+  const [fasterRoute, setFasterRoute] = useState<SessionState['fasterRoute']>();
   const [progress, setProgress] = useState<NavProgress | null>(null);
   const [userFix, setUserFix] = useState<{ speed?: number; heading?: number; accuracy?: number; at: number }>();
-  const navHint = useRef(0);
   const lastFollowCamera = useRef<{ point: GeoPoint; heading: number; zoom: number } | undefined>(undefined);
-  const offRouteCount = useRef(0);
-  const offRouteSince = useRef(0);
-  const lastLocateAt = useRef(0);
   const progressRef = useRef<NavProgress | null>(null);
   progressRef.current = progress;
-  const lastReroute = useRef(0);
   const arrivedOnce = useRef(false);
   const navigatingRef = useRef(false);
   navigatingRef.current = navigating;
@@ -565,7 +565,7 @@ export function MapScreen({ navigation, route }: {
       setNavigating(false);
       setProgress(null);
     }
-    cancelReroute();
+    endSession();
     routeTask.current?.abort();
     routeTask.current = null;
     setRoutes([]);
@@ -1119,7 +1119,7 @@ export function MapScreen({ navigation, route }: {
     if (serviceStops.some((stop) => stop.id === item.id)) return;
     haptics.light();
     setServiceStops((list) => [...list, item]);
-    if (navigating) void reroute(true, [...serviceStops, item]);
+    if (navigating) void sessionRef.current?.addStops([item.point]);
     else setRecalcRequest((value) => value + 1);
     showUndo(item.name + ' durak olarak eklendi', () => { setServiceStops((list) => list.filter((stop) => stop.id !== item.id)); if (!navigating) setRecalcRequest((value) => value + 1); });
   }
@@ -1144,6 +1144,39 @@ export function MapScreen({ navigation, route }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current, overviewLines, navLine, routeSplit, progress?.snapped]);
 
+  /** Oturumdan gelen durumu ekrana yansıt (yeni rota, ilerleme, radar, daha hızlı yol, varış). */
+  function applySession(state: SessionState) {
+    progressRef.current = state.progress;
+    setProgress(state.progress);
+    setRerouting(state.rerouting);
+    setTrip((value) => value.startedAt === state.startedAt && value.travelledMeters === state.travelledMeters ? value
+      : { startedAt: state.startedAt, travelledMeters: state.travelledMeters });
+    setVehicleHeading(state.heading);
+    setNavCamera(state.camera);
+    setFasterRoute(state.fasterRoute);
+    if (state.revision !== sessionRevision.current) {
+      sessionRevision.current = state.revision;
+      setRoutes([state.route]);
+      setActiveIndex(0);
+      setRouteRevision(state.revision);
+      if (routePreferences.mode === 'Araç') sessionRef.current?.setCameras(camerasAlongRoute(state.route));
+    }
+    if (state.arrived && !arrivedOnce.current) {
+      arrivedOnce.current = true;
+      haptics.success();
+    }
+  }
+  const applySessionRef = useRef(applySession);
+  applySessionRef.current = applySession;
+
+  function endSession() {
+    sessionRef.current?.stop();
+    sessionRef.current = null;
+    setRerouting(false);
+    setNavCamera(undefined);
+    setFasterRoute(undefined);
+  }
+
   async function startNavigation() {
     if (!current || current.coordinates.length < 2 || navigatingRef.current) return;
     if (Platform.OS === 'android') {
@@ -1158,15 +1191,21 @@ export function MapScreen({ navigation, route }: {
       } catch { return; }
     } else if (!(await ensureLocationPermission())) return;
     haptics.success();
-    navHint.current = 0;
     lastFollowCamera.current = undefined;
-    offRouteCount.current = 0;
-    offRouteSince.current = 0;
-    lastLocateAt.current = 0;
     arrivedOnce.current = false;
-    lastReroute.current = 0;
-    tripLast.current = undefined;
-    setTrip({ startedAt: Date.now(), travelledMeters: 0 });
+    sessionRevision.current = 0;
+    endSession();
+    const session = new NavigationSession({
+      route: current,
+      destination: resolvedEndpoints.current?.finish ?? current.coordinates[current.coordinates.length - 1],
+      stops: orderedVia(current),
+      mode: routePreferences.mode,
+      avoidTolls: routePreferences.avoidTolls,
+    });
+    if (routePreferences.mode === 'Araç') session.setCameras(camerasAlongRoute(current));
+    session.subscribe((state) => applySessionRef.current(state));
+    sessionRef.current = session;
+    setTrip({ startedAt: session.snapshot.startedAt, travelledMeters: 0 });
     setRouteRevision(0);
     setProgress(null);
     setFollowing(true);
@@ -1187,15 +1226,9 @@ export function MapScreen({ navigation, route }: {
     }
   }
 
-  function cancelReroute() {
-    rerouteTask.current?.abort();
-    rerouteTask.current = null;
-    setRerouting(false);
-  }
-
   function stopNavigation() {
     navigatingRef.current = false;
-    cancelReroute();
+    endSession();
     setNavigating(false);
     setNavServiceKind(null);
     setProgress(null);
@@ -1205,102 +1238,29 @@ export function MapScreen({ navigation, route }: {
   }
 
   useEffect(() => { setTabBarHidden(navigating && focused); return () => setTabBarHidden(false); }, [navigating, focused]);
-  useEffect(() => () => { rerouteTask.current?.abort(); }, []);
+  useEffect(() => () => { sessionRef.current?.stop(); }, []);
 
-  /** Rotadan çıkınca (veya durak eklenince) bulunduğun yerden varışa yeniden hesaplar. */
-  async function reroute(force = false, extraStops = serviceStops) {
-    const finish = resolvedEndpoints.current?.finish;
-    if (!navigatingRef.current || !finish || !userPoint || !current || !userFix || Date.now() - userFix.at >= 15_000) return;
-    if (!force && (rerouteTask.current || Date.now() - lastReroute.current < 15_000)) return;
-    rerouteTask.current?.abort();
-    const controller = new AbortController();
-    rerouteTask.current = controller;
-    lastReroute.current = Date.now();
-    setRerouting(true);
-    try {
-      const model = buildNav(current);
-      const along = progress?.along ?? 0;
-      const newStops = extraStops.filter((item) => !serviceStops.some((previous) => previous.id === item.id));
-      const ahead = [...stops.map(({ point }) => point), ...extraStops.map(({ point }) => point)]
-        .map((point) => ({ point, along: locate(model, point, progress?.segment).along }))
-        .filter((item) => item.along > along + 50 || newStops.some(({ point }) => point === item.point))
-        .sort((a, b) => a.along - b.along).map(({ point }) => point);
-      const results = await calculateRoutes([userPoint, ...ahead, finish], routePreferences.mode, routePreferences.avoidTolls, controller.signal, { alternatives: false });
-      if (!results[0] || results[0].coordinates.length < 2 || controller.signal.aborted || !navigatingRef.current) return;
-      navHint.current = 0;
-      offRouteCount.current = 0;
-      offRouteSince.current = 0;
-      progressRef.current = null;
-      setProgress(null);
-      setRoutes([results[0]]);
-      setActiveIndex(0);
-      setRouteRevision((revision) => revision + 1);
-    } catch {
-      // Ağ yoksa eski rotada kal; bir sonraki konumda yeniden denenir.
-    } finally {
-      if (rerouteTask.current === controller) {
-        rerouteTask.current = null;
-        setRerouting(false);
-      }
-    }
-  }
-
-  // Her konum güncellemesinde: rotaya oturt, ilerlemeyi hesapla, kamerayı takip ettir, gerekirse yeniden rota.
+  // Her konum güncellemesi oturuma gider (src/routing/session.ts); ekran yalnız kamerayı takip ettirir.
   useEffect(() => {
-    if (!navigating || !navModel || !userPoint || !userFix || Date.now() - userFix.at >= 15_000 || arrivedOnce.current) return;
+    const session = sessionRef.current;
+    if (!navigating || !session || !userPoint || !userFix) return;
     const walking = routePreferences.mode === 'Yaya' || routePreferences.mode === 'Trekking';
-    const previous = progressRef.current;
-    const seconds = lastLocateAt.current ? (Date.now() - lastLocateAt.current) / 1000 : 1;
-    lastLocateAt.current = Date.now();
-    // Kararlı oturtma: önceki ilerleme + gidiş yönü (rotanın ileri/geri kısmına ya da karşı şeride sıçramaz).
-    const next = locate(navModel, userPoint, navHint.current, {
-      previousAlong: previous?.along, heading: userFix.heading, speed: userFix.speed, seconds,
-    });
-    // Zayıf GPS (tünel, bina arası) rotadan çıkış kararı verdirmez; önceki durum korunur.
-    const poorFix = (userFix.accuracy ?? 0) > 80;
-    const offRoute = poorFix ? Boolean(previous?.offRoute) : isOffRoute(next, userFix.accuracy, walking, Boolean(previous?.offRoute));
-    if (!offRoute) navHint.current = next.segment;
-    setProgress({ ...next, offRoute });
-    // Kat edilen yol: yalnızca güvenilir ölçümler; GPS titremesi (birkaç metre) ve sıçramalar sayılmaz.
-    if (!poorFix) {
-      const last = tripLast.current;
-      const step = last ? distanceMeters(last, userPoint) : 0;
-      if (!last || step > 250) tripLast.current = userPoint;
-      else if (step >= (walking ? 3 : 8)) {
-        tripLast.current = userPoint;
-        setTrip((value) => ({ ...value, travelledMeters: value.travelledMeters + step }));
-      }
-    }
-    if (next.arrived) {
-      arrivedOnce.current = true;
-      haptics.success();
-    }
-    if (!next.arrived && offRoute && !poorFix) {
-      offRouteCount.current += 1;
-      if (!offRouteSince.current) offRouteSince.current = Date.now();
-      // En az 3 ölçüm VE 5 sn rotanın dışında: anlık GPS sıçraması yeni rota hesaplatmaz.
-      if (offRouteCount.current >= 3 && Date.now() - offRouteSince.current >= 5_000 && !rerouting) void reroute();
-    } else if (!offRoute) {
-      offRouteCount.current = 0;
-      offRouteSince.current = 0;
-    }
-    const travelHeading = userFix?.heading !== undefined && userFix.heading >= 0 && (userFix.speed ?? 0) > 2 ? userFix.heading : next.bearing;
-    setVehicleHeading(travelHeading);
+    const state = session.update({ ...userPoint, accuracy: userFix.accuracy, speed: userFix.speed, heading: userFix.heading, at: userFix.at });
+    const next = state.progress;
+    if (!next || !following) return;
     // Kuzey yukarı: harita dönmez, yalnızca araç simgesi döner.
-    const heading = northUp ? 0 : travelHeading;
-    if (following) {
-      const point = next.offset < 40 ? next.snapped : userPoint;
-      const camera = followZoom(userFix.speed);
-      const previous = lastFollowCamera.current;
-      const turn = previous ? Math.abs(((heading - previous.heading + 540) % 360) - 180) : 0;
-      if (!previous || distanceMeters(previous.point, point) >= (walking ? 4 : 9) || turn > 10 || previous.zoom !== camera.zoom) {
-        lastFollowCamera.current = { point, heading, zoom: camera.zoom };
-        setCameraHeading(heading);
-        map.current?.animateCamera({ center: point, heading, pitch: northUp ? 0 : 55, ...camera }, { duration: 650 });
-      }
+    const heading = northUp ? 0 : state.heading;
+    const point = next.offset < 40 ? next.snapped : userPoint;
+    const camera = followZoom(userFix.speed);
+    const previous = lastFollowCamera.current;
+    const turn = previous ? Math.abs(((heading - previous.heading + 540) % 360) - 180) : 0;
+    if (!previous || distanceMeters(previous.point, point) >= (walking ? 4 : 9) || turn > 10 || previous.zoom !== camera.zoom) {
+      lastFollowCamera.current = { point, heading, zoom: camera.zoom };
+      setCameraHeading(heading);
+      map.current?.animateCamera({ center: point, heading, pitch: northUp ? 0 : 55, ...camera }, { duration: 650 });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userPoint, userFix, navModel, navigating]);
+  }, [userPoint, userFix, navigating]);
 
   // Varılan yer keşif noktalarından biriyse varış kartında "Gittim" olarak işaretlenebilir.
   const arrivalPlace = useMemo(() => {
@@ -1823,6 +1783,8 @@ export function MapScreen({ navigation, route }: {
         onFocusService={focusService} onAddService={addServiceStop} onPanelChange={setNavServiceKind}
         walking={routePreferences.mode === 'Yaya' || routePreferences.mode === 'Trekking'}
         model={navModel} northUp={northUp} onToggleNorthUp={toggleNorthUp} onShareEta={shareEta} trip={trip}
+        camera={navCamera} fasterRoute={fasterRoute} onAcceptFaster={() => sessionRef.current?.acceptFasterRoute()}
+        onDismissFaster={() => sessionRef.current?.dismissFasterRoute()}
         visited={arrivalPlace ? visitedPlaceIds.includes(arrivalPlace.id) : false}
         onMarkVisited={arrivalPlace ? () => { if (!visitedPlaceIds.includes(arrivalPlace.id)) { celebrateVisit(arrivalPlace); markVisited(arrivalPlace.id); } } : undefined} /> : <>
       {/* Üst katman: bölüm seçici, arama, filtreler veya rota uçları */}

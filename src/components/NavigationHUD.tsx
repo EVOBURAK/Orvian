@@ -16,6 +16,7 @@ import { NAVIGATION_EFFECTS_KEY } from '../data/navigationAudio';
 import { useVoiceGuidance } from '../services/voiceGuidance';
 import { useDrivingAdvisories } from '../services/useDrivingAdvisories';
 import type { GeoPoint } from '../services/geocoding';
+import type { Lane, RouteStep } from '../routing';
 import { Glass } from './Glass';
 import { Rise, SpringPressable } from './motion';
 
@@ -53,6 +54,12 @@ type Props = {
   trip: { startedAt: number; travelledMeters: number };
   onMarkVisited?: () => void;
   visited?: boolean;
+  /** Yaklaşan hız kamerası (src/routing/session: 800 m kala). */
+  camera?: { distance: number; maxspeed?: number };
+  /** Sürüşte bulunan daha hızlı yol. */
+  fasterRoute?: { savedSeconds: number };
+  onAcceptFaster?: () => void;
+  onDismissFaster?: () => void;
 };
 
 const quickKinds: ServiceKind[] = ['fuel', 'food', 'rest', 'ev'];
@@ -86,7 +93,9 @@ export function NavigationHUD(props: Props) {
   // Hız sınırı (OSM maxspeed) — yalnızca araçla; aşınca rozet kırmızıya döner ve bir kez titreşir.
   const speedLimit = useSpeedLimit(Boolean(props.driving) && !progress?.arrived, progress && progress.offset < 50 ? progress.snapped : undefined,
     progress?.bearing, currentRoad);
-  const speeding = speedLimit !== undefined && kmh !== undefined && kmh > speedLimit + Math.max(4, speedLimit * 0.06);
+  // Yol sınırı (OSM maxspeed) bilinmiyorsa yaklaşan radarın sınırı kullanılır.
+  const limit = speedLimit ?? props.camera?.maxspeed;
+  const speeding = limit !== undefined && kmh !== undefined && kmh > limit + Math.max(4, limit * 0.06);
   const speedingWarned = useRef(false);
   useEffect(() => {
     if (speeding && !speedingWarned.current) { speedingWarned.current = true; haptics.warning(); }
@@ -137,8 +146,13 @@ export function NavigationHUD(props: Props) {
             <Text style={styles.maneuverDistance}>{maneuverTitle}</Text>
             <Text style={styles.maneuverText} numberOfLines={2}>{maneuverDetail}</Text>
             {next?.road && !updating && !waiting ? <Text style={styles.road} numberOfLines={1}>{next.road}</Text> : null}
+            {next?.toward && !updating && !waiting ? <View style={styles.signRow}>
+              {next.exit ? <Text style={styles.exitBadge}>{next.exit}</Text> : null}
+              <Text style={styles.toward} numberOfLines={1}>{next.toward} yönü</Text>
+            </View> : null}
           </View>
         </Pressable>
+        {next && progress && !updating && !waiting && progress.toManeuver < 1500 ? <LaneGuide step={next} /> : null}
         {stepsOpen && remainingSteps.length ? <ScrollView style={styles.stepsList} showsVerticalScrollIndicator={false} nestedScrollEnabled>
           {remainingSteps.map(({ step, index, at }, order) => <StepRow key={index} order={order} tone={tone}
             icon={stepIcon(step.instruction)} title={step.instruction} road={step.road} distance={formatDistance(Math.max(0, at))} />)}
@@ -172,9 +186,10 @@ export function NavigationHUD(props: Props) {
     </View>
 
     {/* Hız */}
-    {kmh !== undefined || speedLimit !== undefined ? <View style={[styles.speedStack, { bottom: insets.bottom + 168 }]} pointerEvents="none">
-      {speedLimit !== undefined ? <View accessible accessibilityLabel={'Hız sınırı ' + speedLimit + ' kilometre'} style={styles.limitSign}>
-        <Text style={styles.limitValue}>{speedLimit}</Text>
+    {kmh !== undefined || limit !== undefined || props.camera ? <View style={[styles.speedStack, { bottom: insets.bottom + 168 }]} pointerEvents="none">
+      {props.camera ? <CameraWarning camera={props.camera} /> : null}
+      {limit !== undefined ? <View accessible accessibilityLabel={'Hız sınırı ' + limit + ' kilometre'} style={styles.limitSign}>
+        <Text style={styles.limitValue}>{limit}</Text>
       </View> : null}
       {kmh !== undefined ? <View accessible accessibilityLabel={'Hız ' + kmh + ' kilometre' + (speeding ? ', hız sınırını aşıyorsun' : '')}
         style={[styles.speed, styles.speedInline, speeding && styles.speeding]}>
@@ -184,6 +199,16 @@ export function NavigationHUD(props: Props) {
 
     {/* Alt panel */}
     <View pointerEvents="box-none" style={[styles.bottom, { paddingBottom: insets.bottom + spacing.xs }]}>
+      {props.fasterRoute && !progress?.arrived ? <Rise><View style={styles.faster} accessibilityLiveRegion="polite">
+        <Ionicons name="flash" size={18} color={colors.onDark} />
+        <Text style={styles.fasterText} numberOfLines={2}>{formatDuration(props.fasterRoute.savedSeconds)} daha hızlı bir yol bulundu</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Daha hızlı yola geç" onPress={() => { haptics.success(); props.onAcceptFaster?.(); }} style={styles.fasterGo}>
+          <Text style={styles.fasterGoText}>Geç</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Bu yolda kal" hitSlop={8} onPress={() => { haptics.selection(); props.onDismissFaster?.(); }}>
+          <Text style={styles.fasterStay}>Kalsın</Text>
+        </Pressable>
+      </View></Rise> : null}
       {panel ? <Rise><View style={styles.servicePanel}>
         <Glass pointerEvents="none" style={StyleSheet.absoluteFill} />
         <View style={styles.serviceHead}>
@@ -315,7 +340,63 @@ function Stat({ label, value }: { label: string; value: string }) {
   return <View style={styles.stat}><Text style={styles.statValue}>{value}</Text><Text style={styles.statLabel}>{label}</Text></View>;
 }
 
+/** Şerit yönü → ok açısı (derece, yukarı = düz). */
+const laneAngles: Record<string, number> = {
+  straight: 0, 'slight left': -40, left: -90, 'sharp left': -135, 'slight right': 40, right: 90, 'sharp right': 135,
+  uturn: -180, 'merge to left': -25, 'merge to right': 25, none: 0,
+};
+
+/**
+ * Şerit rehberi. OSM'de şerit bilgisi varsa (turn:lanes) her şerit oku çizilir, rotanın kullandığı şeritler vurgulanır.
+ * Türkiye'de bu veri çok seyrek: yoksa çıkış/ayrım/rampada "sağ/sol şeritte kal" önerisi gösterilir.
+ */
+function LaneGuide({ step }: { step: RouteStep }) {
+  if (step.lanes?.length) {
+    return <View style={styles.lanes} accessible accessibilityLabel={'Şeritler: ' + step.lanes.map((lane: Lane, index: number) => (index + 1) + '. şerit ' + (lane.valid ? 'uygun' : 'değil')).join(', ')}>
+      {step.lanes.map((lane: Lane, index: number) => <View key={index} style={[styles.lane, lane.valid && styles.laneValid]}>
+        <Ionicons name="arrow-up" size={20} color={lane.valid ? colors.onDark : colors.onDarkMuted}
+          style={{ transform: [{ rotate: (laneAngles[lane.indications[0]] ?? 0) + 'deg' }] }} />
+      </View>)}
+    </View>;
+  }
+  if (!step.keepSide) return null;
+  const left = step.keepSide === 'left';
+  return <View style={[styles.lanes, styles.keepSide]} accessible accessibilityLabel={left ? 'Sol şeritte kal' : 'Sağ şeritte kal'}>
+    {left ? <Ionicons name="arrow-back" size={16} color={colors.onDark} /> : null}
+    <Text style={styles.keepSideText}>{left ? 'Sol şeritte kal' : 'Sağ şeritte kal'}</Text>
+    {left ? null : <Ionicons name="arrow-forward" size={16} color={colors.onDark} />}
+  </View>;
+}
+
+/** Radar uyarısı: kalan mesafe ve (biliniyorsa) hız sınırı. Her yeni kamerada bir kez titreşir. */
+function CameraWarning({ camera }: { camera: { distance: number; maxspeed?: number } }) {
+  const warned = useRef(false);
+  useEffect(() => {
+    if (!warned.current) { warned.current = true; haptics.warning(); }
+  }, []);
+  return <View accessible accessibilityLiveRegion="assertive" accessibilityLabel={'Radar, ' + Math.round(camera.distance) + ' metre' + (camera.maxspeed ? ', sınır ' + camera.maxspeed : '')}
+    style={styles.camera}>
+    <Ionicons name="camera" size={15} color={colors.onDark} />
+    <Text style={styles.cameraText}>{maneuverDistance(camera.distance)}</Text>
+  </View>;
+}
+
 const styles = StyleSheet.create({
+  signRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
+  exitBadge: { fontSize: 12, fontWeight: '900', color: '#111111', backgroundColor: '#F2C200', paddingHorizontal: 6, paddingVertical: 1, borderRadius: 4, overflow: 'hidden' },
+  toward: { flex: 1, fontSize: 13, fontWeight: '700', color: colors.onDark },
+  lanes: { flexDirection: 'row', alignSelf: 'center', gap: 4, marginTop: spacing.xs, marginBottom: 2, padding: 4, borderRadius: radius.sm, backgroundColor: '#0B1A33' },
+  lane: { width: 32, height: 34, borderRadius: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: '#1F2A3D' },
+  laneValid: { backgroundColor: '#1F4FB8' },
+  keepSide: { alignItems: 'center', paddingHorizontal: 12, paddingVertical: 6, gap: 6, backgroundColor: '#1F4FB8' },
+  keepSideText: { fontSize: 13, fontWeight: '800', color: colors.onDark },
+  camera: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 5, borderRadius: radius.pill, backgroundColor: '#D62D20' },
+  cameraText: { fontSize: 12, fontWeight: '900', color: colors.onDark, fontVariant: ['tabular-nums'] },
+  faster: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.sm, paddingVertical: 10, borderRadius: radius.lg, backgroundColor: '#17775C' },
+  fasterText: { flex: 1, fontSize: 14, fontWeight: '700', color: colors.onDark },
+  fasterGo: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: radius.pill, backgroundColor: colors.onDark },
+  fasterGoText: { fontSize: 14, fontWeight: '800', color: '#17775C' },
+  fasterStay: { fontSize: 13, fontWeight: '700', color: colors.onDark, paddingHorizontal: 4 },
   flex: { flex: 1, minWidth: 0 },
   maneuverCard: { borderRadius: radius.lg, overflow: 'hidden' },
   stepsList: { maxHeight: 300, paddingHorizontal: spacing.md },

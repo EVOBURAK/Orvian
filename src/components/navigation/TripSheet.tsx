@@ -51,6 +51,8 @@ type Props = {
   onShareEta: () => void;
   onOverview: () => void;
   onExit: () => void;
+  /** Sürüş modu: araç çubuğu gizlenir, yalnız özet satırı kalır (durunca geri gelir). */
+  compact?: boolean;
 };
 
 const driveKinds: ServiceKind[] = ['fuel', 'food', 'rest', 'ev'];
@@ -124,8 +126,8 @@ export function TripSheet(props: Props) {
         {nextTown && pace ? nextTown.name + ' · ' + formatDistance(nextTown.alongMeters - along) + ' · ' + clockAfter((nextTown.alongMeters - along) * pace) : props.destination}
       </Text>
     </View>
-    {/* Araç çubuğu (Yandex'teki arama · benzinlik · kayıtlar · ayarlar sırası) */}
-    <View style={[styles.toolbar, { borderColor: line }]}>
+    {/* Araç çubuğu (Yandex'teki arama · benzinlik · kayıtlar · ayarlar sırası). Sürüşte çekilir. */}
+    {props.compact && !open ? null : <View style={[styles.toolbar, { borderColor: line }]}>
       {kinds.map((kind) => <Pressable key={kind} accessibilityRole="button" accessibilityState={{ selected: panel === kind }} accessibilityLabel={'Yol üstü ' + serviceMeta[kind].label}
         onPress={() => openPanel(kind)} style={styles.tool}>
         <Ionicons name={serviceMeta[kind].icon} size={25} color={panel === kind ? serviceMeta[kind].color : ink} />
@@ -136,7 +138,7 @@ export function TripSheet(props: Props) {
       <Pressable accessibilityRole="button" accessibilityLabel={open ? 'Yolculuk ayarlarını kapat' : 'Yolculuk ayarları'} onPress={() => { haptics.selection(); setOpen((value) => !value); }} style={styles.tool}>
         <Ionicons name={open ? 'chevron-down' : 'settings-sharp'} size={25} color={open ? tone : ink} />
       </Pressable>
-    </View>
+    </View>}
 
     {open ? <Rise><ScrollView style={styles.body} contentContainerStyle={styles.bodyContent} showsVerticalScrollIndicator={false}>
       <Text style={[styles.label, { color: muted }]}>SESLİ YÖNLENDİRME</Text>

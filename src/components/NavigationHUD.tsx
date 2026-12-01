@@ -1,8 +1,8 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useKeepAwake } from 'expo-keep-awake';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NAVIGATION_EFFECTS_KEY } from '../data/navigationAudio';
 import { useStored } from '../features/storage';
@@ -16,9 +16,9 @@ import { useSpeedLimit } from '../services/speedLimit';
 import { useDrivingAdvisories } from '../services/useDrivingAdvisories';
 import { useNavigationLiveActivity } from '../services/liveActivity';
 import { useVoiceGuidance } from '../services/voiceGuidance';
-import { colors, radius, spacing } from '../theme';
+import { colors, radius, spacing, springs } from '../theme';
 import { Glass } from './Glass';
-import { Rise } from './motion';
+import { Rise, useReduceMotion } from './motion';
 import { ArrivalBanner, ArrivalCard } from './navigation/ArrivalCard';
 import { ManeuverCard, NAV_BLUE } from './navigation/ManeuverCard';
 import { RouteAhead } from './navigation/RouteAhead';
@@ -26,6 +26,7 @@ import type { AheadCamera, AheadSignal } from './navigation/RouteAhead';
 import { SpeedCluster } from './navigation/SpeedCluster';
 import { TripSheet } from './navigation/TripSheet';
 import type { VoiceLevel } from './navigation/TripSheet';
+import { animateMotionLayout, useMotionMode } from './navigation/useMotionMode';
 
 /*
  * UYGULAMA İÇİ NAVİGASYON EKRANI (1 Aralık 2026, sıfırdan; parçalar components/navigation/ altında).
@@ -89,6 +90,8 @@ type Props = {
   onExplore?: () => void;
   /** Yakınlaştır (+1) / uzaklaştır (−1): takip sürerken de geçerli kalır. */
   onZoom?: (delta: number) => void;
+  /** Haritaya dokunulunca artar: sürüşte gizlenen düğmeler 6 sn görünür. */
+  revealRequest?: number;
 };
 
 /** Yandex Navigator'daki koyu, köşeleri yuvarlak kare harita düğmesi. */
@@ -160,6 +163,41 @@ export function NavigationHUD(props: Props) {
   const arrived = Boolean(progress?.arrived);
   // Dinamik Ada ve kilit ekranı (iOS Live Activity; Expo Go'da sessizce kapalı).
   useNavigationLiveActivity({ destination: props.destination, progress, status: status?.title, walking });
+  // SÜRÜŞ MODU (Yandex gibi): araç hareket edince yan düğmeler sağa kayıp çekilir, araç çubuğu kapanır, hız göstergesi
+  // büyür; durunca (ya da haritaya dokununca 6 sn) hepsi yaylanarak geri gelir. Hizmet paneli açıksa sade mod yok.
+  const moving = useMotionMode(speedMs, walking);
+  const [peek, setPeek] = useState(false);
+  useEffect(() => {
+    if (!props.revealRequest) return undefined;
+    animateMotionLayout();
+    setPeek(true);
+    const timer = setTimeout(() => { animateMotionLayout(); setPeek(false); }, 6_000);
+    return () => clearTimeout(timer);
+  }, [props.revealRequest]);
+  const calm = moving && !peek && !panel && !arrived;
+  const reduce = useReduceMotion();
+  const calmValue = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (reduce) { calmValue.setValue(calm ? 1 : 0); return undefined; }
+    const animation = Animated.spring(calmValue, { toValue: calm ? 1 : 0, useNativeDriver: true, ...springs.enter });
+    animation.start();
+    return () => animation.stop();
+  }, [calm, calmValue, reduce]);
+  const slide = { transform: [{ translateX: calmValue.interpolate({ inputRange: [0, 1], outputRange: [0, 96] }) },
+    { scale: calmValue.interpolate({ inputRange: [0, 1], outputRange: [1, 0.6] }) }] };
+  const grow = { transform: [{ scale: calmValue.interpolate({ inputRange: [0, 1], outputRange: [1, 1.14] }) }] };
+  // Yeni manevra: kart yukarıdan hafifçe düşüp yerine oturur (hangi dönüşün geldiği göze çarpsın).
+  const bump = useRef(new Animated.Value(1)).current;
+  const stepKey = progress?.stepIndex;
+  useEffect(() => {
+    if (stepKey === undefined || reduce) return undefined;
+    bump.setValue(0);
+    const animation = Animated.spring(bump, { toValue: 1, useNativeDriver: true, ...springs.enter });
+    animation.start();
+    return () => animation.stop();
+  }, [stepKey, bump, reduce]);
+  const bumpStyle = { transform: [{ translateY: bump.interpolate({ inputRange: [0, 1], outputRange: [-16, 0] }) },
+    { scale: bump.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) }] };
   // Sağ sütun ekranın üstünden başlar (3 kare düğme ≈ 200 pt); önündeki yol şeridi kalan boşluğa oturur.
   // Sağ altta yakınlaştırma düğmeleri (2 × 56 pt + aralık) şeride yer bırakır.
   const gap = screenHeight - insets.top - 210 - bottomHeight - (props.onZoom ? 136 : 0);
@@ -169,32 +207,34 @@ export function NavigationHUD(props: Props) {
     {/* Üst: manevra kartı ya da varış */}
     <View pointerEvents="box-none" style={[styles.top, { paddingTop: insets.top + spacing.xs }]} onLayout={(event) => setTopHeight(event.nativeEvent.layout.height)}>
       {arrived ? <ArrivalBanner destination={props.destination} />
-        : <ManeuverCard progress={progress} model={props.model} tone={tone} walking={walking} status={status} />}
+        : <Animated.View style={[styles.origin, bumpStyle]}><ManeuverCard progress={progress} model={props.model} tone={tone} walking={walking} status={status} /></Animated.View>}
     </View>
 
     {/* Sağ (Yandex düzeni): koyu kare düğmeler — ses, genel bakış, yön/kuzey — ve altında önündeki yol şeridi.
         Manevra kartı artık dar olduğundan düğmeler ekranın en üstünden başlar. */}
     {!arrived ? <View pointerEvents="box-none" style={[styles.right, { top: insets.top + spacing.xs }]}>
-      <NavButton icon={voice === 'off' ? 'volume-mute' : voice === 'alerts' ? 'warning-outline' : 'volume-high'} dim={voice === 'off'}
-        label={voice === 'off' ? 'Sesi aç' : 'Sesi kapat'} onPress={() => changeVoice(voice === 'off' ? 'full' : 'off')} />
-      <NavButton icon="git-network-outline" label="Rotaya genel bakış" onPress={props.onOverview} />
-      <NavButton icon={props.northUp ? 'compass' : 'navigate-circle-outline'} active={props.northUp}
-        label={props.northUp ? 'Gidiş yönüne çevir' : 'Kuzey yukarı'} onPress={props.onToggleNorthUp} />
+      <Animated.View pointerEvents={calm ? 'none' : 'box-none'} style={[styles.buttons, slide]}>
+        <NavButton icon={voice === 'off' ? 'volume-mute' : voice === 'alerts' ? 'warning-outline' : 'volume-high'} dim={voice === 'off'}
+          label={voice === 'off' ? 'Sesi aç' : 'Sesi kapat'} onPress={() => changeVoice(voice === 'off' ? 'full' : 'off')} />
+        <NavButton icon="git-network-outline" label="Rotaya genel bakış" onPress={props.onOverview} />
+        <NavButton icon={props.northUp ? 'compass' : 'navigate-circle-outline'} active={props.northUp}
+          label={props.northUp ? 'Gidiş yönüne çevir' : 'Kuzey yukarı'} onPress={props.onToggleNorthUp} />
+      </Animated.View>
       {progress && !updating && stripHeight >= 120 ? <RouteAhead along={progress.along} remaining={progress.remainingMeters} mode={mode} model={props.model}
         stepIndex={progress.stepIndex} cameras={props.cameras ?? noCameras} signals={signals} services={services} towns={props.towns ?? noTowns} tone={tone}
         height={stripHeight} onService={props.onFocusService} /> : null}
     </View> : null}
 
     {/* Sağ alt (Yandex düzeni): yakınlaştır / uzaklaştır */}
-    {!arrived && props.onZoom ? <View pointerEvents="box-none" style={[styles.zoom, { bottom: bottomHeight + spacing.sm }]}>
+    {!arrived && props.onZoom ? <Animated.View pointerEvents={calm ? 'none' : 'box-none'} style={[styles.zoom, { bottom: bottomHeight + spacing.sm }, slide]}>
       <NavButton icon="add" label="Yakınlaştır" onPress={() => props.onZoom?.(1)} />
       <NavButton icon="remove" label="Uzaklaştır" onPress={() => props.onZoom?.(-1)} />
-    </View> : null}
+    </Animated.View> : null}
 
     {/* Sol alt: radar + hız */}
-    {!arrived ? <View pointerEvents="none" style={[styles.left, { bottom: bottomHeight + spacing.sm }]}>
+    {!arrived ? <Animated.View pointerEvents="none" style={[styles.left, styles.originBottom, { bottom: bottomHeight + spacing.sm }, grow]}>
       <SpeedCluster kmh={kmh} limit={props.driving ? limit : undefined} camera={props.camera} signal={updating ? undefined : nextSignal} night={night} />
-    </View> : null}
+    </Animated.View> : null}
 
     {/* Alt: bildirimler + panel */}
     <View pointerEvents="box-none" style={[styles.bottom, { paddingBottom: insets.bottom + spacing.xs }]} onLayout={(event) => setBottomHeight(event.nativeEvent.layout.height)}>
@@ -236,7 +276,7 @@ export function NavigationHUD(props: Props) {
           towns={props.towns ?? noTowns} services={services} servicesLoading={props.servicesLoading} servicesError={props.servicesError}
           onRetryServices={props.onRetryServices} panel={panel} onPanel={setPanel} onFocusService={props.onFocusService} onAddService={props.onAddService}
           voice={voice} onVoice={changeVoice} northUp={props.northUp} onToggleNorthUp={props.onToggleNorthUp} onShareEta={props.onShareEta}
-          onOverview={props.onOverview} onExit={props.onExit} />}
+          onOverview={props.onOverview} onExit={props.onExit} compact={calm} />}
     </View>
   </View>;
 }
@@ -253,6 +293,9 @@ const styles = StyleSheet.create({
   navButtonPressed: { transform: [{ scale: 0.94 }] },
   left: { position: 'absolute', left: spacing.md },
   zoom: { position: 'absolute', right: spacing.sm, gap: spacing.sm },
+  buttons: { alignItems: 'center', gap: spacing.sm },
+  origin: { transformOrigin: 'left top' },
+  originBottom: { transformOrigin: 'left bottom' },
   bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: spacing.sm, gap: spacing.xs },
   recenter: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, minHeight: 40, borderRadius: radius.pill, backgroundColor: '#1F4FB8',
     shadowColor: '#000', shadowOpacity: 0.22, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 6 },

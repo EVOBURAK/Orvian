@@ -1425,6 +1425,14 @@ export function MapScreen({ navigation, route }: {
 
   // Navigasyonda "+ / −": kamerayı hemen yakınlaştırır ve takip kamerasına fark olarak eklenir (−4 … +2 basamak).
   const navZoomOffset = useRef(0);
+  // Navigasyonda haritaya dokunma/sürükleme: sürüşte gizlenen düğmeleri bir süre geri getirir.
+  const [navReveal, setNavReveal] = useState(0);
+  const lastReveal = useRef(0);
+  const revealNav = useCallback(() => {
+    if (!navigatingRef.current || Date.now() - lastReveal.current < 2_000) return;
+    lastReveal.current = Date.now();
+    setNavReveal((value) => value + 1);
+  }, []);
   useEffect(() => { navZoomOffset.current = 0; }, [navigating]);
   const zoomNav = useCallback((delta: number) => {
     const before = navZoomOffset.current;
@@ -1837,6 +1845,7 @@ export function MapScreen({ navigation, route }: {
     carouselLock.current = false;
     if (!navigating && !tabCompactRef.current) { tabCompactRef.current = true; animateDock(); setTabCompact(true); }
     if (navigating && following) setFollowing(false);
+    revealNav();
   }
 
   // Geliştirme ölçümü: hangi durum değişikliği ekranı yeniden çizdiriyor (services/perfProbe.tsx).
@@ -1920,7 +1929,7 @@ export function MapScreen({ navigation, route }: {
       {webMap ? <OpenMapSurface key={veyora ? 'veyora' : 'leaflet'} ref={attachMap} initialRegion={pendingCamera} engine={veyora ? 'veyora' : 'leaflet'}
         theme={nightNavigation ? 'night' : 'day'}
         padding={navigating ? { top: insets.top + 200, right: 0, bottom: 150, left: 0 } : { top: headerHeight, right: 0, bottom: Math.max(0, bottomHeight - insets.bottom), left: 0 }}
-        onMapReady={onMapReady} onRegionChange={onRegionChange} onPress={() => { if (pin) clearPin(); else if (selected && !fixing) setSelected(null); }}
+        onMapReady={onMapReady} onRegionChange={onRegionChange} onPress={() => { revealNav(); if (pin) clearPin(); else if (selected && !fixing) setSelected(null); }}
         onLongPress={onMapLongPress} onDrag={onMapDrag}>{mapContent}</OpenMapSurface> : <MapView
         ref={attachMap}
         style={StyleSheet.absoluteFill}
@@ -1937,6 +1946,7 @@ export function MapScreen({ navigation, route }: {
           if (fixing) applyLocationFix(event.nativeEvent.coordinate);
           else if (pin) clearPin();
           else if (selected) setSelected(null);
+          revealNav();
         }}
         onLongPress={(event) => onMapLongPress(event.nativeEvent.coordinate)}
         onPanDrag={onMapDrag}
@@ -1984,7 +1994,7 @@ export function MapScreen({ navigation, route }: {
         walking={routePreferences.mode === 'Yaya' || routePreferences.mode === 'Trekking'}
         model={navModel} northUp={northUp} onToggleNorthUp={toggleNorthUp} onShareEta={shareEta} trip={trip}
         camera={navCamera} fasterRoute={fasterRoute} onAcceptFaster={() => sessionRef.current?.acceptFasterRoute()}
-        onDismissFaster={() => sessionRef.current?.dismissFasterRoute()} onZoom={zoomNav}
+        onDismissFaster={() => sessionRef.current?.dismissFasterRoute()} onZoom={zoomNav} revealRequest={navReveal}
         visited={arrivalPlace ? visitedPlaceIds.includes(arrivalPlace.id) : false}
         onMarkVisited={arrivalPlace ? () => { if (!visitedPlaceIds.includes(arrivalPlace.id)) { celebrateVisit(arrivalPlace); markVisited(arrivalPlace.id); } } : undefined}
         night={nightNavigation} towns={routeTowns} cameras={routeCameras} signals={routeSignals}

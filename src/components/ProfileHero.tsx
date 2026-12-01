@@ -9,6 +9,7 @@ import type { IconName } from '../icons';
 import { haptics } from '../services/haptics';
 import { colors, radius, serifBoldFont, spacing } from '../theme';
 import { Glass } from './Glass';
+import { CountUp, Glow, ProgressDial } from './Flourish';
 import { SpringPressable } from './motion';
 import { usePlacePhoto } from './usePlacePhoto';
 
@@ -89,20 +90,27 @@ export const ProfileHero = memo(function ProfileHero({ name, bio, uri, accent, c
           accessibilityLabel={stat.value.toLocaleString('tr-TR') + ' ' + stat.label.toLocaleLowerCase('tr-TR')}
           onPress={() => { haptics.selection(); stat.onPress(); }}
           style={({ pressed }) => [styles.stat, index > 0 && styles.statDivider, pressed && styles.pressed]}>
-          <Text style={styles.statValue}>{stat.value.toLocaleString('tr-TR')}</Text>
+          <CountUp value={stat.value} style={styles.statValue} />
           <Text style={styles.statLabel} numberOfLines={1}>{stat.label}</Text>
         </Pressable>)}
       </View>
 
       <Pressable accessibilityRole="button" accessibilityLabel={'Türkiye: 81 ilin ' + provinces + ' tanesinde bulundun'} onPress={onProvinces}
-        style={({ pressed }) => [styles.progress, pressed && styles.pressed]}>
-        <View style={styles.progressHead}>
-          <Text style={styles.progressTitle}>Türkiye haritan</Text>
+        style={({ pressed }) => [styles.progress, styles.dialCard, pressed && styles.pressed]}>
+        <Glass pointerEvents="none" style={StyleSheet.absoluteFill} />
+        {/* Figma "Play" rozeti gibi: 81 ilin ne kadarı gezildi, açılışta çentikler sırayla dolar. */}
+        <View style={styles.dialWrap}>
+          <Glow color={accent} size={96} breathe style={styles.dialGlow} />
+          <ProgressDial value={provinces / 81} size={68} thickness={4} color={accent} track={accent + '26'}>
+            <CountUp value={provinces} style={styles.dialValue} />
+          </ProgressDial>
+        </View>
+        <View style={styles.flex}>
+          <Text style={styles.dialEyebrow}>TÜRKİYE HARİTAN</Text>
           <Text style={styles.progressValue}>{provinces}<Text style={styles.progressOf}> / 81 il</Text></Text>
+          <Text style={styles.dialHint} numberOfLines={2}>{provinces >= 81 ? 'Bütün Türkiye senin!' : provinces ? 'Sıradaki il seni bekliyor.' : 'İlk mührünü bas: bir yeri "Gittim" yap.'}</Text>
         </View>
-        <View style={styles.track}>
-          <View style={[styles.fill, { width: Math.max(provinces ? 3 : 0, (provinces / 81) * 100) + '%', backgroundColor: accent }]} />
-        </View>
+        <Ionicons name="chevron-forward" size={18} color={colors.muted} />
       </Pressable>
     </View>
   </View>;
@@ -216,6 +224,13 @@ const styles = StyleSheet.create({
   statValue: { fontFamily: serifBoldFont, fontSize: 24, color: colors.ink, fontVariant: ['tabular-nums'] },
   statLabel: { fontSize: 12, fontWeight: '600', color: colors.muted },
   progress: { marginTop: spacing.md, gap: 8 },
+  dialCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md, borderRadius: 30, overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth, borderColor: '#FFFFFF99' },
+  dialWrap: { width: 68, height: 68, alignItems: 'center', justifyContent: 'center' },
+  dialGlow: { left: -14, top: -14 },
+  dialValue: { fontFamily: serifBoldFont, fontSize: 20, color: colors.ink },
+  dialEyebrow: { fontSize: 11, fontWeight: '700', letterSpacing: 1, color: colors.muted },
+  dialHint: { fontSize: 13, color: colors.muted, marginTop: 2 },
   progressHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
   progressTitle: { fontSize: 14, fontWeight: '700', color: colors.ink },
   progressValue: { fontFamily: serifBoldFont, fontSize: 18, color: colors.ink },

@@ -37,7 +37,8 @@
       "infoPlist": {
         "CFBundleDevelopmentRegion": "tr",
         "CFBundleAllowMixedLocalizations": true,
-        "NSLocationWhenInUseUsageDescription": "Veyora, haritada konumunu göstermek ve yakındaki yerlere uzaklığı hesaplamak için konumunu kullanır."
+        "NSLocationWhenInUseUsageDescription": "Veyora, haritada konumunu göstermek ve yakındaki yerlere uzaklığı hesaplamak için konumunu kullanır.",
+        "NSSupportsLiveActivities": true
       },
       "usesAppleSignIn": true
     },

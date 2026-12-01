@@ -14,6 +14,7 @@ import type { RoadService, ServiceKind } from '../services/roadServices';
 import type { RouteTown } from '../services/routeTowns';
 import { useSpeedLimit } from '../services/speedLimit';
 import { useDrivingAdvisories } from '../services/useDrivingAdvisories';
+import { useNavigationLiveActivity } from '../services/liveActivity';
 import { useVoiceGuidance } from '../services/voiceGuidance';
 import { colors, radius, spacing } from '../theme';
 import { Glass } from './Glass';
@@ -155,6 +156,8 @@ export function NavigationHUD(props: Props) {
       : progress?.offRoute ? { title: 'Rota dışında', detail: 'Rota güncellenince yönlendirme sürecek.', busy: true }
         : waiting || !progress ? { title: 'Konum alınıyor', detail: 'GPS sinyali bekleniyor', busy: true } : undefined;
   const arrived = Boolean(progress?.arrived);
+  // Dinamik Ada ve kilit ekranı (iOS Live Activity; Expo Go'da sessizce kapalı).
+  useNavigationLiveActivity({ destination: props.destination, progress, status: status?.title, walking });
   // Sağ sütun ekranın üstünden başlar (3 kare düğme ≈ 200 pt); önündeki yol şeridi kalan boşluğa oturur.
   const gap = screenHeight - insets.top - 210 - bottomHeight;
   const stripHeight = Math.max(0, Math.min(320, gap - 40));

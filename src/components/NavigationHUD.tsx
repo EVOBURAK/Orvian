@@ -145,6 +145,7 @@ export function NavigationHUD(props: Props) {
   const { gpsLost, confirmVoice } = useVoiceGuidance({
     progress, rerouting, enabled: voiceLoaded && alertsLoaded && effectsLoaded && voiceOn, alertsOnly, effects, speedMs,
     walking, driving: props.driving, fixAt: props.fixAt, routeRevision: props.routeRevision, services, advisory, camera: props.camera, signal: nextSignal,
+    fasterRoute: Boolean(props.fasterRoute),
   });
 
   function changeVoice(level: VoiceLevel) {

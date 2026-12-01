@@ -14,7 +14,9 @@ import { profileInitials, useDiscovery } from '../context/DiscoveryContext';
 import { useTimelineImport } from '../context/useTimelineImport';
 import { useAuth } from '../context/AuthContext';
 import { LORDICON_CREDIT } from '../data/lordicons';
-import { DEFAULT_NAVIGATION_VOICE_SPEED, NAVIGATION_VOICE_NAME, navigationClips, NAVIGATION_EFFECTS_KEY, NAVIGATION_VOICE_SPEED_KEY, navigationEffects } from '../data/navigationAudio';
+import { DEFAULT_NAVIGATION_VOICE, DEFAULT_NAVIGATION_VOICE_SPEED, NAVIGATION_VOICE_KEY, NAVIGATION_VOICE_NAME, navigationClips, NAVIGATION_EFFECTS_KEY,
+  NAVIGATION_VOICE_SPEED_KEY, navigationEffects, navigationExtraClips, navigationVoices, setNavigationVoice } from '../data/navigationAudio';
+import type { NavigationVoiceId } from '../data/navigationAudio';
 import type { NavigationVoiceSpeed } from '../data/navigationAudio';
 import { offlineDatasetSize } from '../data/turkeyPlaces';
 import { clearToolData, useStored } from '../features/storage';
@@ -110,6 +112,8 @@ export function SettingsSheet({ visible, onClose, onEditProfile }: Props) {
   const [photoFailed, setPhotoFailed] = useState(false);
   const [navigationSoundEffects, setNavigationSoundEffects] = useStored(NAVIGATION_EFFECTS_KEY, true);
   const [navigationVoiceSpeed, setNavigationVoiceSpeed] = useStored<NavigationVoiceSpeed>(NAVIGATION_VOICE_SPEED_KEY, DEFAULT_NAVIGATION_VOICE_SPEED);
+  const [navigationVoice, setNavigationVoiceStored] = useStored<NavigationVoiceId>(NAVIGATION_VOICE_KEY, DEFAULT_NAVIGATION_VOICE);
+  setNavigationVoice(navigationVoice);
   const { play: playPreview, stop: stopPreview } = useNavigationAudio(navigationVoiceSpeed);
   const [query, setQuery] = useState('');
   const [page, setPage] = useState<PageId | null>(null);
@@ -264,14 +268,22 @@ export function SettingsSheet({ visible, onClose, onEditProfile }: Props) {
           <ToggleRow icon="card" tint={colors.amber} label="Ücretli yollardan kaçın" detail="Otoyol ve köprü gişeleri · yalnızca araç rotalarında" value={routePreferences.avoidTolls}
             onChange={(avoidTolls) => setRoutePreferences({ avoidTolls })} last />
         </Group>
-        <Group title="Navigasyon sesi" footer="Sesli yönlendirmeler gerçek bir seslendirmeyle, Türkçe kaydedildi.">
+        <Group title="Navigasyon sesi" footer="Esin gerçek bir seslendirme; Orçun yapay zekâ ile (ElevenLabs) üretildi ve radar, trafik ışığı, hız uyarılarını da kendi sesiyle okur.">
+          {navigationVoices.map((voice, index) => <CheckRow key={voice.id} icon={voice.id === 'orcun' ? 'sparkles' : 'person'} tint={voice.id === 'orcun' ? colors.coral : colors.green}
+            label={voice.name + ' · ' + voice.detail} checked={navigationVoice === voice.id}
+            onPress={() => {
+              haptics.selection();
+              setNavigationVoiceStored(voice.id);
+              setNavigationVoice(voice.id);
+              playPreview(voice.id === 'orcun' && navigationExtraClips.camera ? [navigationClips.start, navigationExtraClips.camera] : [navigationClips.start]);
+            }} last={index === navigationVoices.length - 1} />)}
           <View style={styles.segmentRow}>
             <Segmented value={navigationVoiceSpeed} onChange={setNavigationVoiceSpeed} options={[
               { value: '0.8', label: 'Sakin · 0,8×' },
               { value: '0.7', label: 'Daha yavaş · 0,7×' },
             ] as const} />
           </View>
-          <LinkRow icon="play" tint={colors.green} label={NAVIGATION_VOICE_NAME + ' · Türkçe'} detail="Seçili hızda örnek anonsu dinle"
+          <LinkRow icon="play" tint={colors.green} label={(navigationVoices.find((voice) => voice.id === navigationVoice)?.name ?? NAVIGATION_VOICE_NAME) + ' · Türkçe'} detail="Seçili hızda örnek anonsu dinle"
             onPress={() => { haptics.selection(); playPreview([navigationClips.start, navigationClips['roundabout-2']]); }} />
           <ToggleRow icon="musical-notes" tint={colors.blue} label="Ses efektleri" detail="Başlangıç, rota yenileme ve varış"
             value={navigationSoundEffects} onChange={(next) => { setNavigationSoundEffects(next); if (next) playPreview([navigationEffects.start]); else stopPreview(); }} last />

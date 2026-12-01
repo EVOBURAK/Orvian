@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { DEFAULT_NAVIGATION_VOICE_SPEED, navigationClips, navigationDetailsClips, NAVIGATION_VOICE_SPEED_KEY, navigationEffects } from '../data/navigationAudio';
+import { DEFAULT_NAVIGATION_VOICE, DEFAULT_NAVIGATION_VOICE_SPEED, navigationClips, navigationDetailsClips, navigationExtraClips, NAVIGATION_VOICE_KEY,
+  NAVIGATION_VOICE_SPEED_KEY, navigationEffects, setNavigationVoice } from '../data/navigationAudio';
+import type { NavigationVoiceId } from '../data/navigationAudio';
 import type { DistanceVoiceCue, NavigationVoiceSpeed } from '../data/navigationAudio';
 import type { DrivingAdvisory } from './drivingAdvisories';
 import { useStored } from '../features/storage';
@@ -22,7 +24,7 @@ function distanceClip(distance: number): DistanceVoiceCue | undefined {
   return undefined;
 }
 
-export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = false, effects, speedMs, walking, driving, fixAt, routeRevision, advisory, services = noServices, camera, signal }: {
+export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = false, effects, speedMs, walking, driving, fixAt, routeRevision, advisory, services = noServices, camera, signal, fasterRoute }: {
   progress: NavProgress | null;
   rerouting: boolean;
   enabled: boolean;
@@ -40,8 +42,13 @@ export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = fa
   camera?: { key: string; distance: number; maxspeed?: number };
   /** Sıradaki trafik ışığı. */
   signal?: { key: string; distance: number; more: number };
+  /** Daha hızlı yol önerisi göründü. */
+  fasterRoute?: boolean;
 }) {
   const [voiceSpeed, , voiceSpeedLoaded] = useStored<NavigationVoiceSpeed>(NAVIGATION_VOICE_SPEED_KEY, DEFAULT_NAVIGATION_VOICE_SPEED);
+  // Seçili navigasyon sesi (Esin / Orçun): klip nesneleri çizimde, sesler çalmadan önce güncellenir.
+  const [voiceId, , voiceIdLoaded] = useStored<NavigationVoiceId>(NAVIGATION_VOICE_KEY, DEFAULT_NAVIGATION_VOICE);
+  setNavigationVoice(voiceId);
   const { play, speak, stop } = useNavigationAudio(voiceSpeed);
   const announcedCameras = useRef(new Set<string>());
   const announcedSignals = useRef(new Set<string>());
@@ -66,7 +73,7 @@ export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = fa
   }, [fixAt]);
 
   useEffect(() => {
-    if (!enabled || !voiceSpeedLoaded) {
+    if (!enabled || !voiceSpeedLoaded || !voiceIdLoaded) {
       stop();
       return;
     }
@@ -88,7 +95,9 @@ export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = fa
     }
 
     if (!started.current && !rerouting) {
-      if (announce('start')) started.current = true;
+      // Orçun'da yürüyüş/bisiklet için kendi başlangıç anonsu var.
+      const modeStart = walking ? navigationExtraClips['walk-start'] : !driving ? navigationExtraClips['bike-start'] : undefined;
+      if (modeStart ? play([...(effects ? [navigationEffects.start] : []), modeStart]) : announce('start')) started.current = true;
       return;
     }
 
@@ -140,13 +149,15 @@ export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = fa
       const rounded = Math.max(100, Math.round(camera.distance / 100) * 100);
       if (!announcedCameras.current.has(camera.key)) {
         const limit = camera.maxspeed ? ' Hız sınırı ' + camera.maxspeed + '.' : '';
-        if (speak(rounded + ' metre sonra radar.' + limit)) announcedCameras.current.add(camera.key);
+        const clip = navigationExtraClips.camera;
+        if (clip ? play([clip]) : speak(rounded + ' metre sonra radar.' + limit)) announcedCameras.current.add(camera.key);
         return;
       }
       const kmh = (speedMs ?? 0) * 3.6;
       const slowKey = camera.key + ':slow';
       if (camera.maxspeed && camera.distance <= 350 && kmh > camera.maxspeed + 5 && !announcedCameras.current.has(slowKey)) {
-        if (speak('Hızınızı düşürün.', true)) announcedCameras.current.add(slowKey);
+        const clip = navigationExtraClips.speeding;
+        if (clip ? play([clip], true) : speak('Hızınızı düşürün.', true)) announcedCameras.current.add(slowKey);
         return;
       }
     }
@@ -155,7 +166,8 @@ export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = fa
     if (driving && signal && (speedMs ?? 0) >= 13.9 && signal.distance <= 350 && signal.distance >= 80
       && !announcedSignals.current.has(signal.key) && Date.now() - lastSignalTalk.current > 60_000 && !(progress.next && distance <= directAt * 2)) {
       const text = signal.more >= 2 ? 'İleride art arda trafik ışıkları.' : 'İleride trafik ışıkları.';
-      if (speak(text)) { announcedSignals.current.add(signal.key); lastSignalTalk.current = Date.now(); }
+      const clip = signal.more >= 1 ? navigationExtraClips.signals : navigationExtraClips.signal;
+      if (clip ? play([clip]) : speak(text)) { announcedSignals.current.add(signal.key); lastSignalTalk.current = Date.now(); }
       return;
     }
     // "Yalnız uyarılar" kademesi: buradan sonrası (dönüşler, düz devam, mola/hizmet önerileri) okunmaz.
@@ -212,7 +224,16 @@ export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = fa
     announcedServices.current.add(service.id);
     lastServiceTime.current = Date.now();
     lastServiceAlong.current[service.kind] = service.alongMeters;
-  }, [advisory, alertsOnly, camera, signal, driving, effects, enabled, gpsLost, play, progress, rerouting, routeRevision, services, speak, speedMs, stop, voiceSpeedLoaded, walking]);
+  }, [advisory, alertsOnly, camera, signal, driving, effects, enabled, gpsLost, play, progress, rerouting, routeRevision, services, speak, speedMs, stop, voiceSpeedLoaded, voiceIdLoaded, walking]);
+
+  // Daha hızlı yol önerisi bir kez söylenir (öneri kartıyla birlikte).
+  const fasterSaid = useRef(false);
+  useEffect(() => {
+    if (!fasterRoute) { fasterSaid.current = false; return; }
+    if (!enabled || fasterSaid.current || alertsOnly) return;
+    const clip = navigationExtraClips['faster-route'];
+    if (clip ? play([clip], false) : speak('Daha hızlı bir yol bulundu.')) fasterSaid.current = true;
+  }, [fasterRoute, enabled, alertsOnly, play, speak]);
 
   return { gpsLost, confirmVoice: () => play([navigationClips['voice-on']], false) };
 }

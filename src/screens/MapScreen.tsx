@@ -32,6 +32,7 @@ import { Sheet } from '../components/Sheet';
 import { useDiscovery } from '../context/DiscoveryContext';
 import { useUndo } from '../context/UndoContext';
 import { NavigationHUD } from '../components/NavigationHUD';
+import type { AheadCamera } from '../components/navigation/RouteAhead';
 import { routePinImages } from '../data/routePinImages';
 import { clearManualLocation, collapseTwins, loadCoordinateRefinements, locationStatus, onCoordinatesRefined, refinePlaces, setManualLocation } from '../services/coordinateRefine';
 import { RouteTowns } from '../components/RouteTowns';
@@ -273,6 +274,8 @@ export function MapScreen({ navigation, route }: {
   const sessionRef = useRef<NavigationSession | null>(null);
   const sessionRevision = useRef(0);
   const [navCamera, setNavCamera] = useState<SessionState['camera']>();
+  // Rotadaki bütün radarlar (navigasyon ekranının "önündeki yol" şeridi).
+  const [routeCameras, setRouteCameras] = useState<AheadCamera[]>([]);
   const [fasterRoute, setFasterRoute] = useState<SessionState['fasterRoute']>();
   const [progress, setProgress] = useState<NavProgress | null>(null);
   const [userFix, setUserFix] = useState<{ speed?: number; heading?: number; accuracy?: number; at: number }>();
@@ -1170,6 +1173,7 @@ export function MapScreen({ navigation, route }: {
       setActiveIndex(0);
       setRouteRevision(state.revision);
       if (routePreferences.mode === 'Araç') sessionRef.current?.setCameras(camerasAlongRoute(state.route));
+      setRouteCameras(sessionRef.current?.cameraList ?? []);
     }
     if (state.arrived && !arrivedOnce.current) {
       arrivedOnce.current = true;
@@ -1184,6 +1188,7 @@ export function MapScreen({ navigation, route }: {
     sessionRef.current = null;
     setRerouting(false);
     setNavCamera(undefined);
+    setRouteCameras([]);
     setFasterRoute(undefined);
   }
 
@@ -1213,6 +1218,7 @@ export function MapScreen({ navigation, route }: {
       avoidTolls: routePreferences.avoidTolls,
     });
     if (routePreferences.mode === 'Araç') session.setCameras(camerasAlongRoute(current));
+    setRouteCameras(session.cameraList);
     session.subscribe((state) => applySessionRef.current(state));
     sessionRef.current = session;
     setTrip({ startedAt: session.snapshot.startedAt, travelledMeters: 0 });
@@ -1261,7 +1267,8 @@ export function MapScreen({ navigation, route }: {
     // Kuzey yukarı: harita dönmez, yalnızca araç simgesi döner.
     const heading = northUp ? 0 : state.heading;
     const point = next.offset < 40 ? next.snapped : userPoint;
-    const camera = followZoom(userFix.speed);
+    // Kavşağa yaklaşırken kamera kendiliğinden yakınlaşır (routing/engine.followZoom).
+    const camera = followZoom(userFix.speed, next.next ? next.toManeuver : undefined);
     const previous = lastFollowCamera.current;
     const turn = previous ? Math.abs(((heading - previous.heading + 540) % 360) - 180) : 0;
     if (!previous || distanceMeters(previous.point, point) >= (walking ? 4 : 9) || turn > 10 || previous.zoom !== camera.zoom) {
@@ -1802,7 +1809,16 @@ export function MapScreen({ navigation, route }: {
         camera={navCamera} fasterRoute={fasterRoute} onAcceptFaster={() => sessionRef.current?.acceptFasterRoute()}
         onDismissFaster={() => sessionRef.current?.dismissFasterRoute()}
         visited={arrivalPlace ? visitedPlaceIds.includes(arrivalPlace.id) : false}
-        onMarkVisited={arrivalPlace ? () => { if (!visitedPlaceIds.includes(arrivalPlace.id)) { celebrateVisit(arrivalPlace); markVisited(arrivalPlace.id); } } : undefined} /> : <>
+        onMarkVisited={arrivalPlace ? () => { if (!visitedPlaceIds.includes(arrivalPlace.id)) { celebrateVisit(arrivalPlace); markVisited(arrivalPlace.id); } } : undefined}
+        night={nightNavigation} towns={routeTowns} cameras={routeCameras}
+        onExplore={destination.point ? () => {
+          const target = destination.point;
+          stopNavigation();
+          setScope('Keşif');
+          setPanelOpen(true);
+          // stopNavigation rotayı sığdırır (420 ms); ardından varış çevresine yaklaş.
+          if (target) setTimeout(() => map.current?.animateCamera({ center: target, pitch: 0, heading: 0, zoom: 15, altitude: 1800 }, { duration: 600 }), 650);
+        } : undefined} /> : <>
       {/* Üst katman: bölüm seçici, arama, filtreler veya rota uçları */}
       <View pointerEvents="box-none" style={[styles.top, { paddingTop: insets.top + 6 }]} onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}>
         <View style={styles.topRow}>

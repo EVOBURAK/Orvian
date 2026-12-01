@@ -22,10 +22,12 @@ function distanceClip(distance: number): DistanceVoiceCue | undefined {
   return undefined;
 }
 
-export function useVoiceGuidance({ progress, rerouting, enabled, effects, speedMs, walking, driving, fixAt, routeRevision, advisory, services = noServices, camera }: {
+export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = false, effects, speedMs, walking, driving, fixAt, routeRevision, advisory, services = noServices, camera }: {
   progress: NavProgress | null;
   rerouting: boolean;
   enabled: boolean;
+  /** "Yalnız uyarılar": dönüşler okunmaz; radar, hız, yeniden rota, GPS ve varış okunur. */
+  alertsOnly?: boolean;
   effects: boolean;
   speedMs?: number;
   walking: boolean;
@@ -144,6 +146,8 @@ export function useVoiceGuidance({ progress, rerouting, enabled, effects, speedM
         return;
       }
     }
+    // "Yalnız uyarılar" kademesi: buradan sonrası (dönüşler, düz devam, mola/hizmet önerileri) okunmaz.
+    if (alertsOnly) return;
     const cue = progress.next?.cue;
     const nextKey = String(progress.stepIndex + 1);
     const prepareKey = nextKey + ':prepare';
@@ -196,7 +200,7 @@ export function useVoiceGuidance({ progress, rerouting, enabled, effects, speedM
     announcedServices.current.add(service.id);
     lastServiceTime.current = Date.now();
     lastServiceAlong.current[service.kind] = service.alongMeters;
-  }, [advisory, camera, driving, effects, enabled, gpsLost, play, progress, rerouting, routeRevision, services, speak, speedMs, stop, voiceSpeedLoaded, walking]);
+  }, [advisory, alertsOnly, camera, driving, effects, enabled, gpsLost, play, progress, rerouting, routeRevision, services, speak, speedMs, stop, voiceSpeedLoaded, walking]);
 
   return { gpsLost, confirmVoice: () => play([navigationClips['voice-on']], false) };
 }

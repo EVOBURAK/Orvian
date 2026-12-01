@@ -217,6 +217,11 @@ export class NavigationSession {
 
   get cameraCount() { return this.cameras.length; }
 
+  /** Rotadaki bütün radarlar, rota başından uzaklıklarıyla (navigasyon ekranının "önündeki yol" şeridi için). */
+  get cameraList(): Array<{ key: string; along: number; maxspeed?: number }> {
+    return this.cameras.map((camera) => ({ key: camera.id ?? 'along-' + Math.round(camera.along), along: camera.along, maxspeed: camera.maxspeed }));
+  }
+
   private upcomingCamera(along: number): UpcomingCamera | undefined {
     if (this.walking) return undefined;
     const ahead = this.cameras.find((camera) => camera.along > along - 10);

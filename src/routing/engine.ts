@@ -167,10 +167,15 @@ export function isOffRoute(progress: NavProgress, accuracy = 15, walking = false
   return progress.offset > (wasOff ? tolerance * 0.7 : tolerance);
 }
 
-/** Hıza göre kamera yakınlığı: şehir içinde yakın, otoyolda daha geniş. */
-export function followZoom(speedMs?: number) {
+/**
+ * Hıza göre kamera yakınlığı: şehir içinde yakın, otoyolda daha geniş. `toManeuver` verilirse kavşağa yaklaşırken
+ * kamera kendiliğinden yakınlaşır (dönüşün kendisi görünsün): ~250 m kala yakın plan, otoyol çıkışına 700 m kala orta plan.
+ */
+export function followZoom(speedMs?: number, toManeuver?: number) {
   const kmh = (speedMs ?? 0) * 3.6;
-  if (kmh > 90) return { zoom: 15.2, altitude: 1400 };
-  if (kmh > 55) return { zoom: 16, altitude: 800 };
-  return { zoom: 17, altitude: 420 };
+  const base = kmh > 90 ? { zoom: 15.2, altitude: 1400 } : kmh > 55 ? { zoom: 16, altitude: 800 } : { zoom: 17, altitude: 420 };
+  if (toManeuver === undefined) return base;
+  if (toManeuver <= 250 && kmh < 100) return { zoom: 17.6, altitude: 300 };
+  if (toManeuver <= 700 && base.zoom < 16) return { zoom: 16, altitude: 800 };
+  return base;
 }

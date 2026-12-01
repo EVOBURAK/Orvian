@@ -1,6 +1,7 @@
 import type { Place } from './places';
 import { toPlace, types as liveTypes } from '../services/wikidataPlaces';
 import type { TypeInfo, WikidataRecord } from '../services/wikidataPlaces';
+import { nearSettlementCenter } from '../services/coordinateRefine';
 
 /*
  * TÜRKİYE YER VERİ SETİ (uygulamaya gömülü, internetsiz):
@@ -60,6 +61,8 @@ const extraTypes: Record<string, TypeInfo> = {
   Q35112127: { category: 'Mimari miras', kind: 'Keşif adayı', icon: 'business-outline', label: 'Tarihî bina' },
 };
 
+const worshipTypes = new Set(['Q32815', 'Q1454820', 'Q1238457', 'Q16970', 'Q2031836', 'Q34627', 'Q833913']);
+
 let dataset: Dataset | null = null;
 let grid: Map<string, number[]> | null = null;
 const built = new Map<number, Place>();
@@ -89,7 +92,18 @@ function placeFor(row: Row, typeId: string, regionName: string): Place | undefin
     unesco: (row[6] & 2) === 2 || undefined, snapped: (row[6] & 4) === 4 || undefined,
     image: row[7] ? 'https://commons.wikimedia.org/wiki/Special:FilePath/' + encodeURIComponent(row[7]) : undefined,
   };
-  const place = toPlace(record, regionName, info);
+  let place = toPlace(record, regionName, info);
+  // İbadet yerinin tarihî değeri (scripts/build-turkey-places.mjs): 8 belgeli, 16 çıkarım, 32 modern, hiçbiri = yalnız tanınmış.
+  // Tarihî olanlar öne çıkar ("Tarihî cami"); diğerleri haritada en düşük önceliğe iner (önemsiz camiler yer kaplamasın).
+  if (worshipTypes.has(typeId)) {
+    const historic = (row[6] & 24) !== 0;
+    const label = historic && /^(Cami|Kilise|Mescit|Sinagog)$/.test(info.label) ? 'Tarihî ' + info.label.toLocaleLowerCase('tr-TR')
+      : (row[6] & 32) ? 'Modern ' + info.label.toLocaleLowerCase('tr-TR') : info.label;
+    place = { ...place, typeLabel: label, kind: historic ? 'Bilinen tarihî yer' : 'Keşif adayı',
+      lesserKnown: historic ? (row[6] & 8) === 0 && row[5] <= 2 : true };
+  }
+  // Bugünkü şehrin merkezine oturan antik kent kaydı (Konstantinopolis) şehrin kendisidir: gezilecek nokta gibi öne çıkmasın.
+  if (typeId === 'Q15661340' && nearSettlementCenter({ latitude: record.lat, longitude: record.lon }, 2_500)) place = { ...place, kind: 'Keşif adayı', lesserKnown: true };
   built.set(row[0], place);
   if (built.size > 6000) {
     const oldest = built.keys().next().value;

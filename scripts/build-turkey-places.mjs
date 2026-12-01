@@ -77,6 +77,20 @@ const CROWDED = new Set(['Q32815', 'Q1454820', 'Q1238457', 'Q16970', 'Q2031836',
 // Çok kalabalık türler (İstanbul'da yüzlerce çeşme/konak): en az iki madde ya da Türkçe madde.
 const VERY_CROWDED = new Set(['Q483453', 'Q2914485', 'Q522124', 'Q2142647', 'Q35112127']);
 
+// İBADET YERLERİNİN TARİHÎ DEĞERİ (1 Aralık 2026): setteki 2.066 cami/kilise/sinagog/tekke/mescitten yalnız 576'sının
+// Wikidata'da tarihî göstergesi var (yapım yılı ≤ 1923, tescil P1435, mimar P84); haritada "önemli önemsiz bütün camiler"
+// sıralanıyordu. Kural (ölçülerek): 1923 sonrası → yalnız çok tanınmışsa (≥ 15 Vikipedi) kalır, "modern" işaretlenir;
+// gösterge varsa "belgeli tarihî"; kilise/sinagog/tekke/mescit ya da adında bânî unvanı (Paşa, Sultan, Valide, Bey, Ağa,
+// Hatun, Çelebi…) varsa "tarihî (çıkarım)"; adı yeni yapı kalıbındaysa (Merkez, Köyü, Havalimanı, Mahallesi…) ≥ 6
+// Vikipedi; kalan sade adlı camiler ≥ 3 Vikipedi. Bayraklar: 8 belgeli tarihî, 16 tarihî (çıkarım), 32 modern.
+const WORSHIP = new Set(['Q32815', 'Q1454820', 'Q1238457', 'Q16970', 'Q2031836', 'Q34627', 'Q833913']);
+const MOSQUE = new Set(['Q32815', 'Q1454820']);
+const PATRON = ['paşa', 'sultan', 'valide', 'bey', 'beğ', 'ağa', 'hatun', 'hanım', 'efendi', 'çelebi', 'hoca', 'kadı', 'şeyh', 'dede', 'baba',
+  'mimar', 'vezir', 'reis', 'kethüda', 'defterdar', 'nişancı', 'kaptan', 'hacı', 'molla', 'ahi', 'odabaşı', 'çavuş', 'şehzade', 'emir', 'gazi',
+  'sinan', 'ulu ', 'eski', 'atik', 'cedid', 'kale', 'çarşı', 'kurşunlu', 'yeşil', 'selimiye', 'süleymaniye', 'mihrimah', 'rüstem', 'sokullu',
+  'fatih', 'yavuz', 'bayezid', 'murad', 'orhan', 'alaeddin', 'zaviye'];
+const MODERN_NAME = /merkez|köyü|havalimanı|mahallesi|sitesi|üniversite|hastane|millet camii|kampüs|kampus|organize|belediye|toki|otogar/;
+
 const ENDPOINT = 'https://query.wikidata.org/sparql';
 const UA = 'LetsTravel/1.0 (travel discovery app; dataset build script)';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -123,6 +137,43 @@ async function fetchBox(box, depth = 0) {
     await sleep(5_000 * (attempt + 1));
   }
   throw new Error('Kutu alınamadı: ' + box.join(','));
+}
+
+/** İbadet yerleri için yapım yılı, tescil ve mimar (250'lik gruplar; kutu önbelleğinin yanında saklanır). */
+async function worshipFacts(qids, cacheFile, useCache) {
+  const cache = useCache && fs.existsSync(cacheFile) ? new Map(JSON.parse(fs.readFileSync(cacheFile, 'utf8'))) : new Map();
+  const missing = qids.filter((qid) => !cache.has(qid));
+  for (let i = 0; i < missing.length; i += 250) {
+    const ids = missing.slice(i, i + 250).map((qid) => 'wd:Q' + qid).join(' ');
+    const q = `SELECT ?item (MIN(YEAR(?inc)) AS ?year) (COUNT(DISTINCT ?her) AS ?heritage) (COUNT(DISTINCT ?arch) AS ?architect) WHERE {
+  VALUES ?item { ${ids} }
+  OPTIONAL { ?item wdt:P571 ?inc } OPTIONAL { ?item wdt:P1435 ?her } OPTIONAL { ?item wdt:P84 ?arch }
+} GROUP BY ?item`;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const response = await fetch(ENDPOINT + '?format=json&query=' + encodeURIComponent(q), { headers: { 'User-Agent': UA, Accept: 'application/sparql-results+json' } });
+      if (response.status === 429) { await sleep(30_000); continue; }
+      if (!response.ok) throw new Error('İbadet yeri bilgisi alınamadı: ' + response.status);
+      for (const b of (await response.json()).results.bindings) {
+        cache.set(Number(b.item.value.split('/Q').pop()), { year: b.year ? Number(b.year.value) : undefined, heritage: Number(b.heritage.value), architect: Number(b.architect.value) });
+      }
+      break;
+    }
+    for (const qid of missing.slice(i, i + 250)) if (!cache.has(qid)) cache.set(qid, {});
+    await sleep(1_200);
+  }
+  fs.writeFileSync(cacheFile, JSON.stringify([...cache]));
+  return cache;
+}
+
+/** 'drop' | 0 (tanınmış ama tarihî bilinmiyor) | 8 belgeli | 16 çıkarım | 32 modern */
+function worshipClass(entry, type, facts) {
+  const f = facts.get(entry.qid) ?? {};
+  const name = entry.name.toLocaleLowerCase('tr-TR');
+  if (f.year !== undefined && f.year > 1923) return entry.sitelinks >= 15 ? 32 : 'drop';
+  if ((f.year !== undefined && f.year <= 1923) || f.heritage || f.architect) return 8;
+  if (MODERN_NAME.test(name)) return entry.sitelinks >= 6 ? 0 : 'drop';
+  if (!MOSQUE.has(type) || PATRON.some((word) => name.includes(word))) return 16;
+  return entry.sitelinks >= 3 ? 0 : 'drop';
 }
 
 const point = (wkt) => {
@@ -173,6 +224,11 @@ async function main() {
     byId.set(qid, entry);
   }
 
+  // İbadet yerlerinin tarihî göstergeleri (yalnız ibadet türü seçilecek kayıtlar için).
+  const worshipQids = [...byId.values()].filter((entry) => [...entry.types].some((type) => WORSHIP.has(type))).map((entry) => entry.qid);
+  const facts = await worshipFacts(worshipQids, path.join(root, 'scripts', '.turkey-worship-facts.json'), process.argv.includes('--cached'));
+  let worshipDropped = 0;
+
   const rows = [];
   for (const entry of byId.values()) {
     if (!entry.name || /^Q\d+$/.test(entry.name)) continue;
@@ -185,8 +241,10 @@ async function main() {
       && !(VERY_CROWDED.has(type) && !(entry.tr || entry.sitelinks >= 2));
     const typeIndex = TYPES.findIndex((id) => entry.types.has(id) && passes(id));
     if (typeIndex < 0) continue;
+    const worship = WORSHIP.has(TYPES[typeIndex]) ? worshipClass(entry, TYPES[typeIndex], facts) : 0;
+    if (worship === 'drop') { worshipDropped += 1; continue; }
     const snapped = entry.admins.some((admin) => Math.abs(admin.lat - lat) < 0.003 && Math.abs(admin.lon - lon) < 0.004);
-    const flags = (entry.tr ? 1 : 0) | (entry.unesco ? 2 : 0) | (snapped ? 4 : 0);
+    const flags = (entry.tr ? 1 : 0) | (entry.unesco ? 2 : 0) | (snapped ? 4 : 0) | worship;
     const row = [entry.qid, entry.name, Math.round(lat * 1e5), Math.round(lon * 1e5), typeIndex, entry.sitelinks, flags];
     if (entry.image) row.push(entry.image);
     rows.push(row);
@@ -196,7 +254,9 @@ async function main() {
   const date = new Date().toISOString().slice(0, 10);
   fs.writeFileSync(output, JSON.stringify({ v: 1, source: 'Wikidata (CC0) · ' + date, types: TYPES, rows }));
   const perType = TYPES.map((id, index) => id + ':' + rows.filter((row) => row[4] === index).length).join(' ');
-  console.log(`Ham ${raw.length} satır → ${byId.size} kayıt → ${rows.length} yer. Yazıldı: ${path.relative(root, output)}`);
+  console.log(`Ham ${raw.length} satır → ${byId.size} kayıt → ${rows.length} yer (tarihî değeri olmayan ${worshipDropped} ibadet yeri atıldı). Yazıldı: ${path.relative(root, output)}`);
+  const count = (bit) => rows.filter((row) => row[6] & bit).length;
+  console.log(`İbadet yerleri: belgeli tarihî ${count(8)} · tarihî (çıkarım) ${count(16)} · modern simge ${count(32)}`);
   console.log(perType);
 }
 

@@ -10,7 +10,7 @@ import type { PassportStyle } from '../data/passportStyle';
 import type { GeoPoint } from '../services/geocoding';
 import { deletePhoto } from '../services/localPhotos';
 import { applyCoordinateFixes, fetchCoordinateFixes, loadStoredFixes } from '../services/coordinateFix';
-import { allCachedPlaces, clearPlaceCache, onPlaceCacheCleared } from '../services/placeCache';
+import { clearPlaceCache, onPlaceCacheCleared, pruneMapRegionCache } from '../services/placeCache';
 import type { TravelPoint } from '../services/timelineImport';
 import { colors } from '../theme';
 
@@ -217,6 +217,9 @@ export function DiscoveryProvider({ children }: PropsWithChildren) {
   // (Eskiden retainPlaces render anındaki eski `catalog`u okuyordu; aynı anda kaydedilen yer kalıcı kataloğa girmiyor,
   // uygulama yeniden açılınca gezide/kayıtlılarda boş görünüyordu.)
   const catalogRef = useRef<Place[]>([]);
+  const catalogTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastCatalogPublish = useRef(0);
+  useEffect(() => () => { if (catalogTimer.current) clearTimeout(catalogTimer.current); }, []);
   const [cachedCatalog, setCachedCatalog] = useState<Place[]>([]);
   const [hydrated, setHydrated] = useState(false);
   const [routeRequest, setRouteRequest] = useState<RouteRequest>({ version: 0 });
@@ -226,9 +229,10 @@ export function DiscoveryProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     let cancelled = false;
     const unsubscribe = onPlaceCacheCleared(() => { cancelled = true; setCachedCatalog([]); });
-    void allCachedPlaces({ freshOnly: true }).then((items) => {
-      if (!cancelled) setCachedCatalog(items);
-    });
+    // Eskiden açılışta bütün bölge önbelleği (24 bölge × 1.500 yere kadar) okunup bağlama konuyordu: telefonda 4–6 sn
+    // JS donması. Kayıtlı/planlı/gidilen yerler zaten durumla kalıcı saklanıyor (retainPlaces); bu okuma kaldırıldı,
+    // haritanın eski bölge kayıtları bir kez temizlenir.
+    void pruneMapRegionCache();
     return () => { cancelled = true; unsubscribe(); };
   }, []);
 
@@ -277,7 +281,12 @@ export function DiscoveryProvider({ children }: PropsWithChildren) {
     }
     const next = [...merged.values()].slice(-600);
     catalogRef.current = next;
-    setCatalog(next);
+    // Harita taraması saniyede birkaç kez kaydeder: bütün uygulamaya en sık 1,5 sn'de bir yayılır (ref anında güncel).
+    // Tek seferlik kayıt (gezi planı, yer seçimi) hemen yayılır; yalnız art arda gelenler biriktirilir.
+    if (catalogTimer.current) return;
+    const wait = 1_500 - (Date.now() - lastCatalogPublish.current);
+    const publish = () => { catalogTimer.current = null; lastCatalogPublish.current = Date.now(); setCatalog(catalogRef.current); };
+    if (wait <= 0) publish(); else catalogTimer.current = setTimeout(publish, wait);
   }, []);
 
   function retainPlaces(current: PersistedState, saved: string[], planned: string[], trips: Trip[] = current.trips, visited: string[] = current.visitedPlaceIds) {
@@ -314,7 +323,7 @@ export function DiscoveryProvider({ children }: PropsWithChildren) {
     for (const uri of photoUris) if (uri) deletePhoto(uri);
   }
 
-  const value: DiscoveryContextValue = {
+  const fresh: DiscoveryContextValue = {
     ...state,
     catalogPlaces,
     coordsVersion,
@@ -522,6 +531,26 @@ export function DiscoveryProvider({ children }: PropsWithChildren) {
       });
     },
   };
+
+  // PERFORMANS (1 Aralık): eskiden değer her çizimde yeni nesneydi ve ~40 fonksiyon her seferinde yeni kimlikle
+  // geliyordu; bağlamdaki her değişiklik (harita taramasının yer kaydı dahil) bu bağlamı kullanan 22 bileşeni, arka
+  // plandaki sekmeler dahil, yeniden çizdiriyordu. Şimdi fonksiyonlar bir kez oluşturulan sabit sarmalayıcılar (hep en
+  // güncel sürümü çağırır); değer yalnız bir veri alanı gerçekten değişince yenilenir.
+  const latest = useRef(fresh);
+  latest.current = fresh;
+  const stable = useMemo(() => {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(latest.current)) {
+      if (typeof item === 'function') out[key] = (...args: unknown[]) => (latest.current as unknown as Record<string, (...a: unknown[]) => unknown>)[key](...args);
+    }
+    return out;
+  }, []);
+  const previousValue = useRef<DiscoveryContextValue | null>(null);
+  let value = previousValue.current;
+  if (!value || Object.entries(fresh).some(([key, item]) => typeof item !== 'function' && !Object.is(item, (value as unknown as Record<string, unknown>)[key]))) {
+    value = { ...fresh, ...stable } as DiscoveryContextValue;
+    previousValue.current = value;
+  }
 
   return <DiscoveryContext.Provider value={value}>{hydrated ? children : <View style={{ flex: 1, backgroundColor: colors.background }} />}</DiscoveryContext.Provider>;
 }

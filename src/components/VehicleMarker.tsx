@@ -51,7 +51,8 @@ function useGlide(point: GeoPoint, heading: number, enabled: boolean) {
     let lastPaint = 0;
     const tick = () => {
       const t = Math.min(1, (Date.now() - start) / duration);
-      if (t >= 1 || Date.now() - lastPaint >= 33) {
+      // ~15 kare/sn: her kare bir React çizimi + harita işareti güncellemesi; telefonda ölçülen navigasyon yükünün çoğu buydu.
+      if (t >= 1 || Date.now() - lastPaint >= 66) {
         lastPaint = Date.now();
         const ease = 1 - (1 - t) * (1 - t); // dönüşte yumuşak bitiş
         setShown({

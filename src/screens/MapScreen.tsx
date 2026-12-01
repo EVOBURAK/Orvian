@@ -60,7 +60,7 @@ import { searchLocations } from '../services/searchIndex';
 import { normalizeSearch } from '../data/searchCatalog';
 import { clusterPlaces, distanceMeters, inViewport, pickSpread, stopsAlongRoute, turkeyRegion, worldRegion } from '../services/mapGeometry';
 import { getScenicAlongRoute } from '../services/corridor';
-import { allCachedPlaces, areaKey, saveCachedPlaces } from '../services/placeCache';
+
 import { findNearbyPlaces } from '../services/nearbyPlaces';
 import { downloadArea, forgetOfflineArea, listOfflineAreas, MAX_OFFLINE_SPAN } from '../services/offlineArea';
 import type { OfflineArea } from '../services/offlineArea';
@@ -69,6 +69,7 @@ import type { ScanArea } from '../services/scanAreas';
 import { arrivalTime, calculateRoutes, durationDelta, formatDistance, formatDuration, stepIcon, findMoreRoutes } from '../services/routing';
 import type { CalculatedRoute } from '../services/routing';
 import { haptics } from '../services/haptics';
+import { useRenderReasons } from '../services/perfProbe';
 import { isNightDriving } from '../services/drivingAdvisories';
 import { cardShadow, colors, radius, spacing, systemFont, type } from '../theme';
 
@@ -129,6 +130,7 @@ const explorePoi: MKPointOfInterestCategoryType[] = ['museum', 'castle', 'fortre
 const routePoi: MKPointOfInterestCategoryType[] = [...explorePoi, 'gasStation', 'evCharger'];
 const navigationPoi: MKPointOfInterestCategoryType[] = ['gasStation', 'evCharger', 'parking', 'hospital'];
 
+const worshipLabel = /cami|mescit|kilise|sinagog|tekke/i;
 const CARD_WIDTH = 272;
 const CARD_GAP = 10;
 
@@ -453,10 +455,17 @@ export function MapScreen({ navigation, route }: {
     });
     const saved = new Set(savedPlaceIds);
     const visited = new Set(visitedPlaceIds);
-    // Önem sırası: seçili > kaydedilen/gidilen > UNESCO > tescilli/bilinen > seyir noktası > diğerleri.
-    const priority = (place: Place) => place.id === selected?.id ? 0 : saved.has(place.id) || visited.has(place.id) || place.author ? 1
-      : place.details?.unesco ? 2 : place.details?.heritageRef || (place.kind === 'Bilinen tarihî yer' && !place.lesserKnown) ? 3
-        : place.kind === 'Gizli seyir noktası' ? 4 : place.lesserKnown ? 6 : 5;
+    // Önem sırası: seçili > kaydedilen/gidilen > UNESCO > tescilli/bilinen > seyir noktası > diğerleri; sınıf içinde tanınırlık
+    // (Vikipedi bağlantı sayısı) öne alır. İbadet yerleri aynı hücrede ancak belirgin şekilde daha tanınmışsa öne geçer:
+    // eskiden Sultanahmet'te 70 işaretin 26'sı sıradan cami/mescitti, müzeler ve saraylar arkada kalıyordu.
+    const priority = (place: Place) => {
+      const base = place.id === selected?.id ? 0 : saved.has(place.id) || visited.has(place.id) || place.author ? 1
+        : place.details?.unesco ? 2 : place.details?.heritageRef || (place.kind === 'Bilinen tarihî yer' && !place.lesserKnown) ? 3
+          : place.kind === 'Gizli seyir noktası' ? 4 : place.lesserKnown ? 6 : 5;
+      if (base <= 1) return base;
+      const fame = Math.min(1, Math.log2(1 + (place.details?.sitelinks ?? 0)) / 7);
+      return base - fame * 1.5 + (worshipLabel.test(place.typeLabel ?? '') ? 0.9 * (1 - fame) : 0);
+    };
     // Uzaktan bakışta (kümeler) hepsi sayılır; yakında ızgarayla seçilir.
     if (zoomedOut) return { markers: visible, pins: visible, visible, priority };
     // Izgara hücreleri sabit (kaydırınca kaymaz), hücre içinde önem sırası: küçük kaydırmalarda aynı işaretler kalır.
@@ -703,7 +712,8 @@ export function MapScreen({ navigation, route }: {
     fetchedTimer.current = setTimeout(flushFetched, wait);
   }, [flushFetched]);
   // Açılışta: daha önce taranmış bölgelerin yerleri cihaz önbelleğinden anında haritaya düşer (ağı beklemeden).
-  useEffect(() => { allCachedPlaces({ freshOnly: true }).then((cached) => addFetched(cached)).catch(() => undefined); }, [addFetched]);
+  // (Eskiden burada bütün bölge önbelleği okunuyordu — telefonda 4–6 sn donma. Yerler artık gömülü setten ve karo
+  // önbelleğinden anında geliyor; bkz. services/placeCache.pruneMapRegionCache.)
   // Google yerleri yalnızca Google haritasında gösterilebilir.
   useEffect(() => { if (!google) setFetched((previous) => previous.some((place) => place.id.startsWith('g-')) ? previous.filter((place) => !place.id.startsWith('g-')) : previous); }, [google]);
 
@@ -745,8 +755,8 @@ export function MapScreen({ navigation, route }: {
       const early = Promise.race([osmFinished, firstResults.then(() => new Promise<void>((resolve) => setTimeout(resolve, 3_000)))])
         .then(() => new Promise<null>((resolve) => setTimeout(() => resolve(null), 1_200)));
       const items = await Promise.race([full, early]);
-      // Tamamlanan tarama cihaza yazılır: aynı bölge bir sonraki açılışta anında görünür.
-      void full.then((all) => { if (all.length) void saveCachedPlaces(areaKey('harita', area, area.latitudeDelta), all); }).catch(() => undefined);
+      // (Tarama sonucu artık bölge önbelleğine yazılmıyor: 1.500 yerlik JSON her taramadan sonra JS'i 300–500 ms kilitliyordu;
+      // OSM/Wikidata karoları zaten karo karo önbellekte.)
       if (items === null) {
         full.then((rest) => { if (!signal.aborted) { addFetched(rest); registerPlaces(rest); } }).catch(() => undefined);
         // OpenStreetMap düştüyse ve elde gömülü veri de yoksa diğer kaynakları bekle (hata ise yeniden denenir).
@@ -1660,6 +1670,12 @@ export function MapScreen({ navigation, route }: {
     if (navigating && following) setFollowing(false);
   }
 
+  // Geliştirme ölçümü: hangi durum değişikliği ekranı yeniden çizdiriyor (services/perfProbe.tsx).
+  useRenderReasons('Harita', { viewport, fetched, places, markers, pins, selected, focusedId, loadStatus, scanStep, foundFlash, userPoint, userFix,
+    refinedTick, catalogPlaces, userPlaces, savedPlaceIds, visitedPlaceIds, trackMarkers, cameraHeading, cameraPitch, headerHeight, bottomHeight,
+    lodging, pathScan, offlineJob, focused, layersOpen, trip, progress, dwellTick, coordsVersion, region, regionPoint, routeRequest, plannedPlaceIds,
+    trips, routes, scope, filter, pin, showsUser, insets, screenWidth, screenHeight, mapType, overlays, dense, corridor, services, panelOpen, routePreferences });
+
   const mapContent = <>
         {overlays.trails ? <UrlTile urlTemplate={tileLayers.hikingRoutes.url} maximumZ={17} zIndex={2} tileSize={256} shouldReplaceMapContent={false} /> : null}
         {overlays.cycling ? <UrlTile urlTemplate={tileLayers.cycleInfra.url} maximumZ={18} zIndex={2} tileSize={256} shouldReplaceMapContent={false} /> : null}
@@ -2460,7 +2476,9 @@ const styles = StyleSheet.create({
   filterActive: { backgroundColor: colors.greenDark },
   filterText: { color: colors.ink, fontSize: 13, fontWeight: '700' },
   filterTextActive: { color: colors.onDark },
-  statusRow: { alignItems: 'center' },
+  // Başlığın yüksekliğini etkilemesin diye süzülür: eskiden tarama hapı belirip kayboldukça başlık yüksekliği → haritanın
+  // üst boşluğu → harita bölgesi → işaretler zinciri her seferinde yeniden hesaplanıyordu (telefonda 10 sn'de 5 kez).
+  statusRow: { alignItems: 'center', position: 'absolute', top: '100%', left: 0, right: 0, marginTop: 4 },
   statusGlass: { borderRadius: radius.pill },
   statusHit: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 7 },
   statusText: { color: colors.ink, fontSize: 13, fontWeight: '700' },

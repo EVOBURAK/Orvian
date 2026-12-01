@@ -9,6 +9,7 @@ import { useDiscovery } from '../context/DiscoveryContext';
 import { FeedScreen } from '../screens/FeedScreen';
 import { DiscoverScreen } from '../screens/DiscoverScreen';
 import { MapScreen } from '../screens/MapScreen';
+import { withPerfProbe } from '../services/perfProbe';
 import { ProfileScreen } from '../screens/ProfileScreen';
 import { TripsScreen } from '../screens/TripsScreen';
 import { colors, illustration } from '../theme';
@@ -21,7 +22,8 @@ type SymbolName = Extract<NativeBottomTabIcon, { type: 'sfSymbol' }>['name'];
 
 // Keşfet sekmesi: sıfırdan tasarlanan yeni ekran (eski HomeScreen dosyası duruyor ama kullanılmıyor).
 const SafeHome = withErrorBoundary(DiscoverScreen, 'Keşfet');
-const SafeMap = withErrorBoundary(MapScreen, 'Harita');
+// Geliştirmede harita çizim/JS donma ölçümü Metro terminaline yazılır (services/perfProbe.tsx).
+const SafeMap = withErrorBoundary(withPerfProbe(MapScreen, 'Harita'), 'Harita');
 const SafeTrips = withErrorBoundary(TripsScreen, 'Geziler');
 const SafeFeed = withErrorBoundary(FeedScreen, 'Akış');
 const SafeProfile = withErrorBoundary(ProfileScreen, 'Profil');

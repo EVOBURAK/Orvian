@@ -70,6 +70,26 @@ export async function clearPlaceCache() {
   }
 }
 
+/**
+ * Harita taramalarının ("harita@…") bölge kayıtlarını siler (1 Aralık 2026). Harita bu önbelleği artık kullanmıyor:
+ * yerler gömülü Türkiye setinden anında, OSM/Wikidata sonuçları karo önbelleğinden gelir. Bu kayıtlar 24 bölgeye kadar
+ * birikip her biri 1.500 yer içerebiliyordu; açılışta hepsi JSON olarak çözülünce telefonda 4–6 sn donma ölçüldü.
+ */
+export async function pruneMapRegionCache() {
+  try {
+    const rawIndex = await AsyncStorage.getItem(INDEX_KEY);
+    const index = rawIndex ? JSON.parse(rawIndex) as string[] : [];
+    const stale = index.filter((item) => item.startsWith('harita@'));
+    if (!stale.length) return 0;
+    stale.forEach((item) => memory.delete(item));
+    await AsyncStorage.multiSet([[INDEX_KEY, JSON.stringify(index.filter((item) => !item.startsWith('harita@')))]]);
+    await AsyncStorage.multiRemove(stale.map((item) => PREFIX + item));
+    return stale.length;
+  } catch {
+    return 0;
+  }
+}
+
 export async function allCachedPlaces({ freshOnly = false }: { freshOnly?: boolean } = {}): Promise<Place[]> {
   try {
     const rawIndex = await AsyncStorage.getItem(INDEX_KEY);

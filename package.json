@@ -9,7 +9,9 @@
     "android": "expo start --android",
     "android:native": "node scripts/android-native.mjs",
     "ios:native": "expo run:ios",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "check:routing": "node scripts/check-routing-independence.mjs",
+    "test:routing": "node scripts/test-routing.mjs"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",

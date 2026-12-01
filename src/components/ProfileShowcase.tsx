@@ -31,7 +31,7 @@ export function ProfileIdentity({ name, bio, uri, accent, design, stats, onEdit,
   return <View style={styles.identity}>
     <View style={[styles.cover, { backgroundColor: cover.dark }]}>
       {artwork ? <Image source={artwork} style={styles.fill} accessible={false} resizeMode="cover" fadeDuration={0} /> : null}
-      <LinearGradient colors={['#1C103500', '#1C103555']} style={StyleSheet.absoluteFill} pointerEvents="none" />
+      <LinearGradient colors={['#161A1700', '#161A1755']} style={StyleSheet.absoluteFill} pointerEvents="none" />
     </View>
     <View style={styles.identityBody}>
       <View style={styles.portraitLine}>

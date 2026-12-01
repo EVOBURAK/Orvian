@@ -126,7 +126,7 @@ function MapDockImpl<T extends string>({ width, compact, explore, badge, filter,
 
 export const MapDock = memo(MapDockImpl) as typeof MapDockImpl;
 
-const shadow = { shadowColor: '#1C1035', shadowOpacity: 0.1, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 3 };
+const shadow = { shadowColor: '#161A17', shadowOpacity: 0.1, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 3 };
 
 const styles = StyleSheet.create({
   dock: {},

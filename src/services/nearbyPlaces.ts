@@ -40,7 +40,7 @@ function toPlace(page: WikipediaPage, region: string): Place | undefined {
     description: '',
     duration: '',
     icon: historical ? 'business-outline' : 'leaf-outline',
-    color: historical ? '#B8661A' : '#522AA2',
+    color: historical ? '#B8661A' : '#3E8B4E',
     coordinateLabel: point.lat.toFixed(5) + ', ' + point.lon.toFixed(5),
     verificationLabel: 'Wikipedia · makalede belirtilen konum',
     sourceUrl: 'https://en.wikipedia.org/?curid=' + page.pageid,

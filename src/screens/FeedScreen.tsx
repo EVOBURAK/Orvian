@@ -447,7 +447,7 @@ function SpotsMosaic({ spots, onOpen }: { spots: Array<{ place: Place; photo: Pl
 
 function PromptCard({ onCompose }: { onCompose: () => void }) {
   return <View style={styles.prompt}>
-    <LinearGradient colors={[brand.navy, '#3B1F73']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+    <LinearGradient colors={[brand.navy, '#24552F']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
     <Ionicons name="camera" size={26} color="#F4C577" />
     <Text style={styles.promptTitle}>Senin keşfin ne?</Text>
     <Text style={styles.promptText}>Bir fotoğraf, kısa bir not ya da gittiğin bir yer. Akışında ve pasaportunda saklanır.</Text>

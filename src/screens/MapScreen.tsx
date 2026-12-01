@@ -109,7 +109,7 @@ const travelModes = [
 /** Rota kenarlığı için rengin koyu tonu (#RRGGBB). */
 function shade(hex: string, factor = 0.62) {
   const match = /^#([0-9a-f]{6})/i.exec(hex);
-  if (!match) return '#1C1035';
+  if (!match) return '#161A17';
   const value = parseInt(match[1], 16);
   const channel = (shift: number) => Math.round(((value >> shift) & 255) * factor).toString(16).padStart(2, '0');
   return '#' + channel(16) + channel(8) + channel(0);
@@ -186,7 +186,7 @@ function samePlaceContent(a: Place, b: Place) {
 }
 
 function toneFor(place: Place) {
-  return place.author ? '#522AA2' : categoryTone[place.category] ?? colors.green;
+  return place.author ? '#3E8B4E' : categoryTone[place.category] ?? colors.green;
 }
 
 type MapTabProps = BottomTabScreenProps<RootTabParamList, 'Harita'>;
@@ -2679,7 +2679,7 @@ const styles = StyleSheet.create({
   // Evo kapsülü: beyaz yüzey + ince mor çizgi, seçili olan koyu mor.
   chip: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 34, paddingHorizontal: 13, borderRadius: 17,
     backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line,
-    shadowColor: '#1C1035', shadowOpacity: 0.08, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
+    shadowColor: '#161A17', shadowOpacity: 0.08, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
   chipActive: { backgroundColor: colors.ink, borderColor: colors.ink },
   filterScroll: { marginHorizontal: -spacing.sm, flexGrow: 0 },
   filterRow: { gap: 6, paddingHorizontal: spacing.sm, paddingVertical: 2 },
@@ -2712,7 +2712,7 @@ const styles = StyleSheet.create({
   panel: { marginHorizontal: spacing.sm, borderRadius: radius.xl, overflow: 'hidden' },
   mini: { width: CARD_WIDTH, marginHorizontal: CARD_GAP / 2, minHeight: 88, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: 10,
     borderRadius: 20, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line,
-    shadowColor: '#1C1035', shadowOpacity: 0.12, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 4 },
+    shadowColor: '#161A17', shadowOpacity: 0.12, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 4 },
   miniFocused: { borderColor: colors.green, borderWidth: 2, padding: 9 },
   miniEyebrow: { fontSize: 10, fontWeight: '700', letterSpacing: 1.2, color: colors.coral, marginBottom: 2 },
   miniTitle: { ...type.headline, fontSize: 15, lineHeight: 19, color: colors.ink },

@@ -47,7 +47,7 @@
       "edgeToEdgeEnabled": true,
       "adaptiveIcon": {
         "foregroundImage": "./assets/brand/veyora-adaptive-foreground.png",
-        "backgroundColor": "#1C1035"
+        "backgroundColor": "#161A17"
       },
       "permissions": [
         "ACCESS_COARSE_LOCATION",
@@ -57,7 +57,7 @@
     "web": {
       "favicon": "./assets/brand/veyora-favicon.png"
     },
-    "backgroundColor": "#F8F5FE",
-    "primaryColor": "#1C1035"
+    "backgroundColor": "#E9EAE6",
+    "primaryColor": "#161A17"
   }
 }

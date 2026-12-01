@@ -40,9 +40,9 @@ export const palettes: Record<MapTheme, Palette> = {
     buildingLine: '#D6D2CC', motorway: '#FCC75C', motorwayCase: '#E2A33C', trunk: '#FDDC86', trunkCase: '#E7BA5E', primary: '#FFFFFF',
     primaryCase: '#D4CFC6', secondary: '#FFFFFF', secondaryCase: '#D9D5CE', minor: '#FFFFFF', minorCase: '#E1DDD6', service: '#FFFFFF',
     path: '#C2AE8B', track: '#CDBB98', rail: '#B1B2B6', tunnelOpacity: 0.55, label: '#55585F', labelMuted: '#8A8C92', halo: '#FFFFFF',
-    city: '#26282D', boundary: '#A9A3B8', poi: '#6B6E75', poiDot: '#8E7CC3', aeroway: '#E6E5EA', pitch: '#C5E6B0',
-    mask: '#DEDBE4', maskLabel: '#9A95A6', border: '#B4AFBF',
-    turkey: '#522AA2', turkeyGlow: '#9469F0', province: '#8E78C8',
+    city: '#26282D', boundary: '#A9A3B8', poi: '#6B6E75', poiDot: '#6FA77A', aeroway: '#E6E5EA', pitch: '#C5E6B0',
+    mask: '#D8DAD5', maskLabel: '#949890', border: '#B1B5AD',
+    turkey: '#3E8B4E', turkeyGlow: '#5FAE6E', province: '#7FA982',
   },
   // Gece: Apple'ın koyu teması gibi — mavimsi koyu gri kara, gece mavisi su, sönük turuncu otoyol.
   // Gece (navigasyon): Yandex Navigator'ın lacivert gece haritası gibi — koyu çivit kara, mavi-gri yollar ve binalar,
@@ -54,9 +54,9 @@ export const palettes: Record<MapTheme, Palette> = {
     buildingLine: '#222944', motorway: '#C8913E', motorwayCase: '#6E4C1E', trunk: '#8F7748', trunkCase: '#4F4128', primary: '#56608A',
     primaryCase: '#262D4A', secondary: '#4D5781', secondaryCase: '#262D4A', minor: '#454F78', minorCase: '#252C48', service: '#3E4770',
     path: '#6E6C78', track: '#5F5D6C', rail: '#555D80', tunnelOpacity: 0.45, label: '#D6DBEC', labelMuted: '#97A0C2', halo: '#283050',
-    city: '#F4F6FB', boundary: '#6E6880', poi: '#A9B1CF', poiDot: '#8E7CC3', aeroway: '#2E3557', pitch: '#26443E',
-    mask: '#26242D', maskLabel: '#5F5A6B', border: '#4E4A5A',
-    turkey: '#B79DF0', turkeyGlow: '#7B4DE0', province: '#7A6AA6',
+    city: '#F4F6FB', boundary: '#6E6880', poi: '#A9B1CF', poiDot: '#6FA77A', aeroway: '#2E3557', pitch: '#26443E',
+    mask: '#222622', maskLabel: '#5A5F58', border: '#4B504A',
+    turkey: '#A9D3A0', turkeyGlow: '#4FA05F', province: '#6E8F72',
   },
 };
 

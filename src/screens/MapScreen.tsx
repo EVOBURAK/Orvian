@@ -26,7 +26,7 @@ import { PlaceBadges } from '../components/PlaceBadges';
 import { CartoonIcon, cartoonIcons, type CartoonIconName } from '../components/CartoonIcon';
 import { cartoonPlaceIcon } from '../data/cartoonPlaceIcon';
 import { PlaceInsights, placeImage, usePlaceSummary } from '../components/PlaceInsights';
-import { ActionButton, Choice, IconButton, Segmented, StatusCard, ui } from '../components/ScreenKit';
+import { ActionButton, Choice, IconButton, StatusCard, ui } from '../components/ScreenKit';
 import { SearchResultRow, SearchSheet } from '../components/SearchSheet';
 import { Sheet } from '../components/Sheet';
 import { useDiscovery } from '../context/DiscoveryContext';
@@ -43,6 +43,7 @@ import { VehicleMarker } from '../components/VehicleMarker';
 import type { VehicleKind } from '../components/VehicleMarker';
 import { townsAlongRoute } from '../services/routeTowns';
 import { isInTurkey } from '../data/turkeyBorder';
+import { ScopeDock } from '../components/map/ScopeDock';
 import type { RouteTown } from '../services/routeTowns';
 import { setTabBarHidden } from '../navigation/chrome';
 import { getLastLocation, isFresh, isUsableFix, nearestProvince, reportLocation, subscribeLocation } from '../services/currentLocation';
@@ -63,7 +64,7 @@ import { reverseAddress, searchGlobalLocations } from '../services/geocoding';
 import type { GeoPoint } from '../services/geocoding';
 import { searchLocations } from '../services/searchIndex';
 import { normalizeSearch } from '../data/searchCatalog';
-import { clusterPlaces, distanceMeters, inViewport, pickSpread, stopsAlongRoute, turkeyRegion, worldRegion } from '../services/mapGeometry';
+import { clusterPlaces, createCollider, declutter, distanceMeters, inViewport, mergeClusters, pickSpread, stopsAlongRoute, turkeyRegion, worldRegion } from '../services/mapGeometry';
 import { getScenicAlongRoute } from '../services/corridor';
 
 import { findNearbyPlaces } from '../services/nearbyPlaces';
@@ -136,6 +137,8 @@ const categoryTone: Record<PlaceCategory, string> = {
 };
 /** Damla işaretin ucu: görsel 36×46 pt, uç y=42. Apple'da centerOffset, Google/Android'de anchor kullanılır. */
 const PIN_TIP = { anchor: { x: 0.5, y: 42 / 46 }, centerOffset: { x: 0, y: -19 } };
+/** Keşif işaretinin ekranda kapladığı kutu (40 pt simge; birkaç pt değmesine izin var). Bundan yakın iki işaret çizilmez. */
+const PIN_BOX = 36;
 
 const explorePoi: MKPointOfInterestCategoryType[] = ['museum', 'castle', 'fortress', 'landmark', 'nationalMonument', 'nationalPark', 'park', 'beach', 'hiking', 'marina',
   'airport', 'publicTransport', 'campground', 'zoo', 'aquarium', 'theater', 'winery'];
@@ -201,6 +204,15 @@ export function MapScreen({ navigation, route }: {
   const [fetched, setFetched] = useState<Place[]>([]);
   const [refresh, setRefresh] = useState(0);
   const [scope, setScope] = useState<'Keşif' | 'Rota'>('Keşif');
+  // Bölüm seçici: harita kaydırılınca tek düğmeye toplanır (iOS sekme çubuğu gibi), dokununca açılır. Bölüm başka
+  // yerden değişince (yol tarifi, rota isteği) açık gösterilir ki kullanıcı nerede olduğunu görsün.
+  const [dockCompact, setDockCompact] = useState(false);
+  const [creditOpen, setCreditOpen] = useState(false);
+  useEffect(() => { setDockCompact(false); }, [scope]);
+  const changeScope = useCallback((value: 'Keşif' | 'Rota') => { setScope(value); setSelected(null); setPanelOpen(true); }, []);
+  const expandDock = useCallback(() => setDockCompact(false), []);
+  const openPlaceSearch = useCallback(() => setPlaceSearch(true), []);
+  const openDayPlan = useCallback(() => setDayPlanOpen(true), []);
   const [filter, setFilter] = useState<MapFilter>('Tümü');
   const [selected, setSelected] = useState<Place | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
@@ -490,42 +502,64 @@ export function MapScreen({ navigation, route }: {
     // Uzaktan bakışta (kümeler) hepsi sayılır; yakında ızgarayla seçilir.
     if (zoomedOut) return { markers: visible, pins: visible, visible, priority };
     // Izgara hücreleri sabit (kaydırınca kaymaz), hücre içinde önem sırası: küçük kaydırmalarda aynı işaretler kalır.
-    const spread = pickSpread<(typeof visible)[number]>(visible, viewport, pinLimit, priority);
+    // Ardından ekranda birbirine binenler ayıklanır (önemlisi kalır): uzaklaşınca simgeler iç içe giriyordu.
+    const spread = declutter(pickSpread<(typeof visible)[number]>(visible, viewport, pinLimit * 2, priority), viewport, screenWidth, screenHeight, PIN_BOX)
+      .slice(0, pinLimit);
     const listed = pickSpread<(typeof visible)[number]>(visible, viewport, dense ? 260 : 120, priority).sort((a, b) => a.distance - b.distance);
     return { markers: listed, pins: spread, visible, priority };
-  }, [places, userPlaces, fetched, selected, viewport, filter, savedPlaceIds, visitedPlaceIds, dense, zoomedOut, pinLimit]);
+  }, [places, userPlaces, fetched, selected, viewport, filter, savedPlaceIds, visitedPlaceIds, dense, zoomedOut, pinLimit, screenWidth, screenHeight]);
 
   // SABİT İŞARETLER (kasma düzeltmesi): yeni yerler geldikçe ya da harita biraz kayınca önem dağılımı değişiyor ve
   // ekrandaki işaretlerin bir kısmı kaybolup başka yerde beliriyordu ("karışık yükleniyor"). Her değişim iOS'ta yerel
   // görünümün baştan kurulması demek. Şimdi ekranda kalan işaretler korunur; boş yer olursa en önemliler eklenir,
   // daha önemli yerler geldiyse bir seferde en çok 12 işaret değiştirilir.
+  // ÇAKIŞMA (1 Aralık 2026): eski işaretler de ekran kutusu denetiminden geçer. Uzaklaşınca birbirine yaklaşan eski
+  // işaretlerden önemli olan kalır, binenler düşer; yakınlaşınca açılan yerlere yenileri gelir.
   const previousPins = useRef<string[]>([]);
   const pins = useMemo(() => {
     if (zoomedOut) return spreadPins;
     const byId = new Map(visibleAll.map((item) => [item.place.id, item]));
-    const target = spreadPins;
-    const targetIds = new Set(target.map(({ place }) => place.id));
-    let result = previousPins.current.flatMap((id) => { const item = byId.get(id); return item ? [item] : []; });
-    // Sınır düştüyse (sade gösterim) önce hedefte olanları tut.
-    if (result.length > pinLimit) result = [...result.filter(({ place }) => targetIds.has(place.id)), ...result.filter(({ place }) => !targetIds.has(place.id))].slice(0, pinLimit);
+    const targetIds = new Set(spreadPins.map(({ place }) => place.id));
+    const collider = createCollider(viewport, screenWidth, screenHeight, PIN_BOX, PIN_BOX);
+    // 1) Ekranda kalan eski işaretler, önem sırasıyla (hedefte olanlar önce), birbirine binmiyorsa.
+    const previous = previousPins.current.flatMap((id) => { const item = byId.get(id); return item ? [item] : []; })
+      .sort((a, b) => Number(!targetIds.has(a.place.id)) - Number(!targetIds.has(b.place.id)) || pinPriority(a.place) - pinPriority(b.place));
+    const result: typeof spreadPins = [];
+    for (const item of previous) {
+      if (result.length >= pinLimit) break;
+      if (collider.tryAdd(item.place.id, item.point)) result.push(item);
+    }
+    // 2) Boş yerlere yeni hedef işaretler.
     const shown = new Set(result.map(({ place }) => place.id));
-    const incoming = target.filter(({ place }) => !shown.has(place.id));
-    let next = 0;
-    while (result.length < pinLimit && next < incoming.length) result.push(incoming[next++]);
-    // Değiştirme yalnız gelen yer GERÇEKTEN daha önemliyse (ör. sonradan gelen UNESCO/bilinen yer, az bilinen bir
-    // kaydın yerine). Eşit önemdeki yerleri birbiriyle değiştirmek yalnız görüntüyü karıştırıyordu: ölçümde işaretler
-    // aynı kalıp sırayla değişmeye devam ediyordu. En az önemli eski işaretten başlanır, bir seferde en çok 12.
-    const better = incoming.slice(next).sort((a, b) => pinPriority(a.place) - pinPriority(b.place));
-    const weakest = result.map((item, index) => ({ index, rank: pinPriority(item.place) }))
-      .filter(({ index }) => !targetIds.has(result[index].place.id)).sort((a, b) => b.rank - a.rank);
-    for (let swap = 0; swap < Math.min(12, better.length, weakest.length); swap += 1) {
-      if (pinPriority(better[swap].place) >= weakest[swap].rank) break;
-      result[weakest[swap].index] = better[swap];
+    const left: typeof spreadPins = [];
+    for (const item of spreadPins) {
+      if (shown.has(item.place.id)) continue;
+      if (result.length < pinLimit && collider.tryAdd(item.place.id, item.point)) { result.push(item); shown.add(item.place.id); } else left.push(item);
+    }
+    // 3) Değiştirme yalnız gelen yer GERÇEKTEN daha önemliyse (ör. sonradan gelen UNESCO/bilinen yer, az bilinen bir
+    // kaydın yerine). Eşit önemdeki yerleri değiştirmek yalnız görüntüyü karıştırıyordu. Bir seferde en çok 12.
+    let swaps = 0;
+    for (const item of left.sort((a, b) => pinPriority(a.place) - pinPriority(b.place))) {
+      if (swaps >= 12) break;
+      const rank = pinPriority(item.place);
+      const blockers = collider.colliding(item.point);
+      const blockerItems = blockers.length ? result.filter(({ place }) => blockers.includes(place.id))
+        : result.length >= pinLimit ? result.filter(({ place }) => !targetIds.has(place.id)).sort((a, b) => pinPriority(b.place) - pinPriority(a.place)).slice(0, 1) : [];
+      if (!blockerItems.length || blockerItems.some(({ place }) => pinPriority(place) <= rank)) continue;
+      for (const old of blockerItems) {
+        collider.remove(old.place.id);
+        result.splice(result.indexOf(old), 1);
+      }
+      collider.add(item.place.id, item.point);
+      result.push(item);
+      swaps += 1;
     }
     previousPins.current = result.map(({ place }) => place.id);
     return result;
-  }, [spreadPins, visibleAll, zoomedOut, pinLimit, pinPriority]);
-  const clusters = useMemo(() => zoomedOut ? clusterPlaces(markers, viewport) : [], [zoomedOut, markers, viewport]);
+  }, [spreadPins, visibleAll, zoomedOut, pinLimit, pinPriority, viewport, screenWidth, screenHeight]);
+  // Uzaktan bakışta kümeler; ekranda birbirine yakın balonlar birleşir.
+  const clusters = useMemo(() => zoomedOut ? mergeClusters(clusterPlaces(markers, viewport), viewport, screenWidth, screenHeight) : [],
+    [zoomedOut, markers, viewport, screenWidth, screenHeight]);
   const clusterKey = clusters.map((cluster) => cluster.id + ':' + cluster.count).join('|');
 
   const current = routes[activeIndex];
@@ -1710,8 +1744,9 @@ export function MapScreen({ navigation, route }: {
   }
 
   function onMapDrag() {
-    // Harita elle kaydırıldı: kart şeridi yeni görünüme göre yeniden sıralanabilir.
+    // Harita elle kaydırıldı: kart şeridi yeni görünüme göre yeniden sıralanabilir; bölüm seçici sola toplanır.
     carouselLock.current = false;
+    if (!navigating) setDockCompact(true);
     if (navigating && following) setFollowing(false);
   }
 
@@ -1835,10 +1870,18 @@ export function MapScreen({ navigation, route }: {
         {mapContent}
       </MapView>}
 
-      {webMap || overlays.trails || overlays.cycling ? <Pressable style={[styles.mapAttribution, { bottom: navigating ? insets.bottom + 155 : bottomHeight + 28 }]}
-        accessibilityRole="link" onPress={() => { void Linking.openURL('https://www.openstreetmap.org/copyright').catch(() => undefined); }}>
-        <Text style={styles.mapAttributionText}>{veyora ? '© OpenFreeMap © OpenMapTiles © OpenStreetMap' : '© OpenStreetMap contributors'}</Text>
-      </Pressable> : null}
+      {/* Harita verisi kaynağı: haritanın üstünde sürekli yazı yerine küçük "i" düğmesi; dokununca kaynak açılır.
+          (OpenStreetMap lisansı kaynağın gösterilmesini istiyor; tamamen kaldırmak lisansa aykırı olur.) */}
+      {webMap || overlays.trails || overlays.cycling ? <View pointerEvents="box-none" style={[styles.mapAttribution, { bottom: navigating ? insets.bottom + 155 : bottomHeight + 28 }]}>
+        {creditOpen ? <Pressable accessibilityRole="link" onPress={() => { void Linking.openURL('https://www.openstreetmap.org/copyright').catch(() => undefined); }}
+          style={styles.mapAttributionCard}>
+          <Text style={styles.mapAttributionText}>{veyora ? '© OpenFreeMap © OpenMapTiles © OpenStreetMap katkıcıları' : '© OpenStreetMap katkıcıları'}</Text>
+        </Pressable> : null}
+        <Pressable accessibilityRole="button" accessibilityLabel={creditOpen ? 'Harita kaynağını gizle' : 'Harita kaynağı'} hitSlop={10}
+          onPress={() => { haptics.selection(); setCreditOpen((value) => !value); }} style={styles.mapAttributionButton}>
+          <Ionicons name={creditOpen ? 'close' : 'information'} size={13} color={colors.muted} />
+        </Pressable>
+      </View> : null}
 
       {navigating ? <NavigationHUD progress={progress} tone={routeTone} destination={destination.name} speedMs={userFix?.speed}
         following={following} rerouting={rerouting} waitingForGps={!progress} services={services} servicesLoading={servicesStatus === 'loading'}
@@ -1866,24 +1909,7 @@ export function MapScreen({ navigation, route }: {
         } : undefined} /> : <>
       {/* Üst katman: bölüm seçici, arama, filtreler veya rota uçları */}
       <View pointerEvents="box-none" style={[styles.top, { paddingTop: insets.top + 6 }]} onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}>
-        <View style={styles.topRow}>
-          <Glass interactive style={styles.segmentGlass}>
-            <Segmented transparent value={scope} onChange={(value) => { setScope(value); setSelected(null); setPanelOpen(true); }} options={[
-              { value: 'Keşif', label: 'Keşif', icon: 'compass-outline' },
-              { value: 'Rota', label: 'Rota', icon: 'navigate-outline' },
-            ] as const} />
-          </Glass>
-          {scope === 'Keşif' ? <Glass interactive style={styles.roundGlass}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Bugün ne gezeyim? Gün planı oluştur" onPress={() => { haptics.selection(); setDayPlanOpen(true); }} style={styles.roundHit}>
-              <Ionicons name="sparkles" size={20} color={colors.green} />
-            </Pressable>
-          </Glass> : null}
-          {scope === 'Keşif' ? <Glass interactive style={styles.roundGlass}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Haritada ara" onPress={() => { haptics.selection(); setPlaceSearch(true); }} style={styles.roundHit}>
-              <Ionicons name="search" size={20} color={colors.ink} />
-            </Pressable>
-          </Glass> : null}
-        </View>
+        <ScopeDock scope={scope} compact={dockCompact} onScope={changeScope} onExpand={expandDock} onSearch={openPlaceSearch} onDayPlan={openDayPlan} />
 
         {scope === 'Keşif' ? <>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterScroll} contentContainerStyle={styles.filterRow}>
@@ -2518,8 +2544,10 @@ const styles = StyleSheet.create({
   signalPin: { padding: 2, borderRadius: 6, shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } },
   layersLink: { ...type.caption, fontWeight: '700', color: colors.green, paddingVertical: spacing.xs },
   drivingNote: { padding: spacing.sm, backgroundColor: colors.paleMint, borderRadius: radius.md, flexDirection: 'row', gap: spacing.xs, alignItems: 'flex-start' },
-  mapAttribution: { position: 'absolute', left: 12, backgroundColor: 'rgba(255,255,255,0.90)', paddingHorizontal: 6, paddingVertical: 3, borderRadius: 5 },
-  mapAttributionText: { color: '#253443', fontSize: 10, fontWeight: '600' },
+  mapAttribution: { position: 'absolute', left: 10, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  mapAttributionButton: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.85)' },
+  mapAttributionCard: { backgroundColor: 'rgba(255,255,255,0.94)', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
+  mapAttributionText: { color: colors.ink, fontSize: 10, fontWeight: '600' },
   root: { flex: 1, backgroundColor: colors.mint },
   serviceTabs: { gap: 6, paddingVertical: 2 },
   serviceTab: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 34, paddingHorizontal: 12, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, backgroundColor: colors.surface },
@@ -2528,9 +2556,6 @@ const styles = StyleSheet.create({
   // Üst katman
   top: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 2, paddingHorizontal: spacing.sm, gap: spacing.xs },
   topRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  segmentGlass: { flex: 1, borderRadius: radius.pill },
-  roundGlass: { width: 48, height: 48, borderRadius: 24 },
-  roundHit: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   filterScroll: { marginHorizontal: -spacing.sm, flexGrow: 0 },
   filterRow: { gap: 6, paddingHorizontal: spacing.sm, paddingVertical: 2 },
   filterGlass: { borderRadius: radius.pill },

@@ -74,6 +74,105 @@ export function clusterPlaces(items: Array<{ place: Place; point: GeoPoint }>, r
 }
 
 /**
+ * Görünen bölgeye göre ekran pikseline yaklaşık izdüşüm (Web Mercator). İşaret çakışması için yeterince doğru.
+ */
+export function screenProjector(region: Region, width: number, height: number) {
+  const merc = (latitude: number) => Math.log(Math.tan(Math.PI / 4 + (Math.max(-85, Math.min(85, latitude)) * Math.PI) / 360));
+  const top = merc(region.latitude + region.latitudeDelta / 2);
+  const span = Math.max(1e-9, top - merc(region.latitude - region.latitudeDelta / 2));
+  const west = region.longitude - region.longitudeDelta / 2;
+  const lonSpan = Math.max(1e-9, region.longitudeDelta);
+  return (point: GeoPoint) => ({
+    x: ((((point.longitude - west) % 360) + 360) % 360 / lonSpan) * width,
+    y: ((top - merc(point.latitude)) / span) * height,
+  });
+}
+
+/**
+ * Ekran kutusu çakışma denetleyicisi (1 Aralık 2026): uzaklaşınca işaretler birbirine giriyordu — ızgara seçimi aynı
+ * hücreden birden çok işaret alabiliyor, ekranda kalan eski işaretler de birbirine yaklaşsa bile korunuyordu.
+ * Her işaret `boxW × boxH` piksellik kutu kaplar; kutusu bir başkasına binen işaret eklenmez. Uzamsal karma, O(1).
+ */
+export function createCollider(region: Region, width: number, height: number, boxW: number, boxH: number) {
+  const project = screenProjector(region, width, height);
+  const cells = new Map<string, Set<string>>();
+  const boxes = new Map<string, { x: number; y: number; key: string }>();
+  const cellOf = (x: number, y: number) => Math.floor(x / boxW) + ':' + Math.floor(y / boxH);
+  function hits(x: number, y: number) {
+    const cx = Math.floor(x / boxW);
+    const cy = Math.floor(y / boxH);
+    const out: string[] = [];
+    for (let dx = -1; dx <= 1; dx += 1) {
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (const id of cells.get((cx + dx) + ':' + (cy + dy)) ?? []) {
+          const box = boxes.get(id)!;
+          if (Math.abs(box.x - x) < boxW && Math.abs(box.y - y) < boxH) out.push(id);
+        }
+      }
+    }
+    return out;
+  }
+  function add(id: string, x: number, y: number) {
+    const key = cellOf(x, y);
+    boxes.set(id, { x, y, key });
+    const set = cells.get(key);
+    if (set) set.add(id); else cells.set(key, new Set([id]));
+  }
+  return {
+    /** Bu noktaya konacak bir kutunun bindiği işaretlerin kimlikleri. */
+    colliding(point: GeoPoint) { const { x, y } = project(point); return hits(x, y); },
+    /** Yer varsa ekler. */
+    tryAdd(id: string, point: GeoPoint) {
+      const { x, y } = project(point);
+      if (hits(x, y).length) return false;
+      add(id, x, y);
+      return true;
+    },
+    remove(id: string) {
+      const box = boxes.get(id);
+      if (!box) return;
+      cells.get(box.key)?.delete(id);
+      boxes.delete(id);
+    },
+    add(id: string, point: GeoPoint) { const { x, y } = project(point); add(id, x, y); },
+  };
+}
+
+/** Sırayı koruyarak, ekranda bir öncekine binmeyen öğeleri tutar (önce gelen kazanır). */
+export function declutter<T extends { place: Place; point: GeoPoint }>(items: T[], region: Region, width: number, height: number, box: number): T[] {
+  const collider = createCollider(region, width, height, box, box);
+  return items.filter((item) => collider.tryAdd(item.place.id, item.point));
+}
+
+/**
+ * Kümeleri ekranda birleştirir: ızgara hücrelerinin sınırına düşen iki küme yan yana çıkıp balonları birbirine
+ * giriyordu. Büyük küme önce; `minPx`'ten yakın küçük küme ona katılır (ağırlıklı merkez).
+ */
+export function mergeClusters(clusters: Cluster[], region: Region, width: number, height: number, minPx = 58): Cluster[] {
+  const project = screenProjector(region, width, height);
+  let list = clusters;
+  for (let pass = 0; pass < 2; pass += 1) {
+    const kept: Array<Cluster & { x: number; y: number }> = [];
+    for (const cluster of [...list].sort((a, b) => b.count - a.count)) {
+      const { x, y } = project(cluster.point);
+      const near = kept.find((item) => Math.hypot(item.x - x, item.y - y) < minPx);
+      if (!near) { kept.push({ ...cluster, x, y }); continue; }
+      const count = near.count + cluster.count;
+      near.point = {
+        latitude: (near.point.latitude * near.count + cluster.point.latitude * cluster.count) / count,
+        longitude: (near.point.longitude * near.count + cluster.point.longitude * cluster.count) / count,
+      };
+      near.count = count;
+      near.places = [...near.places, ...cluster.places];
+      const moved = project(near.point);
+      near.x = moved.x; near.y = moved.y;
+    }
+    list = kept.map(({ x: _x, y: _y, ...cluster }) => cluster);
+  }
+  return list;
+}
+
+/**
  * Rota boyunca durulabilecek yerler: önce seyir noktaları, sonra az bilinenler, sonra rotaya en yakın olanlar.
  * Rotadaki konumuna göre (başlangıçtan uzaklık) sıralanmış döner.
  */

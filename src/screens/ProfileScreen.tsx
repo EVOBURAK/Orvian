@@ -229,7 +229,7 @@ export function ProfileScreen() {
 
   return (
     <>
-      <Screen ref={scroll} ambient={false} title={profileName || 'Profil'}
+      <Screen ref={scroll} ambient="aurora" title={profileName || 'Profil'}
         titleAction={<IconButton icon="settings-outline" label="Ayarlar" onPress={() => setPanel('settings')} />}
         hero={<ProfileHero name={profileName} bio={profileBio} uri={profilePhotoUri} accent={profileAccent}
           coverPlace={heroCover} region={region} visited={visited.length} stats={heroStats}

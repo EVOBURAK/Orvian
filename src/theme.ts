@@ -124,11 +124,20 @@ export const springs = {
   enter: appleSpring(0.4, 1),
 };
 
-/** Yumuşak, kobalt tonlu derinlik gölgesi. */
+/** Yumuşak, mor tonlu derinlik gölgesi (Figma "3D UI Perspective": 0 30 15 · #452A7C %15). */
 export const cardShadow = {
-  shadowColor: '#0F2A5C',
-  shadowOffset: { width: 0, height: 6 },
-  shadowOpacity: 0.08,
+  shadowColor: '#452A7C',
+  shadowOffset: { width: 0, height: 12 },
+  shadowOpacity: 0.14,
   shadowRadius: 18,
-  elevation: 3,
+  elevation: 4,
+};
+
+/** Figma'daki parlama gölgesi (#3D3BE8, 64 bulanıklık): öne çıkan düğme ve rozetlerin altında. */
+export const glowShadow = {
+  shadowColor: '#3D3BE8',
+  shadowOffset: { width: 0, height: 10 },
+  shadowOpacity: 0.35,
+  shadowRadius: 24,
+  elevation: 8,
 };

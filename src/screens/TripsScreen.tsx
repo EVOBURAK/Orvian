@@ -119,7 +119,7 @@ export function TripsScreen({ navigation, route }: BottomTabScreenProps<RootTabP
 
   return (
     <>
-      <Screen ambient={false} ref={scroll} title="Geziler"
+      <Screen ambient="aurora" ref={scroll} title="Geziler"
         titleAction={<IconButton icon="add" label="Yeni gezi" onPress={() => setPanel({ page: 'new' })} />}>
         <View style={styles.screen}>
           <PageTitle title="Geziler" action={<Pressable accessibilityRole="button" accessibilityLabel="Yeni gezi" onPress={() => setPanel({ page: 'new' })}

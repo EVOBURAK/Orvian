@@ -11,7 +11,8 @@ import {
 import type { ImageSourcePropType } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AddDiscoveryModal } from '../components/AddDiscoveryModal';
-import { SpringPressable } from '../components/motion';
+import { AmbientBackdrop } from '../components/Ambient';
+import { Rise, SpringPressable } from '../components/motion';
 import { ScrollChrome } from '../components/ScreenKit';
 import { PhotoCredit } from '../components/PhotoCredit';
 import { profileInitials, useDiscovery } from '../context/DiscoveryContext';
@@ -154,7 +155,10 @@ export function FeedScreen() {
   const header = useMemo(() => <FeedHeader stories={stories} tab={tab} profileName={profileName} profilePhotoUri={profilePhotoUri} profileAccent={profileAccent}
     onCompose={compose} onStory={setStory} onTab={selectTab} />, [stories, tab, profileName, profilePhotoUri, profileAccent, compose, selectTab]);
 
-  const renderItem = useCallback(({ item }: { item: Item }) => {
+  // Kartlar kaydırdıkça ilk görünüşlerinde hafifçe yaylanarak gelir (Rise: iOS'ta saydamlıksız, cam bozulmaz).
+  const renderItem = useCallback(({ item }: { item: Item }) => <Rise>{renderRow(item)}</Rise>, // eslint-disable-line react-hooks/exhaustive-deps
+    [byId, profileName, profilePhotoUri, profileAccent, liked, saved, savedPosts, planned, like, save, plan, openPlace, openRoute, confirmRemove, spots, compose]);
+  function renderRow(item: Item) {
     switch (item.kind) {
       case 'post': {
         const { post, mine } = item.entry;
@@ -171,9 +175,10 @@ export function FeedScreen() {
       case 'prompt': return <PromptCard onCompose={compose} />;
       case 'empty': return <EmptyState tab={item.tab} onCompose={compose} />;
     }
-  }, [byId, profileName, profilePhotoUri, profileAccent, liked, saved, savedPosts, planned, like, save, plan, openPlace, openRoute, confirmRemove, spots, compose]);
+  }
 
   return <SafeAreaView style={styles.screen} edges={['left', 'right']}>
+    <AmbientBackdrop tone="aurora" />
     <FlatList ref={list} data={items} keyExtractor={keyOf} ListHeaderComponent={header}
       onScroll={onScroll} scrollEventThrottle={16}
       contentContainerStyle={[styles.list, { paddingTop: top, paddingBottom: Math.max(bottom, 8) + 100 }]}

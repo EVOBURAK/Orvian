@@ -1,5 +1,5 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import { useEffect, useRef, useState } from 'react';
+import { Children, isValidElement, useEffect, useRef, useState } from 'react';
 import type { ComponentRef, MutableRefObject, PropsWithChildren, ReactNode, Ref } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
@@ -37,13 +37,31 @@ type ScreenProps = PropsWithChildren<ScrollViewProps & {
 export function Screen({ children, ref, hero, ambient, title, titleAfter, titleAction, onScroll, ...props }: ScreenProps) {
   const { bottom, top } = useSafeAreaInsets();
   const { track, chrome } = useScrollChrome({ title, threshold: titleAfter ?? (hero ? 240 : 60), action: titleAction, overDarkHero: Boolean(hero) });
+  const reduce = useReduceMotion();
+  // Kaydırma konumu yerel sürücüde: kapak esnemesi JS'e uğramadan çizilir.
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const [heroHeight, setHeroHeight] = useState(0);
+  const latest = useRef({ track, onScroll });
+  latest.current = { track, onScroll };
+  // Olay bir kez kurulur (her çizimde yeni Animated.event yerel bağlantıyı söküp yeniden kuruyordu).
+  const scrollEvent = useRef(Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
+    useNativeDriver: true,
+    listener: (event: NativeSyntheticEvent<NativeScrollEvent>) => { latest.current.track(event.nativeEvent.contentOffset.y); latest.current.onScroll?.(event); },
+  })).current;
+  // Aşağı çekince kapak üst kenarına sabit kalarak büyür (Apple Müzik / App Store kapakları gibi).
+  const stretch = hero && heroHeight && !reduce ? {
+    transform: [
+      { translateY: scrollY.interpolate({ inputRange: [-240, 0], outputRange: [-120, 0], extrapolateRight: 'clamp' }) },
+      { scale: scrollY.interpolate({ inputRange: [-240, 0], outputRange: [1 + 240 / heroHeight, 1], extrapolateRight: 'clamp' }) },
+    ],
+  } : null;
   return (
     <SafeAreaView style={ui.screen} edges={['left', 'right']}>
       {ambient === false ? null : <AmbientBackdrop tone={ambient} />}
-      <ScrollView
+      <Animated.ScrollView
         {...props}
-        ref={ref}
-        onScroll={(event) => { track(event.nativeEvent.contentOffset.y); onScroll?.(event); }}
+        ref={ref as never}
+        onScroll={scrollEvent}
         scrollEventThrottle={16}
         contentContainerStyle={[{ paddingTop: hero ? 0 : top, paddingBottom: Math.max(bottom, 8) + 96 }, props.contentContainerStyle]}
         keyboardShouldPersistTaps="handled"
@@ -51,12 +69,46 @@ export function Screen({ children, ref, hero, ambient, title, titleAfter, titleA
         showsVerticalScrollIndicator={false}
         contentInsetAdjustmentBehavior="never"
       >
-        {hero}
-        <View style={[ui.content, hero ? ui.afterHero : null]}><View style={ui.column}>{children}</View></View>
-      </ScrollView>
+        {hero ? <Animated.View style={stretch} onLayout={(event) => setHeroHeight(event.nativeEvent.layout.height)}>{hero}</Animated.View> : null}
+        <View style={[ui.content, hero ? ui.afterHero : null]}><View style={ui.column}><Stagger>{children}</Stagger></View></View>
+      </Animated.ScrollView>
       {chrome}
     </SafeAreaView>
   );
+}
+
+/**
+ * Ekran ilk açılırken bölümler sırayla yaylanarak yükselir (Figma "3D UI Perspective" hissi). Sonradan beliren
+ * bölümler (yüklenince gelen raf, kart) beklemeden kendi girişini yapar. iOS'ta saydamlık yok: Liquid Glass, saydam
+ * bir ebeveynde ilk kez çizilirse görünmez kalıyor.
+ */
+function Stagger({ children }: { children: ReactNode }) {
+  const born = useRef(Date.now()).current;
+  let order = 0;
+  return <>{Children.map(children, (child) => {
+    if (!isValidElement(child)) return child;
+    const index = order++;
+    return <StaggerItem delay={Date.now() - born < 700 ? Math.min(index, 7) * 55 : 0}>{child}</StaggerItem>;
+  })}</>;
+}
+
+function StaggerItem({ children, delay }: { children: ReactNode; delay: number }) {
+  const reduce = useReduceMotion();
+  const progress = useRef(new Animated.Value(reduce ? 1 : 0)).current;
+  useEffect(() => {
+    if (reduce) return undefined;
+    const animation = Animated.spring(progress, { toValue: 1, delay, useNativeDriver: true, isInteraction: false, stiffness: 170, damping: 19, mass: 1 });
+    animation.start();
+    return () => animation.stop();
+    // Yalnız ilk görünüşte.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  if (reduce) return <>{children}</>;
+  const transform = [
+    { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [26, 0] }) },
+    { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) },
+  ];
+  return <Animated.View style={Platform.OS === 'ios' ? { transform } : { transform, opacity: progress }}>{children}</Animated.View>;
 }
 
 /**
@@ -218,7 +270,8 @@ export const ui = StyleSheet.create({
   // Buzlu cam görünümlü kart: renkli ortam zemini hafifçe içinden görünür.
   // Fildişi kart: hafif saydam, ince beyaz kenar, kobalt tonlu yumuşak derinlik.
   card: { backgroundColor: '#FFFDF8E0', borderRadius: radius.lg, borderWidth: 1, borderColor: '#FFFFFF', ...cardShadow },
-  glassCard: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: '#FFFFFFB3' },
+  // Figma "List": 30 köşe yarıçapı, beyaz %60 kenar (cam iOS 26'da gerçek Liquid Glass, eski iOS'ta bulanık cam).
+  glassCard: { borderRadius: 30, borderWidth: 1, borderColor: '#FFFFFF99' },
   iconButton: { width: 44, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   darkIcon: { backgroundColor: colors.greenDark, borderColor: colors.greenDark },
   glassIcon: { backgroundColor: '#FFFCF6E6', borderColor: '#FFFFFF80' },

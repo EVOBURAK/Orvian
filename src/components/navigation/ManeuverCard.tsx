@@ -10,7 +10,11 @@ import { ManeuverGlyph } from './ManeuverGlyph';
 import { glyphFor, plateColors, roadClass } from './navFormat';
 
 /*
- * MANEVRA KARTI (1 Aralık 2026, sıfırdan).
+ * MANEVRA KARTI (1 Aralık 2026; Yandex Navigator düzeni).
+ *  - Sol üstte dar, parlak mavi kart: dönüş oku + büyük mesafe yan yana, altında gidilecek yolun adı. Harita
+ *    ekranın büyük kısmında görünür kalır. Kalan dönüşler açılınca kart tam genişliğe yayılır.
+ *  - Bir sonraki manevra yakındaysa kartın altına yapışık koyu mavi "sonra ↱" şeridi.
+ * Önceki düzenden kalanlar:
  *  - Solda kavşağın kendisi çizilir (ManeuverGlyph), sağda büyük mesafe + talimat.
  *  - Yol adı ve tabela yönü Türkiye levhası gibi: otoyol yeşil, devlet yolu mavi, sokak beyaz; çıkış numarası sarı.
  *  - Yaklaşma çubuğu kartın altında dolar; manevraya çok az kalınca kart "ŞİMDİ" durumuna geçer (balkabağı).
@@ -41,7 +45,7 @@ export function ManeuverCard({ progress, model, tone, walking, status }: Props) 
       if (g.dy > 28) { haptics.selection(); setOpen(true); } else if (g.dy < -28) { haptics.selection(); setOpen(false); }
     },
   }), []);
-  const background = now ? colors.coral : '#101A2E';
+  const background = now ? colors.coral : NAV_BLUE;
   const glyph = glyphFor(next ?? undefined);
   const title = status ? status.title : now ? 'Şimdi' : maneuverDistance(distance);
   const detail = status ? status.detail : next?.instruction ?? 'Varışa kadar devam et.';
@@ -50,20 +54,20 @@ export function ManeuverCard({ progress, model, tone, walking, status }: Props) 
   const after = progress?.after;
   const showAfter = Boolean(!status && after && next && distance < (walking ? 250 : 1500));
 
+  // Kartın alt satırı Yandex'teki gibi gidilecek yolun adı; yol adı yoksa talimat.
+  const street = status ? status.detail : next?.road || next?.toward || detail;
   return <View style={styles.wrap} pointerEvents="box-none">
     <Rise key={'step-' + (progress?.stepIndex ?? -1) + (status ? '-s' : '')}>
-      <View style={[styles.card, { backgroundColor: background }]} {...(remaining.length ? pan.panHandlers : null)}>
+      <View style={[styles.card, open && styles.cardOpen, { backgroundColor: background }]} {...(remaining.length ? pan.panHandlers : null)}>
         <Pressable accessibilityRole="button" accessibilityLiveRegion="polite" disabled={!remaining.length}
           accessibilityLabel={title + '. ' + detail + (remaining.length ? '. Kalan dönüşleri göster' : '')}
           onPress={() => { haptics.selection(); setOpen((value) => !value); }} style={styles.main}>
-          <View style={[styles.glyphBox, now && styles.glyphBoxNow]}>
+          <View style={styles.headline}>
             {status?.busy ? <ActivityIndicator color={colors.onDark} size="large" />
-              : <ManeuverGlyph glyph={status ? { kind: 'icon', icon: 'navigate' } : glyph} size={68} color={colors.onDark} ghostColor="rgba(255,255,255,0.28)" />}
-          </View>
-          <View style={styles.text}>
+              : <ManeuverGlyph glyph={status ? { kind: 'icon', icon: 'navigate' } : glyph} size={52} color={colors.onDark} ghostColor="rgba(255,255,255,0.3)" />}
             <Text style={[styles.distance, now && styles.distanceNow]} numberOfLines={1} adjustsFontSizeToFit>{title}</Text>
-            <Text style={styles.instruction} numberOfLines={2}>{detail}</Text>
           </View>
+          <Text style={styles.instruction} numberOfLines={2}>{street}</Text>
         </Pressable>
         {!status && (plateText || next?.toward) ? <View style={styles.plateRow}>
           {next?.exit ? <View style={styles.exitBadge}><Text style={styles.exitText}>{next.exit}</Text></View> : null}
@@ -77,15 +81,13 @@ export function ManeuverCard({ progress, model, tone, walking, status }: Props) 
         {open && remaining.length ? <ScrollView style={styles.steps} showsVerticalScrollIndicator={false} nestedScrollEnabled>
           {remaining.map(({ step, index, at }) => <StepRow key={index} step={step} distance={formatDistance(Math.max(0, at))} tone={tone} />)}
         </ScrollView> : null}
-        <View style={styles.track}><View style={[styles.trackFill, { width: fill * 100 + '%', backgroundColor: now ? colors.onDark : tone }]} /></View>
-        {remaining.length ? <View style={styles.grabber} /> : null}
+        <View style={styles.track}><View style={[styles.trackFill, { width: fill * 100 + '%', backgroundColor: colors.onDark }]} /></View>
+        {showAfter && after ? <View style={[styles.after, now && styles.afterNow]} accessibilityLabel={'Sonra ' + after.instruction}>
+          <Text style={styles.afterLabel}>sonra</Text>
+          <ManeuverGlyph glyph={glyphFor(after)} size={30} color={colors.onDark} ghostColor="transparent" />
+        </View> : null}
       </View>
     </Rise>
-    {showAfter && after ? <View style={styles.after} accessibilityLabel={'Sonra ' + after.instruction}>
-      <Text style={styles.afterLabel}>SONRA</Text>
-      <ManeuverGlyph glyph={glyphFor(after)} size={22} color={colors.onDark} ghostColor="transparent" />
-      <Text style={styles.afterText} numberOfLines={1}>{after.instruction}</Text>
-    </View> : null}
   </View>;
 }
 
@@ -130,16 +132,18 @@ function LaneGuide({ step }: { step: RouteStep }) {
   </View>;
 }
 
+/** Yandex Navigator'daki manevra kartının parlak mavisi (gündüz ve gece aynı; haritadan hemen ayrılır). */
+export const NAV_BLUE = '#2D6BFF';
+
 const styles = StyleSheet.create({
-  wrap: { gap: 6 },
-  card: { borderRadius: radius.xl, overflow: 'hidden', paddingBottom: 6, shadowColor: '#000', shadowOpacity: 0.28, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 10 },
-  main: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.md, paddingTop: spacing.md, paddingBottom: spacing.xs },
-  glyphBox: { width: 84, height: 84, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.08)' },
-  glyphBoxNow: { backgroundColor: 'rgba(0,0,0,0.16)' },
-  text: { flex: 1, minWidth: 0 },
-  distance: { fontSize: 40, lineHeight: 44, fontWeight: '800', color: colors.onDark, letterSpacing: -1, fontVariant: ['tabular-nums'] },
+  wrap: { alignItems: 'flex-start' },
+  card: { minWidth: 210, maxWidth: 300, borderRadius: 24, overflow: 'hidden', shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 10 },
+  cardOpen: { maxWidth: undefined, alignSelf: 'stretch' },
+  main: { paddingHorizontal: spacing.md, paddingTop: 14, paddingBottom: 10, gap: 4 },
+  headline: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  distance: { flexShrink: 1, fontSize: 42, lineHeight: 48, fontWeight: '700', color: colors.onDark, letterSpacing: -0.8, fontVariant: ['tabular-nums'] },
   distanceNow: { fontSize: 36, textTransform: 'uppercase', letterSpacing: 0.5 },
-  instruction: { fontSize: 18, lineHeight: 23, fontWeight: '600', color: colors.onDark },
+  instruction: { fontSize: 20, lineHeight: 25, fontWeight: '500', color: colors.onDark },
   plateRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: spacing.md, paddingBottom: spacing.xs },
   plate: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 7, borderWidth: 1.5 },
   plateText: { flexShrink: 1, fontSize: 15, fontWeight: '800' },
@@ -159,11 +163,10 @@ const styles = StyleSheet.create({
   stepTitle: { fontSize: 15, fontWeight: '600', color: colors.onDark },
   stepRoad: { fontSize: 13, color: colors.onDarkMuted, marginTop: 1 },
   stepDistance: { fontSize: 15, fontWeight: '800', color: colors.onDark, fontVariant: ['tabular-nums'] },
-  track: { height: 4, marginHorizontal: spacing.md, marginTop: 6, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.12)', overflow: 'hidden' },
-  trackFill: { height: 4, borderRadius: 2 },
-  grabber: { alignSelf: 'center', width: 36, height: 5, borderRadius: 3, marginTop: 6, backgroundColor: 'rgba(255,255,255,0.3)' },
-  after: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', maxWidth: '86%', paddingLeft: 12, paddingRight: 14, paddingVertical: 6,
-    borderRadius: radius.pill, backgroundColor: '#101A2EE6' },
-  afterLabel: { fontSize: 11, fontWeight: '800', color: colors.onDarkMuted, letterSpacing: 0.6 },
-  afterText: { flexShrink: 1, fontSize: 14, fontWeight: '600', color: colors.onDark },
+  track: { height: 3, marginHorizontal: spacing.md, marginBottom: 10, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.22)', overflow: 'hidden' },
+  trackFill: { height: 3, borderRadius: 2 },
+  // Kartın altına yapışık koyu şerit: "sonra ↱"
+  after: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: spacing.md, paddingVertical: 10, backgroundColor: 'rgba(0,0,0,0.2)' },
+  afterNow: { backgroundColor: 'rgba(0,0,0,0.16)' },
+  afterLabel: { fontSize: 22, fontWeight: '500', color: colors.onDark },
 });

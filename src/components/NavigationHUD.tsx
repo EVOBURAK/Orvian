@@ -1,6 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useKeepAwake } from 'expo-keep-awake';
 import { useState } from 'react';
+import type { ComponentProps } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NAVIGATION_EFFECTS_KEY } from '../data/navigationAudio';
@@ -18,7 +19,7 @@ import { colors, radius, spacing } from '../theme';
 import { Glass } from './Glass';
 import { Rise } from './motion';
 import { ArrivalBanner, ArrivalCard } from './navigation/ArrivalCard';
-import { ManeuverCard } from './navigation/ManeuverCard';
+import { ManeuverCard, NAV_BLUE } from './navigation/ManeuverCard';
 import { RouteAhead } from './navigation/RouteAhead';
 import type { AheadCamera, AheadSignal } from './navigation/RouteAhead';
 import { SpeedCluster } from './navigation/SpeedCluster';
@@ -87,6 +88,14 @@ type Props = {
   onExplore?: () => void;
 };
 
+/** Yandex Navigator'daki koyu, köşeleri yuvarlak kare harita düğmesi. */
+function NavButton({ icon, label, onPress, active, dim }: { icon: ComponentProps<typeof Ionicons>['name']; label: string; onPress: () => void; active?: boolean; dim?: boolean }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={active === undefined ? undefined : { selected: active }}
+    onPress={() => { haptics.selection(); onPress(); }} style={({ pressed }) => [styles.navButton, active && styles.navButtonActive, pressed && styles.navButtonPressed]}>
+    <Ionicons name={icon} size={24} color={dim ? 'rgba(255,255,255,0.45)' : colors.onDark} />
+  </Pressable>;
+}
+
 const noTowns: RouteTown[] = [];
 const noCameras: AheadCamera[] = [];
 const noSignals: AheadSignal[] = [];
@@ -146,8 +155,9 @@ export function NavigationHUD(props: Props) {
       : progress?.offRoute ? { title: 'Rota dışında', detail: 'Rota güncellenince yönlendirme sürecek.', busy: true }
         : waiting || !progress ? { title: 'Konum alınıyor', detail: 'GPS sinyali bekleniyor', busy: true } : undefined;
   const arrived = Boolean(progress?.arrived);
-  const gap = screenHeight - topHeight - bottomHeight;
-  const stripHeight = Math.max(0, Math.min(340, gap - 140));
+  // Sağ sütun ekranın üstünden başlar (3 kare düğme ≈ 200 pt); önündeki yol şeridi kalan boşluğa oturur.
+  const gap = screenHeight - insets.top - 210 - bottomHeight;
+  const stripHeight = Math.max(0, Math.min(320, gap - 40));
 
   return <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
     {/* Üst: manevra kartı ya da varış */}
@@ -156,13 +166,14 @@ export function NavigationHUD(props: Props) {
         : <ManeuverCard progress={progress} model={props.model} tone={tone} walking={walking} status={status} />}
     </View>
 
-    {/* Sağ: ses kısayolu + önündeki yol */}
-    {!arrived ? <View pointerEvents="box-none" style={[styles.right, { top: topHeight + spacing.xs }]}>
-      <Glass interactive dark={night} style={styles.round}>
-        <Pressable accessibilityRole="button" accessibilityLabel={voice === 'off' ? 'Sesi aç' : 'Sesi kapat'} onPress={() => { haptics.selection(); changeVoice(voice === 'off' ? 'full' : 'off'); }} style={styles.roundHit}>
-          <Ionicons name={voice === 'off' ? 'volume-mute' : voice === 'alerts' ? 'warning-outline' : 'volume-high'} size={20} color={voice === 'off' ? colors.muted : night ? colors.onDark : tone} />
-        </Pressable>
-      </Glass>
+    {/* Sağ (Yandex düzeni): koyu kare düğmeler — ses, genel bakış, yön/kuzey — ve altında önündeki yol şeridi.
+        Manevra kartı artık dar olduğundan düğmeler ekranın en üstünden başlar. */}
+    {!arrived ? <View pointerEvents="box-none" style={[styles.right, { top: insets.top + spacing.xs }]}>
+      <NavButton icon={voice === 'off' ? 'volume-mute' : voice === 'alerts' ? 'warning-outline' : 'volume-high'} dim={voice === 'off'}
+        label={voice === 'off' ? 'Sesi aç' : 'Sesi kapat'} onPress={() => changeVoice(voice === 'off' ? 'full' : 'off')} />
+      <NavButton icon="git-network-outline" label="Rotaya genel bakış" onPress={props.onOverview} />
+      <NavButton icon={props.northUp ? 'compass' : 'navigate-circle-outline'} active={props.northUp}
+        label={props.northUp ? 'Gidiş yönüne çevir' : 'Kuzey yukarı'} onPress={props.onToggleNorthUp} />
       {progress && !updating && stripHeight >= 120 ? <RouteAhead along={progress.along} remaining={progress.remainingMeters} mode={mode} model={props.model}
         stepIndex={progress.stepIndex} cameras={props.cameras ?? noCameras} signals={signals} services={services} towns={props.towns ?? noTowns} tone={tone}
         height={stripHeight} onService={props.onFocusService} /> : null}
@@ -224,8 +235,10 @@ const styles = StyleSheet.create({
   onDarkMuted: { color: colors.onDarkMuted },
   top: { position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: spacing.sm },
   right: { position: 'absolute', right: spacing.sm, alignItems: 'center', gap: spacing.sm },
-  round: { width: 46, height: 46, borderRadius: 23 },
-  roundHit: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  navButton: { width: 56, height: 56, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: '#1E2129F2',
+    shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 6 },
+  navButtonActive: { backgroundColor: NAV_BLUE },
+  navButtonPressed: { transform: [{ scale: 0.94 }] },
   left: { position: 'absolute', left: spacing.md },
   bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: spacing.sm, gap: spacing.xs },
   recenter: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, minHeight: 40, borderRadius: radius.pill, backgroundColor: '#1F4FB8',

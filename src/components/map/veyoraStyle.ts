@@ -7,6 +7,7 @@ import { turkeyBorder } from '../../data/turkeyBorder';
  * ölçekleyerek çizer: cadde, sokak, patika, bina, kapı numarası (z17+) dahil. Stil burada sıfırdan yazıldı:
  *  - Apple Haritalar'a yakın palet: açık sıcak gri kara, parlak mavi su, canlı yeşil park; otoyol sarı-turuncu, devlet
  *    yolu açık sarı, caddeler beyaz + ince gri kenar, patika kesikli toprak rengi, demiryolu çizgili.
+ *  - TÜRKİYE ÖNE ÇIKAR: uzaktan mor parlamalı sınır ve büyük mor ad; il sınırları kesikli açık mor (yakında söner).
  *  - DÜNYA GÖRÜNÜR, YERLER YALNIZ TÜRKİYE'DE: kamera dünyaya kadar uzaklaşır (MAP_LIMITS). Dış ülkeler sade gri kara;
  *    yalnız ülke sınırları ve ülke adları görünür (yol, şehir, mekân adı yok). Keşif işaretleri yalnız Türkiye içinde.
  *  - Adlar Türkçe (name:tr → name), yol numaraları levha içinde (O- yeşil, D-/E- mavi; Türkiye levha renkleri).
@@ -25,6 +26,8 @@ type Palette = {
   poi: string; poiDot: string; aeroway: string; pitch: string;
   /** Türkiye dışı: düz gri kara (yazı yok, etkileşim yok). */
   mask: string; maskLabel: string; border: string;
+  /** Türkiye vurgusu (uzaktan bakışta sınır çizgisi + parlama, ülke adı) ve il sınırları. Evo moru. */
+  turkey: string; turkeyGlow: string; province: string;
 };
 
 export const palettes: Record<MapTheme, Palette> = {
@@ -38,7 +41,8 @@ export const palettes: Record<MapTheme, Palette> = {
     primaryCase: '#D4CFC6', secondary: '#FFFFFF', secondaryCase: '#D9D5CE', minor: '#FFFFFF', minorCase: '#E1DDD6', service: '#FFFFFF',
     path: '#C2AE8B', track: '#CDBB98', rail: '#B1B2B6', tunnelOpacity: 0.55, label: '#55585F', labelMuted: '#8A8C92', halo: '#FFFFFF',
     city: '#26282D', boundary: '#A9A3B8', poi: '#6B6E75', poiDot: '#8E7CC3', aeroway: '#E6E5EA', pitch: '#C5E6B0',
-    mask: '#DCDCDA', maskLabel: '#A8A8A6', border: '#9C9AA3',
+    mask: '#DEDBE4', maskLabel: '#9A95A6', border: '#B4AFBF',
+    turkey: '#522AA2', turkeyGlow: '#9469F0', province: '#8E78C8',
   },
   // Gece: Apple'ın koyu teması gibi — mavimsi koyu gri kara, gece mavisi su, sönük turuncu otoyol.
   night: {
@@ -49,7 +53,8 @@ export const palettes: Record<MapTheme, Palette> = {
     primaryCase: '#262931', secondary: '#41464F', secondaryCase: '#22252C', minor: '#363A43', minorCase: '#1F2228', service: '#30343C',
     path: '#6C6456', track: '#5C5649', rail: '#4D515A', tunnelOpacity: 0.45, label: '#C9CCD3', labelMuted: '#8D9099', halo: '#1D2026',
     city: '#F1F2F5', boundary: '#6E6880', poi: '#9EA2AB', poiDot: '#8E7CC3', aeroway: '#262931', pitch: '#22302A',
-    mask: '#2A2C31', maskLabel: '#5C5E63', border: '#5E5C66',
+    mask: '#26242D', maskLabel: '#5F5A6B', border: '#4E4A5A',
+    turkey: '#B79DF0', turkeyGlow: '#7B4DE0', province: '#7A6AA6',
   },
 };
 
@@ -82,6 +87,8 @@ export function turkeyWithin() {
 }
 // Sayfaya gömülürken büyük geometriler bir kez yazılır; stilde yer tutucu kalır (veyoraMapHtml doldurur).
 const COMPACT = { mask: '__TR_MASK__', outline: '__TR_OUTLINE__', within: '__TR_WITHIN__' };
+/** Uzaktan bakışta görünen, yakınlaştıkça sönen değer: [[z, değer], …] doğrusal. */
+const byZoom = (...stops: Array<[number, number]>) => ['interpolate', ['linear'], ['zoom'], ...stops.flat()];
 let compact = false;
 function insideTurkey() {
   return ['within', compact ? COMPACT.within : turkeyWithin()];
@@ -165,9 +172,12 @@ export function veyoraStyle(theme: MapTheme, placeholders = false) {
     ...roads(p, 'tunnel-', []),
     ...roads(p, '', []),
     ...roads(p, 'bridge-', []),
+    // İl sınırları (yalnız Türkiye'de görünür: dışarısı örtünün altında kalır). Kesikli, açık mor; şehir ölçeğinde söner.
     { id: 'boundary-state', type: 'line', source: 'omt', 'source-layer': 'boundary', minzoom: 5,
       filter: ['all', ['==', ['get', 'admin_level'], 4], ['!=', ['get', 'maritime'], 1]],
-      paint: { 'line-color': p.boundary, 'line-width': width([5, 0.6], [12, 1.6]), 'line-dasharray': [3, 2], 'line-opacity': 0.7 } },
+      layout: { 'line-join': 'round' },
+      paint: { 'line-color': p.province, 'line-width': byZoom([5, 0.9], [8, 1.6], [12, 2.2]), 'line-dasharray': [2.5, 1.6],
+        'line-opacity': byZoom([5, 0.7], [7, 0.95], [13, 0.7], [15, 0]) } },
     { id: 'boundary-country', type: 'line', source: 'omt', 'source-layer': 'boundary', minzoom: 0,
       filter: ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1]],
       paint: { 'line-color': p.boundary, 'line-width': width([3, 1], [10, 2.6]) } },
@@ -200,6 +210,13 @@ export function veyoraStyle(theme: MapTheme, placeholders = false) {
         'fill-extrusion-opacity': 0.9,
         'fill-extrusion-vertical-gradient': true,
       } },
+    // Türkiye vurgusu: uzaktan bakışta Türkiye mor parlamalı bir çizgiyle çevrilir (dünyada hemen seçilsin);
+    // yakınlaştıkça söner (kıyı çizgisi şehir ölçeğinde rahatsız etmesin).
+    { id: 'turkey-glow', type: 'line', source: 'turkey-outline', maxzoom: 10, layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': p.turkeyGlow, 'line-width': byZoom([1, 5], [5, 11], [9, 16]), 'line-blur': byZoom([1, 4], [9, 10]),
+        'line-opacity': byZoom([1, 0.5], [5, 0.4], [7.5, 0.18], [9.5, 0]) } },
+    { id: 'turkey-line', type: 'line', source: 'turkey-outline', maxzoom: 12, layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': p.turkey, 'line-width': byZoom([1, 1.1], [5, 1.8], [9, 1.4]), 'line-opacity': byZoom([1, 0.95], [6, 0.85], [9, 0.45], [11.5, 0]) } },
     // Dünya görünümü: ülke sınırları örtünün üstünde (dış ülkeler gri ama şekilleri seçilsin).
     { id: 'world-border', type: 'line', source: 'omt', 'source-layer': 'boundary', minzoom: 0,
       filter: ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1], ['!=', ['get', 'disputed'], 1]],
@@ -244,16 +261,22 @@ export function veyoraStyle(theme: MapTheme, placeholders = false) {
       paint: { 'text-color': p.city, ...halo, 'text-halo-width': 2 } },
     // Ülke adları her yerde (dünya görünümünde yön bulmak için); Türkiye dışında başka yazı yok.
     { id: 'place-country', type: 'symbol', source: 'omt', 'source-layer': 'place', maxzoom: 7,
-      filter: ['==', ['get', 'class'], 'country'],
+      filter: ['all', ['==', ['get', 'class'], 'country'], ['!=', ['get', 'iso_a2'], 'TR']],
       layout: { 'text-field': ['upcase', NAME], 'text-font': FONT_BOLD, 'text-size': ['interpolate', ['linear'], ['zoom'], 1, 9, 4, 12, 6, 13],
         'text-letter-spacing': 0.2, 'text-max-width': 6, 'symbol-sort-key': ['coalesce', ['get', 'rank'], 99] },
       paint: { 'text-color': p.maskLabel, ...halo } },
+    // Türkiye'nin adı ayrı katmanda ve en üstte (önce yerleşir, komşu ülke adları ona yer açar): büyük, mor.
+    { id: 'turkey-name', type: 'symbol', source: 'omt', 'source-layer': 'place', maxzoom: 6.5,
+      filter: ['all', ['==', ['get', 'class'], 'country'], ['==', ['get', 'iso_a2'], 'TR']],
+      layout: { 'text-field': ['upcase', NAME], 'text-font': FONT_BOLD, 'text-size': byZoom([1, 9], [3, 12], [5, 17], [6, 19]),
+        'text-letter-spacing': byZoom([1, 0.08], [4, 0.3]), 'symbol-sort-key': 0 },
+      paint: { 'text-color': p.turkey, 'text-halo-color': p.halo, 'text-halo-width': 2, 'text-opacity': byZoom([5.5, 1], [6.5, 0]) } },
   ];
 
   // Türkiye dışında yalnız ülke ve deniz adları; şehir/köy/mekân yazıları "within" ile Türkiye'ye süzülür.
   // (Yol adları örtünün altında kaldığı için süzülmez.)
   const labelled = new Set(['housenumber', 'poi-dot', 'poi-label', 'place-minor', 'place-village', 'place-town', 'place-city']);
-  const layers = base.filter((layer) => layer.id !== 'boundary-country' && layer.id !== 'boundary-state')
+  const layers = base.filter((layer) => layer.id !== 'boundary-country')
     .map((layer) => labelled.has(layer.id) ? onlyTurkey(layer) : layer);
 
   return {
@@ -262,6 +285,7 @@ export function veyoraStyle(theme: MapTheme, placeholders = false) {
     sources: {
       omt: { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '© OpenFreeMap © OpenMapTiles © OpenStreetMap' },
       'turkey-mask': { type: 'geojson', data: placeholders ? COMPACT.mask : turkeyMask(), tolerance: 0.5, buffer: 16 },
+      'turkey-outline': { type: 'geojson', data: placeholders ? COMPACT.outline : turkeyOutline(), tolerance: 0.4 },
     },
     glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
     layers,

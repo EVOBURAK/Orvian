@@ -2,7 +2,7 @@ import { cartoonMapImages } from '../../data/cartoonMapImages';
 import { vehicleMarkerProjection } from '../../data/vehicleSprites';
 import { webVehicleImages } from '../../data/webVehicleImages';
 import { maplibreScript, maplibreStyle } from '../../vendor/maplibre';
-import { FIRST_LABEL_LAYER, MAP_LIMITS, turkeyMask, turkeyWithin, veyoraStyle } from './veyoraStyle';
+import { FIRST_LABEL_LAYER, MAP_LIMITS, turkeyMask, turkeyOutline, turkeyWithin, veyoraStyle } from './veyoraStyle';
 
 /*
  * VEYORA HARİTA SAYFASI — MapLibre GL JS, WebView içinde (Expo Go'da da çalışır; native SDK gerekmez).
@@ -20,9 +20,10 @@ function script() {
 const send = (data) => window.ReactNativeWebView.postMessage(JSON.stringify(data));
 const STYLES = { day: __DAY__, night: __NIGHT__ };
 // Türkiye sınırı bir kez gömülür; iki temanın yer tutucuları burada doldurulur.
-const TR = { mask: __GEO_MASK__, within: __GEO_WITHIN__ };
+const TR = { mask: __GEO_MASK__, outline: __GEO_OUTLINE__, within: __GEO_WITHIN__ };
 for (const style of [STYLES.day, STYLES.night]) {
   style.sources['turkey-mask'].data = TR.mask;
+  style.sources['turkey-outline'].data = TR.outline;
   for (const layer of style.layers) {
     if (Array.isArray(layer.filter)) layer.filter = layer.filter.map((part) => Array.isArray(part) && part[0] === 'within' ? ['within', TR.within] : part);
     if (Array.isArray(layer.filter) && layer.filter[0] === 'within') layer.filter = ['within', TR.within];
@@ -301,6 +302,7 @@ map.on('error', (e) => send({ type: 'log', message: String(e && e.error && e.err
     .replace('__NIGHT__', () => JSON.stringify(veyoraStyle('night', true)))
     .replace('__GEO_MASK__', () => JSON.stringify(turkeyMask()))
     .replace('__GEO_WITHIN__', () => JSON.stringify(turkeyWithin()))
+    .replace('__GEO_OUTLINE__', () => JSON.stringify(turkeyOutline()))
     .replace('__ART__', () => JSON.stringify({ ...cartoonMapImages, ...webVehicleImages }));
 }
 

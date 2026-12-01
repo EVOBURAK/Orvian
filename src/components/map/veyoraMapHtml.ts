@@ -35,7 +35,7 @@ const markerLift = ${vehicleMarkerProjection.lift};
 let theme = 'day';
 const map = new maplibregl.Map({
   container: 'map', style: STYLES.day, center: [35, 39], zoom: 5, attributionControl: false,
-  // Şimdilik yalnız Türkiye: kamera Türkiye kutusundan çıkamaz.
+  // Kamera dünyaya kadar uzaklaşır (yerler yine yalnız Türkiye'de; bkz. MAP_LIMITS).
   maxBounds: ${JSON.stringify(MAP_LIMITS.bounds)}, minZoom: ${MAP_LIMITS.minZoom},
   maxPitch: 70, dragRotate: true, touchPitch: true, pitchWithRotate: true, fadeDuration: 180,
   localIdeographFontFamily: false, maxTileCacheSize: 400, cancelPendingTileRequestsWhileZooming: true,

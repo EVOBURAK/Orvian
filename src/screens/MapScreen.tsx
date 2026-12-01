@@ -53,7 +53,7 @@ import type { SessionState } from '../routing';
 import { getRoadServices, mergeServices, pickHighlights, reprojectServices, serviceMeta, servicesForMap, upcoming } from '../services/roadServices';
 import type { RoadService, ServiceKind } from '../services/roadServices';
 import { usePlacePhoto } from '../components/usePlacePhoto';
-import { getPlaceCoordinates, places as seedPlaces } from '../data/places';
+import { getPlaceCoordinates, places as allSeedPlaces } from '../data/places';
 import type { Place, PlaceCategory } from '../data/places';
 import { routeExamples } from '../data/routes';
 import type { IconName } from '../icons';
@@ -77,6 +77,13 @@ import { haptics } from '../services/haptics';
 import { useRenderReasons } from '../services/perfProbe';
 import { isNightDriving } from '../services/drivingAdvisories';
 import { cardShadow, colors, radius, spacing, systemFont, type } from '../theme';
+
+// Harita dünyaya kadar uzaklaşabiliyor ama yer işaretleri yalnız Türkiye'de: hazır listede yurt dışı yerler de var
+// (İtalya, İsviçre, Norveç); onlar haritaya hiç girmez. Bir kez, açılışta süzülür.
+const seedPlaces = allSeedPlaces.filter((place) => {
+  const point = getPlaceCoordinates(place);
+  return point ? isInTurkey(point, 10) : place.country === 'Türkiye';
+});
 
 /** current: rota hesaplanırken canlı konumla çözülen "Mevcut konum" ucu. */
 type Endpoint = { name: string; point?: GeoPoint; current?: boolean };

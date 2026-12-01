@@ -7,7 +7,8 @@ import { turkeyBorder } from '../../data/turkeyBorder';
  * ölçekleyerek çizer: cadde, sokak, patika, bina, kapı numarası (z17+) dahil. Stil burada sıfırdan yazıldı:
  *  - Apple Haritalar'a yakın palet: açık sıcak gri kara, parlak mavi su, canlı yeşil park; otoyol sarı-turuncu, devlet
  *    yolu açık sarı, caddeler beyaz + ince gri kenar, patika kesikli toprak rengi, demiryolu çizgili.
- *  - ŞİMDİLİK YALNIZ TÜRKİYE: dış ülkeler düz gri ve yazısız, kamera Türkiye kutusunda kalır (MAP_LIMITS).
+ *  - DÜNYA GÖRÜNÜR, YERLER YALNIZ TÜRKİYE'DE: kamera dünyaya kadar uzaklaşır (MAP_LIMITS). Dış ülkeler sade gri kara;
+ *    yalnız ülke sınırları ve ülke adları görünür (yol, şehir, mekân adı yok). Keşif işaretleri yalnız Türkiye içinde.
  *  - Adlar Türkçe (name:tr → name), yol numaraları levha içinde (O- yeşil, D-/E- mavi; Türkiye levha renkleri).
  *  - z15'ten sonra binalar 3B yükselir (render_height); harita eğilince "perspektif" görünüm.
  *  - Gece teması aynı katman kimlikleriyle: tema değişimi yalnız boya özelliklerini günceller (rota çizgileri kalır).
@@ -199,6 +200,11 @@ export function veyoraStyle(theme: MapTheme, placeholders = false) {
         'fill-extrusion-opacity': 0.9,
         'fill-extrusion-vertical-gradient': true,
       } },
+    // Dünya görünümü: ülke sınırları örtünün üstünde (dış ülkeler gri ama şekilleri seçilsin).
+    { id: 'world-border', type: 'line', source: 'omt', 'source-layer': 'boundary', minzoom: 0,
+      filter: ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1], ['!=', ['get', 'disputed'], 1]],
+      layout: { 'line-join': 'round' },
+      paint: { 'line-color': p.border, 'line-width': ['interpolate', ['linear'], ['zoom'], 1, 0.5, 5, 1, 10, 1.8], 'line-opacity': 0.8 } },
     // ── Rota çizgileri buraya eklenir (FIRST_LABEL'dan önce): örtünün ve köprülerin üstünde, yer adlarının altında ──
     { id: 'water-label', type: 'symbol', source: 'omt', 'source-layer': 'water_name', minzoom: 5,
       layout: { 'text-field': NAME, 'text-font': FONT_ITALIC, 'text-size': ['interpolate', ['linear'], ['zoom'], 5, 11, 14, 15], 'text-letter-spacing': 0.1, 'text-max-width': 8 },
@@ -236,15 +242,17 @@ export function veyoraStyle(theme: MapTheme, placeholders = false) {
       layout: { 'text-field': NAME, 'text-font': FONT_BOLD, 'text-size': ['interpolate', ['linear'], ['zoom'], 4, 11, 8, 15, 13, 21], 'text-max-width': 8,
         'symbol-sort-key': ['coalesce', ['get', 'rank'], 99] },
       paint: { 'text-color': p.city, ...halo, 'text-halo-width': 2 } },
+    // Ülke adları her yerde (dünya görünümünde yön bulmak için); Türkiye dışında başka yazı yok.
     { id: 'place-country', type: 'symbol', source: 'omt', 'source-layer': 'place', maxzoom: 7,
       filter: ['==', ['get', 'class'], 'country'],
-      layout: { 'text-field': ['upcase', NAME], 'text-font': FONT_BOLD, 'text-size': 13, 'text-letter-spacing': 0.2, 'text-max-width': 6 },
-      paint: { 'text-color': p.labelMuted, ...halo } },
+      layout: { 'text-field': ['upcase', NAME], 'text-font': FONT_BOLD, 'text-size': ['interpolate', ['linear'], ['zoom'], 1, 9, 4, 12, 6, 13],
+        'text-letter-spacing': 0.2, 'text-max-width': 6, 'symbol-sort-key': ['coalesce', ['get', 'rank'], 99] },
+      paint: { 'text-color': p.maskLabel, ...halo } },
   ];
 
-  // Türkiye dışında yazı yok; denizlerin adı (water-label) kalır.
-  // (Yol adları örtünün altında kaldığı için süzülmez; nokta yazılar "within" ile süzülür.)
-  const labelled = new Set(['housenumber', 'poi-dot', 'poi-label', 'place-minor', 'place-village', 'place-town', 'place-city', 'place-country']);
+  // Türkiye dışında yalnız ülke ve deniz adları; şehir/köy/mekân yazıları "within" ile Türkiye'ye süzülür.
+  // (Yol adları örtünün altında kaldığı için süzülmez.)
+  const labelled = new Set(['housenumber', 'poi-dot', 'poi-label', 'place-minor', 'place-village', 'place-town', 'place-city']);
   const layers = base.filter((layer) => layer.id !== 'boundary-country' && layer.id !== 'boundary-state')
     .map((layer) => labelled.has(layer.id) ? onlyTurkey(layer) : layer);
 
@@ -260,8 +268,11 @@ export function veyoraStyle(theme: MapTheme, placeholders = false) {
   };
 }
 
-/** Haritanın kaydırılabileceği kutu (Türkiye + pay) ve en uzak yakınlık. */
-export const MAP_LIMITS = { bounds: [[24.6, 34.9], [45.9, 42.9]] as [[number, number], [number, number]], minZoom: 4.6 };
+/**
+ * Kamera sınırı: yok (dünya görünür) ve en uzak yakınlık dünya ölçeği. Yerler yine yalnız Türkiye'de: tarama, arama,
+ * raptiye ve hazır yer listesi Türkiye içine süzülür (nearbyPlaces, geocoding, MapScreen).
+ */
+export const MAP_LIMITS = { bounds: null as [[number, number], [number, number]] | null, minZoom: 1.2 };
 
 /** Rota çizgileri bu katmandan hemen önce eklenir: Türkiye örtüsünün ve köprülerin üstünde, yer adlarının altında. */
 export const FIRST_LABEL_LAYER = 'water-label';

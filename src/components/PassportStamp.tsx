@@ -109,7 +109,7 @@ function StampView({ stamp, onDone }: { stamp: Stamp; onDone: () => void }) {
 
 const styles = StyleSheet.create({
   layer: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', zIndex: 1000, elevation: 1000 },
-  stamp: { width: 196, height: 196, borderRadius: 98, borderWidth: 4, padding: 6, backgroundColor: '#FFFDF8D9' },
+  stamp: { width: 196, height: 196, borderRadius: 98, borderWidth: 4, padding: 6, backgroundColor: '#FFFFFFD9' },
   inner: { flex: 1, borderRadius: 90, borderWidth: 1.5, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18, gap: 4 },
   kicker: { fontSize: 13, fontWeight: '900', letterSpacing: 4 },
   title: { fontFamily: serifBoldFont, fontSize: 21, lineHeight: 25, textAlign: 'center' },

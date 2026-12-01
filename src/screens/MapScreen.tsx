@@ -107,7 +107,7 @@ const travelModes = [
 /** Rota kenarlığı için rengin koyu tonu (#RRGGBB). */
 function shade(hex: string, factor = 0.62) {
   const match = /^#([0-9a-f]{6})/i.exec(hex);
-  if (!match) return '#1A1F2B';
+  if (!match) return '#1C1035';
   const value = parseInt(match[1], 16);
   const channel = (shift: number) => Math.round(((value >> shift) & 255) * factor).toString(16).padStart(2, '0');
   return '#' + channel(16) + channel(8) + channel(0);
@@ -165,7 +165,7 @@ function samePlaceContent(a: Place, b: Place) {
 }
 
 function toneFor(place: Place) {
-  return place.author ? '#1F4FB8' : categoryTone[place.category] ?? colors.green;
+  return place.author ? '#522AA2' : categoryTone[place.category] ?? colors.green;
 }
 
 type MapTabProps = BottomTabScreenProps<RootTabParamList, 'Harita'>;

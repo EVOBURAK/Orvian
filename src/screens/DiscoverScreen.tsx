@@ -425,7 +425,7 @@ const Hero = memo(function Hero({ top, sky, weatherIconName, tip, firstName, loc
 }) {
   return <View style={[styles.hero, { paddingTop: top + spacing.xs }]}>
     <Image source={homeEntryArtwork} resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors accessible={false} />
-    <LinearGradient pointerEvents="none" colors={['#0B1A3A80', '#0B1A3A10', '#0B1A3A40', '#0B1A3AF2']} locations={[0, 0.3, 0.6, 1]} style={StyleSheet.absoluteFill} />
+    <LinearGradient pointerEvents="none" colors={['#1C103580', '#1C103510', '#1C103540', '#1C1035F2']} locations={[0, 0.3, 0.6, 1]} style={StyleSheet.absoluteFill} />
     <WeatherScene kind={sky?.kind} isDay={sky?.isDay} active={sceneActive} />
     <View style={styles.heroTop}>
       <Image source={brandSymbol} style={styles.heroBrand} accessibilityLabel="Veyora" />
@@ -560,7 +560,7 @@ const PlaceCard = memo(function PlaceCard({ place, width, height, distance, save
     </LinearGradient>
     {photo ? <Image source={image!} style={[StyleSheet.absoluteFill, !loaded && styles.hiddenPhoto]} resizeMode="cover"
       onLoad={() => setLoaded(true)} onError={() => setFailed(true)} /> : null}
-    <LinearGradient pointerEvents="none" colors={photo && loaded ? ['#0B1A3A55', '#0B1A3A00', '#0B1A3A00', '#0B1A3AE8'] : ['#0B1A3A00', '#0B1A3A00', '#0B1A3A1A', '#0B1A3AB3']}
+    <LinearGradient pointerEvents="none" colors={photo && loaded ? ['#1C103555', '#1C103500', '#1C103500', '#1C1035E8'] : ['#1C103500', '#1C103500', '#1C10351A', '#1C1035B3']}
       locations={[0, 0.25, 0.5, 1]} style={StyleSheet.absoluteFill} />
     <View style={styles.cardTop}>
       <View style={ui.flex}><PlaceBadges place={place} max={feature ? 3 : 2} onDark /></View>
@@ -589,7 +589,7 @@ function cardArt(place: Place): { colors: [string, string, string] } {
     case 'Doğa': case 'Yürüyüş': return { colors: ['#D7F0DF', '#8FCFAA', '#3F9670'] };
     case 'Manzara': return { colors: ['#FFE3CC', '#FFB27A', '#EE7623'] };
     case 'Konaklama': return { colors: ['#E6E0FA', '#B5A6EC', '#6F5BC4'] };
-    default: return { colors: ['#DCE7FB', '#9DB8EE', '#1F4FB8'] };
+    default: return { colors: ['#EDE4FB', '#B79DF0', '#522AA2'] };
   }
 }
 

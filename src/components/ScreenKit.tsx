@@ -269,7 +269,7 @@ export const ui = StyleSheet.create({
   muted: { ...type.caption, color: colors.muted },
   // Buzlu cam görünümlü kart: renkli ortam zemini hafifçe içinden görünür.
   // Fildişi kart: hafif saydam, ince beyaz kenar, kobalt tonlu yumuşak derinlik.
-  card: { backgroundColor: '#FFFDF8E0', borderRadius: radius.lg, borderWidth: 1, borderColor: '#FFFFFF', ...cardShadow },
+  card: { backgroundColor: '#FFFFFFE0', borderRadius: radius.lg, borderWidth: 1, borderColor: '#FFFFFF', ...cardShadow },
   // Figma "List": 30 köşe yarıçapı, beyaz %60 kenar (cam iOS 26'da gerçek Liquid Glass, eski iOS'ta bulanık cam).
   glassCard: { borderRadius: 30, borderWidth: 1, borderColor: '#FFFFFF99' },
   iconButton: { width: 44, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },

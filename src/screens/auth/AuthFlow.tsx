@@ -126,7 +126,7 @@ function Welcome({ busy, error, appleAvailable, onApple, onEmail, onGuest }: {
   return <View style={styles.welcome}>
     <StatusBar style="light" />
     {scenes.map((item, sceneIndex) => <SceneImage key={sceneIndex} scene={item} active={sceneIndex === index} height={height} still={reduce} />)}
-    <LinearGradient pointerEvents="none" colors={['#0A1D32B3', '#0A1D3200', '#0A1D3233', '#0A1D32F2', brand.navy]} locations={[0, 0.22, 0.42, 0.68, 1]}
+    <LinearGradient pointerEvents="none" colors={['#1C1035B3', '#1C103500', '#1C103533', '#1C1035F2', brand.navy]} locations={[0, 0.22, 0.42, 0.68, 1]}
       style={StyleSheet.absoluteFill} />
     <Pressable accessibilityRole="button" accessibilityLabel="Sonraki manzara" onPress={() => setIndex((value) => (value + 1) % scenes.length)}
       style={[StyleSheet.absoluteFill, { bottom: '55%' }]} />

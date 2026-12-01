@@ -6,7 +6,7 @@ import { radius } from '../theme';
 
 export type Badge = { key: string; icon: IconName; label: string; short: string; tone: string };
 
-export const badgeTones = { unesco: '#B8860B', heritage: '#A06A2C', lesser: '#EE7623', popular: '#1F4FB8', rating: '#4F7FD9', stars: '#6A55B0' };
+export const badgeTones = { unesco: '#B8860B', heritage: '#A06A2C', lesser: '#EE7623', popular: '#522AA2', rating: '#9469F0', stars: '#6A55B0' };
 
 /** Bir yerin rozetleri, önem sırasıyla. */
 export function placeBadges(place: Place): Badge[] {

@@ -1,30 +1,32 @@
 import { Platform } from 'react-native';
 
 /**
- * Veyora tasarım dili: kobalt, gri, fildişi beyazı ve balkabağı turuncusu.
- * - Fildişi zemin ve yüzeyler: sıcak, sakin, kâğıt hissi.
- * - Kobalt: ana vurgu (düğmeler, seçimler, bağlantılar). Koyu kobalt: güçlü yüzeyler, kapaklar.
- * - Balkabağı: ikincil vurgu (rozetler, uyarılar, öne çıkanlar). Metinde yalnızca büyük boyutta.
- * - Gri: metin hiyerarşisi ve ayırıcılar (soğuk gri, kobaltla uyumlu).
+ * Veyora tasarım dili (1 Aralık 2026): Evo Console iOS paleti — mor, lavanta ve turuncu.
+ * Renkler Evo'nun iOS paketinden (3.1.4) alındı.
+ * - Lavanta-beyaz zemin, beyaz yüzeyler: ferah, yumuşak.
+ * - Mor (#522AA2): ana vurgu (düğmeler, seçimler, bağlantılar). Koyu mor (#3B1F73 / #1C1035): güçlü yüzeyler, kapaklar.
+ * - Parlak mor (#9469F0): ikincil mor (bilgi, harita vurguları).
+ * - Turuncu: ikincil vurgu (rozetler, uyarılar, öne çıkanlar). Metinde yalnızca büyük boyutta.
+ * - Mor tonlu gri: metin hiyerarşisi ve ayırıcılar.
  * Eski anahtar adları (green, coral…) korunur; tüm ekranlar yeni paleti otomatik alır.
  */
 const palette = {
-  paper: '#FAF7F0',
-  paperDeep: '#EFEBE2',
-  cream: '#FFFDF8',
-  pine: '#0F2A5C',
-  pineSoft: '#1D3F80',
-  teal: '#1F4FB8',
-  tealWash: '#E7EDFA',
-  sand: '#D3CBBC',
-  sandWash: '#F3EFE7',
+  paper: '#F8F5FE',
+  paperDeep: '#EEE7FA',
+  cream: '#FFFFFF',
+  pine: '#3B1F73',
+  pineSoft: '#6B44C9',
+  teal: '#522AA2',
+  tealWash: '#F2EBFC',
+  sand: '#D9CFEA',
+  sandWash: '#F5F0FC',
   coral: '#EE7623',
   coralWash: '#FDEBDD',
-  ink: '#1A1F2B',
-  stone: '#5F6673',
-  hairline: '#E6E1D7',
-  sky: '#4F7FD9',
-  skyWash: '#EAF0FB',
+  ink: '#1C1035',
+  stone: '#6B6280',
+  hairline: '#E9E2F5',
+  sky: '#9469F0',
+  skyWash: '#F3EEFE',
 };
 
 // Eski anahtar adları korunuyor; tüm ekranlar yeni paleti otomatik alır.
@@ -37,13 +39,13 @@ export const colors = {
   green: palette.teal,
   greenDark: palette.pine,
   mint: palette.tealWash,
-  paleMint: '#EEF2FB',
+  paleMint: '#F4EFFD',
   amber: '#B8661A',
   paleAmber: palette.sandWash,
   coral: palette.coral,
   paleCoral: palette.coralWash,
   blue: palette.sky,
-  lime: '#DCE5F7',
+  lime: '#E6DCFA',
   softBlue: palette.skyWash,
   // Yeni anahtarlar
   paperDeep: palette.paperDeep,
@@ -51,23 +53,24 @@ export const colors = {
   sand: palette.sand,
   onDark: '#FFFFFF',
   onDarkMuted: '#FFFFFFCC',
-  scrim: '#1A1F2B99',
+  scrim: '#1C103599',
 };
 
+// Koyu yüzeyler (karşılama, kapaklar): Evo'nun gece moru. Anahtar adı "navy" korunur.
 export const brand = {
-  navy: '#0A1D32',
-  navyLight: '#173755',
+  navy: '#1C1035',
+  navyLight: '#3B1F73',
   gold: '#F4C577',
   goldInk: '#81531B',
   goldWash: '#F8EDD9',
-  cream: '#FFFBF3',
-  mutedOnNavy: '#BCC8D5',
+  cream: '#FFFBF8',
+  mutedOnNavy: '#C9BEDF',
 };
 
 export const illustration = {
   ink: '#2E2258',
-  violet: '#5F45BD',
-  lavender: '#EDE6FF',
+  violet: '#522AA2',
+  lavender: '#F2EBFC',
   sky: '#BFEFF6',
   mint: '#DCF4EB',
   peach: '#FFE7D6',
@@ -133,9 +136,9 @@ export const cardShadow = {
   elevation: 4,
 };
 
-/** Figma'daki parlama gölgesi (#3D3BE8, 64 bulanıklık): öne çıkan düğme ve rozetlerin altında. */
+/** Parlama gölgesi (Evo parlak moru): öne çıkan düğme ve rozetlerin altında. */
 export const glowShadow = {
-  shadowColor: '#3D3BE8',
+  shadowColor: '#7B4DE0',
   shadowOffset: { width: 0, height: 10 },
   shadowOpacity: 0.35,
   shadowRadius: 24,

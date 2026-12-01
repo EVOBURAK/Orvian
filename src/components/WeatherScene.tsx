@@ -16,8 +16,8 @@ import { useReduceMotion } from './motion';
  */
 type Tone = [string, string, string];
 const dayTints: Record<WeatherKind, Tone> = {
-  sunny: ['#F6A86930', '#EE762312', '#0B1A3A55'],
-  cloudy: ['#5F667848', '#8A93A322', '#0B1A3A70'],
+  sunny: ['#F6A86930', '#EE762312', '#1C103555'],
+  cloudy: ['#5F667848', '#8A93A322', '#1C103570'],
   rainy: ['#24345488', '#33466650', '#0A1426A0'],
   stormy: ['#141B33B0', '#20294A80', '#070B18B8'],
   snowy: ['#E2ECFA40', '#C7D6EC28', '#14253F78'],

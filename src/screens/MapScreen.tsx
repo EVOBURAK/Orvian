@@ -43,7 +43,7 @@ import { VehicleMarker } from '../components/VehicleMarker';
 import type { VehicleKind } from '../components/VehicleMarker';
 import { townsAlongRoute } from '../services/routeTowns';
 import { isInTurkey } from '../data/turkeyBorder';
-import { MapTabBar } from '../components/map/MapTabBar';
+import { MapDock, animateDock, dockHeight } from '../components/map/MapDock';
 import type { RouteTown } from '../services/routeTowns';
 import { setTabBarHidden } from '../navigation/chrome';
 import { getLastLocation, isFresh, isUsableFix, nearestProvince, reportLocation, subscribeLocation } from '../services/currentLocation';
@@ -114,17 +114,32 @@ function shade(hex: string, factor = 0.62) {
   return '#' + channel(16) + channel(8) + channel(0);
 }
 
-type MapFilter = 'Tümü' | 'Az bilinen' | 'Tarih' | 'Doğa' | 'Manzara' | 'Kaydedilen' | 'Gittiğim' | 'Notlarım';
-const mapFilters: Array<{ value: MapFilter; icon: IconName }> = [
-  { value: 'Tümü', icon: 'apps-outline' },
-  { value: 'Az bilinen', icon: 'sparkles-outline' },
-  { value: 'Tarih', icon: 'business-outline' },
-  { value: 'Doğa', icon: 'leaf-outline' },
-  { value: 'Manzara', icon: 'eye-outline' },
-  { value: 'Kaydedilen', icon: 'bookmark-outline' },
-  { value: 'Gittiğim', icon: 'flag-outline' },
-  { value: 'Notlarım', icon: 'create-outline' },
+type MapFilter = 'Tümü' | 'Az bilinen' | 'Tarih' | 'İbadet' | 'Doğa' | 'Manzara' | 'Kaydedilen' | 'Gittiğim' | 'Notlarım';
+const mapFilters: Array<{ value: MapFilter; label: string; icon: IconName }> = [
+  { value: 'Tümü', label: 'Öne çıkanlar', icon: 'star-outline' },
+  { value: 'Tarih', label: 'Tarih', icon: 'business-outline' },
+  { value: 'Doğa', label: 'Doğa', icon: 'leaf-outline' },
+  { value: 'Manzara', label: 'Manzara', icon: 'eye-outline' },
+  { value: 'Az bilinen', label: 'Saklı köşeler', icon: 'sparkles-outline' },
+  { value: 'İbadet', label: 'Cami ve türbe', icon: 'moon-outline' },
+  { value: 'Kaydedilen', label: 'Kaydettiklerim', icon: 'bookmark-outline' },
+  { value: 'Gittiğim', label: 'Gittiklerim', icon: 'flag-outline' },
+  { value: 'Notlarım', label: 'Notlarım', icon: 'create-outline' },
 ];
+
+/**
+ * DİNÎ YAPILAR AYRI (1 Aralık 2026): Türkiye'de her mahallede cami, mescit, türbe var; "Tümü"nde haritayı
+ * kaplıyorlardı. Artık genel görünümlerde (Öne çıkanlar, Tarih, Saklı köşeler) yalnız gerçekten ünlü olanlar
+ * (UNESCO ya da 8+ Vikipedi dili: Sultanahmet, Süleymaniye, Selimiye…) görünür; hepsi "Cami ve türbe" filtresinde.
+ */
+const religiousType = /cami|mescit|külliye|türbe|kilise|sinagog|tekke|zaviye|manastır|şapel|katedral/i;
+const religiousName = /\b(cami(i|si)?|mescid(i)?|külliyesi|türbesi|tekkesi|zaviyesi)\b/i;
+function isReligious(place: Place) {
+  return religiousType.test(place.typeLabel ?? '') || religiousName.test(place.name);
+}
+function isFamous(place: Place) {
+  return Boolean(place.details?.unesco) || (place.details?.sitelinks ?? 0) >= 8;
+}
 
 // Harita işaretleriyle (assets/pins) aynı renkler.
 const categoryTone: Record<PlaceCategory, string> = {
@@ -206,9 +221,13 @@ export function MapScreen({ navigation, route }: {
   const [scope, setScope] = useState<'Keşif' | 'Rota'>('Keşif');
   // Alt sekme çubuğu (MapTabBar): harita sürüklenince sola tek düğmeye toplanır (iOS 26 sekme çubuğu gibi), dokununca açılır.
   const [tabCompact, setTabCompact] = useState(false);
+  const tabCompactRef = useRef(false);
+  tabCompactRef.current = tabCompact;
   const [creditOpen, setCreditOpen] = useState(false);
   const changeScope = useCallback((value: 'Keşif' | 'Rota') => { setScope(value); setSelected(null); setPanelOpen(true); }, []);
-  const expandTabs = useCallback(() => setTabCompact(false), []);
+  const expandTabs = useCallback(() => { animateDock(); setTabCompact(false); }, []);
+  const chooseFilter = useCallback((value: MapFilter) => { setFilter(value); setFocusedId(null); }, []);
+  const routeScope = useCallback(() => changeScope('Rota'), [changeScope]);
   const goToTab = useCallback((name: keyof RootTabParamList) => navigation.navigate(name as never), [navigation]);
   const openPlaceSearch = useCallback(() => setPlaceSearch(true), []);
   const openDayPlan = useCallback(() => setDayPlanOpen(true), []);
@@ -376,7 +395,9 @@ export function MapScreen({ navigation, route }: {
 
   const mapLabel = veyora ? 'Veyora' : openTiles ? 'OpenStreetMap' : google ? 'Google Maps' : 'Apple Maps';
   const zoomedOut = viewport.latitudeDelta > 3.6 || viewport.longitudeDelta > 5;
-  const bottomOffset = Math.max(insets.bottom, 8) + 82;
+  // Alt dok (sekme çubuğu + arama + çipler) ve onun üstündeki kart/panel: dok toplanınca kartlar da aşağı iner.
+  const dockBottom = Math.max(insets.bottom - 8, 10);
+  const bottomOffset = dockBottom + dockHeight(tabCompact, scope === 'Keşif') + 12;
   const darkMap = (!openTiles && (mapType === 'hybrid' || mapType === 'satellite')) || (!openTiles && navigating && isNightDriving(new Date(), userPoint ?? regionPoint));
   // Apple Haritalar: klasik renkli "Standart" stil ("Sade" soluk stili kaldırıldı), uydu ve uydu + yollar.
   const layers = openTiles ? (['veyora', 'standard'] as const) : google ? (['veyora', 'standard', 'hybrid', 'satellite', 'terrain'] as const)
@@ -482,6 +503,9 @@ export function MapScreen({ navigation, route }: {
       if (filter === 'Kaydedilen' && !savedPlaceIds.includes(place.id)) return [];
       if (filter === 'Gittiğim' && !visitedPlaceIds.includes(place.id)) return [];
       if (filter === 'Notlarım' && !place.author) return [];
+      if (filter === 'İbadet' && !isReligious(place)) return [];
+      if ((filter === 'Tümü' || filter === 'Tarih' || filter === 'Az bilinen') && place.id !== selected?.id && isReligious(place) && !isFamous(place)
+        && !savedPlaceIds.includes(place.id) && !visitedPlaceIds.includes(place.id)) return [];
       const point = getPlaceCoordinates(place);
       return point && inViewport(point, viewport) ? [{ place, point, distance: distanceMeters(center, point) }] : [];
     });
@@ -1747,7 +1771,7 @@ export function MapScreen({ navigation, route }: {
   function onMapDrag() {
     // Harita elle kaydırıldı: kart şeridi yeni görünüme göre yeniden sıralanabilir; alt sekme çubuğu sola toplanır.
     carouselLock.current = false;
-    if (!navigating) setTabCompact(true);
+    if (!navigating && !tabCompactRef.current) { tabCompactRef.current = true; animateDock(); setTabCompact(true); }
     if (navigating && following) setFollowing(false);
   }
 
@@ -1910,37 +1934,9 @@ export function MapScreen({ navigation, route }: {
         } : undefined} /> : <>
       {/* Üst katman: bölüm seçici, arama, filtreler veya rota uçları */}
       <View pointerEvents="box-none" style={[styles.top, { paddingTop: insets.top + 6 }]} onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}>
-        {/* YENİ ÜST KISIM: önde arama çubuğu (Apple Haritalar gibi), yanında gün planı ve rota düğmeleri; altında
-            Evo tarzı filtre kapsülleri (seçili koyu mor, diğerleri beyaz + ince çizgi). Rota bölümünde: geri + uçlar. */}
+        {/* ÜST KISIM SADE: Keşif'te yalnız durum hapı (arama, filtreler ve rota alttaki dokta, başparmak yakınında).
+            Rota bölümünde: geri + başlangıç/varış. */}
         {scope === 'Keşif' ? <>
-          <View style={styles.topRow}>
-            <Glass interactive style={styles.searchGlass}>
-              <Pressable accessibilityRole="search" accessibilityLabel="Haritada yer, adres ya da şehir ara" onPress={() => { haptics.selection(); openPlaceSearch(); }} style={styles.searchHit}>
-                <Ionicons name="search" size={18} color={colors.green} />
-                <Text style={styles.searchText} numberOfLines={1}>Yer, adres ya da şehir ara</Text>
-              </Pressable>
-            </Glass>
-            <Glass interactive style={styles.roundGlass}>
-              <Pressable accessibilityRole="button" accessibilityLabel="Bugün ne gezeyim? Gün planı oluştur" onPress={() => { haptics.selection(); openDayPlan(); }} style={styles.roundHit}>
-                <Ionicons name="sparkles" size={19} color={colors.coral} />
-              </Pressable>
-            </Glass>
-            <Glass interactive tint={colors.green} style={styles.roundGlass}>
-              <Pressable accessibilityRole="button" accessibilityLabel="Rota planla" onPress={() => { haptics.selection(); changeScope('Rota'); }} style={styles.roundHit}>
-                <Ionicons name="navigate" size={19} color={colors.onDark} />
-              </Pressable>
-            </Glass>
-          </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterScroll} contentContainerStyle={styles.filterRow}>
-            {mapFilters.map(({ value, icon }) => {
-              const active = filter === value;
-              return <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: active }} accessibilityLabel={value + ' filtresi'}
-                onPress={() => { haptics.selection(); setFilter(value); setFocusedId(null); }} style={[styles.chip, active && styles.chipActive]}>
-                <Ionicons name={icon} size={14} color={active ? colors.onDark : colors.green} />
-                <Text style={[styles.filterText, active && styles.filterTextActive]}>{value}</Text>
-              </Pressable>;
-            })}
-          </ScrollView>
           {layerNotice ? <View pointerEvents="none" style={styles.statusRow}>
             <Glass style={styles.statusGlass}><View style={styles.statusHit}><Ionicons name="layers" size={14} color={colors.green} /><Text style={styles.statusText}>{layerNotice}</Text></View></Glass>
           </View> : status ? <View pointerEvents="box-none" style={styles.statusRow}>
@@ -2342,7 +2338,11 @@ export function MapScreen({ navigation, route }: {
           </ScrollView> : null}
         </Animated.View> : null}
       </View>
-      <MapTabBar compact={tabCompact} badge={plannedPlaceIds.length} onExpand={expandTabs} onNavigate={goToTab} />
+      <View pointerEvents="box-none" style={[styles.dockWrap, { bottom: dockBottom }]}>
+        <MapDock width={screenWidth - 32} compact={tabCompact} explore={scope === 'Keşif'} badge={plannedPlaceIds.length}
+          filter={filter} filters={mapFilters} onFilter={chooseFilter} onSearch={openPlaceSearch} onRoute={routeScope} onDayPlan={openDayPlan}
+          onExpand={expandTabs} onNavigate={goToTab} />
+      </View>
       </>}
 
       {searchField ? <SearchSheet key={searchField} title={searchField === 'origin' ? 'Başlangıç noktası' : 'Varış noktası'} visible
@@ -2582,6 +2582,7 @@ const styles = StyleSheet.create({
   // Üst katman
   top: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 2, paddingHorizontal: spacing.sm, gap: spacing.xs },
   topRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  dockWrap: { position: 'absolute', left: 16, right: 16, alignItems: 'center', zIndex: 5 },
   searchGlass: { flex: 1, height: 50, borderRadius: 25 },
   searchHit: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: spacing.md },
   searchText: { flex: 1, fontSize: 16, fontWeight: '500', color: colors.muted },

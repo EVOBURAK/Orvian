@@ -112,66 +112,90 @@ function Welcome({ busy, error, appleAvailable, onApple, onEmail, onGuest }: {
   const reduce = useReduceMotion();
   const [index, setIndex] = useState(0);
   const scene = scenes[index];
-  const props = useMemo(valueProps, []);
-  // Küçük ekranda (iPhone SE) değer önerileri tek satıra iner.
+  const facts = useMemo(valueProps, []);
+  // Küçük ekranda (iPhone SE) kart kısalır, özellik kapsülleri gizlenir.
   const compact = height < 720;
+  const cardHeight = Math.round(height * (compact ? 0.28 : 0.34));
 
-  // Sahneler kendiliğinden geçer; görselin üstüne dokununca ileri.
+  // Manzaralar kendiliğinden geçer; karta dokununca ileri.
   useEffect(() => {
     if (reduce) return undefined;
     const timer = setTimeout(() => setIndex((value) => (value + 1) % scenes.length), SCENE_MS);
     return () => clearTimeout(timer);
   }, [index, reduce]);
+  // Kartın köşelerindeki rozetler hafifçe süzülür (waypath'teki uçan balon / iğne gibi).
+  const float = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (reduce) return undefined;
+    const loop = Animated.loop(Animated.sequence([
+      Animated.timing(float, { toValue: 1, duration: 1800, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      Animated.timing(float, { toValue: 0, duration: 1800, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+    ]));
+    loop.start();
+    return () => loop.stop();
+  }, [float, reduce]);
+  const bobUp = { transform: [{ translateY: float.interpolate({ inputRange: [0, 1], outputRange: [0, -9] }) }] };
+  const bobDown = { transform: [{ translateY: float.interpolate({ inputRange: [0, 1], outputRange: [-5, 5] }) }, { rotate: '-8deg' }] };
 
-  return <View style={styles.welcome}>
-    <StatusBar style="light" />
-    {scenes.map((item, sceneIndex) => <SceneImage key={sceneIndex} scene={item} active={sceneIndex === index} height={height} still={reduce} />)}
-    <LinearGradient pointerEvents="none" colors={['#161A17B3', '#161A1700', '#161A1733', '#161A17F2', brand.navy]} locations={[0, 0.22, 0.42, 0.68, 1]}
-      style={StyleSheet.absoluteFill} />
-    <Pressable accessibilityRole="button" accessibilityLabel="Sonraki manzara" onPress={() => setIndex((value) => (value + 1) % scenes.length)}
-      style={[StyleSheet.absoluteFill, { bottom: '55%' }]} />
-
-    {/* Üst: marka ve misafir girişi */}
-    <View pointerEvents="box-none" style={[styles.welcomeTop, { paddingTop: insets.top + spacing.xs }]}>
-      <View style={styles.brandRow}>
-        <Image source={brandSymbol} style={styles.brandIcon} accessible={false} />
-        <Text style={styles.brandWord}>Veyora</Text>
-      </View>
-      <Pressable accessibilityRole="button" accessibilityLabel="Hesap açmadan göz at" disabled={Boolean(busy)} onPress={onGuest} hitSlop={8} style={styles.skip}>
-        {busy === 'guest' ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.skipText}>Göz at</Text>}
-      </Pressable>
-    </View>
-
-    {/* Alt: başlık, değer önerileri, çağrılar */}
-    <View style={[styles.welcomeBody, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
-      <View style={styles.sceneRow} accessible accessibilityLabel={scene.title + '. ' + scene.caption}>
-        <View style={styles.dots}>{scenes.map((_, dot) => <View key={dot} style={[styles.dot, dot === index && styles.dotActive]} />)}</View>
-        <Rise key={index}><Text style={styles.sceneLabel} numberOfLines={1}>{scene.title} · {scene.caption}</Text></Rise>
-      </View>
-      <Text accessibilityRole="header" style={styles.welcomeTitle}>Türkiye’yi kendi rotanla gez.</Text>
-      <Text style={styles.welcomeLead}>Saklı köşeleri keşfet, rotanı çiz, gittiğin her şehir pasaportuna mühür olsun.</Text>
-
-      <View style={[styles.props, compact && styles.propsCompact]}>
-        {props.map((item) => <View key={item.title} style={[styles.prop, compact && styles.propCompact]}>
-          <View style={styles.propIcon}><Ionicons name={item.icon} size={16} color={brand.gold} /></View>
-          <View style={styles.flexShrink}>
-            <Text style={styles.propTitle} numberOfLines={1}>{item.title}</Text>
-            {compact ? null : <Text style={styles.propDetail} numberOfLines={1}>{item.detail}</Text>}
-          </View>
-        </View>)}
-      </View>
-
-      <View style={styles.actions}>
-        {appleAvailable ? <AppleButton light disabled={Boolean(busy)} busy={busy === 'apple'} onPress={onApple} /> : null}
-        <PrimaryButton variant="gold" title="E-posta ile devam et" icon="arrow-forward" disabled={Boolean(busy)} onPress={() => onEmail('signUp')} />
-        <Pressable accessibilityRole="button" disabled={Boolean(busy)} onPress={() => onEmail('signIn')} style={styles.signInRow} hitSlop={6}>
-          <Text style={styles.signInMuted}>Zaten hesabın var mı?</Text>
-          <Text style={styles.signInLink}>Giriş yap</Text>
+  return <View style={[styles.welcome, { paddingTop: insets.top + spacing.xs, paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
+    <StatusBar style="dark" />
+    {/* Üst: ortada logo, sağda misafir girişi */}
+    <View style={styles.wTop}>
+      <View style={styles.wSide} />
+      <Image source={brandSymbol} style={styles.wLogo} accessibilityLabel="Veyora" />
+      <View style={[styles.wSide, styles.wSideRight]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Hesap açmadan göz at" disabled={Boolean(busy)} onPress={onGuest} hitSlop={10}>
+          {busy === 'guest' ? <ActivityIndicator color={colors.ink} size="small" /> : <Text style={styles.wSkip}>Göz at</Text>}
         </Pressable>
       </View>
+    </View>
+
+    {/* Başlık: "Hoş geldin" + yeşil vurgulu marka */}
+    <Rise style={styles.wTitleBlock}>
+      <Text accessibilityRole="header" style={styles.wTitle}>Hoş geldin</Text>
+      <View style={styles.wMark}><Text style={styles.wMarkText}>Veyora</Text></View>
+    </Rise>
+
+    {/* Manzara kartı + süzülen rozetler */}
+    <View style={styles.wCardWrap}>
+      <Pressable accessibilityRole="button" accessibilityLabel={'Sonraki manzara. ' + scene.title + ', ' + scene.caption}
+        onPress={() => setIndex((value) => (value + 1) % scenes.length)} style={[styles.wCard, { height: cardHeight }]}>
+        {scenes.map((item, sceneIndex) => <SceneImage key={sceneIndex} scene={item} active={sceneIndex === index} height={cardHeight} still={reduce} />)}
+        <LinearGradient pointerEvents="none" colors={['#161A1700', '#161A1700', '#161A17B3']} locations={[0, 0.5, 1]} style={StyleSheet.absoluteFill} />
+        <View pointerEvents="none" style={styles.wCaption}>
+          <Rise key={index}>
+            <Text style={styles.wCaptionTitle} numberOfLines={1}>{scene.title}</Text>
+            <Text style={styles.wCaptionText} numberOfLines={1}>{scene.caption}</Text>
+          </Rise>
+          <View style={styles.dots}>{scenes.map((_, dot) => <View key={dot} style={[styles.dot, dot === index && styles.dotActive]} />)}</View>
+        </View>
+      </Pressable>
+      <Animated.View pointerEvents="none" style={[styles.wBadge, styles.wBadgeYellow, styles.wBadgeTopRight, bobUp]}>
+        <Ionicons name="location" size={26} color={colors.onYellow} />
+      </Animated.View>
+      <Animated.View pointerEvents="none" style={[styles.wBadge, styles.wBadgeGreen, styles.wBadgeLeft, bobDown]}>
+        <Ionicons name="airplane" size={22} color={colors.onDark} />
+      </Animated.View>
+    </View>
+
+    <Text style={styles.wLead}>Saklı köşeleri keşfet, rotanı çiz ve yolculuğunun her adımını kolayca takip et.</Text>
+    {compact ? null : <View style={styles.wFacts}>
+      {facts.map((item) => <View key={item.title} style={styles.wFact}>
+        <View style={styles.wFactIcon}><Ionicons name={item.icon} size={13} color={colors.onYellow} /></View>
+        <Text style={styles.wFactText} numberOfLines={1}>{item.title}</Text>
+      </View>)}
+    </View>}
+
+    {/* Alt: çağrılar */}
+    <View style={styles.wActions}>
+      {appleAvailable ? <AppleButton disabled={Boolean(busy)} busy={busy === 'apple'} onPress={onApple} /> : null}
+      <PrimaryButton title="Kayıt ol" icon="arrow-forward" disabled={Boolean(busy)} onPress={() => onEmail('signUp')} />
+      <SpringPressable accessibilityRole="button" disabled={Boolean(busy)} onPress={() => onEmail('signIn')} style={[styles.wSecondary, busy && styles.dimmed]}>
+        <Text style={styles.wSecondaryText}>Giriş yap</Text>
+      </SpringPressable>
       {error ? <ErrorBanner error={error} /> : null}
-      <Text style={styles.welcomeLegal}>
-        Devam ederek <LegalLink kind="terms" light /> ve <LegalLink kind="privacy" light /> kabul edersin. Hesabın ve kayıtların yalnızca bu cihazda saklanır.
+      <Text style={styles.wLegal}>
+        Devam ederek <LegalLink kind="terms" /> ve <LegalLink kind="privacy" /> kabul edersin. Hesabın ve kayıtların yalnızca bu cihazda saklanır.
       </Text>
     </View>
   </View>;
@@ -367,7 +391,7 @@ function AppleButton({ disabled, busy, onPress, light }: { disabled: boolean; bu
   return <View pointerEvents={disabled ? 'none' : 'auto'} style={disabled && styles.dimmed}>
     <AppleAuthentication.AppleAuthenticationButton buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
       buttonStyle={light ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
-      cornerRadius={16} style={styles.apple} onPress={onPress} />
+      cornerRadius={27} style={styles.apple} onPress={onPress} />
   </View>;
 }
 
@@ -415,15 +439,45 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   flexShrink: { flexShrink: 1 },
   // Karşılama (tam ekran)
-  welcome: { flex: 1, backgroundColor: brand.navy },
+  // Karşılama (waypath düzeni): açık gri zemin, ortada logo, yeşil vurgulu başlık, yuvarlak manzara kartı, yeşil + beyaz düğmeler.
+  welcome: { flex: 1, backgroundColor: colors.background, paddingHorizontal: spacing.lg, gap: spacing.md },
+  wTop: { flexDirection: 'row', alignItems: 'center', minHeight: 44 },
+  wSide: { flex: 1 },
+  wSideRight: { alignItems: 'flex-end' },
+  wLogo: { width: 44, height: 44, borderRadius: 12 },
+  wSkip: { color: colors.ink, fontSize: 15, fontWeight: '700' },
+  wTitleBlock: { alignItems: 'center', gap: 4 },
+  wTitle: { color: colors.ink, fontSize: 36, lineHeight: 40, fontWeight: '800', letterSpacing: -1 },
+  wMark: { paddingHorizontal: 14, paddingVertical: 2, backgroundColor: colors.green, transform: [{ rotate: '-2deg' }] },
+  wMarkText: { color: colors.onDark, fontSize: 36, lineHeight: 42, fontWeight: '800', letterSpacing: -1 },
+  wCardWrap: { marginTop: spacing.xs },
+  wCard: { borderRadius: 32, overflow: 'hidden', backgroundColor: colors.paperDeep },
+  wCaption: { position: 'absolute', left: spacing.md, right: spacing.md, bottom: spacing.md, gap: 8 },
+  wCaptionTitle: { color: colors.onDark, fontSize: 19, fontWeight: '800' },
+  wCaptionText: { color: '#FFFFFFD9', fontSize: 13.5, fontWeight: '600' },
+  wBadge: { position: 'absolute', alignItems: 'center', justifyContent: 'center', borderWidth: 4, borderColor: colors.background,
+    shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 8, shadowOffset: { width: 0, height: 4 }, elevation: 5 },
+  wBadgeYellow: { width: 58, height: 58, borderRadius: 29, backgroundColor: colors.yellow },
+  wBadgeGreen: { width: 50, height: 50, borderRadius: 25, backgroundColor: colors.green },
+  wBadgeTopRight: { top: -18, right: 14 },
+  wBadgeLeft: { bottom: 36, left: -12 },
+  wLead: { color: colors.muted, fontSize: 16, lineHeight: 23, textAlign: 'center', paddingHorizontal: spacing.sm },
+  wFacts: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6 },
+  wFact: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 4, paddingRight: 10, paddingVertical: 4, borderRadius: 14, backgroundColor: colors.surface },
+  wFactIcon: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.yellow },
+  wFactText: { color: colors.ink, fontSize: 12.5, fontWeight: '700' },
+  wActions: { marginTop: 'auto', gap: spacing.sm },
+  wSecondary: { minHeight: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
+  wSecondaryText: { color: colors.ink, fontSize: 17, fontWeight: '700' },
+  wLegal: { color: colors.muted, fontSize: 12, lineHeight: 17, textAlign: 'center' },
   welcomeTop: { position: 'absolute', left: 0, right: 0, top: 0, paddingHorizontal: spacing.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   skip: { minHeight: 36, minWidth: 64, paddingHorizontal: 14, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF26' },
   skipText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
   welcomeBody: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: spacing.lg, gap: spacing.sm },
   sceneRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   dots: { flexDirection: 'row', gap: 5 },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#FFFFFF55' },
-  dotActive: { width: 18, backgroundColor: brand.gold },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#FFFFFF66' },
+  dotActive: { width: 18, backgroundColor: colors.yellow },
   sceneLabel: { color: '#FFFFFFCC', fontSize: 13, fontWeight: '600' },
   welcomeTitle: { color: '#FFFFFF', fontFamily: serifBoldFont, fontSize: 34, lineHeight: 39, letterSpacing: -0.6 },
   welcomeLead: { color: brand.mutedOnNavy, fontSize: 16, lineHeight: 22 },
@@ -445,12 +499,12 @@ const styles = StyleSheet.create({
   passwordHint: { color: colors.muted, fontSize: 12.5, lineHeight: 17 },
   consent: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 4, marginBottom: spacing.sm },
   checkbox: { width: 22, height: 22, borderRadius: 7, borderWidth: 1.5, borderColor: colors.line, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', marginTop: 1 },
-  checkboxOn: { backgroundColor: brand.navy, borderColor: brand.navy },
+  checkboxOn: { backgroundColor: colors.green, borderColor: colors.green },
   checkboxMissing: { borderColor: colors.coral },
   consentText: { flex: 1, color: colors.ink, fontSize: 14, lineHeight: 20 },
   trust: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: spacing.md },
   trustText: { color: colors.muted, fontSize: 12.5, flexShrink: 1 },
-  formFooter: { paddingHorizontal: spacing.lg, paddingTop: spacing.xs, paddingBottom: spacing.sm, gap: spacing.xs, backgroundColor: brand.cream,
+  formFooter: { paddingHorizontal: spacing.lg, paddingTop: spacing.xs, paddingBottom: spacing.sm, gap: spacing.xs, backgroundColor: colors.background,
     borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   screen: { flex: 1, backgroundColor: brand.cream },
   // Karşılama
@@ -482,22 +536,22 @@ const styles = StyleSheet.create({
   guestText: { color: brand.navy, fontSize: 16, fontWeight: '700' },
   legal: { color: '#8A909A', fontSize: 12, lineHeight: 17, textAlign: 'center', marginTop: 2 },
   // Butonlar
-  primary: { minHeight: 54, borderRadius: 16, backgroundColor: brand.navy, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    shadowColor: brand.navy, shadowOpacity: 0.25, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 3 },
+  primary: { minHeight: 54, borderRadius: 27, backgroundColor: colors.green, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    shadowColor: colors.greenDark, shadowOpacity: 0.25, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 3 },
   primaryText: { color: '#FFFFFF', fontSize: 17, fontWeight: '700' },
   apple: { width: '100%', height: 54 },
-  appleBusy: { height: 54, borderRadius: 16, backgroundColor: '#000000', alignItems: 'center', justifyContent: 'center' },
+  appleBusy: { height: 54, borderRadius: 27, backgroundColor: '#000000', alignItems: 'center', justifyContent: 'center' },
   dimmed: { opacity: 0.45 },
   // Form
-  formScreen: { flex: 1, backgroundColor: brand.cream },
+  formScreen: { flex: 1, backgroundColor: colors.background },
   formHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.sm, paddingVertical: 4 },
   back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   headerBrand: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   headerIcon: { width: 22, height: 22, borderRadius: 6 },
   headerWord: { color: brand.navy, fontFamily: serifBoldFont, fontSize: 17 },
   formScroll: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl, gap: spacing.md },
-  segment: { flexDirection: 'row', padding: 4, borderRadius: 14, backgroundColor: '#EFEAE0', marginTop: spacing.xs },
-  segmentThumb: { position: 'absolute', top: 4, left: 4, bottom: 4, borderRadius: 11, backgroundColor: '#FFFFFF',
+  segment: { flexDirection: 'row', padding: 4, borderRadius: 22, backgroundColor: colors.paperDeep, marginTop: spacing.xs },
+  segmentThumb: { position: 'absolute', top: 4, left: 4, bottom: 4, borderRadius: 18, backgroundColor: '#FFFFFF',
     shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
   segmentItem: { flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
   segmentText: { color: colors.muted, fontSize: 15, fontWeight: '700' },
@@ -506,9 +560,9 @@ const styles = StyleSheet.create({
   formLead: { color: colors.muted, fontSize: 15, lineHeight: 21, marginTop: 4 },
   fields: { gap: spacing.sm, marginTop: spacing.lg, marginBottom: spacing.md },
   fieldLabel: { color: brand.navy, fontSize: 13, fontWeight: '700', marginBottom: 6 },
-  field: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 54, paddingHorizontal: 14, borderRadius: 16,
+  field: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 54, paddingHorizontal: 16, borderRadius: 27,
     borderWidth: 1.5, borderColor: colors.line, backgroundColor: '#FFFFFF' },
-  fieldFocused: { borderColor: brand.navy },
+  fieldFocused: { borderColor: colors.green },
   fieldInvalid: { borderColor: colors.coral },
   input: { flex: 1, color: colors.ink, fontSize: 16, paddingVertical: 12 },
   hint: { color: colors.coral, fontSize: 12.5, marginTop: 5, fontWeight: '600' },

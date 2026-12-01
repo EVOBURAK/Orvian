@@ -22,7 +22,7 @@ function distanceClip(distance: number): DistanceVoiceCue | undefined {
   return undefined;
 }
 
-export function useVoiceGuidance({ progress, rerouting, enabled, effects, speedMs, walking, driving, fixAt, routeRevision, advisory, services = noServices }: {
+export function useVoiceGuidance({ progress, rerouting, enabled, effects, speedMs, walking, driving, fixAt, routeRevision, advisory, services = noServices, camera }: {
   progress: NavProgress | null;
   rerouting: boolean;
   enabled: boolean;
@@ -34,9 +34,12 @@ export function useVoiceGuidance({ progress, rerouting, enabled, effects, speedM
   routeRevision: number;
   advisory?: DrivingAdvisory | null;
   services?: readonly RoadService[];
+  /** Yaklaşan hız kamerası (src/routing/session; 800 m kala gelir). */
+  camera?: { key: string; distance: number; maxspeed?: number };
 }) {
   const [voiceSpeed, , voiceSpeedLoaded] = useStored<NavigationVoiceSpeed>(NAVIGATION_VOICE_SPEED_KEY, DEFAULT_NAVIGATION_VOICE_SPEED);
-  const { play, stop } = useNavigationAudio(voiceSpeed);
+  const { play, speak, stop } = useNavigationAudio(voiceSpeed);
+  const announcedCameras = useRef(new Set<string>());
   const [gpsLost, setGpsLost] = useState(false);
   const announcedSteps = useRef(new Set<string>());
   const spokenAdvisories = useRef(new Set<string>());
@@ -123,6 +126,24 @@ export function useVoiceGuidance({ progress, rerouting, enabled, effects, speedM
     const prepareAt = walking ? 65 : Math.min(650, Math.max(160, speed * 18));
     const directAt = walking ? 18 : Math.min(130, Math.max(30, speed * 5));
     const distance = progress.toManeuver;
+
+    // RADAR (cihazın Türkçe sesiyle; kaydı yok). Her kamera için bir kez: "400 metre sonra radar. Hız sınırı 70."
+    // Hemen yapılacak bir manevra varsa önce o okunur (radar sonraki konumda). Kameraya 350 m kala hâlâ sınırın
+    // üstündeysen bir kez daha: "Hızınızı düşürün."
+    if (driving && camera && !(progress.next && distance <= directAt * 2)) {
+      const rounded = Math.max(100, Math.round(camera.distance / 100) * 100);
+      if (!announcedCameras.current.has(camera.key)) {
+        const limit = camera.maxspeed ? ' Hız sınırı ' + camera.maxspeed + '.' : '';
+        if (speak(rounded + ' metre sonra radar.' + limit)) announcedCameras.current.add(camera.key);
+        return;
+      }
+      const kmh = (speedMs ?? 0) * 3.6;
+      const slowKey = camera.key + ':slow';
+      if (camera.maxspeed && camera.distance <= 350 && kmh > camera.maxspeed + 5 && !announcedCameras.current.has(slowKey)) {
+        if (speak('Hızınızı düşürün.', true)) announcedCameras.current.add(slowKey);
+        return;
+      }
+    }
     const cue = progress.next?.cue;
     const nextKey = String(progress.stepIndex + 1);
     const prepareKey = nextKey + ':prepare';
@@ -175,7 +196,7 @@ export function useVoiceGuidance({ progress, rerouting, enabled, effects, speedM
     announcedServices.current.add(service.id);
     lastServiceTime.current = Date.now();
     lastServiceAlong.current[service.kind] = service.alongMeters;
-  }, [advisory, driving, effects, enabled, gpsLost, play, progress, rerouting, routeRevision, services, speedMs, stop, voiceSpeedLoaded, walking]);
+  }, [advisory, camera, driving, effects, enabled, gpsLost, play, progress, rerouting, routeRevision, services, speak, speedMs, stop, voiceSpeedLoaded, walking]);
 
   return { gpsLost, confirmVoice: () => play([navigationClips['voice-on']], false) };
 }

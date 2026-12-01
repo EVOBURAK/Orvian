@@ -1,5 +1,6 @@
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import type { AudioPlayer } from 'expo-audio';
+import * as Speech from 'expo-speech';
 import { useCallback, useEffect, useRef } from 'react';
 import { navigationClips, navigationDetailsClips, navigationEffects } from '../data/navigationAudio';
 import type { NavigationVoiceSpeed } from '../data/navigationAudio';
@@ -77,6 +78,7 @@ export function useNavigationAudio(voiceSpeed: NavigationVoiceSpeed) {
     busy.current = false;
     release.current?.();
     release.current = null;
+    void Speech.stop().catch(() => undefined);
   }, []);
 
   useEffect(() => stop, [playbackRate, stop]);
@@ -153,5 +155,28 @@ export function useNavigationAudio(voiceSpeed: NavigationVoiceSpeed) {
     return true;
   }, [playbackRate, stop]);
 
-  return { play, stop };
+  /**
+   * Kaydı olmayan cümleler (radar uyarısı) için cihazın Türkçe sesi (expo-speech). Kayıtlı anonslarla aynı kural:
+   * `interrupt` değilse çalan bir anonsun üstüne binmez (false döner, çağıran sonraki konumda yeniden dener).
+   */
+  const speak = useCallback((text: string, interrupt = false) => {
+    if (!text || (!interrupt && busy.current)) return false;
+    stop();
+    const batch = version.current;
+    busy.current = true;
+    const done = () => { if (batch === version.current) busy.current = false; };
+    // Seçili ses hızı: 0,7× tercih edilmişse cihaz sesi de biraz yavaş konuşur.
+    const rate = playbackRate === 1 ? 1 : 0.9;
+    void ensureSession().then(() => {
+      if (batch !== version.current) return;
+      try {
+        Speech.speak(text, { language: 'tr-TR', rate, onDone: done, onStopped: done, onError: done });
+      } catch { done(); }
+    });
+    // Bitiş olayı gelmezse kilitli kalma.
+    setTimeout(done, 6_000);
+    return true;
+  }, [playbackRate, stop]);
+
+  return { play, speak, stop };
 }

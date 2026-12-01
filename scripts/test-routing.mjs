@@ -114,6 +114,9 @@ test('oturum: radar uyarısı 800 m kala, hız sınırıyla; geçince susar', ()
   at(line[45]); tick(1000);
   assert.equal(session.snapshot.camera?.maxspeed, 70);
   assert.ok(Math.abs(session.snapshot.camera.distance - 700) < 10);
+  const key = session.snapshot.camera.key;
+  at(line[50]); tick(1000);
+  assert.equal(session.snapshot.camera?.key, key, 'aynı kamera aynı anahtar (ses bir kez)');
   at(line[85]); tick(1000);
   assert.equal(session.snapshot.camera, undefined, 'geçildi');
 });

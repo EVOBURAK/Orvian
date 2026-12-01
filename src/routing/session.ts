@@ -19,7 +19,8 @@ import type { CalculatedRoute, RouteMode } from './types';
 
 export type Fix = GeoPoint & { accuracy?: number; speed?: number; heading?: number; at: number };
 export type SpeedCamera = { point: GeoPoint; maxspeed?: number; id?: string };
-export type UpcomingCamera = { distance: number; maxspeed?: number };
+/** `key`: aynı kamerayı tanımak için (sesli uyarı bir kez okunsun). */
+export type UpcomingCamera = { key: string; distance: number; maxspeed?: number };
 
 export type SessionState = {
   route: CalculatedRoute;
@@ -221,7 +222,8 @@ export class NavigationSession {
     const ahead = this.cameras.find((camera) => camera.along > along - 10);
     if (!ahead) return undefined;
     const distance = ahead.along - along;
-    return distance <= CAMERA_WARN_M ? { distance: Math.max(0, distance), maxspeed: ahead.maxspeed } : undefined;
+    return distance <= CAMERA_WARN_M
+      ? { key: ahead.id ?? 'along-' + Math.round(ahead.along), distance: Math.max(0, distance), maxspeed: ahead.maxspeed } : undefined;
   }
 
   // ---- Daha hızlı yol

@@ -55,7 +55,7 @@ type Props = {
   onMarkVisited?: () => void;
   visited?: boolean;
   /** Yaklaşan hız kamerası (src/routing/session: 800 m kala). */
-  camera?: { distance: number; maxspeed?: number };
+  camera?: { key: string; distance: number; maxspeed?: number };
   /** Sürüşte bulunan daha hızlı yol. */
   fasterRoute?: { savedSeconds: number };
   onAcceptFaster?: () => void;
@@ -111,7 +111,7 @@ export function NavigationHUD(props: Props) {
   const { gpsLost, confirmVoice } = useVoiceGuidance({
     progress, rerouting, enabled: voiceLoaded && effectsLoaded && voice, effects, speedMs,
     walking: props.walking ?? false, driving: props.driving,
-    fixAt: props.fixAt, routeRevision: props.routeRevision, services, advisory,
+    fixAt: props.fixAt, routeRevision: props.routeRevision, services, advisory, camera: props.camera,
   });
   const waiting = waitingForGps || gpsLost;
   const updating = rerouting || progress?.offRoute;

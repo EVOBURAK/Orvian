@@ -69,25 +69,24 @@ function MapDockImpl<T extends string>({ width, compact, explore, badge, filter,
   const routeFrame = compact ? { left: width - side, bottom: (round - side) / 2 } : { left: width - side, bottom: DOCK.bar + DOCK.gap };
 
   return <View pointerEvents="box-none" style={[styles.dock, { width, height: dockHeight(compact, explore) }]}>
-    {/* Sekme çubuğu: açıkken tam genişlik, toplanınca yuvarlak düğme (aynı cam kabuk büzülür). */}
-    <Glass interactive style={[styles.bar, { width: compact ? round : width }]}>
+    {/* Sekme çubuğu (waypath stili): siyah kapsül, seçili sekme sarı dairede; toplanınca siyah yuvarlak düğme. */}
+    <View style={[styles.bar, { width: compact ? round : width }]}>
       {compact ? <Pressable accessibilityRole="button" accessibilityLabel="Sekme çubuğunu aç" hitSlop={6} onPress={() => { haptics.selection(); onExpand(); }} style={styles.hit}>
-        <Ionicons name="map" size={24} color={colors.green} />
+        <View style={styles.selectedDot}><Ionicons name="map" size={22} color={colors.onYellow} /></View>
         {label ? <View style={[styles.badge, styles.roundBadge]}><Text style={styles.badgeText}>{label}</Text></View> : null}
       </Pressable> : <View accessibilityRole="tablist" style={styles.tabs}>
         {tabs.map((tab) => {
           const selected = tab.route === 'Harita';
           return <Pressable key={tab.route} accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLabel={tab.label}
-            onPress={() => { if (selected) return; haptics.selection(); onNavigate(tab.route); }} style={[styles.tab, selected && styles.tabSelected]}>
-            <View>
-              <Ionicons name={selected ? tab.active : tab.icon} size={22} color={selected ? colors.green : colors.ink} />
+            onPress={() => { if (selected) return; haptics.selection(); onNavigate(tab.route); }} style={styles.tab}>
+            <View style={selected ? styles.selectedDot : undefined}>
+              <Ionicons name={selected ? tab.active : tab.icon} size={22} color={selected ? colors.onYellow : '#FFFFFFB3'} />
               {selected && label ? <View style={styles.badge}><Text style={styles.badgeText}>{label}</Text></View> : null}
             </View>
-            <Text style={[styles.tabLabel, selected && styles.tabLabelSelected]} numberOfLines={1}>{tab.label}</Text>
           </Pressable>;
         })}
       </View>}
-    </Glass>
+    </View>
 
     {explore ? <>
       {/* Arama: iki düzen arasında kayan tek parça. */}
@@ -130,12 +129,11 @@ const shadow = { shadowColor: '#161A17', shadowOpacity: 0.1, shadowRadius: 8, sh
 
 const styles = StyleSheet.create({
   dock: {},
-  bar: { position: 'absolute', left: 0, bottom: 0, height: DOCK.bar, borderRadius: DOCK.bar / 2, justifyContent: 'center' },
+  bar: { position: 'absolute', left: 0, bottom: 0, height: DOCK.bar, borderRadius: DOCK.bar / 2, justifyContent: 'center', backgroundColor: colors.ink,
+    shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 8 },
+  selectedDot: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.yellow },
   tabs: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 },
-  tab: { flex: 1, height: DOCK.bar - 8, borderRadius: (DOCK.bar - 8) / 2, alignItems: 'center', justifyContent: 'center', gap: 2 },
-  tabSelected: { backgroundColor: colors.green + '1A' },
-  tabLabel: { fontSize: 10, fontWeight: '600', color: colors.ink },
-  tabLabelSelected: { color: colors.green },
+  tab: { flex: 1, height: DOCK.bar - 8, alignItems: 'center', justifyContent: 'center' },
   hit: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   search: { position: 'absolute', height: DOCK.search, borderRadius: DOCK.search / 2 },
   searchHit: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: spacing.md },
@@ -149,6 +147,6 @@ const styles = StyleSheet.create({
   chipText: { color: colors.ink, fontSize: 13, fontWeight: '700' },
   chipTextActive: { color: colors.onDark },
   badge: { position: 'absolute', top: -4, right: -10, minWidth: 16, height: 16, paddingHorizontal: 4, borderRadius: 8, backgroundColor: colors.coral, alignItems: 'center', justifyContent: 'center' },
-  roundBadge: { top: 9, right: 9 },
+  roundBadge: { top: -2, right: -2 },
   badgeText: { fontSize: 10, fontWeight: '800', color: colors.onDark },
 });

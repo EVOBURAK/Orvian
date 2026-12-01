@@ -5,6 +5,7 @@ import { maneuverDistance } from '../../routing';
 import { haptics } from '../../services/haptics';
 import { colors } from '../../theme';
 import { useReduceMotion } from '../motion';
+import { TrafficLight } from './TrafficLight';
 
 /*
  * HIZ KÜMESİ (sol alt): hız göstergesi + üstüne iliştirilmiş hız sınırı levhası + radar geri sayımı.
@@ -15,10 +16,12 @@ type Props = {
   kmh?: number;
   limit?: number;
   camera?: { key: string; distance: number; maxspeed?: number };
+  /** Sıradaki trafik ışığı (≤ 600 m kala gösterilir). */
+  signal?: { key: string; distance: number; more: number };
   night: boolean;
 };
 
-export function SpeedCluster({ kmh, limit, camera, night }: Props) {
+export function SpeedCluster({ kmh, limit, camera, signal, night }: Props) {
   const reduce = useReduceMotion();
   const speeding = limit !== undefined && kmh !== undefined && kmh > limit + Math.max(4, limit * 0.06);
   const near = limit !== undefined && kmh !== undefined && !speeding && kmh >= limit - 3;
@@ -38,8 +41,15 @@ export function SpeedCluster({ kmh, limit, camera, night }: Props) {
   const cameraKey = camera?.key;
   useEffect(() => { if (cameraKey) haptics.warning(); }, [cameraKey]);
 
-  if (kmh === undefined && limit === undefined && !camera) return null;
+  if (kmh === undefined && limit === undefined && !camera && !signal) return null;
   return <View style={styles.stack} pointerEvents="none">
+    {signal ? <View style={[styles.light, night && styles.lightNight]} accessible accessibilityLabel={Math.round(signal.distance) + ' metre sonra trafik ışığı'}>
+      <TrafficLight size={22} lit={signal.distance < 120 ? 'amber' : 'all'} />
+      <View>
+        <Text style={[styles.lightText, night && styles.onDark]}>{maneuverDistance(signal.distance)}</Text>
+        {signal.more ? <Text style={[styles.lightMore, night && styles.onDarkMuted]}>+{signal.more} ışık</Text> : null}
+      </View>
+    </View> : null}
     {camera ? <View style={styles.camera} accessible accessibilityLiveRegion="assertive"
       accessibilityLabel={'Radar, ' + Math.round(camera.distance) + ' metre' + (camera.maxspeed ? ', sınır ' + camera.maxspeed : '')}>
       <View style={styles.cameraRow}>
@@ -63,6 +73,11 @@ export function SpeedCluster({ kmh, limit, camera, night }: Props) {
 
 const styles = StyleSheet.create({
   stack: { alignItems: 'flex-start', gap: 8 },
+  light: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 8, paddingRight: 12, paddingVertical: 6, borderRadius: 14, backgroundColor: '#FFFFFF',
+    shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 6 },
+  lightNight: { backgroundColor: '#101A2E' },
+  lightText: { fontSize: 15, fontWeight: '900', color: '#101A2E', fontVariant: ['tabular-nums'] },
+  lightMore: { fontSize: 11, fontWeight: '700', color: '#5F6673' },
   camera: { minWidth: 76, paddingHorizontal: 10, paddingTop: 6, paddingBottom: 7, borderRadius: 12, backgroundColor: '#D62D20', gap: 5,
     shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 6 },
   cameraRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },

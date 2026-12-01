@@ -104,7 +104,12 @@ function pinElement(id, layer) {
   const glyph = document.createElement('div');
   const art = layer.artwork;
   const source = art && artwork[art.name];
-  if (layer.glyph === 'me') {
+  if (layer.glyph === 'signal') {
+    glyph.className = 'vy-signal';
+    glyph.innerHTML = '<i></i><i></i><i></i>';
+    outer.style.width = '14px'; outer.style.height = '28px';
+    outer.style.marginLeft = '-7px'; outer.style.marginTop = '-14px';
+  } else if (layer.glyph === 'me') {
     glyph.className = 'vy-me';
     glyph.innerHTML = '<i></i><b></b>';
     outer.style.width = outer.style.height = '22px';
@@ -314,6 +319,9 @@ body.night,body.night #map{background:#0E1524}
 .vy-art .vy-body img{filter:none}
 .vy-check{position:absolute;right:0;top:2px;box-sizing:border-box;width:15px;height:15px;border:1.5px solid #fff;border-radius:50%;background:#5F45BD;color:#fff;text-align:center;font:bold 10px/12px system-ui;font-style:normal}
 .vy-dot{width:26px;height:26px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;border:2.5px solid #fff;border-radius:50%;background:#EE7623;color:#fff;font:700 12px system-ui;box-shadow:0 3px 8px #1B145055}
+.vy-signal{position:relative;box-sizing:border-box;width:14px;height:28px;padding:3px 0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;border-radius:4px;background:#1B1F27;border:1.5px solid #fff;box-shadow:0 2px 5px #0006;animation:vy-pop .42s cubic-bezier(.2,1.4,.4,1) both}
+.vy-signal i{width:6px;height:6px;border-radius:50%}
+.vy-signal i:nth-child(1){background:#FF4D4D}.vy-signal i:nth-child(2){background:#FFC23D}.vy-signal i:nth-child(3){background:#38D27A}
 .vy-me{width:22px;height:22px}
 .vy-me b{position:absolute;inset:3px;border-radius:50%;background:#2F6BFF;border:3px solid #fff;box-shadow:0 2px 6px #0B1A4A66}
 .vy-me i{position:absolute;inset:-14px;border-radius:50%;background:#2F6BFF33;animation:vy-pulse 2.2s ease-out infinite}

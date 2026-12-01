@@ -33,6 +33,9 @@ import { useDiscovery } from '../context/DiscoveryContext';
 import { useUndo } from '../context/UndoContext';
 import { NavigationHUD } from '../components/NavigationHUD';
 import type { AheadCamera } from '../components/navigation/RouteAhead';
+import { TrafficLight } from '../components/navigation/TrafficLight';
+import { trafficSignalsAlongRoute } from '../services/trafficSignals';
+import type { TrafficSignal } from '../services/trafficSignals';
 import { routePinImages } from '../data/routePinImages';
 import { clearManualLocation, collapseTwins, loadCoordinateRefinements, locationStatus, onCoordinatesRefined, refinePlaces, setManualLocation } from '../services/coordinateRefine';
 import { RouteTowns } from '../components/RouteTowns';
@@ -278,6 +281,8 @@ export function MapScreen({ navigation, route }: {
   const [navCamera, setNavCamera] = useState<SessionState['camera']>();
   // Rotadaki bütün radarlar (navigasyon ekranının "önündeki yol" şeridi).
   const [routeCameras, setRouteCameras] = useState<AheadCamera[]>([]);
+  // Rota üstündeki trafik ışıkları (araç/bisiklet navigasyonu; services/trafficSignals).
+  const [routeSignals, setRouteSignals] = useState<TrafficSignal[]>([]);
   const [fasterRoute, setFasterRoute] = useState<SessionState['fasterRoute']>();
   const [progress, setProgress] = useState<NavProgress | null>(null);
   const [userFix, setUserFix] = useState<{ speed?: number; heading?: number; accuracy?: number; at: number }>();
@@ -1260,6 +1265,24 @@ export function MapScreen({ navigation, route }: {
   }
 
   useEffect(() => { setTabBarHidden(navigating && focused); return () => setTabBarHidden(false); }, [navigating, focused]);
+
+  // Trafik ışıkları: navigasyon başlayınca ve her yeni rotada, bulunduğun yerden ileriye doğru çekilir.
+  const signalMode = routePreferences.mode === 'Araç' || routePreferences.mode === 'Bisiklet';
+  useEffect(() => {
+    if (!navigating || !current || !signalMode) { setRouteSignals([]); return undefined; }
+    const controller = new AbortController();
+    setRouteSignals([]);
+    void trafficSignalsAlongRoute(current.coordinates, controller.signal, (list) => { if (!controller.signal.aborted) setRouteSignals(list); },
+      progressRef.current?.along ?? 0).catch(() => undefined);
+    return () => controller.abort();
+  }, [navigating, current, signalMode]);
+  // Haritada yalnız önündeki 1,5 km'deki ışıklar (en çok 6); konum 50 m'lik adımlarla izlenir.
+  const signalStep = navigating && progress ? Math.round(progress.along / 50) : -1;
+  const signalMarkers = useMemo(() => {
+    if (signalStep < 0 || !routeSignals.length) return [];
+    const along = signalStep * 50;
+    return routeSignals.filter((item) => item.along > along - 20 && item.along - along < 1_500).slice(0, 6);
+  }, [signalStep, routeSignals]);
   useEffect(() => () => { sessionRef.current?.stop(); }, []);
 
   // Her konum güncellemesi oturuma gider (src/routing/session.ts); ekran yalnız kamerayı takip ettirir.
@@ -1727,6 +1750,10 @@ export function MapScreen({ navigation, route }: {
           ? (navServiceKind && progress ? upcoming(services, navServiceKind, progress.along, 8) : [])
           : mapServices).filter((item) => !serviceStops.some((stop) => stop.id === item.id))]
           .map((item) => <ServiceMarker key={item.id} service={item} added={serviceStops.some((stop) => stop.id === item.id)} onPress={() => focusService(item)} />) : null}
+        {signalMarkers.map((item) => <Marker key={item.key} coordinate={item.point} webGlyph={veyora ? 'signal' : '•'} anchor={{ x: 0.5, y: 0.5 }}
+          tracksViewChanges={false} tappable={false} zIndex={8} title="Trafik ışığı">
+          <View style={styles.signalPin}><TrafficLight size={20} /></View>
+        </Marker>)}
         {scope === 'Rota' && current && !navigating ? suggestions.map(({ place }) => {
           const point = getPlaceCoordinates(place);
           return point ? <PinMarker key={'along-' + place.id} place={place} point={point} active={false} saved={savedPlaceIds.includes(place.id)} visited={visitedPlaceIds.includes(place.id)}
@@ -1821,7 +1848,7 @@ export function MapScreen({ navigation, route }: {
         onDismissFaster={() => sessionRef.current?.dismissFasterRoute()}
         visited={arrivalPlace ? visitedPlaceIds.includes(arrivalPlace.id) : false}
         onMarkVisited={arrivalPlace ? () => { if (!visitedPlaceIds.includes(arrivalPlace.id)) { celebrateVisit(arrivalPlace); markVisited(arrivalPlace.id); } } : undefined}
-        night={nightNavigation} towns={routeTowns} cameras={routeCameras}
+        night={nightNavigation} towns={routeTowns} cameras={routeCameras} signals={routeSignals}
         onExplore={destination.point ? () => {
           const target = destination.point;
           stopNavigation();
@@ -2481,6 +2508,7 @@ function TripPickerSheet({ place, trips, onClose, onPick, onCreate }: {
 }
 
 const styles = StyleSheet.create({
+  signalPin: { padding: 2, borderRadius: 6, shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } },
   layersLink: { ...type.caption, fontWeight: '700', color: colors.green, paddingVertical: spacing.xs },
   drivingNote: { padding: spacing.sm, backgroundColor: colors.paleMint, borderRadius: radius.md, flexDirection: 'row', gap: spacing.xs, alignItems: 'flex-start' },
   mapAttribution: { position: 'absolute', left: 12, backgroundColor: 'rgba(255,255,255,0.90)', paddingHorizontal: 6, paddingVertical: 3, borderRadius: 5 },

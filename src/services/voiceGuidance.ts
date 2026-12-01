@@ -22,7 +22,7 @@ function distanceClip(distance: number): DistanceVoiceCue | undefined {
   return undefined;
 }
 
-export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = false, effects, speedMs, walking, driving, fixAt, routeRevision, advisory, services = noServices, camera }: {
+export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = false, effects, speedMs, walking, driving, fixAt, routeRevision, advisory, services = noServices, camera, signal }: {
   progress: NavProgress | null;
   rerouting: boolean;
   enabled: boolean;
@@ -38,10 +38,14 @@ export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = fa
   services?: readonly RoadService[];
   /** Yaklaşan hız kamerası (src/routing/session; 800 m kala gelir). */
   camera?: { key: string; distance: number; maxspeed?: number };
+  /** Sıradaki trafik ışığı. */
+  signal?: { key: string; distance: number; more: number };
 }) {
   const [voiceSpeed, , voiceSpeedLoaded] = useStored<NavigationVoiceSpeed>(NAVIGATION_VOICE_SPEED_KEY, DEFAULT_NAVIGATION_VOICE_SPEED);
   const { play, speak, stop } = useNavigationAudio(voiceSpeed);
   const announcedCameras = useRef(new Set<string>());
+  const announcedSignals = useRef(new Set<string>());
+  const lastSignalTalk = useRef(0);
   const [gpsLost, setGpsLost] = useState(false);
   const announcedSteps = useRef(new Set<string>());
   const spokenAdvisories = useRef(new Set<string>());
@@ -146,6 +150,14 @@ export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = fa
         return;
       }
     }
+    // TRAFİK IŞIĞI: yalnız hızlı yolda (≥ 50 km/sa; şehir içinde her kavşakta konuşmasın), 350 m kala, ışık başına bir kez,
+    // en az 60 sn arayla; hemen yapılacak bir manevra varsa önce o okunur.
+    if (driving && signal && (speedMs ?? 0) >= 13.9 && signal.distance <= 350 && signal.distance >= 80
+      && !announcedSignals.current.has(signal.key) && Date.now() - lastSignalTalk.current > 60_000 && !(progress.next && distance <= directAt * 2)) {
+      const text = signal.more >= 2 ? 'İleride art arda trafik ışıkları.' : 'İleride trafik ışıkları.';
+      if (speak(text)) { announcedSignals.current.add(signal.key); lastSignalTalk.current = Date.now(); }
+      return;
+    }
     // "Yalnız uyarılar" kademesi: buradan sonrası (dönüşler, düz devam, mola/hizmet önerileri) okunmaz.
     if (alertsOnly) return;
     const cue = progress.next?.cue;
@@ -200,7 +212,7 @@ export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = fa
     announcedServices.current.add(service.id);
     lastServiceTime.current = Date.now();
     lastServiceAlong.current[service.kind] = service.alongMeters;
-  }, [advisory, alertsOnly, camera, driving, effects, enabled, gpsLost, play, progress, rerouting, routeRevision, services, speak, speedMs, stop, voiceSpeedLoaded, walking]);
+  }, [advisory, alertsOnly, camera, signal, driving, effects, enabled, gpsLost, play, progress, rerouting, routeRevision, services, speak, speedMs, stop, voiceSpeedLoaded, walking]);
 
   return { gpsLost, confirmVoice: () => play([navigationClips['voice-on']], false) };
 }

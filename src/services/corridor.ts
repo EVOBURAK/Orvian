@@ -5,7 +5,7 @@ import { makePlace, overpassQuery, queryEuropeanOverpass, selectWithCoordinates 
 import type { OverpassElement } from './osmPlaces';
 
 export type RouteSample = { points: GeoPoint[]; along: number[]; total: number };
-type CorridorLayer = 'fuel' | 'ev' | 'rest' | 'food' | 'services' | 'scenic';
+type CorridorLayer = 'fuel' | 'ev' | 'rest' | 'food' | 'services' | 'scenic' | 'signals';
 
 // Tam eşleşen etiketler (amenity=restaurant gibi) Overpass'ın etiket dizinini kullanır ve hızlıdır. Eskiden lezzet ve
 // mola için regex vardı: şehir içindeki parçada bütün işletmeler tek tek taranıyor, sunucu süresi aşılıp parça boş dönüyordu.
@@ -17,6 +17,8 @@ const filters: Record<CorridorLayer, readonly string[]> = {
   // Dört hizmet türü tek sorguda: sekme değişince ya da navigasyonda panel açılınca yeniden sorgu gerekmez.
   services: ['["amenity"="fuel"]', '["amenity"="charging_station"]', '["highway"="services"]', '["highway"="rest_area"]',
     '["amenity"="restaurant"]["name"]', '["amenity"="fast_food"]["name"]', '["amenity"="cafe"]["name"]'],
+  // Trafik ışıkları (navigasyon: "ileride ışıklar var"). Etiket dizinli, hızlı.
+  signals: ['["highway"="traffic_signals"]'],
   scenic: [
     '["tourism"="viewpoint"]',
     '["natural"="waterfall"]["name"]',
@@ -24,7 +26,8 @@ const filters: Record<CorridorLayer, readonly string[]> = {
     '["tourism"="museum"]["name"]',
   ],
 };
-const radiusMeters: Record<CorridorLayer, number> = { fuel: 700, ev: 4_000, rest: 1100, food: 950, services: 1000, scenic: 1500 };
+// Işıklar yolun üstündedir; sorgu çizgisi seyrek örneklendiği için 120 m pay, sonra rotaya 18 m ile süzülür (trafficSignals.ts).
+const radiusMeters: Record<CorridorLayer, number> = { fuel: 700, ev: 4_000, rest: 1100, food: 950, services: 1000, scenic: 1500, signals: 120 };
 const segmentCache = new Map<string, { expiresAt: number; items: OverpassElement[] }>();
 
 export function sampleRoute(route: GeoPoint[], count: number): RouteSample {
@@ -95,13 +98,14 @@ function pointAt(sample: RouteSample, meters: number) {
 // Avrupa akaryakıt aynası bir kez cevap vermezse 10 dk kullanılmaz: eskiden her parçada 5 sn beklenip sonra
 // asıl sunucuya geçiliyordu (450 km'lik rotada dakikalarca gecikme).
 let europeanFuelOffUntil = 0;
-async function getEuropeanFuel(points: GeoPoint[], query: string, signal?: AbortSignal) {
+async function getEuropeanFuel(points: GeoPoint[], query: string, signal?: AbortSignal, allowEmpty = false) {
   if (Date.now() < europeanFuelOffUntil) return undefined;
   const inCoverage = points.every(({ latitude, longitude }) => latitude >= 35 && latitude <= 72 && longitude >= -12 && longitude <= 45);
   if (!inCoverage) return undefined;
   try {
     const result = await queryEuropeanOverpass(query, signal);
-    return result?.elements?.length ? result : undefined;
+    // Işık sorgusunda boş sonuç da cevaptır (kırsal yolda ışık yok); yavaş yedek sunuculara gidilmez.
+    return result?.elements?.length || (allowEmpty && result?.elements) ? result : undefined;
   } catch {
     if (!signal?.aborted) europeanFuelOffUntil = Date.now() + 10 * 60_000;
     return undefined;
@@ -117,8 +121,9 @@ async function fetchSegment(points: GeoPoint[], layer: CorridorLayer, signal?: A
   const around = (radius: number) => '(around:' + radius + ',' + line + ')';
   // Şarj noktaları çoğu zaman yolun biraz içinde (kasaba, AVM, otel): 4 km çevrede aranır. Diğerleri yol kenarında.
   const radiusOf = (filter: string) => (filter.includes('charging_station') ? 4_000 : radiusMeters[layer]);
-  const query = '[out:json][timeout:18];' + selectWithCoordinates(filters[layer].map((filter) => 'nwr' + filter + around(radiusOf(filter)) + ';').join(''), layer === 'services' ? 400 : 250);
-  const regional = layer === 'fuel' ? await getEuropeanFuel(points, query, signal) : undefined;
+  const query = '[out:json][timeout:18];' + selectWithCoordinates(filters[layer].map((filter) => (layer === 'signals' ? 'node' : 'nwr') + filter + around(radiusOf(filter)) + ';').join(''),
+    layer === 'signals' ? 1500 : layer === 'services' ? 400 : 250);
+  const regional = layer === 'fuel' || layer === 'signals' ? await getEuropeanFuel(points, query, signal, layer === 'signals') : undefined;
   const response = regional ?? await overpassQuery(query, signal, 20_000, 3_000, { background });
   const items = response.elements ?? [];
   segmentCache.set(key, { expiresAt: Date.now() + 30 * 60_000, items });
@@ -140,8 +145,8 @@ export async function walkCorridor(route: GeoPoint[], layer: CorridorLayer, sign
   const fine = sampleRoute(route, 1300);
   if (fine.points.length < 2 || !fine.total) return;
   const segments: GeoPoint[][] = [];
-  const segmentLength = layer === 'scenic' ? 34_000 : layer === 'services' || layer === 'food' ? 20_000 : 26_000;
-  const firstLength = layer === 'scenic' ? 22_000 : 8_000;
+  const segmentLength = layer === 'scenic' ? 34_000 : layer === 'signals' ? 12_000 : layer === 'services' || layer === 'food' ? 20_000 : 26_000;
+  const firstLength = layer === 'scenic' ? 22_000 : layer === 'signals' ? 4_000 : 8_000;
   const slice = (from: number, to: number) => {
     const inner = fine.points.filter((_, index) => fine.along[index] > from && fine.along[index] < to);
     const stride = Math.max(1, Math.ceil(inner.length / 36));

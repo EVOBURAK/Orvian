@@ -6,6 +6,7 @@ import { serviceMeta } from '../../services/roadServices';
 import type { RoadService } from '../../services/roadServices';
 import type { RouteTown } from '../../services/routeTowns';
 import { colors } from '../../theme';
+import { TrafficLight } from './TrafficLight';
 
 /*
  * ÖNÜNDEKİ YOL — sağ kenarda dikey şerit (yeni, 1 Aralık 2026). Alt uç = şu an, üst uç = ileride (araçta 25 km,
@@ -14,6 +15,7 @@ import { colors } from '../../theme';
  * Üst üste binen işaretlerden önemli olan kalır (radar > durak > varış > hizmet > şehir).
  */
 export type AheadCamera = { key: string; along: number; maxspeed?: number };
+export type AheadSignal = { key: string; along: number };
 
 type Props = {
   along: number;
@@ -22,6 +24,8 @@ type Props = {
   model?: NavModel | null;
   stepIndex: number;
   cameras: AheadCamera[];
+  /** Trafik ışıkları (OSM). */
+  signals?: AheadSignal[];
   services: RoadService[];
   towns: RouteTown[];
   tone: string;
@@ -31,16 +35,18 @@ type Props = {
 
 type Mark =
   | { type: 'camera'; at: number; key: string; maxspeed?: number }
+  | { type: 'signal'; at: number; key: string }
   | { type: 'stop'; at: number; key: string }
   | { type: 'finish'; at: number; key: string }
   | { type: 'service'; at: number; key: string; service: RoadService }
   | { type: 'town'; at: number; key: string; name: string }
   | { type: 'turn'; at: number; key: string };
 
-const priority: Record<Mark['type'], number> = { camera: 0, stop: 1, finish: 2, service: 3, town: 4, turn: 5 };
+const priority: Record<Mark['type'], number> = { camera: 0, stop: 1, finish: 2, signal: 3, service: 4, town: 5, turn: 6 };
+const noSignals: AheadSignal[] = [];
 const windows = { drive: 25_000, bike: 8_000, walk: 2_000 };
 
-export const RouteAhead = memo(function RouteAhead({ along, remaining, mode, model, stepIndex, cameras, services, towns, tone, height, onService }: Props) {
+export const RouteAhead = memo(function RouteAhead({ along, remaining, mode, model, stepIndex, cameras, signals = noSignals, services, towns, tone, height, onService }: Props) {
   const span = Math.max(200, Math.min(windows[mode], remaining));
   // Konum her saniye değişir; işaretler 50 m'lik adımla yeniden dizilir (gereksiz yeniden hesap olmasın).
   const step = Math.round(along / 50);
@@ -49,6 +55,7 @@ export const RouteAhead = memo(function RouteAhead({ along, remaining, mode, mod
     const list: Mark[] = [];
     const inside = (at: number) => at > 0 && at <= span;
     for (const camera of cameras) { const at = camera.along - here; if (inside(at)) list.push({ type: 'camera', at, key: camera.key, maxspeed: camera.maxspeed }); }
+    for (const light of signals) { const at = light.along - here; if (inside(at)) list.push({ type: 'signal', at, key: light.key }); }
     if (model) {
       model.steps.forEach((item, index) => {
         if (index <= stepIndex) return;
@@ -77,19 +84,20 @@ export const RouteAhead = memo(function RouteAhead({ along, remaining, mode, mod
       placed.push(mark);
     }
     return placed;
-  }, [step, span, cameras, model, stepIndex, services, towns, remaining, height]);
+  }, [step, span, cameras, signals, model, stepIndex, services, towns, remaining, height]);
 
   const y = (at: number) => height - (at / span) * height;
   const label = span >= 1000 ? Math.round(span / 1000) + ' km' : Math.round(span / 10) * 10 + ' m';
 
   return <View style={[styles.wrap, { height: height + 34 }]} pointerEvents="box-none" accessibilityLabel={'Önündeki ' + label + ': '
-    + marks.filter((mark) => mark.type !== 'turn').map((mark) => mark.type === 'camera' ? 'radar' : mark.type === 'town' ? mark.name : mark.type === 'service' ? serviceMeta[mark.service.kind].short : mark.type === 'stop' ? 'durak' : 'varış').join(', ')}>
+    + marks.filter((mark) => mark.type !== 'turn').map((mark) => mark.type === 'camera' ? 'radar' : mark.type === 'signal' ? 'trafik ışığı' : mark.type === 'town' ? mark.name : mark.type === 'service' ? serviceMeta[mark.service.kind].short : mark.type === 'stop' ? 'durak' : 'varış').join(', ')}>
     <Text style={styles.top}>{label}</Text>
     <View style={[styles.track, { height }]}>
       <View style={[styles.fill, { backgroundColor: tone }]} />
       {marks.map((mark) => {
         const top = y(mark.at);
         if (mark.type === 'turn') return <View key={mark.key} pointerEvents="none" style={[styles.tick, { top: top - 1 }]} />;
+        if (mark.type === 'signal') return <View key={mark.key} pointerEvents="none" style={[styles.signal, { top: top - 9 }]}><TrafficLight size={18} /></View>;
         if (mark.type === 'town') return <View key={mark.key} pointerEvents="none" style={[styles.townRow, { top: top - 9 }]}>
           <Text style={styles.townText} numberOfLines={1}>{mark.name}</Text>
           <View style={styles.townDot} />
@@ -117,6 +125,7 @@ const styles = StyleSheet.create({
   track: { width: 10, borderRadius: 5, backgroundColor: '#101A2EB3', borderWidth: 1.5, borderColor: '#FFFFFFB3' },
   fill: { position: 'absolute', left: 1, right: 1, top: 1, bottom: 1, borderRadius: 4, opacity: 0.55 },
   tick: { position: 'absolute', left: -1, right: -1, height: 2, backgroundColor: '#FFFFFF' },
+  signal: { position: 'absolute', left: -1 },
   mark: { position: 'absolute', left: -7, width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: '#FFFFFF' },
   townRow: { position: 'absolute', right: 2, flexDirection: 'row', alignItems: 'center', gap: 4 },
   townText: { maxWidth: 96, fontSize: 11, fontWeight: '800', color: colors.onDark, backgroundColor: '#101A2ECC', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, overflow: 'hidden' },

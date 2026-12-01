@@ -20,7 +20,7 @@ import { Rise } from './motion';
 import { ArrivalBanner, ArrivalCard } from './navigation/ArrivalCard';
 import { ManeuverCard } from './navigation/ManeuverCard';
 import { RouteAhead } from './navigation/RouteAhead';
-import type { AheadCamera } from './navigation/RouteAhead';
+import type { AheadCamera, AheadSignal } from './navigation/RouteAhead';
 import { SpeedCluster } from './navigation/SpeedCluster';
 import { TripSheet } from './navigation/TripSheet';
 import type { VoiceLevel } from './navigation/TripSheet';
@@ -81,12 +81,15 @@ type Props = {
   towns?: RouteTown[];
   /** Rota üstündeki bütün radarlar (önündeki yol şeridi). */
   cameras?: AheadCamera[];
+  /** Rota üstündeki trafik ışıkları (OSM; services/trafficSignals). */
+  signals?: AheadSignal[];
   /** Varışta "Çevreyi keşfet". */
   onExplore?: () => void;
 };
 
 const noTowns: RouteTown[] = [];
 const noCameras: AheadCamera[] = [];
+const noSignals: AheadSignal[] = [];
 
 export function NavigationHUD(props: Props) {
   const { progress, tone, speedMs, rerouting, waitingForGps, services } = props;
@@ -111,10 +114,22 @@ export function NavigationHUD(props: Props) {
   const speedLimit = useSpeedLimit(props.driving && !progress?.arrived, progress && progress.offset < 50 ? progress.snapped : undefined, progress?.bearing, currentRoad);
   const limit = speedLimit ?? props.camera?.maxspeed;
   const kmh = typeof speedMs === 'number' && speedMs >= 0 ? Math.round(speedMs * 3.6) : undefined;
+  // Sıradaki trafik ışığı (araç/bisiklet): 600 m kala gösterilir; ardından 1 km içinde kaç ışık daha var.
+  const signals = props.signals ?? noSignals;
+  let nextSignal: { key: string; distance: number; more: number } | undefined;
+  if (progress && !walking && signals.length) {
+    const index = signals.findIndex((item) => item.along > progress.along - 8);
+    const first = index >= 0 ? signals[index] : undefined;
+    if (first && first.along - progress.along <= 600) {
+      let more = 0;
+      for (let k = index + 1; k < signals.length && signals[k].along - first.along <= 1000; k += 1) more += 1;
+      nextSignal = { key: first.key, distance: Math.max(0, first.along - progress.along), more };
+    }
+  }
   const { advisory, dismiss } = useDrivingAdvisories(props.driving, progress?.arrived ?? false, progress?.snapped ?? props.routeStart);
   const { gpsLost, confirmVoice } = useVoiceGuidance({
     progress, rerouting, enabled: voiceLoaded && alertsLoaded && effectsLoaded && voiceOn, alertsOnly, effects, speedMs,
-    walking, driving: props.driving, fixAt: props.fixAt, routeRevision: props.routeRevision, services, advisory, camera: props.camera,
+    walking, driving: props.driving, fixAt: props.fixAt, routeRevision: props.routeRevision, services, advisory, camera: props.camera, signal: nextSignal,
   });
 
   function changeVoice(level: VoiceLevel) {
@@ -149,13 +164,13 @@ export function NavigationHUD(props: Props) {
         </Pressable>
       </Glass>
       {progress && !updating && stripHeight >= 120 ? <RouteAhead along={progress.along} remaining={progress.remainingMeters} mode={mode} model={props.model}
-        stepIndex={progress.stepIndex} cameras={props.cameras ?? noCameras} services={services} towns={props.towns ?? noTowns} tone={tone}
+        stepIndex={progress.stepIndex} cameras={props.cameras ?? noCameras} signals={signals} services={services} towns={props.towns ?? noTowns} tone={tone}
         height={stripHeight} onService={props.onFocusService} /> : null}
     </View> : null}
 
     {/* Sol alt: radar + hız */}
     {!arrived ? <View pointerEvents="none" style={[styles.left, { bottom: bottomHeight + spacing.sm }]}>
-      <SpeedCluster kmh={kmh} limit={props.driving ? limit : undefined} camera={props.camera} night={night} />
+      <SpeedCluster kmh={kmh} limit={props.driving ? limit : undefined} camera={props.camera} signal={updating ? undefined : nextSignal} night={night} />
     </View> : null}
 
     {/* Alt: bildirimler + panel */}

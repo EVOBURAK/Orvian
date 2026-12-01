@@ -18,7 +18,8 @@ import { haptics } from '../../services/haptics';
 import { colors, radius, spacing, type } from '../../theme';
 import { DiscoveryRow } from '../DiscoveryRow';
 import { ActionButton, Choice, IconButton, Segmented, StatusCard, ui } from '../ScreenKit';
-import { formatTripDates, photoForTrip, TripCover } from './TripCover';
+import { formatTripDates, photoForTrip } from './TripCover';
+import { TripTicket } from './TripTicket';
 
 const packingSuggestions = ['Kimlik / pasaport', 'Şarj aleti', 'Powerbank', 'Güneş kremi', 'Yürüyüş ayakkabısı', 'Yağmurluk', 'İlaçlar', 'Matara', 'Şapka', 'Kulaklık', 'Adaptör', 'Nakit'];
 const tabs = [
@@ -181,7 +182,7 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
 
   return (
     <View style={styles.workspace}>
-      <TripCover trip={trip} photo={photoForTrip(trip)} compact />
+      <TripTicket trip={trip} photo={photoForTrip(trip)} />
       <View style={styles.toolbar}>
         <View style={ui.flex}>{trip.packing.length ? <Text style={ui.muted}>{packed} / {trip.packing.length} eşya hazır</Text> : null}</View>
         <IconButton icon="create-outline" label="Geziyi düzenle" onPress={onEdit} />

@@ -10,7 +10,8 @@ import { TravelToolsSheet } from '../features/ToolsHub';
 import { ActionButton, IconButton, PageTitle, Screen, SectionHeading, Segmented, StatusCard, ui } from '../components/ScreenKit';
 import { PremiumPanel } from '../components/PremiumPanel';
 import { Sheet } from '../components/Sheet';
-import { formatTripDates, photoForTrip, TripCover } from '../components/trips/TripCover';
+import { formatTripDates, photoForTrip } from '../components/trips/TripCover';
+import { TripTicket } from '../components/trips/TripTicket';
 import { TripEditor } from '../components/trips/TripEditor';
 import { TripWorkspace } from '../components/trips/TripWorkspace';
 import { useDiscovery } from '../context/DiscoveryContext';
@@ -129,15 +130,15 @@ export function TripsScreen({ navigation, route }: BottomTabScreenProps<RootTabP
           </Pressable>} />
           <Pressable accessibilityRole="button" onPress={() => { haptics.selection(); setToolsOpen(true); }}
             style={({ pressed }) => [styles.toolsEntry, pressed && ui.pressed]}>
-            <View style={styles.toolsIcon}><CartoonIcon name="luggage" size={38} /></View>
+            <View style={styles.toolsIcon}><CartoonIcon name="luggage" size={30} /></View>
             <View style={ui.flex}><Text style={styles.toolsTitle}>Yol araçları</Text>
               <Text style={ui.muted}>Bütçe, bavul, döviz ve daha fazlası</Text></View>
-            <Ionicons name="chevron-forward" size={18} color={brand.navy} />
+            <View style={styles.arrow}><Ionicons name="arrow-forward" size={18} color={colors.ink} /></View>
           </Pressable>
           <Segmented value={filter} onChange={setFilter} options={tripFilters} />
           {next ? <View style={styles.section}>
             <SectionHeading title="Sıradaki gezi" />
-            <TripCover trip={next} photo={photoForTrip(next)} onPress={() => showTrip(next.id)} />
+            <TripTicket trip={next} photo={photoForTrip(next)} onPress={() => showTrip(next.id)} />
           </View> : null}
 
           {listed.length ? <View style={styles.section}>
@@ -187,12 +188,12 @@ function TripRow({ trip, divided, onPress }: { trip: Trip; divided: boolean; onP
     <Pressable accessibilityRole="button" accessibilityLabel={[trip.title, trip.destination, dates].filter(Boolean).join(', ')}
       onPress={onPress} style={({ pressed }) => [styles.tripRow, divided && styles.divider, pressed && ui.pressed]}>
       {photo && failed !== photo ? <Image source={photo.source} style={styles.thumb} accessible={false} onError={() => setFailed(photo)} />
-        : <View style={[styles.thumb, styles.thumbFallback]}><Ionicons name="briefcase-outline" size={23} color={trip.color} /></View>}
+        : <View style={[styles.thumb, styles.thumbFallback]}><Ionicons name="briefcase-outline" size={21} color={colors.onYellow} /></View>}
       <View style={ui.flex}>
         <Text style={ui.itemTitle} numberOfLines={2}>{trip.title}</Text>
         <Text style={ui.muted}>{trip.destination} · {dates}</Text>
       </View>
-      <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+      <View style={styles.arrow}><Ionicons name="arrow-forward" size={18} color={colors.ink} /></View>
     </Pressable>
   );
 }
@@ -248,20 +249,22 @@ const styles = StyleSheet.create({
   emptyPlan: { backgroundColor: colors.surface, borderRadius: radius.xl, borderWidth: 1, borderColor: illustration.lavender, overflow: 'hidden' },
   emptyArt: { width: '100%', aspectRatio: 1.9, backgroundColor: illustration.sky },
   emptyCopy: { padding: spacing.md, gap: spacing.xs },
-  toolsEntry: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm, minHeight: 66,
-    borderRadius: radius.lg, backgroundColor: brand.goldWash },
-  toolsIcon: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center', borderRadius: radius.md, backgroundColor: brand.cream },
-  toolsTitle: { ...type.headline, color: brand.navy },
+  // waypath satırı: beyaz kart, sarı dairede ikon, sağda ok dairesi.
+  toolsEntry: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.sm, minHeight: 72,
+    borderRadius: 26, backgroundColor: colors.surface },
+  toolsIcon: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 22, backgroundColor: colors.yellow },
+  toolsTitle: { ...type.headline, color: colors.ink },
+  arrow: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.line },
   screen: { gap: spacing.md },
   create: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, minHeight: 44,
-    paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, borderRadius: radius.pill, backgroundColor: colors.greenDark },
+    paddingHorizontal: spacing.md, paddingVertical: spacing.xs, borderRadius: radius.pill, backgroundColor: colors.green },
   createLabel: { ...type.caption, color: colors.onDark, fontWeight: '700' },
   section: { gap: spacing.sm },
-  group: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, backgroundColor: colors.surface },
-  tripRow: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm },
+  group: { borderRadius: 26, backgroundColor: colors.surface, paddingHorizontal: spacing.xxs },
+  tripRow: { minHeight: 74, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm },
   divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
-  thumb: { width: 52, height: 52, borderRadius: radius.md },
-  thumbFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.paleMint },
+  thumb: { width: 52, height: 52, borderRadius: 26 },
+  thumbFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.yellow },
   search: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 50, paddingHorizontal: spacing.sm,
     borderRadius: radius.md, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
   searchInput: { ...type.body, flex: 1, color: colors.ink, minHeight: 48 },

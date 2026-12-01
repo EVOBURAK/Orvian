@@ -555,6 +555,22 @@ export function DiscoveryProvider({ children }: PropsWithChildren) {
   return <DiscoveryContext.Provider value={value}>{hydrated ? children : <View style={{ flex: 1, backgroundColor: colors.background }} />}</DiscoveryContext.Provider>;
 }
 
+/**
+ * Arka plandaki sekmeyi bağlam güncellemelerinden korur (1 Aralık 2026, telefonda ölçülerek).
+ * Kullanıcı haritadayken tarama her ~1,5 sn'de katalog günceller; eskiden bu, görünmeyen Keşfet/Akış/Profil/Geziler'i
+ * de yeniden çizdiriyordu (Akış 10 sn'de 49 çizim, Keşfet her seferinde 60–95 ms) ve haritanın JS zamanını yiyordu.
+ * `active` kapalıyken alt ağaca son görülen değer verilir; değer aynı nesne kaldığı için React tüketicileri hiç uyandırmaz.
+ * Fonksiyonlar zaten hep en güncel sürümü çağıran sabit sarmalayıcılar, yani dondurulmuş değerden çağırmak güvenli.
+ * Sekme yeniden odaklanınca güncel değer tek seferde iner. Suspense/react-freeze yerine bu yol seçildi: görünümler
+ * gizlenmez (Fabric'te display:none kaydırma konumunu ve yüklü görselleri kaybettirebiliyor).
+ */
+export function FreezeDiscovery({ active, children }: PropsWithChildren<{ active: boolean }>) {
+  const live = useContext(DiscoveryContext);
+  const kept = useRef(live);
+  if (active || !kept.current) kept.current = live;
+  return <DiscoveryContext.Provider value={kept.current}>{children}</DiscoveryContext.Provider>;
+}
+
 export function useDiscovery() {
   const context = useContext(DiscoveryContext);
   if (!context) throw new Error('DiscoveryProvider is required');

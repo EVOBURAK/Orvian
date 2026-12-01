@@ -1,5 +1,6 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
+import { memo } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { profileInitials } from '../context/DiscoveryContext';
@@ -30,7 +31,8 @@ export function travelerLevel(visited: number) {
   return { title: 'Yeni gezgin', next: 1 };
 }
 
-export function ProfileHero({ name, bio, uri, accent, coverPlace, region, visited, stats, provinces, onEdit, onShare, onSettings, onProvinces }: {
+// Memo (1 Aralık 2026): profil ekranı her çizildiğinde kapak fotoğrafı ve cam şerit baştan çizilmesin.
+export const ProfileHero = memo(function ProfileHero({ name, bio, uri, accent, coverPlace, region, visited, stats, provinces, onEdit, onShare, onSettings, onProvinces }: {
   name: string; bio: string; uri?: string; accent: string; coverPlace?: Place; region: string; visited: number;
   stats: ProfileStat[]; provinces: number; onEdit: () => void; onShare: () => void; onSettings: () => void; onProvinces: () => void;
 }) {
@@ -104,7 +106,7 @@ export function ProfileHero({ name, bio, uri, accent, coverPlace, region, visite
       </Pressable>
     </View>
   </View>;
-}
+});
 
 function CoverPhoto({ place }: { place: Place }) {
   const { source } = usePlacePhoto(place);
@@ -120,11 +122,11 @@ function CoverButton({ icon, label, onPress }: { icon: IconName; label: string; 
 }
 
 /** Vitrin: Instagram benzeri iki sütunlu fotoğraf ızgarası. */
-export function ShowcaseGrid({ places, onOpen }: { places: Place[]; onOpen: (place: Place) => void }) {
+export const ShowcaseGrid = memo(function ShowcaseGrid({ places, onOpen }: { places: Place[]; onOpen: (place: Place) => void }) {
   return <View style={styles.grid}>
     {places.map((place, index) => <ShowcaseTile key={place.id} place={place} wide={places.length % 2 === 1 && index === 0} onOpen={() => onOpen(place)} />)}
   </View>;
-}
+});
 
 function ShowcaseTile({ place, wide, onOpen }: { place: Place; wide: boolean; onOpen: () => void }) {
   const { source } = usePlacePhoto(place);
@@ -142,7 +144,7 @@ function ShowcaseTile({ place, wide, onOpen }: { place: Place; wide: boolean; on
 }
 
 /** Son gidilen yerler: küçük görselli zaman çizelgesi. */
-export function RecentVisits({ places, onOpen }: { places: Place[]; onOpen: (place: Place) => void }) {
+export const RecentVisits = memo(function RecentVisits({ places, onOpen }: { places: Place[]; onOpen: (place: Place) => void }) {
   return <View style={styles.timeline}>
     {places.map((place, index) => <Pressable key={place.id} accessibilityRole="button" accessibilityLabel={place.name + ', haritada aç'}
       onPress={() => onOpen(place)} style={({ pressed }) => [styles.visit, pressed && styles.pressed]}>
@@ -158,7 +160,7 @@ export function RecentVisits({ places, onOpen }: { places: Place[]; onOpen: (pla
       <Ionicons name="chevron-forward" size={16} color={colors.muted} />
     </Pressable>)}
   </View>;
-}
+});
 
 function VisitThumb({ place }: { place: Place }) {
   const { source } = usePlacePhoto(place);

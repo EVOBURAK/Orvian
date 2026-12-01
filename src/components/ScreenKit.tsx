@@ -1,6 +1,6 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useEffect, useRef, useState } from 'react';
-import type { ComponentRef, PropsWithChildren, ReactNode, Ref } from 'react';
+import type { ComponentRef, MutableRefObject, PropsWithChildren, ReactNode, Ref } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, Animated, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -95,6 +95,17 @@ export function useScrollChrome({ title, threshold, action, overDarkHero }: { ti
     {overDarkHero && showTitle ? <StatusBar style="dark" /> : null}
   </>;
   return { track, chrome };
+}
+
+/**
+ * useScrollChrome'un bileşen hâli (1 Aralık 2026). Kanca ekranın içinde çağrılınca kaydırma eşiği her geçildiğinde
+ * BÜTÜN ekran (ör. Akış'taki liste) yeniden çiziliyordu; burada durum yalnız bu küçük bileşende kalır.
+ * Ekran kaydırma olayında `trackRef.current?.(y)` çağırır.
+ */
+export function ScrollChrome({ trackRef, ...options }: Parameters<typeof useScrollChrome>[0] & { trackRef: MutableRefObject<((y: number) => void) | undefined> }) {
+  const { track, chrome } = useScrollChrome(options);
+  trackRef.current = track;
+  return chrome;
 }
 
 /** Üstte yüzen cam başlık kapsülü. Cam, opaklık animasyonu altında kurulamadığı için yalnızca kayarak gelir. */

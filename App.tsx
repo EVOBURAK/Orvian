@@ -1,6 +1,7 @@
 import { DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
+import { useMemo } from 'react';
 import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { MotionPreferences } from './src/components/motion';
@@ -30,17 +31,21 @@ const theme = {
 function Root() {
   const { onboarded } = useDiscovery();
   const { status } = useAuth();
+  // PERFORMANS (1 Aralık 2026): Root bağlamı okuduğu için her bağlam değişiminde (harita taramasının yer kaydı dahil)
+  // yeniden çiziliyor. Uygulama ağacı bir kez oluşturulan aynı öğe olarak döndürülür; böylece React gezgini ve bütün
+  // sekmeleri yeniden çizmez (eskiden görünmeyen sekmeler de her seferinde baştan çiziliyordu).
+  const app = useMemo(() => (
+    <NavigationContainer theme={theme}>
+      <StatusBar style="dark" />
+      <TabNavigator />
+    </NavigationContainer>
+  ), []);
   // 1) Hesap durumu okunurken boş ekran (çok kısa). 2) Giriş yapılmamışsa karşılama/kayıt/giriş.
   // 3) Yeni kullanıcıya tanıtım. 4) Uygulama.
   if (status === 'loading') return <><StatusBar style="dark" /></>;
   if (status === 'signedOut') return <><StatusBar style="dark" /><AuthFlow /></>;
   if (!onboarded) return <><StatusBar style="dark" /><OnboardingScreen /></>;
-  return (
-    <NavigationContainer theme={theme}>
-      <StatusBar style="dark" />
-      <TabNavigator />
-    </NavigationContainer>
-  );
+  return app;
 }
 
 export default function App() {

@@ -2,10 +2,13 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import type { BottomTabNavigationOptions } from '@react-navigation/bottom-tabs';
 import { createNativeBottomTabNavigator } from '@react-navigation/bottom-tabs/unstable';
 import type { NativeBottomTabIcon, NativeBottomTabNavigationOptions, NativeBottomTabScreenProps } from '@react-navigation/bottom-tabs/unstable';
+import { useIsFocused } from '@react-navigation/native';
+import { useEffect } from 'react';
+import type { ComponentType } from 'react';
 import { Easing, Platform } from 'react-native';
 import { withErrorBoundary } from '../components/ErrorBoundary';
 import { useReduceMotion } from '../components/motion';
-import { useDiscovery } from '../context/DiscoveryContext';
+import { FreezeDiscovery, useDiscovery } from '../context/DiscoveryContext';
 import { FeedScreen } from '../screens/FeedScreen';
 import { DiscoverScreen } from '../screens/DiscoverScreen';
 import { MapScreen } from '../screens/MapScreen';
@@ -20,13 +23,25 @@ import type { RootTabParamList } from './types';
 type SceneInterpolator = NonNullable<BottomTabNavigationOptions['sceneStyleInterpolator']>;
 type SymbolName = Extract<NativeBottomTabIcon, { type: 'sfSymbol' }>['name'];
 
+/**
+ * Görünmeyen sekme bağlam güncellemelerinde yeniden çizilmez (bkz. FreezeDiscovery). Bu sarmalayıcı bağlamı kendisi
+ * okumaz; yalnız odak değişince çizilir, ekran öğesi de aynı kaldığı için bağlam değişiminde ekran uyanmaz.
+ * HARİTA sarılmaz: navigasyon oturumu ve konum takibi arka planda da güncel veriyle çalışmalı.
+ */
+function freezeWhenBlurred<P extends object>(Screen: ComponentType<P>): ComponentType<P> {
+  return function FrozenWhenBlurred(props: P) {
+    const focused = useIsFocused();
+    return <FreezeDiscovery active={focused}><Screen {...props} /></FreezeDiscovery>;
+  };
+}
+
 // Keşfet sekmesi: sıfırdan tasarlanan yeni ekran (eski HomeScreen dosyası duruyor ama kullanılmıyor).
-const SafeHome = withErrorBoundary(DiscoverScreen, 'Keşfet');
-// Geliştirmede harita çizim/JS donma ölçümü Metro terminaline yazılır (services/perfProbe.tsx).
+// Geliştirmede çizim/JS donma ölçümü Metro terminaline yazılır (services/perfProbe.tsx).
+const SafeHome = withErrorBoundary(withPerfProbe(freezeWhenBlurred(DiscoverScreen), 'Keşfet'), 'Keşfet');
 const SafeMap = withErrorBoundary(withPerfProbe(MapScreen, 'Harita'), 'Harita');
-const SafeTrips = withErrorBoundary(TripsScreen, 'Geziler');
-const SafeFeed = withErrorBoundary(FeedScreen, 'Akış');
-const SafeProfile = withErrorBoundary(ProfileScreen, 'Profil');
+const SafeTrips = withErrorBoundary(withPerfProbe(freezeWhenBlurred(TripsScreen), 'Geziler'), 'Geziler');
+const SafeFeed = withErrorBoundary(withPerfProbe(freezeWhenBlurred(FeedScreen), 'Akış'), 'Akış');
+const SafeProfile = withErrorBoundary(withPerfProbe(freezeWhenBlurred(ProfileScreen), 'Profil'), 'Profil');
 const NativeTab = createNativeBottomTabNavigator<RootTabParamList>();
 const Tab = createBottomTabNavigator<RootTabParamList>();
 
@@ -37,15 +52,28 @@ function nativeOptions(title: string, normal: SymbolName, selected: SymbolName):
   };
 }
 
+/**
+ * Harita sekmesindeki planlı yer rozeti. Eskiden sayı NativeTabs'te bağlamdan okunuyordu: her bağlam değişiminde gezgin
+ * ve bütün sekmeler yeniden çiziliyordu. Şimdi bu küçük bileşen bağlamı okur, yalnız sayı değişince rozeti günceller.
+ */
+function PlannedBadge({ navigation }: { navigation: NativeBottomTabScreenProps<RootTabParamList, 'Harita'>['navigation'] }) {
+  const count = useDiscovery().plannedPlaceIds.length;
+  useEffect(() => {
+    navigation.setOptions({ tabBarBadge: count ? count > 9 ? '9+' : count : undefined });
+  }, [count, navigation]);
+  return null;
+}
+
 function NativeMap(props: NativeBottomTabScreenProps<RootTabParamList, 'Harita'>) {
-  return <SafeMap navigation={props.navigation} route={props.route} />;
+  return <>
+    <PlannedBadge navigation={props.navigation} />
+    <SafeMap navigation={props.navigation} route={props.route} />
+  </>;
 }
 
 function NativeTabs() {
-  const { plannedPlaceIds } = useDiscovery();
   const hidden = useTabBarHidden();
   const reduceMotion = useReduceMotion();
-  const count = plannedPlaceIds.length;
 
   return (
     <NativeTab.Navigator initialRouteName="Ana Menü" screenOptions={{
@@ -56,9 +84,7 @@ function NativeTabs() {
       tabBarStyle: hidden ? { display: 'none' } : undefined,
     }}>
       <NativeTab.Screen name="Ana Menü" component={SafeHome} options={nativeOptions('Keşfet', 'safari', 'safari.fill')} />
-      <NativeTab.Screen name="Harita" component={NativeMap} options={{
-        ...nativeOptions('Harita', 'map', 'map.fill'), tabBarBadge: count ? count > 9 ? '9+' : count : undefined,
-      }} />
+      <NativeTab.Screen name="Harita" component={NativeMap} options={nativeOptions('Harita', 'map', 'map.fill')} />
       <NativeTab.Screen name="Geziler" component={SafeTrips} options={nativeOptions('Geziler', 'suitcase', 'suitcase.fill')} />
       <NativeTab.Screen name="Akış" component={SafeFeed} options={nativeOptions('Akış', 'rectangle.stack', 'rectangle.stack.fill')} />
       <NativeTab.Screen name="Profil" component={SafeProfile} options={nativeOptions('Profil', 'person.crop.circle', 'person.crop.circle.fill')} />

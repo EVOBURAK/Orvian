@@ -3,7 +3,7 @@ import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useIsFocused, useNavigation, useScrollToTop } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
 import * as ImagePicker from 'expo-image-picker';
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { AddDiscoveryModal } from '../components/AddDiscoveryModal';
@@ -84,10 +84,13 @@ export function ProfileScreen() {
   const [pickingPhoto, setPickingPhoto] = useState(false);
   const [editError, setEditError] = useState('');
   const [showcaseSearch, setShowcaseSearch] = useState('');
+  // PERFORMANS (1 Aralık 2026, telefonda ölçülerek): açılış 92 ms idi. Her çizimde vitrin adayları (Türkçe arama
+  // normalleştirmesiyle), 81 il süzgeci, rozet ve sayılar baştan hesaplanıyordu; hepsi memo. Vitrin adayları yalnız
+  // vitrin sayfası açıkken hesaplanır. Kapak bileşenine giden istatistikler ve geri çağrılar sabit.
   const all = useMemo(() => new Map([...places, ...catalogPlaces, ...userPlaces].map((place) => [place.id, place])), [catalogPlaces, userPlaces]);
   const savedIds = useMemo(() => new Set(savedPlaceIds), [savedPlaceIds]);
-  const saved = savedPlaceIds.flatMap((id) => { const place = all.get(id); return place ? [place] : []; });
-  const olderRoutes = routeExamples.filter((item) => savedRouteIds.includes(item.id));
+  const saved = useMemo(() => savedPlaceIds.flatMap((id) => { const place = all.get(id); return place ? [place] : []; }), [all, savedPlaceIds]);
+  const olderRoutes = useMemo(() => routeExamples.filter((item) => savedRouteIds.includes(item.id)), [savedRouteIds]);
   const visited = useMemo(() => visitedPlaceIds.flatMap((id) => {
     const place = all.get(id);
     return place ? [place] : [];
@@ -108,17 +111,21 @@ export function ProfileScreen() {
       .map((place) => [place.id, place])).values()].slice(0, 5);
   }, [catalogPlaces, coordsVersion, region, regionPoint, visitedPlaceIds]);
   const cityProgress = useMemo(() => collectCityBadges(visited), [visited, coordsVersion]);
-  const recentBadges = Array.from(cityProgress.values(), ({ city }) => city).reverse().slice(0, 3);
-  const showcase = profileShowcaseIds.flatMap((id) => { const place = all.get(id); return place ? [place] : []; });
-  const showcaseSet = new Set(profileShowcaseIds);
-  const nearby = suggestions.filter((place) => !showcaseSet.has(place.id)).slice(0, 3);
-  const showcaseCandidates = [...new Map([...showcase, ...saved, ...visited, ...userPlaces, ...suggestions]
-    .filter((place) => !place.id.startsWith('g-')).map((place) => [place.id, place])).values()];
-  const showcaseQuery = normalizeSearch(showcaseSearch);
-  const matchingShowcase = showcaseCandidates.filter((place) => !showcaseQuery || normalizeSearch(place.name + ' ' + place.district).includes(showcaseQuery)).slice(0, 36);
+  const recentBadges = useMemo(() => Array.from(cityProgress.values(), ({ city }) => city).reverse().slice(0, 3), [cityProgress]);
+  const showcase = useMemo(() => profileShowcaseIds.flatMap((id) => { const place = all.get(id); return place ? [place] : []; }), [all, profileShowcaseIds]);
+  const showcaseSet = useMemo(() => new Set(profileShowcaseIds), [profileShowcaseIds]);
+  const nearby = useMemo(() => suggestions.filter((place) => !showcaseSet.has(place.id)).slice(0, 3), [suggestions, showcaseSet]);
+  const showcaseOpen = panel === 'showcase';
+  const matchingShowcase = useMemo(() => {
+    if (!showcaseOpen) return [];
+    const candidates = [...new Map([...showcase, ...saved, ...visited, ...userPlaces, ...suggestions]
+      .filter((place) => !place.id.startsWith('g-')).map((place) => [place.id, place])).values()];
+    const query = normalizeSearch(showcaseSearch);
+    return candidates.filter((place) => !query || normalizeSearch(place.name + ' ' + place.district).includes(query)).slice(0, 36);
+  }, [showcaseOpen, showcase, saved, visited, userPlaces, suggestions, showcaseSearch]);
   const timelineProvinces = useMemo(() => new Set(provincesFromPoints(travelPoints)), [travelPoints]);
-  const visitedProvinces = provinces.filter((item) => cityProgress.has('tr-' + item.plate) || timelineProvinces.has(item.name));
-  const cityCount = new Set([...cityProgress.keys(), ...visitedProvinces.map((item) => 'tr-' + item.plate)]).size;
+  const visitedProvinces = useMemo(() => provinces.filter((item) => cityProgress.has('tr-' + item.plate) || timelineProvinces.has(item.name)), [cityProgress, timelineProvinces]);
+  const cityCount = useMemo(() => new Set([...cityProgress.keys(), ...visitedProvinces.map((item) => 'tr-' + item.plate)]).size, [cityProgress, visitedProvinces]);
   const routeCount = savedUserRoutes.length + olderRoutes.length;
   const photoNotes = userPosts.filter((post) => !post.placeId);
   const archiveCounts = { places: saved.length, routes: routeCount, visited: visited.length, notes: userPlaces.length + photoNotes.length };
@@ -139,9 +146,15 @@ export function ProfileScreen() {
   const archive = archiveSections.find((item) => item.id === panel);
   const passportOpen = panel === 'passport' || panel === 'design';
 
-  function close() {
-    setPanel(undefined);
-  }
+  const close = useCallback(() => setPanel(undefined), []);
+  const openPanel = useCallback((next: Panel) => () => setPanel(next), []);
+  const heroStats = useMemo(() => [
+    { label: 'Ziyaret', value: visited.length, onPress: openPanel('visited') },
+    { label: 'Şehir', value: cityCount, onPress: openPanel('badges') },
+    { label: 'Rota', value: routeCount, onPress: openPanel('routes') },
+    { label: 'Kayıt', value: saved.length, onPress: openPanel('places') },
+  ], [visited.length, cityCount, routeCount, saved.length, openPanel]);
+  const heroCover = showcase[0] ?? visited[visited.length - 1] ?? saved[0];
 
   function openShowcase() {
     setShowcaseSearch('');
@@ -157,6 +170,13 @@ export function ProfileScreen() {
     setEditError('');
     setPanel('edit');
   }
+  // Kapağa sabit kimlikli sarmalayıcılar (memo kapak, profil her çizildiğinde yeniden çizilmesin).
+  const showEditLatest = useRef(showEdit);
+  showEditLatest.current = showEdit;
+  const showEditRef = useCallback(() => showEditLatest.current(), []);
+  const openPassport = useMemo(() => openPanel('passport'), [openPanel]);
+  const openShare = useMemo(() => openPanel('share'), [openPanel]);
+  const openSettings = useMemo(() => openPanel('settings'), [openPanel]);
 
   async function choosePhoto() {
     if (pickingPhoto) return;
@@ -185,14 +205,15 @@ export function ProfileScreen() {
     }
   }
 
-  function openPlace(place: Place) {
+  const openPlace = useCallback((place: Place) => {
     if (!getPlaceCoordinates(place)) {
       Alert.alert('Konum bilgisi bulunamadı', 'Bu yerin haritadaki konumu henüz eklenmemiş.');
       return;
     }
     close();
     navigation.navigate('Harita', { focusPlace: place, focusRequest: Date.now() });
-  }
+  }, [close, navigation]);
+  const recentVisits = useMemo(() => visited.slice(-5).reverse(), [visited]);
 
   function openMap() {
     close();
@@ -211,15 +232,9 @@ export function ProfileScreen() {
       <Screen ref={scroll} ambient={false} title={profileName || 'Profil'}
         titleAction={<IconButton icon="settings-outline" label="Ayarlar" onPress={() => setPanel('settings')} />}
         hero={<ProfileHero name={profileName} bio={profileBio} uri={profilePhotoUri} accent={profileAccent}
-          coverPlace={showcase[0] ?? visited[visited.length - 1] ?? saved[0]} region={region} visited={visited.length}
-          stats={[
-            { label: 'Ziyaret', value: visited.length, onPress: () => setPanel('visited') },
-            { label: 'Şehir', value: cityCount, onPress: () => setPanel('badges') },
-            { label: 'Rota', value: routeCount, onPress: () => setPanel('routes') },
-            { label: 'Kayıt', value: saved.length, onPress: () => setPanel('places') },
-          ]}
-          provinces={visitedProvinces.length} onProvinces={() => setPanel('passport')}
-          onEdit={showEdit} onShare={() => setPanel('share')} onSettings={() => setPanel('settings')} />}>
+          coverPlace={heroCover} region={region} visited={visited.length} stats={heroStats}
+          provinces={visitedProvinces.length} onProvinces={openPassport}
+          onEdit={showEditRef} onShare={openShare} onSettings={openSettings} />}>
         {/* Kapak fotoğrafı koyu: en üstteyken saat/pil beyaz; kaydırınca Screen koyuya çevirir. */}
         {focused ? <StatusBar style="light" /> : null}
         <View style={styles.main}>
@@ -243,7 +258,7 @@ export function ProfileScreen() {
             {visited.length ? <View style={styles.section}>
               <SectionHeading title="Son gittiklerim" action={visited.length > 5 ? <Pressable accessibilityRole="button" accessibilityLabel="Tüm gittiğim yerler"
                 onPress={() => setPanel('visited')} style={styles.smallAction}><Text style={styles.smallActionText}>Tümü</Text></Pressable> : undefined} />
-              <RecentVisits places={visited.slice(-5).reverse()} onOpen={openPlace} />
+              <RecentVisits places={recentVisits} onOpen={openPlace} />
             </View> : null}
 
             {nearby.length ? <View style={styles.section}>

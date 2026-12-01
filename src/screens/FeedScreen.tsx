@@ -2,7 +2,7 @@ import { Ionicons } from '@react-native-vector-icons/ionicons';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useNavigation, useScrollToTop } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
 import {
   ActionSheetIOS, Alert, Animated, Easing, FlatList, Image, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text,
@@ -12,7 +12,7 @@ import type { ImageSourcePropType } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AddDiscoveryModal } from '../components/AddDiscoveryModal';
 import { SpringPressable } from '../components/motion';
-import { useScrollChrome } from '../components/ScreenKit';
+import { ScrollChrome } from '../components/ScreenKit';
 import { PhotoCredit } from '../components/PhotoCredit';
 import { profileInitials, useDiscovery } from '../context/DiscoveryContext';
 import { placePhotos } from '../data/placePhotos';
@@ -33,6 +33,11 @@ import { brand, colors, serifBoldFont, spacing } from '../theme';
  *    araya "Haftanın rotaları" şeridi ve "Saklı köşeler" mozaiği, sonda "Senin keşfin ne?" kartı.
  *  - Rotalar / Notlarım / Kaydedilenler sekmeleri.
  * Commons fotoğraflarında lisans gereği kaynak gösterilir (PhotoCredit).
+ *
+ * PERFORMANS (1 Aralık 2026, telefonda ölçülerek): eskiden her güncelleme 32–47 ms idi; kaydırma başlığı eşiği her
+ * geçildiğinde ve her bağlam değişiminde listedeki bütün kartlar (satır içi renderItem) yeniden çiziliyordu. Şimdi
+ * kaydırma başlığı ayrı bileşende (ScrollChrome), başlık bölümü ve renderItem memo, gönderi kartı memo + sabit
+ * geri çağrılar: bir gönderi beğenilince yalnız o kart çizilir. Hikâye çubuğu yerel sürücüyle (JS'i meşgul etmez).
  */
 type Tab = 'forYou' | 'routes' | 'mine' | 'saved';
 const tabs: Array<{ value: Tab; label: string }> = [
@@ -116,30 +121,87 @@ export function FeedScreen() {
     return out;
   }, [entries, saved, savedPosts, spots.length, tab]);
 
-  function selectTab(next: Tab) {
-    if (next === tab) return;
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
+  const selectTab = useCallback((next: Tab) => {
+    if (next === tabRef.current) return;
     haptics.selection();
     setTab(next);
     list.current?.scrollToOffset({ offset: 0, animated: false });
-  }
-  const compose = () => { haptics.selection(); setComposing(true); };
-  const openPlace = (place: Place) => navigation.navigate('Harita', { focusPlace: place, focusRequest: Date.now() });
-  const openRoute = (id: string) => { haptics.selection(); requestRoutePlan(id); navigation.navigate('Harita'); };
-
-  function confirmRemove(post: FeedPost) {
+  }, []);
+  const compose = useCallback(() => { haptics.selection(); setComposing(true); }, []);
+  const openPlace = useCallback((place: Place) => navigation.navigate('Harita', { focusPlace: place, focusRequest: Date.now() }), [navigation]);
+  const openRoute = useCallback((id: string) => { haptics.selection(); requestRoutePlan(id); navigation.navigate('Harita'); }, [navigation, requestRoutePlan]);
+  const like = useCallback((post: FeedPost) => { haptics.light(); toggleLike(post.id); }, [toggleLike]);
+  const save = useCallback((post: FeedPost) => {
+    haptics.light();
+    if (post.placeId) toggleSaved(post.placeId); else toggleSavedPost(post.id);
+  }, [toggleSaved, toggleSavedPost]);
+  const plan = useCallback((placeId: string) => { haptics.selection(); togglePlanned(placeId); }, [togglePlanned]);
+  const confirmRemove = useCallback((post: FeedPost) => {
     Alert.alert('Not silinsin mi?', 'Not ve ekli fotoğraf bu cihazdan kaldırılır.', [
       { text: 'Vazgeç', style: 'cancel' },
       { text: 'Sil', style: 'destructive', onPress: () => { removeFeedPost(post.id); haptics.success(); } },
     ]);
-  }
-
-  const today = new Date().toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' });
+  }, [removeFeedPost]);
 
   // iOS 26 üst kenarı: kaydırınca içerik saatin altında solar, "Akış" yüzen cam kapsülde belirir (+ yeni not).
-  const { track, chrome } = useScrollChrome({ title: 'Akış', threshold: 70, action: <SpringPressable accessibilityRole="button" accessibilityLabel="Yeni not"
-    onPress={compose} style={styles.composeButton}><Ionicons name="add" size={24} color="#FFFFFF" /></SpringPressable> });
+  const track = useRef<(y: number) => void>(undefined);
+  const chromeAction = useMemo(() => <SpringPressable accessibilityRole="button" accessibilityLabel="Yeni not"
+    onPress={compose} style={styles.composeButton}><Ionicons name="add" size={24} color="#FFFFFF" /></SpringPressable>, [compose]);
+  const onScroll = useCallback((event: { nativeEvent: { contentOffset: { y: number } } }) => track.current?.(event.nativeEvent.contentOffset.y), []);
 
-  const header = <View>
+  const header = useMemo(() => <FeedHeader stories={stories} tab={tab} profileName={profileName} profilePhotoUri={profilePhotoUri} profileAccent={profileAccent}
+    onCompose={compose} onStory={setStory} onTab={selectTab} />, [stories, tab, profileName, profilePhotoUri, profileAccent, compose, selectTab]);
+
+  const renderItem = useCallback(({ item }: { item: Item }) => {
+    switch (item.kind) {
+      case 'post': {
+        const { post, mine } = item.entry;
+        const place = post.placeId ? byId.get(post.placeId) : undefined;
+        return <PostItem post={post} place={place} mine={mine}
+          author={mine ? profileName : post.author} avatarUri={mine ? profilePhotoUri : undefined} accent={mine ? profileAccent : post.color}
+          liked={liked.has(post.id)} saved={post.placeId ? saved.has(post.placeId) : savedPosts.has(post.id)}
+          planned={Boolean(post.placeId && planned.has(post.placeId))}
+          onLike={like} onSave={save} onPlan={plan} onMap={openPlace} onRoute={openRoute} onDelete={confirmRemove} />;
+      }
+      case 'routes': return <RoutesStrip onOpen={openRoute} />;
+      case 'route': return <RouteCard route={item.route} wide onOpen={() => openRoute(item.route.id)} />;
+      case 'spots': return <SpotsMosaic spots={spots} onOpen={openPlace} />;
+      case 'prompt': return <PromptCard onCompose={compose} />;
+      case 'empty': return <EmptyState tab={item.tab} onCompose={compose} />;
+    }
+  }, [byId, profileName, profilePhotoUri, profileAccent, liked, saved, savedPosts, planned, like, save, plan, openPlace, openRoute, confirmRemove, spots, compose]);
+
+  return <SafeAreaView style={styles.screen} edges={['left', 'right']}>
+    <FlatList ref={list} data={items} keyExtractor={keyOf} ListHeaderComponent={header}
+      onScroll={onScroll} scrollEventThrottle={16}
+      contentContainerStyle={[styles.list, { paddingTop: top, paddingBottom: Math.max(bottom, 8) + 100 }]}
+      showsVerticalScrollIndicator={false} initialNumToRender={4} maxToRenderPerBatch={4} windowSize={7}
+      renderItem={renderItem} />
+    <ScrollChrome trackRef={track} title="Akış" threshold={70} action={chromeAction} />
+
+    <AddDiscoveryModal visible={composing} region={region} onClose={() => setComposing(false)} onSubmit={(entry) => {
+      addDiscovery(entry);
+      setTab('mine');
+      list.current?.scrollToOffset({ offset: 0, animated: false });
+    }} />
+    {story !== undefined && stories[story] ? <StoryViewer stories={stories} start={story} saved={saved}
+      onClose={() => setStory(undefined)} onSave={(place) => { haptics.light(); toggleSaved(place.id); }}
+      onMap={(place) => { setStory(undefined); openPlace(place); }} /> : null}
+  </SafeAreaView>;
+}
+
+const keyOf = (item: Item) => item.key;
+
+/** Başlık: tarih, hikâye halkaları ve sekmeler. Liste kaydırılırken yeniden çizilmez. */
+const FeedHeader = memo(function FeedHeader({ stories, tab, profileName, profilePhotoUri, profileAccent, onCompose, onStory, onTab }: {
+  stories: Array<{ place: Place; photo: PlacePhoto }>; tab: Tab; profileName: string; profilePhotoUri?: string; profileAccent: string;
+  onCompose: () => void; onStory: (index: number) => void; onTab: (tab: Tab) => void;
+}) {
+  const today = new Date().toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' });
+  const compose = onCompose;
+  return <View>
     <View style={styles.masthead}>
       <View style={styles.flex}>
         <Text style={styles.kicker}>{today.toLocaleUpperCase('tr-TR')}</Text>
@@ -161,7 +223,7 @@ export function FeedScreen() {
         <Text style={styles.storyLabel} numberOfLines={1}>Senin</Text>
       </Pressable>
       {stories.map(({ place, photo }, index) => <Pressable key={place.id} accessibilityRole="button" accessibilityLabel={place.name + ' hikâyesi'}
-        onPress={() => { haptics.selection(); setStory(index); }} style={styles.storyItem}>
+        onPress={() => { haptics.selection(); onStory(index); }} style={styles.storyItem}>
         <LinearGradient colors={[colors.coral, '#F4C577', colors.green]} start={{ x: 0, y: 1 }} end={{ x: 1, y: 0 }} style={styles.storyRing}>
           <View style={styles.storyGap}><Image source={photo.source} style={styles.storyImage} /></View>
         </LinearGradient>
@@ -172,57 +234,33 @@ export function FeedScreen() {
     <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityRole="tablist" contentContainerStyle={styles.tabs}>
       {tabs.map(({ value, label }) => {
         const active = value === tab;
-        return <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: active }} onPress={() => selectTab(value)}
+        return <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: active }} onPress={() => onTab(value)}
           style={[styles.tab, active && styles.tabActive]}>
           <Text style={[styles.tabText, active && styles.tabTextActive]}>{label}</Text>
         </Pressable>;
       })}
     </ScrollView>
   </View>;
-
-  return <SafeAreaView style={styles.screen} edges={['left', 'right']}>
-    <FlatList ref={list} data={items} keyExtractor={(item) => item.key} ListHeaderComponent={header}
-      onScroll={(event) => track(event.nativeEvent.contentOffset.y)} scrollEventThrottle={16}
-      contentContainerStyle={[styles.list, { paddingTop: top, paddingBottom: Math.max(bottom, 8) + 100 }]}
-      showsVerticalScrollIndicator={false} initialNumToRender={5} windowSize={9}
-      renderItem={({ item }) => {
-        switch (item.kind) {
-          case 'post': {
-            const { post, mine } = item.entry;
-            const place = post.placeId ? byId.get(post.placeId) : undefined;
-            const point = place && getPlaceCoordinates(place);
-            return <PostCard post={post} place={place} mine={mine}
-              author={mine ? profileName : post.author} avatarUri={mine ? profilePhotoUri : undefined} accent={mine ? profileAccent : post.color}
-              liked={liked.has(post.id)} saved={post.placeId ? saved.has(post.placeId) : savedPosts.has(post.id)}
-              planned={Boolean(post.placeId && planned.has(post.placeId))}
-              onLike={() => { haptics.light(); toggleLike(post.id); }}
-              onSave={() => { haptics.light(); if (post.placeId) toggleSaved(post.placeId); else toggleSavedPost(post.id); }}
-              onPlan={point && post.placeId ? () => { haptics.selection(); togglePlanned(post.placeId!); } : undefined}
-              onMap={point && place ? () => openPlace(place) : undefined}
-              onRoute={post.routeId ? () => openRoute(post.routeId!) : undefined}
-              onDelete={mine ? () => confirmRemove(post) : undefined} />;
-          }
-          case 'routes': return <RoutesStrip onOpen={openRoute} />;
-          case 'route': return <RouteCard route={item.route} wide onOpen={() => openRoute(item.route.id)} />;
-          case 'spots': return <SpotsMosaic spots={spots} onOpen={openPlace} />;
-          case 'prompt': return <PromptCard onCompose={compose} />;
-          case 'empty': return <EmptyState tab={item.tab} onCompose={compose} />;
-        }
-      }} />
-    {chrome}
-
-    <AddDiscoveryModal visible={composing} region={region} onClose={() => setComposing(false)} onSubmit={(entry) => {
-      addDiscovery(entry);
-      setTab('mine');
-      list.current?.scrollToOffset({ offset: 0, animated: false });
-    }} />
-    {story !== undefined && stories[story] ? <StoryViewer stories={stories} start={story} saved={saved}
-      onClose={() => setStory(undefined)} onSave={(place) => { haptics.light(); toggleSaved(place.id); }}
-      onMap={(place) => { setStory(undefined); openPlace(place); }} /> : null}
-  </SafeAreaView>;
-}
+});
 
 /* ───────────────────────── Gönderi kartı ───────────────────────── */
+
+/** Memo kabuk: sabit geri çağrılardan karta özel olanları kurar; yalnız kendi gönderisi değişince çizilir. */
+const PostItem = memo(function PostItem({ post, place, mine, author, avatarUri, accent, liked, saved, planned, onLike, onSave, onPlan, onMap, onRoute, onDelete }: {
+  post: FeedPost; place?: Place; mine: boolean; author: string; avatarUri?: string; accent: string; liked: boolean; saved: boolean; planned: boolean;
+  onLike: (post: FeedPost) => void; onSave: (post: FeedPost) => void; onPlan: (placeId: string) => void; onMap: (place: Place) => void;
+  onRoute: (routeId: string) => void; onDelete: (post: FeedPost) => void;
+}) {
+  const point = place && getPlaceCoordinates(place);
+  const placeId = post.placeId;
+  const routeId = post.routeId;
+  return <PostCard post={post} place={place} mine={mine} author={author} avatarUri={avatarUri} accent={accent} liked={liked} saved={saved} planned={planned}
+    onLike={() => onLike(post)} onSave={() => onSave(post)}
+    onPlan={point && placeId ? () => onPlan(placeId) : undefined}
+    onMap={point && place ? () => onMap(place) : undefined}
+    onRoute={routeId ? () => onRoute(routeId) : undefined}
+    onDelete={mine ? () => onDelete(post) : undefined} />;
+});
 
 function PostCard({ post, place, mine, author, avatarUri, accent, liked, saved, planned, onLike, onSave, onPlan, onMap, onRoute, onDelete }: {
   post: FeedPost; place?: Place; mine: boolean; author: string; avatarUri?: string; accent: string;
@@ -448,7 +486,8 @@ function StoryViewer({ stories, start, saved, onClose, onSave, onMap }: {
   useEffect(() => {
     if (paused) return;
     progress.setValue(0);
-    const animation = Animated.timing(progress, { toValue: 1, duration: STORY_MS, easing: Easing.linear, useNativeDriver: false });
+    // Yerel sürücü: çubuk 5 sn boyunca JS'i saniyede 60 kez meşgul etmesin (genişlik yerine soldan ölçek).
+    const animation = Animated.timing(progress, { toValue: 1, duration: STORY_MS, easing: Easing.linear, useNativeDriver: true });
     animation.start(({ finished }) => { if (finished) next(); });
     return () => animation.stop();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -476,7 +515,7 @@ function StoryViewer({ stories, start, saved, onClose, onSave, onMap }: {
           const absolute = from + barIndex;
           return <View key={absolute} style={styles.storyBar}>
             {absolute < index ? <View style={[styles.storyBarFill, { width: '100%' }]} />
-              : absolute === index ? <Animated.View style={[styles.storyBarFill, { width: progress.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }]} /> : null}
+              : absolute === index ? <Animated.View style={[styles.storyBarFill, { width: '100%', transformOrigin: 'left', transform: [{ scaleX: progress }] }]} /> : null}
           </View>;
         })}</View>
         <View style={styles.storyHeader}>

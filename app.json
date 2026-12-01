@@ -25,7 +25,8 @@
           "cameraPermission": false,
           "microphonePermission": false
         }
-      ]
+      ],
+      "@bacons/apple-targets"
     ],
     "ios": {
       "supportsTablet": true,

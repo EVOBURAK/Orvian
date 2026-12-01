@@ -16,14 +16,8 @@ Telefonda görmek için uygulamanın kendi derlemesi gerekir.
 
 ## Derlemeden önce yapılacaklar
 
-1. Widget hedefini Xcode projesine ekleyen eklentiyi kur ve `app.json` → `expo.plugins` listesine ekle:
-   ```
-   npx expo install @bacons/apple-targets
-   ```
-   ```json
-   "plugins": [ ..., "@bacons/apple-targets" ]
-   ```
-   (Eklenti kurulmadan `plugins`'e yazılırsa Expo açılırken hata verebilir; bu yüzden henüz eklenmedi.)
+1. ~~Widget hedefini Xcode projesine ekleyen eklenti~~ — `@bacons/apple-targets` 5.0.0 kuruldu ve `app.json` →
+   `expo.plugins` listesine eklendi (1 Aralık 2026). `npx expo config --type prebuild` hatasız çözülüyor.
 2. `app.json` → `expo.ios.appleTeamId`: Apple Developer hesabındaki Team ID (10 karakter).
 3. EAS ile geliştirme derlemesi (Mac gerekmez, Apple Developer Program üyeliği gerekir — 99 $/yıl):
    ```

@@ -162,6 +162,8 @@ const navigationPoi: MKPointOfInterestCategoryType[] = ['gasStation', 'evCharger
 
 const worshipLabel = /cami|mescit|kilise|sinagog|tekke/i;
 const CARD_WIDTH = 272;
+/** Navigasyonda araç rotasının rengi (Yandex yeşili). */
+const NAV_ROUTE_GREEN = '#5CCB2B';
 const CARD_GAP = 10;
 
 function regionCamera(name: string, point: GeoPoint): Region {
@@ -588,7 +590,8 @@ export function MapScreen({ navigation, route }: {
   const current = routes[activeIndex];
   // Gece navigasyonunda Apple haritası koyu temaya geçer (göz yormasın).
   const nightNavigation = navigating && isNightDriving(new Date(), userPoint ?? current?.coordinates[0] ?? regionPoint);
-  const routeTone = routePreferences.mode === 'Araç' ? colors.green : routePreferences.mode === 'Bisiklet' ? colors.coral : routePreferences.mode === 'Yaya' ? colors.blue : '#B5522F';
+  // Araç navigasyonunda rota Yandex Navigator'daki gibi parlak yeşil (koyu haritada en iyi seçilen renk); planlamada marka moru.
+  const routeTone = navigating && routePreferences.mode === 'Araç' ? NAV_ROUTE_GREEN : routePreferences.mode === 'Araç' ? colors.green : routePreferences.mode === 'Bisiklet' ? colors.coral : routePreferences.mode === 'Yaya' ? colors.blue : '#B5522F';
   const routeDash = routePreferences.mode === 'Araç' || routePreferences.mode === 'Bisiklet' ? undefined : routePreferences.mode === 'Yaya' ? [2, 8] : [10, 6];
   const routeMarkerKey = plannedPlaceIds.join('|') + ':' + (current?.id ?? '') + ':' + scope;
   const currentKey = current ? [current.id, current.coordinates.length, current.coordinates[0]?.latitude,
@@ -1362,8 +1365,10 @@ export function MapScreen({ navigation, route }: {
     // Kuzey yukarı: harita dönmez, yalnızca araç simgesi döner.
     const heading = northUp ? 0 : state.heading;
     const point = next.offset < 40 ? next.snapped : userPoint;
-    // Kavşağa yaklaşırken kamera kendiliğinden yakınlaşır (routing/engine.followZoom).
-    const camera = followZoom(userFix.speed, next.next ? next.toManeuver : undefined);
+    // Kavşağa yaklaşırken kamera kendiliğinden yakınlaşır (routing/engine.followZoom); "+ / −" ile seçilen fark korunur.
+    const base = followZoom(userFix.speed, next.next ? next.toManeuver : undefined);
+    const offset = navZoomOffset.current;
+    const camera = { zoom: base.zoom + offset, altitude: base.altitude * Math.pow(2, -offset) };
     const previous = lastFollowCamera.current;
     const turn = previous ? Math.abs(((heading - previous.heading + 540) % 360) - 180) : 0;
     if (!previous || distanceMeters(previous.point, point) >= (walking ? 4 : 9) || turn > 10 || previous.zoom !== camera.zoom) {
@@ -1373,6 +1378,21 @@ export function MapScreen({ navigation, route }: {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userPoint, userFix, navigating]);
+
+  // Navigasyonda "+ / −": kamerayı hemen yakınlaştırır ve takip kamerasına fark olarak eklenir (−4 … +2 basamak).
+  const navZoomOffset = useRef(0);
+  useEffect(() => { navZoomOffset.current = 0; }, [navigating]);
+  const zoomNav = useCallback((delta: number) => {
+    const before = navZoomOffset.current;
+    navZoomOffset.current = Math.max(-4, Math.min(2, before + delta));
+    const step = navZoomOffset.current - before;
+    if (!step) return;
+    void map.current?.getCamera().then((camera) => {
+      const zoom = typeof camera?.zoom === 'number' ? { zoom: camera.zoom + step } : null;
+      const altitude = typeof camera?.altitude === 'number' ? { altitude: camera.altitude * Math.pow(2, -step) } : null;
+      if (zoom || altitude) map.current?.animateCamera({ ...zoom, ...altitude }, { duration: 260 });
+    }).catch(() => undefined);
+  }, []);
 
   // Varılan yer keşif noktalarından biriyse varış kartında "Gittim" olarak işaretlenebilir.
   const arrivalPlace = useMemo(() => {
@@ -1920,7 +1940,7 @@ export function MapScreen({ navigation, route }: {
         walking={routePreferences.mode === 'Yaya' || routePreferences.mode === 'Trekking'}
         model={navModel} northUp={northUp} onToggleNorthUp={toggleNorthUp} onShareEta={shareEta} trip={trip}
         camera={navCamera} fasterRoute={fasterRoute} onAcceptFaster={() => sessionRef.current?.acceptFasterRoute()}
-        onDismissFaster={() => sessionRef.current?.dismissFasterRoute()}
+        onDismissFaster={() => sessionRef.current?.dismissFasterRoute()} onZoom={zoomNav}
         visited={arrivalPlace ? visitedPlaceIds.includes(arrivalPlace.id) : false}
         onMarkVisited={arrivalPlace ? () => { if (!visitedPlaceIds.includes(arrivalPlace.id)) { celebrateVisit(arrivalPlace); markVisited(arrivalPlace.id); } } : undefined}
         night={nightNavigation} towns={routeTowns} cameras={routeCameras} signals={routeSignals}

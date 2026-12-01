@@ -87,6 +87,8 @@ type Props = {
   signals?: AheadSignal[];
   /** Varışta "Çevreyi keşfet". */
   onExplore?: () => void;
+  /** Yakınlaştır (+1) / uzaklaştır (−1): takip sürerken de geçerli kalır. */
+  onZoom?: (delta: number) => void;
 };
 
 /** Yandex Navigator'daki koyu, köşeleri yuvarlak kare harita düğmesi. */
@@ -159,7 +161,8 @@ export function NavigationHUD(props: Props) {
   // Dinamik Ada ve kilit ekranı (iOS Live Activity; Expo Go'da sessizce kapalı).
   useNavigationLiveActivity({ destination: props.destination, progress, status: status?.title, walking });
   // Sağ sütun ekranın üstünden başlar (3 kare düğme ≈ 200 pt); önündeki yol şeridi kalan boşluğa oturur.
-  const gap = screenHeight - insets.top - 210 - bottomHeight;
+  // Sağ altta yakınlaştırma düğmeleri (2 × 56 pt + aralık) şeride yer bırakır.
+  const gap = screenHeight - insets.top - 210 - bottomHeight - (props.onZoom ? 136 : 0);
   const stripHeight = Math.max(0, Math.min(320, gap - 40));
 
   return <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
@@ -180,6 +183,12 @@ export function NavigationHUD(props: Props) {
       {progress && !updating && stripHeight >= 120 ? <RouteAhead along={progress.along} remaining={progress.remainingMeters} mode={mode} model={props.model}
         stepIndex={progress.stepIndex} cameras={props.cameras ?? noCameras} signals={signals} services={services} towns={props.towns ?? noTowns} tone={tone}
         height={stripHeight} onService={props.onFocusService} /> : null}
+    </View> : null}
+
+    {/* Sağ alt (Yandex düzeni): yakınlaştır / uzaklaştır */}
+    {!arrived && props.onZoom ? <View pointerEvents="box-none" style={[styles.zoom, { bottom: bottomHeight + spacing.sm }]}>
+      <NavButton icon="add" label="Yakınlaştır" onPress={() => props.onZoom?.(1)} />
+      <NavButton icon="remove" label="Uzaklaştır" onPress={() => props.onZoom?.(-1)} />
     </View> : null}
 
     {/* Sol alt: radar + hız */}
@@ -243,6 +252,7 @@ const styles = StyleSheet.create({
   navButtonActive: { backgroundColor: NAV_BLUE },
   navButtonPressed: { transform: [{ scale: 0.94 }] },
   left: { position: 'absolute', left: spacing.md },
+  zoom: { position: 'absolute', right: spacing.sm, gap: spacing.sm },
   bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: spacing.sm, gap: spacing.xs },
   recenter: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, minHeight: 40, borderRadius: radius.pill, backgroundColor: '#1F4FB8',
     shadowColor: '#000', shadowOpacity: 0.22, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 6 },

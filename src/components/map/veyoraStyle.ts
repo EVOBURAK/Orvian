@@ -45,14 +45,16 @@ export const palettes: Record<MapTheme, Palette> = {
     turkey: '#522AA2', turkeyGlow: '#9469F0', province: '#8E78C8',
   },
   // Gece: Apple'ın koyu teması gibi — mavimsi koyu gri kara, gece mavisi su, sönük turuncu otoyol.
+  // Gece (navigasyon): Yandex Navigator'ın lacivert gece haritası gibi — koyu çivit kara, mavi-gri yollar ve binalar,
+  // koyu yeşil parklar; rota parlak yeşil (MapScreen) en iyi bu zeminde seçilir.
   night: {
-    background: '#1D2026', residential: '#22252C', commercial: '#24262D', industrial: '#202329', park: '#1F2E25', wood: '#1D2D23',
-    grass: '#202C24', farmland: '#1F2227', sand: '#2A2A28', wetland: '#1F2C2D', cemetery: '#202B23', hospital: '#30242A', school: '#2A2830',
-    ice: '#272C35', water: '#11263F', waterLine: '#17324F', waterLabel: '#6E98C8', building: '#2B2F38', buildingTop: '#343A45',
-    buildingLine: '#1A1D23', motorway: '#B7853A', motorwayCase: '#6B4A1C', trunk: '#8A6E3F', trunkCase: '#4E3F25', primary: '#4A505C',
-    primaryCase: '#262931', secondary: '#41464F', secondaryCase: '#22252C', minor: '#363A43', minorCase: '#1F2228', service: '#30343C',
-    path: '#6C6456', track: '#5C5649', rail: '#4D515A', tunnelOpacity: 0.45, label: '#C9CCD3', labelMuted: '#8D9099', halo: '#1D2026',
-    city: '#F1F2F5', boundary: '#6E6880', poi: '#9EA2AB', poiDot: '#8E7CC3', aeroway: '#262931', pitch: '#22302A',
+    background: '#283050', residential: '#2B3354', commercial: '#2D3556', industrial: '#29304F', park: '#24473F', wood: '#22423B',
+    grass: '#26443E', farmland: '#2A3152', sand: '#34364A', wetland: '#243F47', cemetery: '#25433D', hospital: '#3A3150', school: '#32345A',
+    ice: '#33395A', water: '#16244A', waterLine: '#1C2D58', waterLabel: '#7F9BD6', building: '#363F63', buildingTop: '#434D76',
+    buildingLine: '#222944', motorway: '#C8913E', motorwayCase: '#6E4C1E', trunk: '#8F7748', trunkCase: '#4F4128', primary: '#56608A',
+    primaryCase: '#262D4A', secondary: '#4D5781', secondaryCase: '#262D4A', minor: '#454F78', minorCase: '#252C48', service: '#3E4770',
+    path: '#6E6C78', track: '#5F5D6C', rail: '#555D80', tunnelOpacity: 0.45, label: '#D6DBEC', labelMuted: '#97A0C2', halo: '#283050',
+    city: '#F4F6FB', boundary: '#6E6880', poi: '#A9B1CF', poiDot: '#8E7CC3', aeroway: '#2E3557', pitch: '#26443E',
     mask: '#26242D', maskLabel: '#5F5A6B', border: '#4E4A5A',
     turkey: '#B79DF0', turkeyGlow: '#7B4DE0', province: '#7A6AA6',
   },

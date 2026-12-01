@@ -5,7 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, ComponentRef, ReactNode, Ref } from 'react';
 import {
-  ActivityIndicator, Alert, Animated, Easing, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text,
+  ActivityIndicator, Alert, Animated, Easing, Image, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text,
   TextInput, useWindowDimensions, View,
 } from 'react-native';
 import type { ImageSourcePropType, TextInputProps } from 'react-native';
@@ -14,14 +14,16 @@ import { Rise, SpringPressable, useReduceMotion } from '../../components/motion'
 import { isValidEmail, passwordStrength, useAuth } from '../../context/AuthContext';
 import { useDiscovery } from '../../context/DiscoveryContext';
 import { brandSymbol, homeEntryArtwork, passportCoverArtwork } from '../../data/entryArtwork';
+import { offlineDatasetSize } from '../../data/turkeyPlaces';
 import { haptics } from '../../services/haptics';
 import { brand, colors, serifBoldFont, spacing } from '../../theme';
 
 /**
  * Kayıt / giriş. İki ekran:
- *  1) Karşılama: ekranın üstünde birbirine geçen, yavaşça yakınlaşan manzara sahneleri (hikâye çubuklu),
- *     altta fildişi panel: Apple ile devam, e-posta ile kayıt, giriş, misafir.
- *  2) E-posta formu: Kayıt ol / Giriş yap geçişi, anlık doğrulama, şifre gücü ve kurallar listesi.
+ *  1) Karşılama (1 Aralık 2026 yenilendi): ekranın tamamını kaplayan, birbirine geçen manzaralar; altta başlık, uygulamanın
+ *     gerçekten yaptığı üç şey (sayılar canlı veriden), Apple ile devam, e-posta, giriş; misafir girişi sağ üstte.
+ *  2) E-posta formu: Kayıt ol / Giriş yap geçişi, anlık doğrulama, şifre gücü (yazmaya başlayınca), koşullara açık onay,
+ *     klavyenin üstünde sabit ana düğme.
  * Hesaplar cihazda saklanır (AuthContext); bu ekran yalnızca arayüzdür.
  */
 type Mode = 'signUp' | 'signIn';
@@ -91,6 +93,17 @@ export function AuthFlow() {
 
 /* ───────────────────────── Karşılama ───────────────────────── */
 
+/** Uygulamanın gerçekten yaptıkları (sayılar canlı veriden): güven veren, abartısız değer önerileri. */
+function valueProps() {
+  const places = offlineDatasetSize();
+  const rounded = places >= 1000 ? Math.floor(places / 1000) * 1000 : places;
+  return [
+    { icon: 'business-outline' as const, title: rounded.toLocaleString('tr-TR') + '+ tarihî yer', detail: 'İnternetsiz, harita açılır açılmaz' },
+    { icon: 'navigate-outline' as const, title: 'Sesli navigasyon', detail: 'Şerit önerisi ve radar uyarısı' },
+    { icon: 'cloud-download-outline' as const, title: 'Çevrimdışı bölge', detail: 'Çekmeyen yerde de yanında' },
+  ];
+}
+
 function Welcome({ busy, error, appleAvailable, onApple, onEmail, onGuest }: {
   busy?: Busy; error: string; appleAvailable: boolean; onApple: () => void; onEmail: (mode: Mode) => void; onGuest: () => void;
 }) {
@@ -98,70 +111,69 @@ function Welcome({ busy, error, appleAvailable, onApple, onEmail, onGuest }: {
   const insets = useSafeAreaInsets();
   const reduce = useReduceMotion();
   const [index, setIndex] = useState(0);
-  // Görsel ekranın yarısından biraz fazlası; alttaki panel her ekranda sığsın (küçük ekranda panel kayar).
-  const heroHeight = Math.round(Math.max(250, Math.min(height * 0.56, height - (appleAvailable ? 470 : 410))));
   const scene = scenes[index];
+  const props = useMemo(valueProps, []);
+  // Küçük ekranda (iPhone SE) değer önerileri tek satıra iner.
+  const compact = height < 720;
 
-  // Hikâye çubuğu: sahne süresince dolar, sonra sıradaki sahneye geçilir. Dokununca ileri.
-  const progress = useRef(new Animated.Value(0)).current;
+  // Sahneler kendiliğinden geçer; görselin üstüne dokununca ileri.
   useEffect(() => {
-    progress.setValue(0);
-    const animation = Animated.timing(progress, { toValue: 1, duration: SCENE_MS, easing: Easing.linear, useNativeDriver: false });
-    animation.start(({ finished }) => { if (finished) setIndex((value) => (value + 1) % scenes.length); });
-    return () => animation.stop();
-  }, [index, progress]);
+    if (reduce) return undefined;
+    const timer = setTimeout(() => setIndex((value) => (value + 1) % scenes.length), SCENE_MS);
+    return () => clearTimeout(timer);
+  }, [index, reduce]);
 
-  return <View style={styles.screen}>
+  return <View style={styles.welcome}>
     <StatusBar style="light" />
-    <View style={[styles.hero, { height: heroHeight }]}>
-      {scenes.map((item, sceneIndex) => <SceneImage key={sceneIndex} scene={item} active={sceneIndex === index} height={heroHeight} still={reduce} />)}
-      <LinearGradient pointerEvents="none" colors={['#0A1D3299', '#0A1D3200', '#0A1D3200', '#0A1D32B3']} locations={[0, 0.3, 0.55, 1]} style={StyleSheet.absoluteFill} />
-      <Pressable accessibilityRole="button" accessibilityLabel="Sonraki manzara" onPress={() => setIndex((value) => (value + 1) % scenes.length)}
-        style={StyleSheet.absoluteFill} />
+    {scenes.map((item, sceneIndex) => <SceneImage key={sceneIndex} scene={item} active={sceneIndex === index} height={height} still={reduce} />)}
+    <LinearGradient pointerEvents="none" colors={['#0A1D32B3', '#0A1D3200', '#0A1D3233', '#0A1D32F2', brand.navy]} locations={[0, 0.22, 0.42, 0.68, 1]}
+      style={StyleSheet.absoluteFill} />
+    <Pressable accessibilityRole="button" accessibilityLabel="Sonraki manzara" onPress={() => setIndex((value) => (value + 1) % scenes.length)}
+      style={[StyleSheet.absoluteFill, { bottom: '55%' }]} />
 
-      <View pointerEvents="none" style={[styles.heroTop, { paddingTop: insets.top + spacing.xs }]}>
-        <View style={styles.stories}>{scenes.map((_, barIndex) => <View key={barIndex} style={styles.story}>
-          {barIndex < index ? <View style={[styles.storyFill, { width: '100%' }]} />
-            : barIndex === index ? <Animated.View style={[styles.storyFill, { width: progress.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }]} /> : null}
-        </View>)}</View>
-        <View style={styles.brandRow}>
-          <Image source={brandSymbol} style={styles.brandIcon} accessible={false} />
-          <Text style={styles.brandWord}>Veyora</Text>
-        </View>
+    {/* Üst: marka ve misafir girişi */}
+    <View pointerEvents="box-none" style={[styles.welcomeTop, { paddingTop: insets.top + spacing.xs }]}>
+      <View style={styles.brandRow}>
+        <Image source={brandSymbol} style={styles.brandIcon} accessible={false} />
+        <Text style={styles.brandWord}>Veyora</Text>
       </View>
-
-      <View pointerEvents="none" style={styles.heroCaption}>
-        <Rise key={index}>
-          <Text style={styles.sceneTitle}>{scene.title}</Text>
-          <Text style={styles.sceneCaption}>{scene.caption}</Text>
-        </Rise>
-      </View>
+      <Pressable accessibilityRole="button" accessibilityLabel="Hesap açmadan göz at" disabled={Boolean(busy)} onPress={onGuest} hitSlop={8} style={styles.skip}>
+        {busy === 'guest' ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.skipText}>Göz at</Text>}
+      </Pressable>
     </View>
 
-    <ScrollView style={styles.sheet} bounces={false} showsVerticalScrollIndicator={false}
-      contentContainerStyle={[styles.sheetBody, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
-      <Text accessibilityRole="header" style={styles.headline}>Türkiye’yi kendi rotanla gez.</Text>
-      <Text style={styles.lead}>Yerleri kaydet, rotanı çiz, gittiğin her şehir pasaportuna mühür olsun.</Text>
+    {/* Alt: başlık, değer önerileri, çağrılar */}
+    <View style={[styles.welcomeBody, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
+      <View style={styles.sceneRow} accessible accessibilityLabel={scene.title + '. ' + scene.caption}>
+        <View style={styles.dots}>{scenes.map((_, dot) => <View key={dot} style={[styles.dot, dot === index && styles.dotActive]} />)}</View>
+        <Rise key={index}><Text style={styles.sceneLabel} numberOfLines={1}>{scene.title} · {scene.caption}</Text></Rise>
+      </View>
+      <Text accessibilityRole="header" style={styles.welcomeTitle}>Türkiye’yi kendi rotanla gez.</Text>
+      <Text style={styles.welcomeLead}>Saklı köşeleri keşfet, rotanı çiz, gittiğin her şehir pasaportuna mühür olsun.</Text>
+
+      <View style={[styles.props, compact && styles.propsCompact]}>
+        {props.map((item) => <View key={item.title} style={[styles.prop, compact && styles.propCompact]}>
+          <View style={styles.propIcon}><Ionicons name={item.icon} size={16} color={brand.gold} /></View>
+          <View style={styles.flexShrink}>
+            <Text style={styles.propTitle} numberOfLines={1}>{item.title}</Text>
+            {compact ? null : <Text style={styles.propDetail} numberOfLines={1}>{item.detail}</Text>}
+          </View>
+        </View>)}
+      </View>
 
       <View style={styles.actions}>
-        {appleAvailable ? <AppleButton disabled={Boolean(busy)} busy={busy === 'apple'} onPress={onApple} /> : null}
-        <PrimaryButton title="E-posta ile kayıt ol" icon="mail" disabled={Boolean(busy)} onPress={() => onEmail('signUp')} />
+        {appleAvailable ? <AppleButton light disabled={Boolean(busy)} busy={busy === 'apple'} onPress={onApple} /> : null}
+        <PrimaryButton variant="gold" title="E-posta ile devam et" icon="arrow-forward" disabled={Boolean(busy)} onPress={() => onEmail('signUp')} />
         <Pressable accessibilityRole="button" disabled={Boolean(busy)} onPress={() => onEmail('signIn')} style={styles.signInRow} hitSlop={6}>
-          <Text style={styles.muted}>Zaten hesabın var mı?</Text>
-          <Text style={styles.link}>Giriş yap</Text>
+          <Text style={styles.signInMuted}>Zaten hesabın var mı?</Text>
+          <Text style={styles.signInLink}>Giriş yap</Text>
         </Pressable>
       </View>
       {error ? <ErrorBanner error={error} /> : null}
-
-      <View style={styles.divider}>
-        <View style={styles.rule} /><Text style={styles.dividerText}>ya da</Text><View style={styles.rule} />
-      </View>
-      <Pressable accessibilityRole="button" disabled={Boolean(busy)} onPress={onGuest} style={styles.guest}>
-        {busy === 'guest' ? <ActivityIndicator color={brand.navy} />
-          : <><Ionicons name="compass-outline" size={18} color={brand.navy} /><Text style={styles.guestText}>Hesapsız göz at</Text></>}
-      </Pressable>
-      <Text style={styles.legal}>Hesabın ve kayıtların yalnızca bu cihazda saklanır. Misafir olarak da her şeyi kullanabilirsin.</Text>
-    </ScrollView>
+      <Text style={styles.welcomeLegal}>
+        Devam ederek <LegalLink kind="terms" light /> ve <LegalLink kind="privacy" light /> kabul edersin. Hesabın ve kayıtların yalnızca bu cihazda saklanır.
+      </Text>
+    </View>
   </View>;
 }
 
@@ -196,6 +208,7 @@ function EmailScreen({ mode, busy, error, appleAvailable, onMode, onBack, onClea
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
+  const [agreed, setAgreed] = useState(false);
   const [touched, setTouched] = useState<{ name?: boolean; email?: boolean; password?: boolean }>({});
   const emailRef = useRef<ComponentRef<typeof TextInput>>(null);
   const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
@@ -208,7 +221,7 @@ function EmailScreen({ mode, busy, error, appleAvailable, onMode, onBack, onClea
   ], [password]);
   const emailOk = isValidEmail(email);
   const nameOk = name.trim().length >= 2;
-  const ready = creating ? nameOk && emailOk && password.length >= 8 : emailOk && password.length > 0;
+  const ready = creating ? nameOk && emailOk && password.length >= 8 && agreed : emailOk && password.length > 0;
   const strength = passwordStrength(password);
   const strengthLabel = ['Çok kısa', 'Zayıf', 'İyi', 'Güçlü'][strength] ?? 'Çok kısa';
   const strengthColor = [colors.coral, colors.coral, colors.amber, '#2E8B57'][strength] ?? colors.coral;
@@ -276,7 +289,8 @@ function EmailScreen({ mode, busy, error, appleAvailable, onMode, onBack, onClea
                 <Ionicons name={show ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.muted} />
               </Pressable>} />
 
-            {creating ? <View style={styles.strength}>
+            {creating && !password ? <Text style={styles.passwordHint}>En az 8 karakter; büyük-küçük harf ve rakam kullanırsan daha güvenli.</Text> : null}
+            {creating && password ? <View style={styles.strength}>
               <View style={styles.strengthBars}>{[1, 2, 3].map((level) => <View key={level}
                 style={[styles.strengthBar, { backgroundColor: password && strength >= level ? strengthColor : colors.line }]} />)}</View>
               {password ? <Text style={[styles.strengthLabel, { color: strengthColor }]}>{strengthLabel}</Text> : null}
@@ -284,27 +298,39 @@ function EmailScreen({ mode, busy, error, appleAvailable, onMode, onBack, onClea
                 <Ionicons name={rule.ok ? 'checkmark-circle' : 'ellipse-outline'} size={15} color={rule.ok ? '#2E8B57' : colors.muted} />
                 <Text style={[styles.ruleText, rule.ok && styles.ruleOk]}>{rule.label}</Text>
               </View>)}</View>
-            </View> : <Pressable accessibilityRole="button" onPress={() => Alert.alert('Şifre sıfırlama',
+            </View> : creating ? null : <Pressable accessibilityRole="button" onPress={() => Alert.alert('Şifre sıfırlama',
               'Hesabın bu cihazda saklandığı için şifre sunucudan sıfırlanamaz. Yeni bir hesap açabilir ya da Apple ile giriş yapabilirsin.')}
               style={styles.forgot} hitSlop={6}>
               <Text style={styles.link}>Şifremi unuttum</Text>
             </Pressable>}
           </View>
 
-          {error ? <ErrorBanner error={error} /> : null}
-
-          <PrimaryButton title={creating ? 'Hesabımı oluştur' : 'Giriş yap'} icon="arrow-forward" busy={busy === mode}
-            disabled={disabled} dim={!ready} onPress={send} />
+          {creating ? <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: agreed }} disabled={disabled}
+            accessibilityLabel="Kullanım koşullarını ve gizlilik ilkelerini okudum, kabul ediyorum"
+            onPress={() => { haptics.selection(); setAgreed((value) => !value); onClearError(); }} style={styles.consent}>
+            <View style={[styles.checkbox, agreed && styles.checkboxOn, touched.name && !agreed && styles.checkboxMissing]}>
+              {agreed ? <Ionicons name="checkmark" size={15} color="#FFFFFF" /> : null}
+            </View>
+            <Text style={styles.consentText}><LegalLink kind="terms" /> ve <LegalLink kind="privacy" /> okudum, kabul ediyorum.</Text>
+          </Pressable> : null}
 
           {appleAvailable ? <>
             <View style={styles.divider}><View style={styles.rule} /><Text style={styles.dividerText}>ya da</Text><View style={styles.rule} /></View>
             <AppleButton disabled={disabled} busy={busy === 'apple'} onPress={onApple} />
           </> : null}
 
-          {creating ? <Text style={styles.legal}>Hesap oluşturarak Veyora’nın kullanım koşullarını ve gizlilik ilkelerini kabul edersin.
-            Bilgilerin yalnızca bu cihazda tutulur, hiçbir sunucuya gönderilmez.</Text> : null}
+          <View style={styles.trust}>
+            <Ionicons name="shield-checkmark-outline" size={15} color={colors.muted} />
+            <Text style={styles.trustText}>Bilgilerin yalnızca bu cihazda tutulur, hiçbir sunucuya gönderilmez.</Text>
+          </View>
         </Rise>
       </ScrollView>
+      {/* Ana düğme klavyenin üstünde sabit: uzun formda kaydırmadan gönderilebilir. */}
+      <View style={styles.formFooter}>
+        {error ? <ErrorBanner error={error} /> : null}
+        <PrimaryButton title={creating ? 'Hesabımı oluştur' : 'Giriş yap'} icon="arrow-forward" busy={busy === mode}
+          disabled={disabled} dim={!ready} onPress={send} />
+      </View>
     </KeyboardAvoidingView>
   </SafeAreaView>;
 }
@@ -336,22 +362,50 @@ function ErrorBanner({ error }: { error: string }) {
   </View></Rise>;
 }
 
-function AppleButton({ disabled, busy, onPress }: { disabled: boolean; busy: boolean; onPress: () => void }) {
-  if (busy) return <View style={[styles.appleBusy]}><ActivityIndicator color="#FFFFFF" /></View>;
+function AppleButton({ disabled, busy, onPress, light }: { disabled: boolean; busy: boolean; onPress: () => void; light?: boolean }) {
+  if (busy) return <View style={[styles.appleBusy, light && styles.appleBusyLight]}><ActivityIndicator color={light ? '#000000' : '#FFFFFF'} /></View>;
   return <View pointerEvents={disabled ? 'none' : 'auto'} style={disabled && styles.dimmed}>
     <AppleAuthentication.AppleAuthenticationButton buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
-      buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK} cornerRadius={16} style={styles.apple} onPress={onPress} />
+      buttonStyle={light ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
+      cornerRadius={16} style={styles.apple} onPress={onPress} />
   </View>;
 }
 
-function PrimaryButton({ title, icon, onPress, busy, disabled, dim }: {
+const legalUrls = {
+  terms: process.env.EXPO_PUBLIC_VEYORA_TERMS_URL,
+  privacy: process.env.EXPO_PUBLIC_VEYORA_PRIVACY_URL,
+};
+const legalSummary = {
+  terms: ['Kullanım koşulları', 'Veyora gezi planlama ve keşif uygulamasıdır. Harita, rota ve yer bilgileri OpenStreetMap, Wikidata ve '
+    + 'açık rota servislerinden gelir; yolda trafik kurallarına ve tabelalara uy. Rota ve hız sınırı bilgileri yol gösterir, '
+    + 'kesinlik garanti etmez.'],
+  privacy: ['Gizlilik', 'Hesabın, şifrenin özeti ve bütün kayıtların yalnızca bu cihazda saklanır; Veyora sunucusu yoktur. Harita ve '
+    + 'rota için konumun yalnızca rota servislerine (OSRM, Valhalla) ve yer aramaya (Photon) gönderilir, hesabınla eşleştirilmez.'],
+} as const;
+
+/** Metin içi koşul / gizlilik bağlantısı: adres tanımlıysa açar, değilse kısa özeti gösterir. */
+function LegalLink({ kind, light }: { kind: 'terms' | 'privacy'; light?: boolean }) {
+  const label = kind === 'terms' ? 'kullanım koşullarını' : 'gizlilik ilkelerini';
+  const open = () => {
+    const url = legalUrls[kind];
+    if (url) { void Linking.openURL(url).catch(() => undefined); return; }
+    Alert.alert(legalSummary[kind][0], legalSummary[kind][1]);
+  };
+  return <Text accessibilityRole="link" onPress={open} style={[styles.legalLink, light && styles.legalLinkLight]}>{label}</Text>;
+}
+
+function PrimaryButton({ title, icon, onPress, busy, disabled, dim, variant }: {
   title: string; icon: ComponentProps<typeof Ionicons>['name']; onPress: () => void; busy?: boolean; disabled?: boolean; dim?: boolean;
+  /** Koyu zeminde altın düğme (karşılama ekranı). */
+  variant?: 'gold';
 }) {
+  const gold = variant === 'gold';
+  const ink = gold ? brand.navy : '#FFFFFF';
   return <SpringPressable accessibilityRole="button" accessibilityState={{ disabled: Boolean(disabled || dim), busy: Boolean(busy) }} disabled={disabled}
-    onPress={onPress} style={[styles.primary, (disabled || dim) && !busy && styles.dimmed]}>
-    {busy ? <ActivityIndicator color="#FFFFFF" /> : <>
-      <Text style={styles.primaryText}>{title}</Text>
-      <Ionicons name={icon} size={18} color="#FFFFFF" />
+    onPress={onPress} style={[styles.primary, gold && styles.primaryGold, (disabled || dim) && !busy && styles.dimmed]}>
+    {busy ? <ActivityIndicator color={ink} /> : <>
+      <Text style={[styles.primaryText, { color: ink }]}>{title}</Text>
+      <Ionicons name={icon} size={18} color={ink} />
     </>}
   </SpringPressable>;
 }
@@ -359,6 +413,45 @@ function PrimaryButton({ title, icon, onPress, busy, disabled, dim }: {
 const green = '#2E8B57';
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  flexShrink: { flexShrink: 1 },
+  // Karşılama (tam ekran)
+  welcome: { flex: 1, backgroundColor: brand.navy },
+  welcomeTop: { position: 'absolute', left: 0, right: 0, top: 0, paddingHorizontal: spacing.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  skip: { minHeight: 36, minWidth: 64, paddingHorizontal: 14, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF26' },
+  skipText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  welcomeBody: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: spacing.lg, gap: spacing.sm },
+  sceneRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  dots: { flexDirection: 'row', gap: 5 },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#FFFFFF55' },
+  dotActive: { width: 18, backgroundColor: brand.gold },
+  sceneLabel: { color: '#FFFFFFCC', fontSize: 13, fontWeight: '600' },
+  welcomeTitle: { color: '#FFFFFF', fontFamily: serifBoldFont, fontSize: 34, lineHeight: 39, letterSpacing: -0.6 },
+  welcomeLead: { color: brand.mutedOnNavy, fontSize: 16, lineHeight: 22 },
+  props: { gap: 10, marginTop: spacing.xs, marginBottom: spacing.xs },
+  propsCompact: { flexDirection: 'row', gap: 6 },
+  prop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  propCompact: { flex: 1, gap: 6 },
+  propIcon: { width: 30, height: 30, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF1A' },
+  propTitle: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  propDetail: { color: brand.mutedOnNavy, fontSize: 13 },
+  signInMuted: { color: brand.mutedOnNavy, fontSize: 15 },
+  signInLink: { color: brand.gold, fontSize: 15, fontWeight: '800' },
+  welcomeLegal: { color: '#9DAABB', fontSize: 12, lineHeight: 17, textAlign: 'center' },
+  legalLink: { color: colors.green, fontWeight: '700', textDecorationLine: 'underline' },
+  legalLinkLight: { color: '#FFFFFF' },
+  primaryGold: { backgroundColor: brand.gold, shadowColor: '#000000' },
+  appleBusyLight: { backgroundColor: '#FFFFFF' },
+  // Form eklemeleri
+  passwordHint: { color: colors.muted, fontSize: 12.5, lineHeight: 17 },
+  consent: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 4, marginBottom: spacing.sm },
+  checkbox: { width: 22, height: 22, borderRadius: 7, borderWidth: 1.5, borderColor: colors.line, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', marginTop: 1 },
+  checkboxOn: { backgroundColor: brand.navy, borderColor: brand.navy },
+  checkboxMissing: { borderColor: colors.coral },
+  consentText: { flex: 1, color: colors.ink, fontSize: 14, lineHeight: 20 },
+  trust: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: spacing.md },
+  trustText: { color: colors.muted, fontSize: 12.5, flexShrink: 1 },
+  formFooter: { paddingHorizontal: spacing.lg, paddingTop: spacing.xs, paddingBottom: spacing.sm, gap: spacing.xs, backgroundColor: brand.cream,
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   screen: { flex: 1, backgroundColor: brand.cream },
   // Karşılama
   hero: { overflow: 'hidden', backgroundColor: brand.navy },

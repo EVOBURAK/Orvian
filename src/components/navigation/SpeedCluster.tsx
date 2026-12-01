@@ -1,5 +1,6 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
+import type { ReactNode } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 import { maneuverDistance } from '../../routing';
 import { haptics } from '../../services/haptics';
@@ -8,9 +9,18 @@ import { useReduceMotion } from '../motion';
 import { TrafficLight } from './TrafficLight';
 
 /*
- * HIZ KÜMESİ (sol alt): hız göstergesi + üstüne iliştirilmiş hız sınırı levhası + radar geri sayımı.
- *  - Sınıra yaklaşınca (≤ sınır) çerçeve amber, aşınca gösterge kırmızı ve yavaşça nabız atar; aşıldığı an bir kez titreşir.
- *  - Radar: kalan mesafe + 800 m'den sıfıra küçülen çubuk; her yeni radarda bir kez titreşir.
+ * SÜRÜŞ GÖSTERGESİ (1 Aralık 2026, sıfırdan) — sol alt:
+ *
+ *   [🚦 250 m ━━━━━ +2]     ← ileride trafik ışığı (600 m'den sıfıra küçülen çubuk, ardından kaç ışık daha)
+ *   [📷 400 m ━━━  (70)]    ← radar (800 m'den geri sayım, radarın sınırı)
+ *   ╭─────────╮  ⭕
+ *   │  ⌒⌒⌒⌒⌒  │  70     ← Türkiye tipi hız sınırı levhası (beyaz, kalın kırmızı halka)
+ *   │   87    │
+ *   ╰─km/sa───╯
+ *
+ * Gösterge: 270°'lik yay üzerine dizili 27 çizgi; hız arttıkça yanar. Renk sınıra göre: yeşil → sınıra 5 km/sa kala
+ * amber → aşınca kırmızı (gösterge ve levha nabız atar, bir kez titreşir). Sınır bilinmiyorsa yay 140 km/sa'ya göre.
+ * Bütün hareketler yerel sürücüyle.
  */
 type Props = {
   kmh?: number;
@@ -21,10 +31,17 @@ type Props = {
   night: boolean;
 };
 
-export function SpeedCluster({ kmh, limit, camera, signal, night }: Props) {
+const SIZE = 104;
+const TICKS = 27;
+const TICK_W = 3;
+const TICK_H = 10;
+const RADIUS = SIZE / 2 - 8;
+const SWEEP = 270;
+
+export const SpeedCluster = memo(function SpeedCluster({ kmh, limit, camera, signal, night }: Props) {
   const reduce = useReduceMotion();
   const speeding = limit !== undefined && kmh !== undefined && kmh > limit + Math.max(4, limit * 0.06);
-  const near = limit !== undefined && kmh !== undefined && !speeding && kmh >= limit - 3;
+  const near = limit !== undefined && kmh !== undefined && !speeding && kmh >= limit - 5;
   const pulse = useRef(new Animated.Value(1)).current;
   const warned = useRef(false);
   useEffect(() => {
@@ -40,62 +57,97 @@ export function SpeedCluster({ kmh, limit, camera, signal, night }: Props) {
   }, [speeding, reduce, pulse]);
   const cameraKey = camera?.key;
   useEffect(() => { if (cameraKey) haptics.warning(); }, [cameraKey]);
+  // Yeni uyarı şeritleri soldan kayarak girer.
+  const signalKey = signal?.key;
 
   if (kmh === undefined && limit === undefined && !camera && !signal) return null;
+  const tone = speeding ? '#FF4436' : near ? '#F2A900' : '#3DDC6A';
+  const scaleMax = limit ? Math.max(limit * 1.3, 40) : 140;
+  const lit = kmh === undefined ? 0 : Math.round(Math.min(1, kmh / scaleMax) * TICKS);
   return <View style={styles.stack} pointerEvents="none">
-    {signal ? <View style={[styles.light, night && styles.lightNight]} accessible accessibilityLabel={Math.round(signal.distance) + ' metre sonra trafik ışığı'}>
-      <TrafficLight size={22} lit={signal.distance < 120 ? 'amber' : 'all'} />
-      <View>
-        <Text style={[styles.lightText, night && styles.onDark]}>{maneuverDistance(signal.distance)}</Text>
-        {signal.more ? <Text style={[styles.lightMore, night && styles.onDarkMuted]}>+{signal.more} ışık</Text> : null}
+    {signal ? <Lane key={'s-' + signalKey} reduce={reduce}>
+      <View style={[styles.chip, styles.chipDark]} accessible accessibilityLabel={Math.round(signal.distance) + ' metre sonra trafik ışığı' + (signal.more ? ', ardından ' + signal.more + ' ışık daha' : '')}>
+        <TrafficLight size={22} lit={signal.distance < 120 ? 'amber' : 'all'} />
+        <View style={styles.chipBody}>
+          <Text style={styles.chipValue}>{maneuverDistance(signal.distance)}</Text>
+          <View style={styles.track}><View style={[styles.fill, { backgroundColor: '#F2A900', width: Math.max(0, Math.min(1, signal.distance / 600)) * 100 + '%' }]} /></View>
+        </View>
+        {signal.more ? <View style={styles.more}><Text style={styles.moreText}>+{signal.more}</Text></View> : null}
       </View>
-    </View> : null}
-    {camera ? <View style={styles.camera} accessible accessibilityLiveRegion="assertive"
-      accessibilityLabel={'Radar, ' + Math.round(camera.distance) + ' metre' + (camera.maxspeed ? ', sınır ' + camera.maxspeed : '')}>
-      <View style={styles.cameraRow}>
-        <Ionicons name="camera" size={14} color={colors.onDark} />
-        <Text style={styles.cameraText}>{maneuverDistance(camera.distance)}</Text>
+    </Lane> : null}
+    {camera ? <Lane key={'c-' + cameraKey} reduce={reduce}>
+      <View style={[styles.chip, styles.chipRadar]} accessible accessibilityLiveRegion="assertive"
+        accessibilityLabel={'Radar, ' + Math.round(camera.distance) + ' metre' + (camera.maxspeed ? ', sınır ' + camera.maxspeed : '')}>
+        <View style={styles.radarIcon}><Ionicons name="camera" size={15} color="#D62D20" /></View>
+        <View style={styles.chipBody}>
+          <Text style={styles.chipValue}>{maneuverDistance(camera.distance)}</Text>
+          <View style={styles.track}><View style={[styles.fill, { backgroundColor: colors.onDark, width: Math.max(0, Math.min(1, camera.distance / 800)) * 100 + '%' }]} /></View>
+        </View>
+        {camera.maxspeed ? <View style={styles.miniSign}><Text style={styles.miniSignText}>{camera.maxspeed}</Text></View> : null}
       </View>
-      <View style={styles.cameraTrack}><View style={[styles.cameraFill, { width: Math.max(0, Math.min(1, camera.distance / 800)) * 100 + '%' }]} /></View>
-    </View> : null}
-    <View>
+    </Lane> : null}
+    <View style={styles.instrument}>
       {kmh !== undefined ? <Animated.View accessible accessibilityLabel={'Hız ' + kmh + ' kilometre' + (speeding ? ', hız sınırını aşıyorsun' : '')}
-        style={[styles.speed, night && styles.speedNight, near && styles.speedNear, speeding && styles.speeding, { transform: [{ scale: pulse }] }]}>
-        <Text style={[styles.speedValue, night && styles.onDark, speeding && styles.onDark]}>{kmh}</Text>
-        <Text style={[styles.speedUnit, night && styles.onDarkMuted, speeding && styles.onDark]}>km/sa</Text>
+        style={[styles.gauge, !night && styles.gaugeDay, speeding && styles.gaugeSpeeding, { transform: [{ scale: pulse }] }]}>
+        {Array.from({ length: TICKS }, (_, index) => {
+          const angle = -SWEEP / 2 + (index * SWEEP) / (TICKS - 1);
+          const on = index < lit;
+          return <View key={index} style={[styles.tick, {
+            backgroundColor: on ? tone : 'rgba(255,255,255,0.16)', height: index % 9 === 0 ? TICK_H + 3 : TICK_H,
+            transform: [{ rotate: angle + 'deg' }],
+          }]} />;
+        })}
+        <Text style={[styles.speedValue, speeding && styles.speedValueAlert]}>{kmh}</Text>
+        <Text style={styles.speedUnit}>km/sa</Text>
       </Animated.View> : null}
-      {limit !== undefined ? <View accessible accessibilityLabel={'Hız sınırı ' + limit + ' kilometre'} style={[styles.limit, kmh === undefined && styles.limitAlone]}>
-        <Text style={[styles.limitValue, limit >= 100 && styles.limitSmall]}>{limit}</Text>
-      </View> : null}
+      {limit !== undefined ? <Animated.View accessible accessibilityLabel={'Hız sınırı ' + limit + ' kilometre'}
+        style={[styles.sign, kmh === undefined && styles.signAlone, speeding && { transform: [{ scale: pulse }] }]}>
+        <Text style={[styles.signValue, limit >= 100 && styles.signValueSmall]}>{limit}</Text>
+      </Animated.View> : null}
     </View>
   </View>;
+});
+
+/** Uyarı şeridi soldan kayarak (yerel sürücü) girer. */
+function Lane({ children, reduce }: { children: ReactNode; reduce: boolean }) {
+  const enter = useRef(new Animated.Value(reduce ? 1 : 0)).current;
+  useEffect(() => {
+    if (reduce) return undefined;
+    const animation = Animated.spring(enter, { toValue: 1, useNativeDriver: true, speed: 14, bounciness: 7 });
+    animation.start();
+    return () => animation.stop();
+  }, [enter, reduce]);
+  return <Animated.View style={{ transform: [{ translateX: enter.interpolate({ inputRange: [0, 1], outputRange: [-160, 0] }) }] }}>{children}</Animated.View>;
 }
+
+const shadow = { shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 8 };
 
 const styles = StyleSheet.create({
   stack: { alignItems: 'flex-start', gap: 8 },
-  light: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 8, paddingRight: 12, paddingVertical: 6, borderRadius: 14, backgroundColor: '#FFFFFF',
-    shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 6 },
-  lightNight: { backgroundColor: '#101A2E' },
-  lightText: { fontSize: 15, fontWeight: '900', color: '#101A2E', fontVariant: ['tabular-nums'] },
-  lightMore: { fontSize: 11, fontWeight: '700', color: '#5F6673' },
-  camera: { minWidth: 76, paddingHorizontal: 10, paddingTop: 6, paddingBottom: 7, borderRadius: 12, backgroundColor: '#D62D20', gap: 5,
-    shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 6 },
-  cameraRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  cameraText: { fontSize: 15, fontWeight: '900', color: colors.onDark, fontVariant: ['tabular-nums'] },
-  cameraTrack: { height: 3, borderRadius: 2, backgroundColor: '#FFFFFF4D', overflow: 'hidden' },
-  cameraFill: { height: 3, borderRadius: 2, backgroundColor: colors.onDark },
-  speed: { width: 76, height: 76, borderRadius: 38, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF', borderWidth: 4, borderColor: '#101A2E',
-    shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 8 },
-  speedNight: { backgroundColor: '#101A2E', borderColor: '#FFFFFF' },
-  speedNear: { borderColor: '#F2A900' },
-  speeding: { backgroundColor: '#D62D20', borderColor: '#FFFFFF' },
-  speedValue: { fontSize: 28, lineHeight: 30, fontWeight: '900', color: '#101A2E', fontVariant: ['tabular-nums'] },
-  speedUnit: { fontSize: 10, fontWeight: '800', color: '#5F6673' },
-  onDark: { color: colors.onDark },
-  onDarkMuted: { color: colors.onDarkMuted },
-  limit: { position: 'absolute', right: -16, top: -12, width: 44, height: 44, borderRadius: 22, borderWidth: 5, borderColor: '#D62D20', backgroundColor: '#FFFFFF',
-    alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 5, shadowOffset: { width: 0, height: 2 }, elevation: 6 },
-  limitAlone: { position: 'relative', right: 0, top: 0, width: 54, height: 54, borderRadius: 27 },
-  limitValue: { fontSize: 17, fontWeight: '900', color: '#111111', fontVariant: ['tabular-nums'] },
-  limitSmall: { fontSize: 14 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 132, paddingLeft: 8, paddingRight: 10, paddingVertical: 7, borderRadius: 16, ...shadow },
+  chipDark: { backgroundColor: '#141A2CF2' },
+  chipRadar: { backgroundColor: '#D62D20' },
+  chipBody: { flex: 1, gap: 5 },
+  chipValue: { fontSize: 16, fontWeight: '900', color: colors.onDark, fontVariant: ['tabular-nums'] },
+  track: { height: 3, borderRadius: 2, backgroundColor: '#FFFFFF33', overflow: 'hidden' },
+  fill: { height: 3, borderRadius: 2 },
+  more: { minWidth: 26, height: 22, paddingHorizontal: 6, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF26' },
+  moreText: { fontSize: 12, fontWeight: '800', color: colors.onDark },
+  radarIcon: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.onDark },
+  miniSign: { width: 30, height: 30, borderRadius: 15, borderWidth: 3, borderColor: '#FFFFFF', backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
+  miniSignText: { fontSize: 12, fontWeight: '900', color: '#111111' },
+  instrument: { flexDirection: 'row', alignItems: 'flex-end', gap: 6 },
+  // Gösterge her zaman koyu cam (haritanın üstünde en iyi okunan); gündüz kenarı biraz daha belirgin.
+  gauge: { width: SIZE, height: SIZE, borderRadius: SIZE / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: '#141A2CF2', borderWidth: 1, borderColor: '#FFFFFF1F', ...shadow },
+  gaugeDay: { borderColor: '#FFFFFF59' },
+  gaugeSpeeding: { borderColor: '#FF4436', borderWidth: 2 },
+  tick: { position: 'absolute', left: SIZE / 2 - TICK_W / 2, top: SIZE / 2 - RADIUS, width: TICK_W, borderRadius: 2, transformOrigin: `${TICK_W / 2}px ${RADIUS}px` },
+  speedValue: { fontSize: 36, lineHeight: 40, fontWeight: '900', color: colors.onDark, fontVariant: ['tabular-nums'], marginTop: 4 },
+  speedValueAlert: { color: '#FF6A5E' },
+  speedUnit: { fontSize: 10, fontWeight: '800', color: '#FFFFFFA6', letterSpacing: 0.6 },
+  // Türkiye hız sınırı levhası: beyaz zemin, kalın kırmızı halka, siyah rakam.
+  sign: { width: 58, height: 58, borderRadius: 29, borderWidth: 7, borderColor: '#D62D20', backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', marginBottom: 4, ...shadow },
+  signAlone: { width: 66, height: 66, borderRadius: 33 },
+  signValue: { fontSize: 21, fontWeight: '900', color: '#111111', fontVariant: ['tabular-nums'], letterSpacing: -0.5 },
+  signValueSmall: { fontSize: 17 },
 });

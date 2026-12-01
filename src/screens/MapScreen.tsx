@@ -53,6 +53,7 @@ import { camerasAlongRoute, NavigationSession } from '../routing';
 import type { SessionState } from '../routing';
 import { getRoadServices, mergeServices, pickHighlights, reprojectServices, serviceMeta, servicesForMap, upcoming } from '../services/roadServices';
 import type { RoadService, ServiceKind } from '../services/roadServices';
+import { ServiceCard } from '../components/navigation/ServiceCard';
 import { usePlacePhoto } from '../components/usePlacePhoto';
 import { getPlaceCoordinates, places as allSeedPlaces } from '../data/places';
 import type { Place, PlaceCategory } from '../data/places';
@@ -309,6 +310,8 @@ export function MapScreen({ navigation, route }: {
   const [cameraPitch, setCameraPitch] = useState(0);
   const [serviceKind, setServiceKind] = useState<ServiceKind>('fuel');
   const [serviceStops, setServiceStops] = useState<RoadService[]>([]);
+  // Dokunulan yol üstü hizmetin kartı (durak ekle / buraya git / ara).
+  const [serviceCard, setServiceCard] = useState<RoadService | null>(null);
   // Uygulama içi navigasyon
   const [navigating, setNavigating] = useState(false);
   const [following, setFollowing] = useState(true);
@@ -1215,8 +1218,12 @@ export function MapScreen({ navigation, route }: {
     showUndo(item.name + ' durak olarak eklendi', () => { setServiceStops((list) => list.filter((stop) => stop.id !== item.id)); if (!navigating) setRecalcRequest((value) => value + 1); });
   }
 
+  // Navigasyon başlayınca/bitince açık hizmet kartı kapanır.
+  useEffect(() => { setServiceCard(null); }, [navigating]);
+
   function focusService(item: RoadService) {
     haptics.selection();
+    setServiceCard(item);
     if (navigating) setFollowing(false);
     center({ ...item.point, latitudeDelta: 0.01, longitudeDelta: 0.01 });
   }
@@ -2365,6 +2372,17 @@ export function MapScreen({ navigation, route }: {
       </View>
       </>}
 
+      {/* Yol üstü hizmet kartı: navigasyonda alt panelin üstünü kaplar, planlamada kartların yerinde. */}
+      {serviceCard && (navigating || scope === 'Rota') ? <View pointerEvents="box-none" style={[styles.serviceOverlay, { bottom: navigating ? insets.bottom + 8 : bottomOffset }]}>
+        <ServiceCard service={serviceCard} added={serviceStops.some((stop) => stop.id === serviceCard.id)} along={navigating ? progress?.along : undefined}
+          night={nightNavigation} onAdd={() => addServiceStop(serviceCard)} onClose={() => setServiceCard(null)}
+          onDestination={navigating ? undefined : () => {
+            setDestination({ name: serviceCard.brand ?? serviceCard.name, point: serviceCard.point });
+            setServiceCard(null);
+            setRecalcRequest((value) => value + 1);
+          }} />
+      </View> : null}
+
       {searchField ? <SearchSheet key={searchField} title={searchField === 'origin' ? 'Başlangıç noktası' : 'Varış noktası'} visible
         region={region} places={searchablePlaces} placeholder="Adres, mahalle, dükkân, şehir veya koordinat" near={userPoint ?? regionPoint}
         initialQuery={searchField === 'origin' && origin.current ? '' : (searchField === 'origin' ? origin.name : destination.name)}
@@ -2602,6 +2620,7 @@ const styles = StyleSheet.create({
   // Üst katman
   top: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 2, paddingHorizontal: spacing.sm, gap: spacing.xs },
   topRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  serviceOverlay: { position: 'absolute', left: spacing.sm, right: spacing.sm, zIndex: 30 },
   dockWrap: { position: 'absolute', left: 16, right: 16, alignItems: 'center', zIndex: 5 },
   searchGlass: { flex: 1, height: 50, borderRadius: 25 },
   searchHit: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: spacing.md },

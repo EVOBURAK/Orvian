@@ -8,7 +8,7 @@ import {
   ActivityIndicator, Alert, Animated, FlatList, Image, Linking, PanResponder, PermissionsAndroid, Platform, Pressable, ScrollView, Share, StyleSheet, Text, useWindowDimensions, View,
 } from 'react-native';
 import MapView, { PROVIDER_GOOGLE, type MKPointOfInterestCategoryType, type Region } from 'react-native-maps';
-import { Accuracy, getCurrentPositionAsync, getLastKnownPositionAsync, requestForegroundPermissionsAsync, watchPositionAsync, type LocationSubscription } from 'expo-location';
+import { Accuracy, getCurrentPositionAsync, getLastKnownPositionAsync, requestForegroundPermissionsAsync, watchHeadingAsync, watchPositionAsync, type LocationSubscription } from 'expo-location';
 import { simplifyForDisplay, splitDisplayLine } from '../services/routeDisplay';
 import { AdaptiveMarker as Marker, AdaptivePolyline as Polyline, AdaptiveTile as UrlTile, OpenMapSurface, setSnapshotMarkers, type MapCamera } from '../components/OpenMapSurface';
 import { catalogTrails, detailedTrailSpan, getLodging, getPaths, markedTrailSpan, pathStyle, peakVisorTurkeyGuide, tileLayers } from '../services/mapLayers';
@@ -1361,6 +1361,42 @@ export function MapScreen({ navigation, route }: {
   }, [signalStep, routeSignals]);
   useEffect(() => () => { sessionRef.current?.stop(); }, []);
 
+  // YAYA / BİSİKLET KAMERASI (1 Aralık 2026): eskiden her modda araç ayarı (55° eğik, hıza göre uzak) kullanılıyordu.
+  // Yürüyüşte yakın ve az eğik (sokak, merdiven, geçit seçilsin), bisiklette ikisinin arası.
+  const walkingMode = routePreferences.mode === 'Yaya' || routePreferences.mode === 'Trekking';
+  const cycling = routePreferences.mode === 'Bisiklet';
+  const navPitch = walkingMode ? 35 : cycling ? 45 : 55;
+  const followCamera = useCallback((speed?: number, toManeuver?: number) => walkingMode ? { zoom: 18, altitude: 260 }
+    : cycling ? (toManeuver !== undefined && toManeuver <= 120 ? { zoom: 17.8, altitude: 290 } : { zoom: 17.2, altitude: 380 })
+      : followZoom(speed, toManeuver), [walkingMode, cycling]);
+  // Yaya pusulası: yavaş yürürken GPS yön vermez (harita dönmüyor ya da rastgele dönüyordu); telefonun pusulası kullanılır.
+  const [compass, setCompass] = useState<number>();
+  const compassRef = useRef<number | undefined>(undefined);
+  compassRef.current = compass;
+  useEffect(() => {
+    if (!navigating || !walkingMode) { setCompass(undefined); return undefined; }
+    let subscription: LocationSubscription | undefined;
+    let cancelled = false;
+    let last = -999;
+    watchHeadingAsync((value) => {
+      const heading = value.trueHeading >= 0 ? value.trueHeading : value.magHeading;
+      if (!(heading >= 0) || Math.abs(((heading - last + 540) % 360) - 180) < 12) return;
+      last = heading;
+      setCompass(Math.round(heading));
+    }).then((sub) => { if (cancelled) sub.remove(); else subscription = sub; }).catch(() => undefined);
+    return () => { cancelled = true; subscription?.remove(); };
+  }, [navigating, walkingMode]);
+  // Dururken/yavaş yürürken pusula dönünce yalnız harita yönü güncellenir (konum beklenmez).
+  useEffect(() => {
+    if (!navigating || !following || northUp || compass === undefined || (userFix?.speed ?? 0) >= 1.4) return;
+    const previous = lastFollowCamera.current;
+    if (!previous || Math.abs(((compass - previous.heading + 540) % 360) - 180) < 12) return;
+    lastFollowCamera.current = { ...previous, heading: compass };
+    setCameraHeading(compass);
+    map.current?.animateCamera({ heading: compass }, { duration: 400 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compass]);
+
   // Her konum güncellemesi oturuma gider (src/routing/session.ts); ekran yalnız kamerayı takip ettirir.
   useEffect(() => {
     const session = sessionRef.current;
@@ -1369,11 +1405,12 @@ export function MapScreen({ navigation, route }: {
     const state = session.update({ ...userPoint, accuracy: userFix.accuracy, speed: userFix.speed, heading: userFix.heading, at: userFix.at });
     const next = state.progress;
     if (!next || !following) return;
-    // Kuzey yukarı: harita dönmez, yalnızca araç simgesi döner.
-    const heading = northUp ? 0 : state.heading;
+    // Kuzey yukarı: harita dönmez, yalnızca araç simgesi döner. Yavaş yürürken yön pusuladan.
+    const slow = (userFix.speed ?? 0) < 1.4;
+    const heading = northUp ? 0 : walking && slow && compassRef.current !== undefined ? compassRef.current : state.heading;
     const point = next.offset < 40 ? next.snapped : userPoint;
     // Kavşağa yaklaşırken kamera kendiliğinden yakınlaşır (routing/engine.followZoom); "+ / −" ile seçilen fark korunur.
-    const base = followZoom(userFix.speed, next.next ? next.toManeuver : undefined);
+    const base = followCamera(userFix.speed, next.next ? next.toManeuver : undefined);
     const offset = navZoomOffset.current;
     const camera = { zoom: base.zoom + offset, altitude: base.altitude * Math.pow(2, -offset) };
     const previous = lastFollowCamera.current;
@@ -1381,7 +1418,7 @@ export function MapScreen({ navigation, route }: {
     if (!previous || distanceMeters(previous.point, point) >= (walking ? 4 : 9) || turn > 10 || previous.zoom !== camera.zoom) {
       lastFollowCamera.current = { point, heading, zoom: camera.zoom };
       setCameraHeading(heading);
-      map.current?.animateCamera({ center: point, heading, pitch: northUp ? 0 : 55, ...camera }, { duration: 650 });
+      map.current?.animateCamera({ center: point, heading, pitch: northUp ? 0 : navPitch, ...camera }, { duration: 650 });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userPoint, userFix, navigating]);
@@ -1868,7 +1905,7 @@ export function MapScreen({ navigation, route }: {
         {userPoint && (navigating || (scope === 'Rota' && current)) ? <VehicleMarker kind={vehicleKind}
           point={navigating && progress && progress.offset < 40 ? progress.snapped : userPoint}
           heading={navigating ? vehicleHeading : userFix?.heading !== undefined && userFix.heading >= 0 ? userFix.heading : vehicleHeading}
-          mapHeading={cameraHeading} mapPitch={openTiles ? 0 : navigating && following ? 55 : cameraPitch}
+          mapHeading={cameraHeading} mapPitch={openTiles ? 0 : navigating && following ? (northUp ? 0 : navPitch) : cameraPitch}
           night={nightNavigation} smooth={!openTiles} /> : null}
         {webMap && showsUser && userPoint && !navigating && !(scope === 'Rota' && current) ? <Marker coordinate={userPoint} title="Konumun" webGlyph={veyora ? 'me' : undefined}
           webColor={colors.blue} tappable={false} zIndex={20} /> : null}
@@ -1941,7 +1978,7 @@ export function MapScreen({ navigation, route }: {
         servicesError={servicesStatus === 'error'} onRetryServices={() => setServicesRetry((value) => value + 1)}
         driving={routePreferences.mode === 'Araç'} routeRevision={routeRevision} fixAt={userFix?.at}
         onExit={stopNavigation}
-        onRecenter={() => { haptics.selection(); lastFollowCamera.current = undefined; setFollowing(true); if (userPoint) map.current?.animateCamera({ center: userPoint, pitch: northUp ? 0 : 55, ...(northUp ? { heading: 0 } : null), ...followZoom(userFix?.speed) }, { duration: 500 }); }}
+        onRecenter={() => { haptics.selection(); lastFollowCamera.current = undefined; setFollowing(true); if (userPoint) map.current?.animateCamera({ center: userPoint, pitch: northUp ? 0 : navPitch, ...(northUp ? { heading: 0 } : null), ...followCamera(userFix?.speed) }, { duration: 500 }); }}
         onOverview={() => { haptics.selection(); setFollowing(false); map.current?.animateCamera({ pitch: 0, heading: 0 }, { duration: 300 }); if (current) setTimeout(() => fitRoute(current), 320); }}
         onFocusService={focusService} onAddService={addServiceStop} onPanelChange={setNavServiceKind}
         walking={routePreferences.mode === 'Yaya' || routePreferences.mode === 'Trekking'}

@@ -318,7 +318,8 @@ export function DiscoverScreen() {
   const intro = (
     <DiscoverIntro city={cityLabel} nearMe={nearMe} showWeather={!broad} report={report} profileName={profileName} profilePhotoUri={profilePhotoUri}
       onSearch={openSearch} onWeather={openWeather} onFilters={openFilters}
-      onProfile={() => navigation.navigate('Profil')} onOpenTrip={(openTripId) => navigation.navigate('Geziler', { openTripId })} />
+      onProfile={() => navigation.navigate('Profil')} onOpenTrip={(openTripId) => navigation.navigate('Geziler', { openTripId })}
+      onFeed={() => navigation.navigate('Akış')} />
   );
   const turkeyRoutes = useMemo(() => routeExamples.filter((route) => routeArt[route.id])
     .sort((left, right) => Number(right.region === region) - Number(left.region === region)), [region]);
@@ -489,9 +490,11 @@ function DiscoverHeroArtwork({ width, faded }: { width: number; faded: boolean }
   </View>;
 }
 
-function DiscoverIntro({ city, nearMe, showWeather, report, profileName, profilePhotoUri, onSearch, onWeather, onFilters, onProfile, onOpenTrip }: {
+function DiscoverIntro({ city, nearMe, showWeather, report, profileName, profilePhotoUri, onSearch, onWeather, onFilters, onProfile, onOpenTrip, onFeed }: {
   city: string; nearMe: boolean; showWeather: boolean; report?: WeatherReport; profileName: string; profilePhotoUri?: string;
   onSearch: () => void; onWeather: () => void; onFilters: () => void; onProfile: () => void; onOpenTrip: (id: string) => void;
+  /** Akış alt çubukta yok ("+ Planla" yerinde): gezgin paylaşımları buradan açılır. */
+  onFeed: () => void;
 }) {
   const current = report?.current;
   const { width, fontScale } = useWindowDimensions();
@@ -516,6 +519,10 @@ function DiscoverIntro({ city, nearMe, showWeather, report, profileName, profile
         {!narrow ? weatherButton : null}
       </View>
       <View style={styles.topActions}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Akış: gezgin paylaşımları" onPress={() => { haptics.selection(); onFeed(); }}
+          style={({ pressed }) => [styles.feedButton, pressed && styles.pressed]}>
+          <Ionicons name="albums-outline" size={21} color={travel.ink} />
+        </Pressable>
         <DiscoverNotifications onOpenTrip={onOpenTrip} />
         <Pressable accessibilityRole="button" accessibilityLabel="Profil" onPress={onProfile} style={({ pressed }) => [styles.avatar, pressed && styles.pressed]}>
           {profilePhotoUri ? <Image source={{ uri: profilePhotoUri }} style={styles.avatarImage} accessible={false} />
@@ -664,6 +671,8 @@ const styles = StyleSheet.create({
   topBar: { flexDirection: 'row', alignItems: 'center', gap: 8, zIndex: 3 },
   topContext: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 5 },
   topActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  feedButton: { width: 44, height: 44, borderRadius: 15, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center',
+    backgroundColor: travel.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: travel.line },
   avatar: { width: 44, height: 44, borderRadius: 22, overflow: 'hidden', alignItems: 'center', justifyContent: 'center',
     backgroundColor: travel.pine, borderWidth: 1, borderColor: '#FFFFFF', ...cardShadowSoft },
   avatarImage: { width: '100%', height: '100%' },

@@ -22,9 +22,11 @@ export function animateDock() {
   });
 }
 
-export const MapDock = memo(function MapDock({ width, compact, badge, onExpand, onNavigate }: {
+export const MapDock = memo(function MapDock({ width, compact, badge, onExpand, onNavigate, onPlan }: {
   width: number; compact: boolean; badge: number;
   onExpand: () => void; onNavigate: (route: keyof RootTabParamList) => void;
+  /** Ortadaki "+ Planla": haritada rota bölümünü açar. */
+  onPlan: () => void;
 }) {
   const height = dockHeight(compact);
   return <View pointerEvents="box-none" style={{ width, height }}>
@@ -40,7 +42,7 @@ export const MapDock = memo(function MapDock({ width, compact, badge, onExpand, 
           if (route === 'Harita') return;
           haptics.selection();
           onNavigate(route);
-        }} />
+        }} onPlan={onPlan} />
       </View>}
     </View>
   </View>;

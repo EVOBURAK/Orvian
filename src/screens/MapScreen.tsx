@@ -266,6 +266,7 @@ export function MapScreen({ navigation, route }: {
   }, []);
   const routeScope = useCallback(() => { haptics.selection(); changeScope('Rota'); }, [changeScope]);
   const goToTab = useCallback((name: keyof RootTabParamList) => navigation.navigate(name as never), [navigation]);
+  const planRoute = useCallback(() => changeScope('Rota'), [changeScope]);
   const openPlaceSearch = useCallback(() => { haptics.selection(); setPlaceSearch(true); }, []);
   const openDayPlan = useCallback(() => { haptics.selection(); setDayPlanOpen(true); }, []);
   const [filter, setFilter] = useState<MapFilter>('Tümü');
@@ -2529,7 +2530,7 @@ export function MapScreen({ navigation, route }: {
       </View>
       <View pointerEvents="box-none" style={[styles.dockWrap, { bottom: dockBottom, left: insets.left + 14, right: insets.right + 14 }]}>
         <MapDock width={Math.min(screenWidth - insets.left - insets.right - 28, 560)} compact={compactMap}
-          badge={plannedPlaceIds.length} onExpand={expandTabs} onNavigate={goToTab} />
+          badge={plannedPlaceIds.length} onExpand={expandTabs} onNavigate={goToTab} onPlan={planRoute} />
       </View>
       </>}
 

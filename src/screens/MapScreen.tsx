@@ -17,7 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AddDiscoveryModal } from '../components/AddDiscoveryModal';
 import { DayPlanSheet } from '../components/DayPlanSheet';
 import { CityBadgeNotice } from '../components/CityBadge';
-import { Glass, GlassGroup } from '../components/Glass';
+import { Glass } from '../components/Glass';
 import { Rise, SpringPressable } from '../components/motion';
 import { useVisitCelebration } from '../components/PassportStamp';
 import { offlinePlacesIn } from '../data/turkeyPlaces';
@@ -153,8 +153,8 @@ const categoryTone: Record<PlaceCategory, string> = {
 };
 /** Damla işaretin ucu: görsel 36×46 pt, uç y=42. Apple'da centerOffset, Google/Android'de anchor kullanılır. */
 const PIN_TIP = { anchor: { x: 0.5, y: 42 / 46 }, centerOffset: { x: 0, y: -19 } };
-/** Keşif işaretinin ekranda kapladığı kutu (40 pt simge; birkaç pt değmesine izin var). Bundan yakın iki işaret çizilmez. */
-const PIN_BOX = 36;
+/** Keşif işaretinin ekranda kapladığı kutu (34 pt simge; birkaç pt değmesine izin var). Bundan yakın iki işaret çizilmez. */
+const PIN_BOX = 31;
 
 const explorePoi: MKPointOfInterestCategoryType[] = ['museum', 'castle', 'fortress', 'landmark', 'nationalMonument', 'nationalPark', 'park', 'beach', 'hiking', 'marina',
   'airport', 'publicTransport', 'campground', 'zoo', 'aquarium', 'theater', 'winery'];
@@ -2053,22 +2053,14 @@ export function MapScreen({ navigation, route }: {
         </View>}
       </View>
 
-      {/* Sağ kenar: harita kontrolleri, iOS 26'da birbirine eriyen cam grup */}
-      <GlassGroup spacing={10} style={[styles.controls, { top: headerHeight + 8 }]}>
-        <Glass interactive style={styles.controlStack}>
-          <MapControl icon={userPoint ? 'navigate' : 'navigate-outline'} label="Konumuma git" onPress={() => { void locateMe(); }} />
-          <View style={styles.controlDivider} />
-          <MapControl icon="home-outline" label="Bölgeye veya rotaya dön" onPress={() => current && scope === 'Rota' ? fitRoute(current) : center(regionCamera(region, regionPoint))} />
-          <View style={styles.controlDivider} />
-          <MapControl artwork="globe" label="Dünya görünümü" onPress={() => { setSelected(null); center(worldRegion); }} />
-        </Glass>
-        <Glass interactive style={styles.controlStack}>
-          <MapControl artwork="layers" label="Harita katmanları"
-            active={layersOpen || anyOverlay || mapType !== 'standard'} onPress={() => { haptics.selection(); setLayersOpen((value) => !value); }} />
-          <View style={styles.controlDivider} />
-          {!openTiles ? <MapControl icon="cube-outline" label={pitched ? 'Düz görünüm' : '3B görünüm'} active={pitched} onPress={togglePitch} /> : null}
-        </Glass>
-      </GlassGroup>
+      {/* Sağ üst — Apple Haritalar düzeni: tek cam kapsül (harita/katmanlar · konumum). Bölge, dünya ve 3B görünüm
+          katmanlar panelinin "Görünüm" satırında. */}
+      <Glass interactive style={[styles.controls, styles.controlStack, { top: headerHeight + 8 }]}>
+        <MapControl icon={layersOpen ? 'close' : 'map-outline'} label={layersOpen ? 'Harita ayarlarını kapat' : 'Harita, katmanlar ve görünüm'}
+          active={layersOpen} onPress={() => { haptics.selection(); setLayersOpen((value) => !value); }} />
+        <View style={styles.controlDivider} />
+        <MapControl icon={userPoint ? 'navigate' : 'navigate-outline'} label="Konumuma git" onPress={() => { void locateMe(); }} />
+      </Glass>
 
       {layersOpen ? <View style={[styles.layersAnchor, { top: headerHeight + 8, width: Math.min(272, screenWidth - spacing.sm * 2 - 52) }]}>
         <Glass style={styles.layersPanel}>
@@ -2080,6 +2072,12 @@ export function MapScreen({ navigation, route }: {
           </View>
           <ScrollView style={{ maxHeight: Math.max(168, screenHeight - headerHeight - insets.bottom - 104) }}
             contentContainerStyle={styles.layersBody} showsVerticalScrollIndicator={false} nestedScrollEnabled>
+            <View style={styles.viewRow}>
+              <ViewAction icon="home-outline" label={current && scope === 'Rota' ? 'Rota' : 'Bölgem'}
+                onPress={() => { haptics.selection(); setLayersOpen(false); if (current && scope === 'Rota') fitRoute(current); else center(regionCamera(region, regionPoint)); }} />
+              <ViewAction icon="earth-outline" label="Dünya" onPress={() => { haptics.selection(); setLayersOpen(false); setSelected(null); center(worldRegion); }} />
+              {!openTiles ? <ViewAction icon="cube-outline" label={pitched ? 'Düz' : '3B'} active={pitched} onPress={togglePitch} /> : null}
+            </View>
             <View style={styles.baseRow}>{layers.map((kind) => {
               const active = mapType === kind;
               return <Pressable key={kind} accessibilityRole="radio" accessibilityState={{ checked: active }} onPress={() => { haptics.selection(); setMapType(kind); setLayerNotice(layerNames[kind]); }}
@@ -2472,7 +2470,8 @@ function useMarkerArtworkTracking(needsOverlay: boolean, artwork: CartoonIconNam
 const PinMarker = memo(function PinMarker({ place, point, active, saved, visited, onPressId }: PinProps) {
   const icon = saved && !active ? 'bookmark' : place.details?.unesco ? 'spark' : cartoonPlaceIcon(place);
   const tracking = useMarkerArtworkTracking(active || visited, icon);
-  const size = active ? 50 : 40;
+  // Apple Haritalar ölçüsünde, daha az kalabalık: 34 pt (seçili 46 pt).
+  const size = active ? 46 : 34;
   const artwork = { name: icon, size, checked: visited };
   const anchor = { x: 0.5, y: 0.96 };
   const centerOffset = { x: 0, y: -Math.round(size * (anchor.y - 0.5)) };
@@ -2520,9 +2519,10 @@ function Thumb({ place, size }: { place: Place; size: number }) {
 function MiniCard({ place, focused, saved, visited, distance, onPress }: {
   place: Place; focused: boolean; saved: boolean; visited: boolean; distance?: string; onPress: () => void;
 }) {
-  // Evo kartı: beyaz yüzey, ince mor çizgi, yumuşak gölge; üstte küçük aralıklı büyük harf tür etiketi, altında ad ve uzaklık.
+  // Liquid Glass kart: harita camın arkasından seçilir; üstte küçük aralıklı tür etiketi, altında ad ve uzaklık.
   return <SpringPressable accessibilityRole="button" accessibilityLabel={place.name + ', ' + place.category + (distance ? ', ' + distance : '')} scaleTo={0.97}
     onPress={onPress} style={[styles.mini, focused && styles.miniFocused]}>
+    <Glass pointerEvents="none" style={StyleSheet.absoluteFill} />
     <Thumb place={place} size={60} />
     <View style={styles.flex}>
       <Text style={styles.miniEyebrow} numberOfLines={1}>{(place.typeLabel ?? place.category).toLocaleUpperCase('tr-TR')}</Text>
@@ -2549,30 +2549,43 @@ function PlaceDetail({ place, point, distance, saved, visited, planned, nearby, 
   const [failed, setFailed] = useState<string>();
   const { source: image, credit: photo } = usePlacePhoto(place);
   const showImage = image && failed !== place.id;
+  // APPLE HARİTALAR YER KARTI (2 Aralık 2026): cam sayfa, tutamak; büyük ad + tür · ilçe; eylem sırası — geniş "Yol tarifi"
+  // (marka renginde, altında uzaklık) ve kare cam düğmeler (Kaydet · Gittim · Paylaş); ardından büyük fotoğraf, açıklama
+  // ve ikincil eylemler liste hâlinde (Rotaya ekle · Geziye ekle · Konumu düzelt).
   return <View style={[styles.panel, styles.detail]}>
     <Glass pointerEvents="none" style={StyleSheet.absoluteFill} />
-    {showImage ? <Image source={image} style={styles.detailPhoto} accessibilityLabel={place.name} onError={() => setFailed(place.id)} /> : null}
+    <View style={styles.grabber} />
     <ScrollView style={styles.detailScroll} contentContainerStyle={styles.detailBody} nestedScrollEnabled showsVerticalScrollIndicator={false}>
       <View style={styles.detailHead}>
-        {!showImage ? <Thumb place={place} size={48} /> : null}
         <View style={styles.flex}>
           <Text style={styles.detailTitle} numberOfLines={2}>{place.name}</Text>
-          <Text style={ui.muted} numberOfLines={1}>{[place.typeLabel ?? place.category, place.district, distance, place.lesserKnown ? 'az bilinen' : ''].filter(Boolean).join(' · ')}</Text>
+          <Text style={styles.detailSub} numberOfLines={1}>{[place.typeLabel ?? place.category, place.district, place.lesserKnown ? 'saklı köşe' : ''].filter(Boolean).join(' · ')}</Text>
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="Kartı kapat" hitSlop={10} onPress={onClose} style={styles.close}>
-          <Ionicons name="close" size={18} color={colors.muted} />
-        </Pressable>
+        <Glass interactive style={styles.closeGlass}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Kartı kapat" hitSlop={10} onPress={onClose} style={styles.closeHit}>
+            <Ionicons name="close" size={17} color={colors.muted} />
+          </Pressable>
+        </Glass>
       </View>
-      {place.description && (!summary.value || place.author) ? <Text style={styles.detailText} numberOfLines={3}>{place.description}</Text> : null}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.actions}>
-        <ActionPill primary icon="navigate" label="Yol tarifi" onPress={onDirections} />
-        <ActionPill icon={planned ? 'checkmark' : 'add'} label={planned ? 'Rotada' : 'Rotaya ekle'} active={planned} onPress={onPlan} />
-        <ActionPill icon={saved ? 'bookmark' : 'bookmark-outline'} label={saved ? 'Kaydedildi' : 'Kaydet'} active={saved} onPress={onSave} />
-        <ActionPill icon={visited ? 'checkmark-circle' : 'flag-outline'} label={visited ? 'Gittim' : 'Buraya gittim'} active={visited} onPress={onVisited} />
-        <ActionPill icon="airplane-outline" label="Geziye ekle" onPress={onTrip} />
-        <ActionPill icon="share-outline" label="Paylaş" onPress={onShare} />
-        <ActionPill icon="locate-outline" label="Konumu düzelt" onPress={onFixLocation} />
-      </ScrollView>
+      <View style={styles.actionRow}>
+        <SpringPressable accessibilityRole="button" accessibilityLabel={'Yol tarifi' + (distance ? ', ' + distance : '')} scaleTo={0.96} onPress={onDirections} style={styles.directions}>
+          <Ionicons name="navigate" size={19} color={colors.onDark} />
+          <View>
+            <Text style={styles.directionsTitle}>Yol tarifi</Text>
+            {distance ? <Text style={styles.directionsSub}>{distance}</Text> : null}
+          </View>
+        </SpringPressable>
+        <SquareAction icon={saved ? 'bookmark' : 'bookmark-outline'} label={saved ? 'Kayıtlı' : 'Kaydet'} active={saved} onPress={onSave} />
+        <SquareAction icon={visited ? 'checkmark-circle' : 'flag-outline'} label="Gittim" active={visited} onPress={onVisited} />
+        <SquareAction icon="share-outline" label="Paylaş" onPress={onShare} />
+      </View>
+      {showImage ? <Image source={image} style={styles.detailPhoto} accessibilityLabel={place.name} onError={() => setFailed(place.id)} /> : null}
+      {place.description && (!summary.value || place.author) ? <Text style={styles.detailText} numberOfLines={4}>{place.description}</Text> : null}
+      <View style={styles.listGroup}>
+        <ListAction icon={planned ? 'checkmark-circle' : 'add-circle-outline'} label={planned ? 'Rotada' : 'Rotaya ekle'} active={planned} onPress={onPlan} />
+        <ListAction icon="airplane-outline" label="Geziye ekle" onPress={onTrip} />
+        <ListAction icon="locate-outline" label="Konumu düzelt" onPress={onFixLocation} last />
+      </View>
       <View style={styles.detailFoot}>
         <Text style={styles.verify} numberOfLines={1}>{place.verificationLabel}</Text>
         {place.sourceUrl ? <Text accessibilityRole="link" style={styles.link} onPress={() => { Linking.openURL(place.sourceUrl!).catch(() => undefined); }}>Kaynak ↗</Text> : null}
@@ -2592,12 +2605,34 @@ function PlaceDetail({ place, point, distance, saved, visited, planned, nearby, 
   </View>;
 }
 
-function ActionPill({ icon, label, onPress, primary, active }: { icon: IconName; label: string; onPress: () => void; primary?: boolean; active?: boolean }) {
-  return <SpringPressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={active === undefined ? undefined : { selected: active }} scaleTo={0.94}
-    onPress={onPress} style={[styles.pill, primary && styles.pillPrimary, active && styles.pillActive]}>
-    <Ionicons name={icon} size={17} color={primary ? colors.onDark : active ? colors.greenDark : colors.ink} />
-    <Text style={[styles.pillText, primary && styles.pillTextPrimary, active && styles.pillTextActive]}>{label}</Text>
-  </SpringPressable>;
+/** Yer kartındaki kare cam düğme (simge üstte, etiket altta); seçiliyse marka renginde cam. */
+function SquareAction({ icon, label, onPress, active }: { icon: IconName; label: string; onPress: () => void; active?: boolean }) {
+  return <Glass interactive prominent={active} tint={active ? colors.green : undefined} style={styles.square}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={active === undefined ? undefined : { selected: active }}
+      onPress={() => { haptics.selection(); onPress(); }} style={styles.squareHit}>
+      <Ionicons name={icon} size={20} color={active ? colors.onDark : colors.green} />
+      <Text style={[styles.squareText, active && styles.onDarkText]} numberOfLines={1}>{label}</Text>
+    </Pressable>
+  </Glass>;
+}
+
+/** Yer kartında ikincil eylem satırı (Apple Haritalar'daki liste düzeni). */
+function ListAction({ icon, label, onPress, active, last }: { icon: IconName; label: string; onPress: () => void; active?: boolean; last?: boolean }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => { haptics.selection(); onPress(); }}
+    style={({ pressed }) => [styles.listRow, !last && styles.listDivider, pressed && ui.pressed]}>
+    <Ionicons name={icon} size={20} color={active ? colors.green : colors.ink} />
+    <Text style={[styles.listText, active && { color: colors.green }]}>{label}</Text>
+    <Ionicons name="chevron-forward" size={15} color={colors.muted} />
+  </Pressable>;
+}
+
+/** Katmanlar panelindeki "Görünüm" düğmesi. */
+function ViewAction({ icon, label, onPress, active }: { icon: IconName; label: string; onPress: () => void; active?: boolean }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={active === undefined ? undefined : { selected: active }} onPress={onPress}
+    style={({ pressed }) => [styles.viewAction, active && styles.viewActionActive, pressed && ui.pressed]}>
+    <Ionicons name={icon} size={20} color={active ? colors.onDark : colors.green} />
+    <Text style={[styles.viewActionText, active && styles.onDarkText]} numberOfLines={1}>{label}</Text>
+  </Pressable>;
 }
 
 function LayerToggle({ icon, color, label, detail, value, onPress, last }: { icon: IconName; color: string; label: string; detail: string; value: boolean; onPress: () => void; last?: boolean }) {
@@ -2692,8 +2727,8 @@ const styles = StyleSheet.create({
   statusHit: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 7 },
   statusText: { color: colors.ink, fontSize: 13, fontWeight: '700' },
   // Sağ kontroller
-  controls: { position: 'absolute', right: spacing.sm, gap: spacing.xs },
-  controlStack: { borderRadius: 24, width: 48 },
+  controls: { position: 'absolute', right: spacing.sm },
+  controlStack: { borderRadius: 24, width: 48, overflow: 'hidden' },
   controlDivider: { height: StyleSheet.hairlineWidth, marginHorizontal: 10, backgroundColor: '#00000026' },
   control: { width: 48, height: 46, alignItems: 'center', justifyContent: 'center' },
   controlActive: { backgroundColor: colors.green + '1F' },
@@ -2710,7 +2745,7 @@ const styles = StyleSheet.create({
   bottom: { position: 'absolute', left: 0, right: 0, zIndex: 2 },
   // Liquid Glass paneller: harita camın içinden görünür (eski iOS'ta bulanık cam, Android'de opak).
   panel: { marginHorizontal: spacing.sm, borderRadius: radius.xl, overflow: 'hidden' },
-  mini: { width: CARD_WIDTH, marginHorizontal: CARD_GAP / 2, minHeight: 88, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: 10,
+  mini: { width: CARD_WIDTH, marginHorizontal: CARD_GAP / 2, minHeight: 88, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: 10, overflow: 'hidden',
     borderRadius: 20, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line,
     shadowColor: '#161A17', shadowOpacity: 0.12, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 4 },
   miniFocused: { borderColor: colors.green, borderWidth: 2, padding: 9 },
@@ -2720,20 +2755,32 @@ const styles = StyleSheet.create({
   miniTag: { overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 1, borderRadius: 6, backgroundColor: colors.paleCoral, color: colors.coral, fontSize: 11, fontWeight: '700' },
   thumb: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.line },
   detail: { overflow: 'hidden' },
-  detailPhoto: { width: '100%', height: 120, backgroundColor: colors.line },
-  detailScroll: { maxHeight: 340 },
-  detailBody: { padding: spacing.md, gap: spacing.sm },
-  detailHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  detailTitle: { ...type.title, color: colors.ink },
+  detailPhoto: { width: '100%', aspectRatio: 16 / 9, borderRadius: 16, backgroundColor: colors.line },
+  detailScroll: { maxHeight: 420 },
+  detailBody: { paddingHorizontal: spacing.md, paddingBottom: spacing.md, gap: spacing.sm },
+  detailHead: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+  detailTitle: { fontSize: 24, lineHeight: 29, fontWeight: '800', letterSpacing: -0.5, color: colors.ink },
+  detailSub: { fontSize: 15, fontWeight: '500', color: colors.muted, marginTop: 2 },
+  closeGlass: { width: 32, height: 32, borderRadius: 16 },
+  closeHit: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  actionRow: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
+  directions: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 58, paddingHorizontal: 14, borderRadius: 16, backgroundColor: colors.green },
+  directionsTitle: { fontSize: 16, fontWeight: '800', color: colors.onDark },
+  directionsSub: { fontSize: 12, fontWeight: '600', color: colors.onDarkMuted, marginTop: 1 },
+  square: { width: 62, borderRadius: 16 },
+  squareHit: { minHeight: 58, alignItems: 'center', justifyContent: 'center', gap: 3, paddingHorizontal: 4 },
+  squareText: { fontSize: 11, fontWeight: '700', color: colors.ink },
+  onDarkText: { color: colors.onDark },
+  listGroup: { borderRadius: 16, backgroundColor: colors.surface + 'B3', paddingHorizontal: 14 },
+  listRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 },
+  listDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  listText: { flex: 1, fontSize: 16, fontWeight: '500', color: colors.ink },
+  viewRow: { flexDirection: 'row', gap: 8, marginBottom: 4 },
+  viewAction: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4, minHeight: 60, borderRadius: 14, backgroundColor: colors.surface + 'B3' },
+  viewActionActive: { backgroundColor: colors.green },
+  viewActionText: { fontSize: 12, fontWeight: '700', color: colors.ink },
   detailText: { ...type.body, color: colors.ink },
   close: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.paperDeep },
-  actions: { gap: spacing.xs, paddingRight: spacing.xs },
-  pill: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 42, paddingHorizontal: 14, borderRadius: radius.pill, backgroundColor: colors.paperDeep },
-  pillPrimary: { backgroundColor: colors.greenDark },
-  pillActive: { backgroundColor: colors.mint },
-  pillText: { color: colors.ink, fontSize: 14, fontWeight: '700' },
-  pillTextPrimary: { color: colors.onDark },
-  pillTextActive: { color: colors.greenDark },
   detailFoot: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   verify: { flex: 1, ...type.caption, fontSize: 12, color: colors.muted, fontStyle: 'italic' },
   coords: { fontSize: 11, color: colors.muted, fontVariant: ['tabular-nums'] },

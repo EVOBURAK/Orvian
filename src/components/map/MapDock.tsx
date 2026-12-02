@@ -69,35 +69,37 @@ function MapDockImpl<T extends string>({ width, compact, explore, badge, filter,
   const routeFrame = compact ? { left: width - side, bottom: (round - side) / 2 } : { left: width - side, bottom: DOCK.bar + DOCK.gap };
 
   return <View pointerEvents="box-none" style={[styles.dock, { width, height: dockHeight(compact, explore) }]}>
-    {/* Sekme çubuğu (waypath stili): siyah kapsül, seçili sekme sarı dairede; toplanınca siyah yuvarlak düğme. */}
-    <View style={[styles.bar, { width: compact ? round : width }]}>
+    {/* Sekme çubuğu — Apple Liquid Glass: cam kapsül, seçili sekme renkli cam hap içinde (simge + etiket);
+        toplanınca aynı cam kabuk yuvarlak düğmeye büzülür. */}
+    <Glass interactive style={[styles.bar, { width: compact ? round : width }]}>
       {compact ? <Pressable accessibilityRole="button" accessibilityLabel="Sekme çubuğunu aç" hitSlop={6} onPress={() => { haptics.selection(); onExpand(); }} style={styles.hit}>
-        <View style={styles.selectedDot}><Ionicons name="map" size={22} color={colors.onYellow} /></View>
+        <Ionicons name="map" size={24} color={colors.green} />
         {label ? <View style={[styles.badge, styles.roundBadge]}><Text style={styles.badgeText}>{label}</Text></View> : null}
       </Pressable> : <View accessibilityRole="tablist" style={styles.tabs}>
         {tabs.map((tab) => {
           const selected = tab.route === 'Harita';
           return <Pressable key={tab.route} accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLabel={tab.label}
-            onPress={() => { if (selected) return; haptics.selection(); onNavigate(tab.route); }} style={styles.tab}>
-            <View style={selected ? styles.selectedDot : undefined}>
-              <Ionicons name={selected ? tab.active : tab.icon} size={22} color={selected ? colors.onYellow : '#FFFFFFB3'} />
+            onPress={() => { if (selected) return; haptics.selection(); onNavigate(tab.route); }} style={[styles.tab, selected && styles.tabSelected]}>
+            <View>
+              <Ionicons name={selected ? tab.active : tab.icon} size={22} color={selected ? colors.green : colors.ink} />
               {selected && label ? <View style={styles.badge}><Text style={styles.badgeText}>{label}</Text></View> : null}
             </View>
+            <Text style={[styles.tabLabel, selected && styles.tabLabelSelected]} numberOfLines={1}>{tab.label}</Text>
           </Pressable>;
         })}
       </View>}
-    </View>
+    </Glass>
 
     {explore ? <>
       {/* Arama: iki düzen arasında kayan tek parça. */}
       <Glass interactive style={[styles.search, searchFrame]}>
         <Pressable accessibilityRole="search" accessibilityLabel="Haritada yer, adres ya da şehir ara" onPress={() => { haptics.selection(); onSearch(); }} style={styles.searchHit}>
-          <Ionicons name="search" size={18} color={colors.green} />
-          <Text style={styles.searchText} numberOfLines={1}>{compact ? 'Ara' : 'Yer, adres ya da şehir ara'}</Text>
+          <Ionicons name="search" size={19} color={colors.muted} />
+          <Text style={styles.searchText} numberOfLines={1}>{compact ? 'Ara' : 'Haritada ara'}</Text>
         </Pressable>
       </Glass>
       {/* Rota düğmesi: her iki düzende sağda. */}
-      <Glass interactive tint={colors.green} style={[styles.side, routeFrame]}>
+      <Glass interactive prominent tint={colors.green} style={[styles.side, routeFrame]}>
         <Pressable accessibilityRole="button" accessibilityLabel="Rota planla" onPress={() => { haptics.selection(); onRoute(); }} style={styles.hit}>
           <Ionicons name="navigate" size={19} color={colors.onDark} />
         </Pressable>
@@ -112,11 +114,14 @@ function MapDockImpl<T extends string>({ width, compact, explore, badge, filter,
         contentContainerStyle={styles.chipRow}>
         {filters.map((item) => {
           const active = item.value === filter;
-          return <Pressable key={item.value} accessibilityRole="button" accessibilityState={{ selected: active }} accessibilityLabel={item.label + ' filtresi'}
-            onPress={() => { if (!active) { haptics.selection(); onFilter(item.value); } }} style={[styles.chip, active && styles.chipActive]}>
-            <Ionicons name={item.icon} size={14} color={active ? colors.onDark : colors.green} />
-            <Text style={[styles.chipText, active && styles.chipTextActive]}>{item.label}</Text>
-          </Pressable>;
+          // Cam kapsül; seçili olan marka renginde "belirgin cam".
+          return <Glass key={item.value} interactive prominent={active} tint={active ? colors.green : undefined} style={styles.chip}>
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} accessibilityLabel={item.label + ' filtresi'}
+              onPress={() => { if (!active) { haptics.selection(); onFilter(item.value); } }} style={styles.chipHit}>
+              <Ionicons name={item.icon} size={14} color={active ? colors.onDark : colors.green} />
+              <Text style={[styles.chipText, active && styles.chipTextActive]}>{item.label}</Text>
+            </Pressable>
+          </Glass>;
         })}
       </ScrollView>}
     </> : null}
@@ -125,15 +130,15 @@ function MapDockImpl<T extends string>({ width, compact, explore, badge, filter,
 
 export const MapDock = memo(MapDockImpl) as typeof MapDockImpl;
 
-const shadow = { shadowColor: '#161A17', shadowOpacity: 0.1, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 3 };
 
 const styles = StyleSheet.create({
   dock: {},
-  bar: { position: 'absolute', left: 0, bottom: 0, height: DOCK.bar, borderRadius: DOCK.bar / 2, justifyContent: 'center', backgroundColor: colors.ink,
-    shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 8 },
-  selectedDot: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.yellow },
+  bar: { position: 'absolute', left: 0, bottom: 0, height: DOCK.bar, borderRadius: DOCK.bar / 2, justifyContent: 'center' },
   tabs: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 },
-  tab: { flex: 1, height: DOCK.bar - 8, alignItems: 'center', justifyContent: 'center' },
+  tab: { flex: 1, height: DOCK.bar - 8, borderRadius: (DOCK.bar - 8) / 2, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  tabSelected: { backgroundColor: colors.green + '24' },
+  tabLabel: { fontSize: 10, fontWeight: '600', color: colors.ink },
+  tabLabelSelected: { color: colors.green, fontWeight: '700' },
   hit: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   search: { position: 'absolute', height: DOCK.search, borderRadius: DOCK.search / 2 },
   searchHit: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: spacing.md },
@@ -141,12 +146,11 @@ const styles = StyleSheet.create({
   side: { position: 'absolute', width: DOCK.search, height: DOCK.search, borderRadius: DOCK.search / 2 },
   chips: { position: 'absolute', left: 0, height: DOCK.chips, overflow: 'visible' },
   chipRow: { gap: 6, paddingRight: spacing.lg, alignItems: 'center' },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 34, paddingHorizontal: 13, borderRadius: 17,
-    backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, ...shadow },
-  chipActive: { backgroundColor: colors.ink, borderColor: colors.ink },
+  chip: { height: 34, borderRadius: 17 },
+  chipHit: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 34, paddingHorizontal: 13 },
   chipText: { color: colors.ink, fontSize: 13, fontWeight: '700' },
   chipTextActive: { color: colors.onDark },
   badge: { position: 'absolute', top: -4, right: -10, minWidth: 16, height: 16, paddingHorizontal: 4, borderRadius: 8, backgroundColor: colors.coral, alignItems: 'center', justifyContent: 'center' },
-  roundBadge: { top: -2, right: -2 },
+  roundBadge: { top: 8, right: 8 },
   badgeText: { fontSize: 10, fontWeight: '800', color: colors.onDark },
 });

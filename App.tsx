@@ -5,6 +5,7 @@ import { useMemo } from 'react';
 import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { MotionPreferences } from './src/components/motion';
+import { GlassPreferences } from './src/components/Glass';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { DiscoveryProvider, useDiscovery } from './src/context/DiscoveryContext';
 import { PremiumProvider } from './src/context/PremiumContext';
@@ -54,18 +55,20 @@ export default function App() {
   if (!fontsLoaded && !fontError) return <View style={{ flex: 1, backgroundColor: colors.background }} />;
   return (
     <SafeAreaProvider style={{ backgroundColor: colors.background }}>
-      <MotionPreferences>
-        <DiscoveryProvider>
-          <AuthProvider>
-            <PremiumProvider>
-              <UndoProvider>
-                <Root />
-                <PassportStampHost />
-              </UndoProvider>
-            </PremiumProvider>
-          </AuthProvider>
-        </DiscoveryProvider>
-      </MotionPreferences>
+      <GlassPreferences>
+        <MotionPreferences>
+          <DiscoveryProvider>
+            <AuthProvider>
+              <PremiumProvider>
+                <UndoProvider>
+                  <Root />
+                  <PassportStampHost />
+                </UndoProvider>
+              </PremiumProvider>
+            </AuthProvider>
+          </DiscoveryProvider>
+        </MotionPreferences>
+      </GlassPreferences>
     </SafeAreaProvider>
   );
 }

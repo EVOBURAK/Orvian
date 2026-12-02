@@ -4,9 +4,10 @@ import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-nat
 import { badgeCities } from '../data/cityBadges';
 import type { BadgeCity, CityProgress } from '../data/cityBadges';
 import type { Place } from '../data/places';
-import { colors, radius, spacing, type } from '../theme';
+import { radius, spacing, type } from '../theme';
 import { CityBadge } from './CityBadge';
-import { ActionButton, Choice, StatusCard, ui } from './ScreenKit';
+import { EmptyState } from './ProfileUI';
+import { TravelButton, TravelMaterial, travel } from './TravelUI';
 import { Sheet } from './Sheet';
 
 const badgesPerPage = 18;
@@ -42,37 +43,40 @@ export function CityBadgeCollection({ progress, visible, onClose, onPlace }: {
   }
 
   return (
-    <Sheet title={selection ? selection.name + ' rozeti' : 'Şehir rozetleri'} visible={visible} onClose={onClose} swipeToClose
+    <Sheet appearance="minimal" title={selection ? selection.name + ' rozeti' : 'Şehir rozetleri'} visible={visible} onClose={onClose} swipeToClose
       onBack={selection ? () => setFocused(undefined) : undefined}>
       {selection ? <View style={styles.detail}>
         <View style={styles.badgeDetail}>
           <CityBadge city={selection} earned={visits.length > 0} size={132} />
           <Text style={styles.cityArea}>{[selection.plate ? selection.mark : undefined, selection.area].filter(Boolean).join(' · ')}</Text>
-          <Text style={ui.muted}>{visits.length ? visits.length + ' keşif ziyareti' : 'Buradaki ilk ziyaretini işaretlediğinde açılır.'}</Text>
+          <Text style={styles.detailText}>{visits.length ? visits.length + ' keşif ziyareti' : 'Buradaki ilk ziyaretini işaretlediğinde açılır.'}</Text>
         </View>
         {visits.map((place) => <Pressable accessibilityRole="button" key={place.id} onPress={() => openPlace(place)} style={styles.visit}>
-          <Ionicons name={place.icon} size={22} color={colors.green} />
-          <View style={ui.flex}><Text style={ui.itemTitle}>{place.name}</Text><Text style={ui.muted}>{place.district}</Text></View>
-          <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+          <Ionicons name={place.icon} size={22} color={travel.ink} />
+          <View style={styles.flex}><Text style={styles.visitName}>{place.name}</Text><Text style={styles.visitDetail}>{place.district}</Text></View>
+          <Ionicons name="chevron-forward" size={16} color={travel.muted} />
         </Pressable>)}
       </View> : <View style={styles.detail}>
-        <View style={styles.filters}>
-          {(['Kazanılan', 'Tümü'] as const).map((item) => <Choice label={item} key={item} selected={filter === item}
-            onPress={() => { setFilter(item); setLimit(badgesPerPage); }} />)}
+        <View accessibilityRole="tablist" style={styles.filters}>
+          {(['Kazanılan', 'Tümü'] as const).map((item) => <Pressable accessibilityRole="tab" accessibilityState={{ selected: filter === item }} key={item}
+            onPress={() => { setFilter(item); setLimit(badgesPerPage); }} style={[styles.filter, filter === item && styles.filterSelected]}>
+            <Text style={[styles.filterLabel, filter === item && styles.filterLabelSelected]}>{item}</Text>
+          </Pressable>)}
         </View>
         <View style={styles.search}>
-          <Ionicons name="search" size={18} color={colors.muted} />
+          <TravelMaterial radius={20} />
+          <Ionicons name="search" size={18} color={travel.muted} />
           <TextInput value={query} onChangeText={(text) => { setQuery(text); setLimit(badgesPerPage); }} style={styles.searchInput}
-            placeholder="Şehir veya plaka ara" placeholderTextColor={colors.muted} accessibilityLabel="Şehir veya plaka ara" />
+            placeholder="Şehir veya plaka ara" placeholderTextColor={travel.muted} accessibilityLabel="Şehir veya plaka ara" />
         </View>
         {matchingCities.length ? <>
           <View style={styles.grid}>
             {matchingCities.slice(0, limit).map((city) => <BadgeTile key={city.id} city={city} earned={progress.has(city.id)}
               onPress={() => setFocused(city.id)} />)}
           </View>
-          {matchingCities.length > limit ? <ActionButton secondary title="Daha fazla şehir" icon="chevron-down" onPress={() => setLimit(limit + badgesPerPage)} /> : null}
-        </> : <StatusCard icon="ribbon-outline" title={normalizedQuery ? 'Eşleşen rozet yok' : 'Henüz rozet kazanmadın'}
-          detail={normalizedQuery ? 'Başka bir şehir veya plaka ara.' : 'Ziyaret ettiğin bir yeri “Buraya gittim” olarak işaretle.'} />}
+          {matchingCities.length > limit ? <TravelButton secondary title="Daha fazla şehir" icon="chevron-down" onPress={() => setLimit(limit + badgesPerPage)} /> : null}
+        </> : <EmptyState icon="ribbon-outline" title={normalizedQuery ? 'Eşleşen rozet yok' : 'Henüz rozet kazanmadın'}
+          body={normalizedQuery ? 'Başka bir şehir veya plaka ara.' : 'Ziyaret ettiğin bir yeri “Buraya gittim” olarak işaretle.'} />}
         <Text accessibilityRole="link" style={styles.attribution} onPress={() => { Linking.openURL('https://www.geoboundaries.org/api/current/gbOpen/TUR/ADM1/').catch(() => undefined); }}>
           İl sınırları · geoBoundaries / OpenStreetMap
         </Text>
@@ -84,7 +88,7 @@ export function CityBadgeCollection({ progress, visible, onClose, onPlace }: {
 function BadgeTile({ city, earned, onPress }: { city: BadgeCity; earned: boolean; onPress: () => void }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={city.name + (earned ? ', kazanıldı' : ', kilitli')} onPress={onPress}
-      style={({ pressed }) => [styles.tile, pressed && ui.pressed]}>
+      style={({ pressed }) => [styles.tile, pressed && styles.pressed]}>
       <CityBadge city={city} earned={earned} size={62} />
       <Text style={styles.tileName} numberOfLines={2}>{city.name}</Text>
     </Pressable>
@@ -92,16 +96,25 @@ function BadgeTile({ city, earned, onPress }: { city: BadgeCity; earned: boolean
 }
 
 const styles = StyleSheet.create({
-  tile: { width: '31%', minHeight: 107, alignItems: 'center', padding: 6, gap: 4, backgroundColor: colors.surface, borderRadius: radius.md },
-  tileName: { ...type.caption, color: colors.ink, fontWeight: '700', textAlign: 'center' },
+  pressed: { opacity: 0.68 },
+  tile: { width: '31%', minHeight: 107, alignItems: 'center', padding: 6, gap: 4, backgroundColor: travel.surface, borderRadius: radius.md, borderColor: travel.line, borderWidth: 1 },
+  flex: { flex: 1, minWidth: 0 },
+  detailText: { color: travel.muted, fontSize: 13, lineHeight: 18, textAlign: 'center' },
+  visitDetail: { color: travel.muted, fontSize: 13, lineHeight: 18 },
+  visitName: { color: travel.ink, fontSize: 15, fontWeight: '700' },
+  filter: { minHeight: 44, paddingHorizontal: 13, justifyContent: 'center', borderWidth: 1, borderColor: travel.line, borderRadius: 12 },
+  filterSelected: { backgroundColor: travel.mint, borderColor: travel.line },
+  filterLabel: { color: travel.ink, fontWeight: '700', fontSize: 13 },
+  filterLabelSelected: { color: travel.ink, fontWeight: '800' },
+  tileName: { ...type.caption, color: travel.ink, fontWeight: '700', textAlign: 'center' },
   detail: { gap: spacing.sm },
   badgeDetail: { alignItems: 'center', paddingVertical: spacing.md, gap: spacing.xs },
-  cityArea: { ...type.headline, color: colors.ink },
-  visit: { flexDirection: 'row', alignItems: 'center', borderRadius: radius.md, backgroundColor: colors.surface, padding: spacing.sm, gap: spacing.sm, minHeight: 55 },
+  cityArea: { ...type.headline, color: travel.ink },
+  visit: { flexDirection: 'row', alignItems: 'center', borderRadius: radius.md, backgroundColor: travel.surface, padding: spacing.sm, gap: spacing.sm, minHeight: 55 },
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
-  search: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.sm, minHeight: 47, borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, backgroundColor: colors.surface },
-  searchInput: { flex: 1, color: colors.ink, fontSize: 16, minHeight: 45 },
+  search: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.sm, minHeight: 47, borderRadius: 20, overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth, borderColor: travel.line, backgroundColor: travel.surface },
+  searchInput: { flex: 1, color: travel.ink, fontSize: 16, minHeight: 45 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: spacing.sm },
-  attribution: { ...type.caption, color: colors.muted, textDecorationLine: 'underline' },
+  attribution: { ...type.caption, color: travel.muted, textDecorationLine: 'underline' },
 });

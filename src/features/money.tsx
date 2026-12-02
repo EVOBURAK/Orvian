@@ -2,32 +2,32 @@ import { Ionicons } from '@react-native-vector-icons/ionicons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { ActionButton, Choice, GlassCard, IconButton, ui } from '../components/ScreenKit';
+import { TravelButton, TravelIconButton, TravelPanel, travel } from '../components/TravelUI';
 import { useDiscovery } from '../context/DiscoveryContext';
 import { haptics } from '../services/haptics';
 import { requestJson } from '../services/request';
-import { colors, radius, spacing } from '../theme';
+import { radius, spacing } from '../theme';
 import { newId, useStored } from './storage';
-import { Field, Stat, toolStyles } from './ui';
+import { Field, Stat, toolStyles, ToolChoice } from './ui';
 
 /* ───────── Kurlar (ECB, Frankfurter) — 6 saat önbellek, çevrimdışı son kur ───────── */
 
 export const currencies = [
-  { code: 'TRY', name: 'Türk lirası', flag: '🇹🇷', symbol: '₺' },
-  { code: 'EUR', name: 'Euro', flag: '🇪🇺', symbol: '€' },
-  { code: 'USD', name: 'ABD doları', flag: '🇺🇸', symbol: '$' },
-  { code: 'GBP', name: 'İngiliz sterlini', flag: '🇬🇧', symbol: '£' },
-  { code: 'CHF', name: 'İsviçre frangı', flag: '🇨🇭', symbol: 'Fr' },
-  { code: 'JPY', name: 'Japon yeni', flag: '🇯🇵', symbol: '¥' },
-  { code: 'CAD', name: 'Kanada doları', flag: '🇨🇦', symbol: 'C$' },
-  { code: 'AUD', name: 'Avustralya doları', flag: '🇦🇺', symbol: 'A$' },
-  { code: 'SEK', name: 'İsveç kronu', flag: '🇸🇪', symbol: 'kr' },
-  { code: 'NOK', name: 'Norveç kronu', flag: '🇳🇴', symbol: 'kr' },
-  { code: 'DKK', name: 'Danimarka kronu', flag: '🇩🇰', symbol: 'kr' },
-  { code: 'PLN', name: 'Polonya zlotisi', flag: '🇵🇱', symbol: 'zł' },
-  { code: 'CZK', name: 'Çek korunası', flag: '🇨🇿', symbol: 'Kč' },
-  { code: 'HUF', name: 'Macar forinti', flag: '🇭🇺', symbol: 'Ft' },
-  { code: 'CNY', name: 'Çin yuanı', flag: '🇨🇳', symbol: '¥' },
+  { code: 'TRY', name: 'Türk lirası', symbol: '₺' },
+  { code: 'EUR', name: 'Euro', symbol: '€' },
+  { code: 'USD', name: 'ABD doları', symbol: '$' },
+  { code: 'GBP', name: 'İngiliz sterlini', symbol: '£' },
+  { code: 'CHF', name: 'İsviçre frangı', symbol: 'Fr' },
+  { code: 'JPY', name: 'Japon yeni', symbol: '¥' },
+  { code: 'CAD', name: 'Kanada doları', symbol: 'C$' },
+  { code: 'AUD', name: 'Avustralya doları', symbol: 'A$' },
+  { code: 'SEK', name: 'İsveç kronu', symbol: 'kr' },
+  { code: 'NOK', name: 'Norveç kronu', symbol: 'kr' },
+  { code: 'DKK', name: 'Danimarka kronu', symbol: 'kr' },
+  { code: 'PLN', name: 'Polonya zlotisi', symbol: 'zł' },
+  { code: 'CZK', name: 'Çek korunası', symbol: 'Kč' },
+  { code: 'HUF', name: 'Macar forinti', symbol: 'Ft' },
+  { code: 'CNY', name: 'Çin yuanı', symbol: '¥' },
 ] as const;
 export type CurrencyCode = typeof currencies[number]['code'];
 
@@ -75,7 +75,7 @@ function useRates() {
 
 function CurrencyPicker({ value, onChange }: { value: string; onChange: (code: CurrencyCode) => void }) {
   return <View style={toolStyles.chips}>
-    {currencies.map((item) => <Choice key={item.code} label={item.flag + ' ' + item.code} selected={value === item.code} onPress={() => onChange(item.code)} />)}
+    {currencies.map((item) => <ToolChoice key={item.code} label={item.code} selected={value === item.code} onPress={() => onChange(item.code)} />)}
   </View>;
 }
 
@@ -90,40 +90,40 @@ export function CurrencyTool() {
   const from = currencies.find((item) => item.code === state.from)!;
   const to = currencies.find((item) => item.code === state.to)!;
   return <View style={toolStyles.stack}>
-    <GlassCard style={toolStyles.card}>
+    <TravelPanel style={toolStyles.card}>
       <Pressable accessibilityRole="button" onPress={() => setPicking(picking === 'from' ? null : 'from')} style={toolStyles.row}>
-        <Text style={styles.flag}>{from.flag}</Text><Text style={toolStyles.label}>{from.name}</Text><Ionicons name="chevron-down" size={16} color={colors.muted} />
+        <Text style={styles.currencySymbol}>{from.symbol}</Text><Text style={toolStyles.label}>{from.name}</Text><Ionicons name="chevron-down" size={16} color={travel.muted} />
       </Pressable>
       <TextInput accessibilityLabel="Tutar" value={state.amount} onChangeText={(amount) => setState({ ...state, amount })} keyboardType="decimal-pad"
         style={styles.bigInput} selectTextOnFocus />
       <View style={styles.swapRow}>
         <View style={toolStyles.rule} />
-        <IconButton icon="swap-vertical" label="Para birimlerini değiştir" onPress={() => { haptics.selection(); setState({ ...state, from: state.to, to: state.from }); }} />
+        <TravelIconButton icon="swap-vertical" label="Para birimlerini değiştir" onPress={() => { haptics.selection(); setState({ ...state, from: state.to, to: state.from }); }} />
         <View style={toolStyles.rule} />
       </View>
       <Pressable accessibilityRole="button" onPress={() => setPicking(picking === 'to' ? null : 'to')} style={toolStyles.row}>
-        <Text style={styles.flag}>{to.flag}</Text><Text style={toolStyles.label}>{to.name}</Text><Ionicons name="chevron-down" size={16} color={colors.muted} />
+        <Text style={styles.currencySymbol}>{to.symbol}</Text><Text style={toolStyles.label}>{to.name}</Text><Ionicons name="chevron-down" size={16} color={travel.muted} />
       </Pressable>
       <Text accessibilityLiveRegion="polite" style={styles.result}>{busy && !rates ? '…' : money(result, state.to)}</Text>
-    </GlassCard>
+    </TravelPanel>
     {picking ? <CurrencyPicker value={picking === 'from' ? state.from : state.to} onChange={(code) => { setState({ ...state, [picking]: code }); setPicking(null); }} /> : null}
     <View style={toolStyles.row}>
-      {busy ? <ActivityIndicator color={colors.green} /> : <Ionicons name="information-circle-outline" size={16} color={colors.muted} />}
-      <Text style={[ui.muted, ui.flex]}>{rates ? '1 ' + state.from + ' = ' + money(unit, state.to) + ' · ' + rates.date + ' Avrupa Merkez Bankası kuru' : 'Kurlar alınamadı. İnternet bağlantını kontrol et.'}</Text>
-      <IconButton icon="refresh" label="Kurları yenile" onPress={() => refresh(true)} />
+      {busy ? <ActivityIndicator color={travel.ink} /> : <Ionicons name="information-circle-outline" size={16} color={travel.muted} />}
+      <Text style={[toolStyles.muted, toolStyles.flex]}>{rates ? '1 ' + state.from + ' = ' + money(unit, state.to) + ' · ' + rates.date + ' Avrupa Merkez Bankası kuru' : 'Kurlar alınamadı. İnternet bağlantını kontrol et.'}</Text>
+      <TravelIconButton icon="refresh" label="Kurları yenile" onPress={() => refresh(true)} />
     </View>
-    <View style={toolStyles.chips}>{[10, 50, 100, 500, 1000].map((preset) => <Choice key={preset} label={String(preset)} selected={amount === preset} onPress={() => setState({ ...state, amount: String(preset) })} />)}</View>
+    <View style={toolStyles.chips}>{[10, 50, 100, 500, 1000].map((preset) => <ToolChoice key={preset} label={String(preset)} selected={amount === preset} onPress={() => setState({ ...state, amount: String(preset) })} />)}</View>
   </View>;
 }
 
 /* 2 ─ Gezi bütçesi ve harcamalar */
 const expenseCategories = [
-  { id: 'food', label: 'Yemek', icon: 'restaurant-outline', color: '#F27A1A' },
-  { id: 'stay', label: 'Konaklama', icon: 'bed-outline', color: '#2F5FD0' },
-  { id: 'transport', label: 'Ulaşım', icon: 'car-outline', color: '#4B5563' },
-  { id: 'tickets', label: 'Bilet & müze', icon: 'ticket-outline', color: '#8B5CF6' },
-  { id: 'shopping', label: 'Alışveriş', icon: 'bag-handle-outline', color: '#D97706' },
-  { id: 'other', label: 'Diğer', icon: 'ellipsis-horizontal-circle-outline', color: '#6B7280' },
+  { id: 'food', label: 'Yemek', icon: 'restaurant-outline' },
+  { id: 'stay', label: 'Konaklama', icon: 'bed-outline' },
+  { id: 'transport', label: 'Ulaşım', icon: 'car-outline' },
+  { id: 'tickets', label: 'Bilet & müze', icon: 'ticket-outline' },
+  { id: 'shopping', label: 'Alışveriş', icon: 'bag-handle-outline' },
+  { id: 'other', label: 'Diğer', icon: 'ellipsis-horizontal-circle-outline' },
 ] as const;
 type Expense = { id: string; title: string; amount: number; currency: CurrencyCode; category: typeof expenseCategories[number]['id']; tripId?: string; date: string };
 
@@ -153,41 +153,42 @@ export function BudgetTool() {
 
   return <View style={toolStyles.stack}>
     {trips.length ? <View style={toolStyles.chips}>
-      {trips.map((trip) => <Choice key={trip.id} label={trip.title} selected={tripId === trip.id} onPress={() => setTripId(trip.id)} />)}
-      <Choice label="Gezi dışı" selected={!tripId} onPress={() => setTripId(undefined)} />
+      {trips.map((trip) => <ToolChoice key={trip.id} label={trip.title} selected={tripId === trip.id} onPress={() => setTripId(trip.id)} />)}
+      <ToolChoice label="Gezi dışı" selected={!tripId} onPress={() => setTripId(undefined)} />
     </View> : null}
-    <GlassCard style={toolStyles.card}>
+    <TravelPanel style={toolStyles.card}>
       <Text style={toolStyles.eyebrow}>HARCANAN</Text>
       <Text style={styles.result}>{money(total, data.home)}</Text>
-      <View style={styles.track}><View style={[styles.fill, { width: `${Math.round(ratio * 100)}%`, backgroundColor: ratio > 0.9 ? colors.coral : colors.green }]} /></View>
+      <View accessible accessibilityRole="progressbar" accessibilityLabel="Bütçe kullanımı"
+        accessibilityValue={{ min: 0, max: 100, now: Math.round(ratio * 100) }} style={styles.track}><View style={[styles.fill, { width: `${Math.round(ratio * 100)}%`, backgroundColor: ratio > 0.9 ? '#8A611D' : travel.ink }]} /></View>
       <View style={toolStyles.row}>
-        <Text style={[ui.muted, ui.flex]}>Bütçe: {money(data.limit, data.home)} · Kalan {money(Math.max(0, data.limit - total), data.home)}</Text>
+        <Text style={[toolStyles.muted, toolStyles.flex]}>Bütçe: {money(data.limit, data.home)} · Kalan {money(Math.max(0, data.limit - total), data.home)}</Text>
       </View>
       <Field label="Bütçe" value={String(data.limit)} onChangeText={(text) => setData({ ...data, limit: parseAmount(text) || 0 })} keyboardType="number-pad" />
       {byCategory.map((cat) => <View key={cat.id} style={styles.catRow}>
-        <Ionicons name={cat.icon} size={16} color={cat.color} />
+        <Ionicons name={cat.icon} size={16} color={travel.muted} />
         <Text style={styles.catLabel}>{cat.label}</Text>
-        <View style={styles.catTrack}><View style={[styles.catFill, { width: `${Math.round((cat.value / Math.max(1, total)) * 100)}%`, backgroundColor: cat.color }]} /></View>
+        <View style={styles.catTrack}><View style={[styles.catFill, { width: `${Math.round((cat.value / Math.max(1, total)) * 100)}%`, backgroundColor: travel.ink }]} /></View>
         <Text style={styles.catValue}>{money(cat.value, data.home)}</Text>
       </View>)}
-    </GlassCard>
-    <GlassCard style={toolStyles.card}>
+    </TravelPanel>
+    <TravelPanel style={toolStyles.card}>
       <Text style={toolStyles.eyebrow}>HARCAMA EKLE</Text>
-      <View style={toolStyles.chips}>{expenseCategories.map((cat) => <Choice key={cat.id} icon={cat.icon} label={cat.label} selected={category === cat.id} onPress={() => setCategory(cat.id)} />)}</View>
+      <View style={toolStyles.chips}>{expenseCategories.map((cat) => <ToolChoice key={cat.id} icon={cat.icon} label={cat.label} selected={category === cat.id} onPress={() => setCategory(cat.id)} />)}</View>
       <Field label="Açıklama (isteğe bağlı)" value={title} onChangeText={setTitle} />
       <View style={toolStyles.row}>
-        <View style={ui.flex}><Field label="Tutar" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" /></View>
-        <View style={styles.codes}>{(['TRY', 'EUR', 'USD'] as CurrencyCode[]).map((code) => <Choice key={code} label={code} selected={currency === code} onPress={() => setCurrency(code)} />)}</View>
+        <View style={toolStyles.flex}><Field label="Tutar" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" /></View>
+        <View style={styles.codes}>{(['TRY', 'EUR', 'USD'] as CurrencyCode[]).map((code) => <ToolChoice key={code} label={code} selected={currency === code} onPress={() => setCurrency(code)} />)}</View>
       </View>
-      <ActionButton title="Ekle" icon="add" onPress={add} />
-    </GlassCard>
+      <TravelButton title="Ekle" icon="add" onPress={add} />
+    </TravelPanel>
     {list.slice(0, 30).map((item) => {
       const cat = expenseCategories.find((entry) => entry.id === item.category)!;
       return <View key={item.id} style={styles.expense}>
-        <View style={[styles.expenseIcon, { backgroundColor: cat.color + '1F' }]}><Ionicons name={cat.icon} size={16} color={cat.color} /></View>
-        <View style={ui.flex}><Text style={ui.itemTitle} numberOfLines={1}>{item.title}</Text><Text style={ui.muted}>{new Date(item.date).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' })}</Text></View>
+        <View style={[styles.expenseIcon, { backgroundColor: travel.subtle }]}><Ionicons name={cat.icon} size={16} color={travel.muted} /></View>
+        <View style={toolStyles.flex}><Text style={toolStyles.itemTitle} numberOfLines={1}>{item.title}</Text><Text style={toolStyles.muted}>{new Date(item.date).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' })}</Text></View>
         <Text style={styles.expenseValue}>{money(item.amount, item.currency)}</Text>
-        <IconButton icon="trash-outline" label="Harcamayı sil" onPress={() => setData({ ...data, expenses: data.expenses.filter((entry) => entry.id !== item.id) })} />
+        <TravelIconButton icon="trash-outline" label="Harcamayı sil" onPress={() => setData({ ...data, expenses: data.expenses.filter((entry) => entry.id !== item.id) })} />
       </View>;
     })}
   </View>;
@@ -202,25 +203,25 @@ export function SplitTool() {
   const raw = state.people > 0 ? total / state.people : 0;
   const each = state.round ? Math.ceil(raw / 5) * 5 : raw;
   return <View style={toolStyles.stack}>
-    <GlassCard style={toolStyles.card}>
+    <TravelPanel style={toolStyles.card}>
       <Text style={toolStyles.eyebrow}>HESAP</Text>
-      <TextInput accessibilityLabel="Hesap tutarı" value={state.bill} placeholder="0" placeholderTextColor={colors.muted} onChangeText={(text) => setState({ ...state, bill: text })} keyboardType="decimal-pad" style={styles.bigInput} />
+      <TextInput accessibilityLabel="Hesap tutarı" value={state.bill} placeholder="0" placeholderTextColor={travel.muted} onChangeText={(text) => setState({ ...state, bill: text })} keyboardType="decimal-pad" style={styles.bigInput} />
       <Text style={toolStyles.eyebrow}>KİŞİ SAYISI</Text>
       <View style={toolStyles.row}>
-        <IconButton icon="remove" label="Bir kişi azalt" onPress={() => setState({ ...state, people: Math.max(1, state.people - 1) })} />
+        <TravelIconButton icon="remove" label="Bir kişi azalt" onPress={() => setState({ ...state, people: Math.max(1, state.people - 1) })} />
         <Text style={styles.count}>{state.people}</Text>
-        <IconButton icon="add" label="Bir kişi ekle" onPress={() => setState({ ...state, people: Math.min(50, state.people + 1) })} />
+        <TravelIconButton icon="add" label="Bir kişi ekle" onPress={() => setState({ ...state, people: Math.min(50, state.people + 1) })} />
       </View>
       <Text style={toolStyles.eyebrow}>BAHŞİŞ</Text>
-      <View style={toolStyles.chips}>{[0, 5, 10, 15, 20].map((value) => <Choice key={value} label={'%' + value} selected={state.tip === value} onPress={() => setState({ ...state, tip: value })} />)}</View>
-      <Choice icon="arrow-up-circle-outline" label="5 ₺'ye yukarı yuvarla" selected={state.round} onPress={() => setState({ ...state, round: !state.round })} />
-    </GlassCard>
+      <View style={toolStyles.chips}>{[0, 5, 10, 15, 20].map((value) => <ToolChoice key={value} label={'%' + value} selected={state.tip === value} onPress={() => setState({ ...state, tip: value })} />)}</View>
+      <ToolChoice icon="arrow-up-circle-outline" label="5 ₺'ye yukarı yuvarla" selected={state.round} onPress={() => setState({ ...state, round: !state.round })} />
+    </TravelPanel>
     <View style={toolStyles.statRow}>
       <Stat label="Kişi başı" value={money(each, 'TRY')} accent />
       <Stat label="Bahşiş" value={money(tip, 'TRY')} />
       <Stat label="Toplam" value={money(total, 'TRY')} />
     </View>
-    <Text style={ui.muted}>Türkiye’de restoranlarda bahşiş genelde %5–10 civarındadır; servis ücreti hesaba eklenmişse ayrıca gerekmez.</Text>
+    <Text style={toolStyles.muted}>Türkiye’de restoranlarda bahşiş genelde %5–10 civarındadır; servis ücreti hesaba eklenmişse ayrıca gerekmez.</Text>
   </View>;
 }
 
@@ -248,33 +249,33 @@ export function UnitsTool() {
     return { ...unit, result: base / unit.f };
   }), [set, n, fromIndex]);
   return <View style={toolStyles.stack}>
-    <View style={toolStyles.chips}>{unitSets.map((item) => <Choice key={item.id} label={item.label} selected={setId === item.id} onPress={() => { setSetId(item.id); setFromIndex(0); }} />)}</View>
-    <GlassCard style={toolStyles.card}>
+    <View style={toolStyles.chips}>{unitSets.map((item) => <ToolChoice key={item.id} label={item.label} selected={setId === item.id} onPress={() => { setSetId(item.id); setFromIndex(0); }} />)}</View>
+    <TravelPanel style={toolStyles.card}>
       <TextInput accessibilityLabel="Değer" value={value} onChangeText={setValue} keyboardType="decimal-pad" style={styles.bigInput} selectTextOnFocus />
-      <View style={toolStyles.chips}>{set.units.map((unit, index) => <Choice key={unit.id} label={unit.label} selected={fromIndex === index} onPress={() => setFromIndex(index)} />)}</View>
-    </GlassCard>
+      <View style={toolStyles.chips}>{set.units.map((unit, index) => <ToolChoice key={unit.id} label={unit.label} selected={fromIndex === index} onPress={() => setFromIndex(index)} />)}</View>
+    </TravelPanel>
     {rows.map((row, index) => index === fromIndex ? null : <View key={row.id} style={styles.expense}>
-      <Text style={[ui.itemTitle, ui.flex]}>{row.label}</Text>
+      <Text style={[toolStyles.itemTitle, toolStyles.flex]}>{row.label}</Text>
       <Text style={styles.expenseValue}>{row.result.toLocaleString('tr-TR', { maximumFractionDigits: 3 })}</Text>
     </View>)}
   </View>;
 }
 
 const styles = StyleSheet.create({
-  flag: { fontSize: 22 },
-  bigInput: { fontSize: 40, fontWeight: '800', color: colors.ink, letterSpacing: -1, paddingVertical: 4, fontVariant: ['tabular-nums'] },
+  currencySymbol: { fontSize: 18, color: travel.ink, fontWeight: '700' },
+  bigInput: { fontSize: 40, fontWeight: '800', color: travel.ink, letterSpacing: -1, paddingVertical: 4, fontVariant: ['tabular-nums'] },
   swapRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  result: { fontSize: 32, fontWeight: '800', color: colors.green, letterSpacing: -0.8, fontVariant: ['tabular-nums'] },
-  track: { height: 10, borderRadius: 5, backgroundColor: colors.line, overflow: 'hidden' },
+  result: { fontSize: 32, fontWeight: '800', color: travel.ink, letterSpacing: -0.8, fontVariant: ['tabular-nums'] },
+  track: { height: 10, borderRadius: 5, backgroundColor: travel.line, overflow: 'hidden' },
   fill: { height: 10, borderRadius: 5 },
   catRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  catLabel: { width: 92, fontSize: 13, color: colors.ink, fontWeight: '600' },
-  catTrack: { flex: 1, height: 6, borderRadius: 3, backgroundColor: colors.line, overflow: 'hidden' },
+  catLabel: { width: 92, fontSize: 13, color: travel.ink, fontWeight: '600' },
+  catTrack: { flex: 1, height: 6, borderRadius: 3, backgroundColor: travel.line, overflow: 'hidden' },
   catFill: { height: 6, borderRadius: 3 },
-  catValue: { width: 96, textAlign: 'right', fontSize: 13, color: colors.muted, fontVariant: ['tabular-nums'] },
+  catValue: { width: 96, textAlign: 'right', fontSize: 13, color: travel.muted, fontVariant: ['tabular-nums'] },
   codes: { flexDirection: 'row', gap: 4 },
-  expense: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xs, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  expense: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xs, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: travel.line },
   expenseIcon: { width: 32, height: 32, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
-  expenseValue: { fontSize: 15, fontWeight: '700', color: colors.ink, fontVariant: ['tabular-nums'] },
-  count: { minWidth: 40, textAlign: 'center', fontSize: 28, fontWeight: '800', color: colors.ink },
+  expenseValue: { fontSize: 15, fontWeight: '700', color: travel.ink, fontVariant: ['tabular-nums'] },
+  count: { minWidth: 40, textAlign: 'center', fontSize: 28, fontWeight: '800', color: travel.ink },
 });

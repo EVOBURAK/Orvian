@@ -1,14 +1,14 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { GlassCard, ui } from '../components/ScreenKit';
+import { TravelPanel, travel } from '../components/TravelUI';
 import type { IconName } from '../icons';
 import { useDiscovery } from '../context/DiscoveryContext';
 import { getLastLocation, isFresh } from '../services/currentLocation';
 import type { GeoPoint } from '../services/geocoding';
 import { requestJson } from '../services/request';
-import { colors, radius, spacing } from '../theme';
-import { Stat, toolStyles } from './ui';
+import { radius, spacing } from '../theme';
+import { Stat, ToolChoice, toolStyles } from './ui';
 
 /** Araçlar için konum: taze canlı konum, yoksa seçili bölgenin noktası. */
 export function useHerePoint(): { point: GeoPoint; live: boolean; label: string } {
@@ -73,33 +73,32 @@ export function GoldenHourTool() {
   const length = times.sunrise && times.sunset ? (times.sunset.getTime() - times.sunrise.getTime()) / 3_600_000 : 0;
   const now = Date.now();
   const nextGolden = [times.morningGolden, times.eveningGolden].find(([start, end]) => start && end && end.getTime() > now);
-  const rows: Array<{ icon: IconName; label: string; value: string; color: string; hint: string }> = [
-    { icon: 'moon-outline', label: 'Sabah mavi saati', value: span(times.morningBlue), color: '#2F5FD0', hint: 'Şehir ışıkları ve gökyüzü dengede' },
-    { icon: 'sunny-outline', label: 'Sabah altın saati', value: span(times.morningGolden), color: '#F27A1A', hint: 'Yumuşak, sıcak ve uzun gölgeler' },
-    { icon: 'partly-sunny-outline', label: 'Öğle (güneş en tepede)', value: hm(times.noon), color: '#6B7280', hint: 'Sert ışık; iç mekânlar ve müzeler için iyi' },
-    { icon: 'sunny', label: 'Akşam altın saati', value: span(times.eveningGolden), color: '#F27A1A', hint: 'Manzara ve portre için en güzel ışık' },
-    { icon: 'moon', label: 'Akşam mavi saati', value: span(times.eveningBlue), color: '#2F5FD0', hint: 'Silüetler ve şehir manzarası' },
+  const rows: Array<{ icon: IconName; label: string; value: string; hint: string }> = [
+    { icon: 'moon-outline', label: 'Sabah mavi saati', value: span(times.morningBlue), hint: 'Şehir ışıkları ve gökyüzü dengede' },
+    { icon: 'sunny-outline', label: 'Sabah altın saati', value: span(times.morningGolden), hint: 'Yumuşak, sıcak ve uzun gölgeler' },
+    { icon: 'partly-sunny-outline', label: 'Öğle (güneş en tepede)', value: hm(times.noon), hint: 'Sert ışık; iç mekânlar ve müzeler için iyi' },
+    { icon: 'sunny', label: 'Akşam altın saati', value: span(times.eveningGolden), hint: 'Manzara ve portre için en güzel ışık' },
+    { icon: 'moon', label: 'Akşam mavi saati', value: span(times.eveningBlue), hint: 'Silüetler ve şehir manzarası' },
   ];
   return <View style={toolStyles.stack}>
     <View style={toolStyles.chips}>
-      {['Bugün', 'Yarın', '+2 gün'].map((label, index) => <Text key={label} accessibilityRole="button" onPress={() => setOffset(index)}
-        style={[styles.dayChip, offset === index && styles.dayChipOn]}>{label}</Text>)}
+      {['Bugün', 'Yarın', '+2 gün'].map((label, index) => <ToolChoice key={label} label={label} selected={offset === index} onPress={() => setOffset(index)} />)}
     </View>
     <View style={toolStyles.statRow}>
       <Stat label="Gün doğumu" value={hm(times.sunrise)} />
       <Stat label="Gün batımı" value={hm(times.sunset)} accent />
       <Stat label="Gün ışığı" value={length ? Math.floor(length) + ' sa ' + Math.round((length % 1) * 60) + ' dk' : '—'} />
     </View>
-    {offset === 0 && nextGolden ? <GlassCard style={[toolStyles.card, styles.highlight]}>
-      <Ionicons name="camera-outline" size={20} color={colors.coral} />
-      <Text style={[ui.itemTitle, ui.flex]}>Sıradaki altın saat {span(nextGolden)}</Text>
-    </GlassCard> : null}
+    {offset === 0 && nextGolden ? <TravelPanel style={[toolStyles.card, styles.highlight]}>
+      <Ionicons name="camera-outline" size={20} color={travel.ink} />
+      <Text style={[toolStyles.itemTitle, toolStyles.flex]}>Sıradaki altın saat {span(nextGolden)}</Text>
+    </TravelPanel> : null}
     {rows.map((row) => <View key={row.label} style={styles.lightRow}>
-      <View style={[styles.lightIcon, { backgroundColor: row.color + '1C' }]}><Ionicons name={row.icon} size={18} color={row.color} /></View>
-      <View style={ui.flex}><Text style={ui.itemTitle}>{row.label}</Text><Text style={ui.muted}>{row.hint}</Text></View>
+      <View style={styles.lightIcon}><Ionicons name={row.icon} size={18} color={travel.ink} /></View>
+      <View style={toolStyles.flex}><Text style={toolStyles.itemTitle}>{row.label}</Text><Text style={toolStyles.muted}>{row.hint}</Text></View>
       <Text style={styles.lightValue}>{row.value}</Text>
     </View>)}
-    <Text style={ui.muted}>{here.label} için hesaplandı · Yerel saat · Telefonda hesaplanır, internet gerekmez.</Text>
+    <Text style={toolStyles.muted}>{here.label} için hesaplandı · Yerel saat · Telefonda hesaplanır, internet gerekmez.</Text>
   </View>;
 }
 
@@ -136,43 +135,41 @@ export function AirQualityTool() {
     return () => controller.abort();
   }, [here.point.latitude, here.point.longitude]);
 
-  if (state === 'loading') return <ActivityIndicator style={styles.spaced} color={colors.green} />;
-  if (state === 'error' || !air) return <Text style={ui.muted}>Hava kalitesi alınamadı. İnternet bağlantını kontrol et.</Text>;
+  if (state === 'loading') return <ActivityIndicator style={styles.spaced} color={travel.ink} />;
+  if (state === 'error' || !air) return <Text style={toolStyles.muted}>Hava kalitesi alınamadı. İnternet bağlantını kontrol et.</Text>;
   const level = aqiScale.find((item) => (air.aqi ?? 0) <= item.max)!;
   const uv = uvScale(air.uvMax ?? air.uv ?? 0);
   return <View style={toolStyles.stack}>
-    <GlassCard style={toolStyles.card}>
+    <TravelPanel style={toolStyles.card}>
       <Text style={toolStyles.eyebrow}>HAVA KALİTESİ · AVRUPA ENDEKSİ</Text>
       <View style={toolStyles.row}>
         <Text style={[styles.gauge, { color: level.color }]}>{Math.round(air.aqi ?? 0)}</Text>
-        <View style={ui.flex}><Text style={[styles.level, { color: level.color }]}>{level.label}</Text><Text style={ui.muted}>{level.advice}</Text></View>
+        <View style={toolStyles.flex}><Text style={[styles.level, { color: level.color }]}>{level.label}</Text><Text style={toolStyles.muted}>{level.advice}</Text></View>
       </View>
       <View style={styles.scale}>{aqiScale.slice(0, 5).map((item) => <View key={item.label} style={[styles.scaleStep, { backgroundColor: item.color, opacity: item === level ? 1 : 0.28 }]} />)}</View>
-    </GlassCard>
-    <GlassCard style={toolStyles.card}>
+    </TravelPanel>
+    <TravelPanel style={toolStyles.card}>
       <Text style={toolStyles.eyebrow}>UV İNDEKSİ · BUGÜNÜN EN YÜKSEĞİ</Text>
       <View style={toolStyles.row}>
         <Text style={[styles.gauge, { color: uv.color }]}>{(air.uvMax ?? air.uv ?? 0).toFixed(1)}</Text>
-        <View style={ui.flex}><Text style={[styles.level, { color: uv.color }]}>{uv.label}</Text><Text style={ui.muted}>{uv.advice}</Text></View>
+        <View style={toolStyles.flex}><Text style={[styles.level, { color: uv.color }]}>{uv.label}</Text><Text style={toolStyles.muted}>{uv.advice}</Text></View>
       </View>
-      <Text style={ui.muted}>Şu an: {(air.uv ?? 0).toFixed(1)}</Text>
-    </GlassCard>
+      <Text style={toolStyles.muted}>Şu an: {(air.uv ?? 0).toFixed(1)}</Text>
+    </TravelPanel>
     <View style={toolStyles.statRow}>
       <Stat label="PM2,5 (µg/m³)" value={air.pm25 !== undefined ? air.pm25.toFixed(0) : '—'} />
       <Stat label="PM10 (µg/m³)" value={air.pm10 !== undefined ? air.pm10.toFixed(0) : '—'} />
     </View>
-    <Text style={ui.muted}>{here.label} · Veri: Open-Meteo (Copernicus CAMS modeli). Model tahminidir, yerel ölçümden farklı olabilir.</Text>
+    <Text style={toolStyles.muted}>{here.label} · Veri: Open-Meteo (Copernicus CAMS modeli). Model tahminidir, yerel ölçümden farklı olabilir.</Text>
   </View>;
 }
 
 const styles = StyleSheet.create({
   spaced: { marginTop: spacing.lg },
-  dayChip: { overflow: 'hidden', paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill, backgroundColor: colors.paperDeep, color: colors.ink, fontWeight: '600', fontSize: 14 },
-  dayChipOn: { backgroundColor: colors.greenDark, color: colors.onDark },
   highlight: { flexDirection: 'row', alignItems: 'center' },
   lightRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xs },
-  lightIcon: { width: 36, height: 36, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
-  lightValue: { fontSize: 14, fontWeight: '700', color: colors.ink, fontVariant: ['tabular-nums'] },
+  lightIcon: { backgroundColor: travel.subtle, width: 36, height: 36, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
+  lightValue: { fontSize: 14, fontWeight: '700', color: travel.ink, fontVariant: ['tabular-nums'] },
   gauge: { fontSize: 48, fontWeight: '800', letterSpacing: -1.5, minWidth: 86, fontVariant: ['tabular-nums'] },
   level: { fontSize: 20, fontWeight: '800' },
   scale: { flexDirection: 'row', gap: 4 },

@@ -5,10 +5,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import { Alert, Animated, Easing, Image, ImageBackground, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { captureRef } from 'react-native-view-shot';
-import { AnimatedIcon } from '../components/AnimatedIcon';
 import { useReduceMotion } from '../components/motion';
 import { placeImage } from '../components/PlaceInsights';
-import { ActionButton, Choice, GlassCard, ui } from '../components/ScreenKit';
+import { TravelButton, TravelPanel, travel } from '../components/TravelUI';
 import { useDiscovery } from '../context/DiscoveryContext';
 import { getPlaceCoordinates, places as seedPlaces } from '../data/places';
 import type { Place } from '../data/places';
@@ -19,10 +18,10 @@ import { haptics } from '../services/haptics';
 import { distanceMeters } from '../services/mapGeometry';
 import { formatDistance } from '../services/routing';
 import { provincesFromPoints } from '../services/timelineImport';
-import { colors, radius, spacing } from '../theme';
+import { radius, spacing } from '../theme';
 import { useHerePoint } from './daylight';
 import { useStored } from './storage';
-import { Stat, toolStyles } from './ui';
+import { Stat, toolStyles, ToolChoice } from './ui';
 
 function useAllPlaces() {
   const { catalogPlaces, userPlaces } = useDiscovery();
@@ -87,23 +86,23 @@ export function RandomDiscoveryTool({ onOpenPlace }: { onOpenPlace?: (place: Pla
   const chosen = shown ? pool.find((item) => item.place.id === shown.id) : undefined;
   return <View style={toolStyles.stack}>
     <View style={toolStyles.chips}>
-      <Choice label="Hepsi" selected={filter === 'all'} onPress={() => setFilter('all')} />
-      <Choice icon="sparkles-outline" label="Az bilinen" selected={filter === 'lesser'} onPress={() => setFilter('lesser')} />
-      <Choice icon="business-outline" label="Müze" selected={filter === 'museum'} onPress={() => setFilter('museum')} />
-      <Choice icon="leaf-outline" label="Doğa" selected={filter === 'nature'} onPress={() => setFilter('nature')} />
+      <ToolChoice label="Hepsi" selected={filter === 'all'} onPress={() => setFilter('all')} />
+      <ToolChoice icon="sparkles-outline" label="Az bilinen" selected={filter === 'lesser'} onPress={() => setFilter('lesser')} />
+      <ToolChoice icon="business-outline" label="Müze" selected={filter === 'museum'} onPress={() => setFilter('museum')} />
+      <ToolChoice icon="leaf-outline" label="Doğa" selected={filter === 'nature'} onPress={() => setFilter('nature')} />
     </View>
     <Pressable accessibilityRole="button" accessibilityLabel="Zarı at" onPress={roll} disabled={rolling || !pool.length} style={styles.dieWrap}>
-      <Animated.View style={[styles.die, { transform: [{ rotate }] }]}><Ionicons name="dice" size={64} color={colors.onDark} /></Animated.View>
+      <Animated.View style={[styles.die, { transform: [{ rotate }] }]}><Ionicons name="dice" size={44} color={travel.inverse} /></Animated.View>
       <Text style={styles.dieHint}>{pool.length ? (rolling ? 'Seçiliyor…' : 'Dokun, sana bir yer seçeyim') : '50 km içinde bu türde yer bulunamadı'}</Text>
     </Pressable>
-    {shown ? <GlassCard style={toolStyles.card}>
+    {shown ? <TravelPanel style={toolStyles.card}>
       {placeImage(shown) ? <Image source={placeImage(shown)!} style={styles.cover} /> : null}
       <Text style={styles.pickTitle}>{shown.name}</Text>
-      <Text style={ui.muted}>{[shown.typeLabel ?? shown.category, shown.district, chosen ? formatDistance(chosen.distance) : ''].filter(Boolean).join(' · ')}</Text>
+      <Text style={toolStyles.muted}>{[shown.typeLabel ?? shown.category, shown.district, chosen ? formatDistance(chosen.distance) : ''].filter(Boolean).join(' · ')}</Text>
       {shown.description ? <Text style={styles.body} numberOfLines={4}>{shown.description}</Text> : null}
-      {!rolling && onOpenPlace ? <ActionButton title="Haritada aç" icon="map-outline" onPress={() => onOpenPlace(shown)} /> : null}
-    </GlassCard> : null}
-    <Text style={ui.muted}>{pool.length} aday · {here.label}</Text>
+      {!rolling && onOpenPlace ? <TravelButton title="Haritada aç" icon="map-outline" onPress={() => onOpenPlace(shown)} /> : null}
+    </TravelPanel> : null}
+    <Text style={toolStyles.muted}>{pool.length} aday · {here.label}</Text>
   </View>;
 }
 
@@ -141,20 +140,20 @@ export function ChallengesTool() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [completed.length]);
   return <View style={toolStyles.stack}>
-    <GlassCard style={[toolStyles.card, styles.center]}>
-      <AnimatedIcon name={party ? 'confetti' : 'trophy'} size={96} mode={party ? 'once' : 'loop'} key={party} />
+    <TravelPanel style={[toolStyles.card, styles.center]}>
+      <Ionicons name={party ? 'sparkles' : 'trophy-outline'} size={32} color={travel.ink} />
       <Text style={styles.big}>{completed.length} / {list.length}</Text>
-      <Text style={ui.muted}>başarım tamamlandı</Text>
-    </GlassCard>
+      <Text style={toolStyles.muted}>başarım tamamlandı</Text>
+    </TravelPanel>
     {list.map((item) => {
       const done = item.value >= item.goal;
       const ratio = Math.min(1, item.value / item.goal);
       return <View key={item.id} style={styles.challenge}>
-        <View style={[styles.medal, done && styles.medalDone]}><Ionicons name={done ? 'trophy' : 'trophy-outline'} size={18} color={done ? colors.onDark : colors.muted} /></View>
-        <View style={ui.flex}>
-          <Text style={ui.itemTitle}>{item.title}</Text>
-          <Text style={ui.muted}>{item.detail}</Text>
-          <View style={styles.track}><View style={[styles.fill, { width: `${Math.round(ratio * 100)}%`, backgroundColor: done ? colors.coral : colors.green }]} /></View>
+        <View style={[styles.medal, done && styles.medalDone]}><Ionicons name={done ? 'trophy' : 'trophy-outline'} size={18} color={done ? travel.inverse : travel.muted} /></View>
+        <View style={toolStyles.flex}>
+          <Text style={toolStyles.itemTitle}>{item.title}</Text>
+          <Text style={toolStyles.muted}>{item.detail}</Text>
+          <View style={styles.track}><View style={[styles.fill, { width: `${Math.round(ratio * 100)}%`, backgroundColor: travel.ink }]} /></View>
         </View>
         <Text style={styles.progress}>{Math.min(item.value, item.goal)}/{item.goal}</Text>
       </View>;
@@ -190,7 +189,6 @@ export function RecapTool() {
   }, {})).sort((a, b) => b[1] - a[1]);
   return <View style={toolStyles.stack}>
     <View style={styles.recapHero}>
-      <AnimatedIcon name="chart" size={64} mode="once" fallbackColor={colors.onDark} />
       <Text style={styles.recapYear}>{year}</Text>
       <Text style={styles.recapName}>{profileName}’in gezi yılı</Text>
     </View>
@@ -204,15 +202,15 @@ export function RecapTool() {
       <Stat label="kayıtlı yer" value={String(savedPlaceIds.length)} />
       <Stat label="günlük sayfası" value={String(journal.length)} />
     </View>
-    {regions.length ? <GlassCard style={toolStyles.card}>
+    {regions.length ? <TravelPanel style={toolStyles.card}>
       <Text style={toolStyles.eyebrow}>EN ÇOK GEZDİĞİN BÖLGELER</Text>
-      {regions.map(([name, count]) => <View key={name} style={toolStyles.row}><Text style={[ui.itemTitle, ui.flex]}>{name}</Text><Text style={styles.progress}>{count} il</Text></View>)}
-    </GlassCard> : null}
-    {categories.length ? <GlassCard style={toolStyles.card}>
+      {regions.map(([name, count]) => <View key={name} style={toolStyles.row}><Text style={[toolStyles.itemTitle, toolStyles.flex]}>{name}</Text><Text style={styles.progress}>{count} il</Text></View>)}
+    </TravelPanel> : null}
+    {categories.length ? <TravelPanel style={toolStyles.card}>
       <Text style={toolStyles.eyebrow}>SEVDİĞİN YER TÜRLERİ</Text>
-      {categories.map(([name, count]) => <View key={name} style={toolStyles.row}><Text style={[ui.itemTitle, ui.flex]}>{name}</Text><Text style={styles.progress}>{count}</Text></View>)}
-    </GlassCard> : null}
-    <Text style={ui.muted}>Kilometre, Google Zaman Çizelgesi aktarımı ve haritadaki konum noktalarından kuş uçuşu hesaplanır.</Text>
+      {categories.map(([name, count]) => <View key={name} style={toolStyles.row}><Text style={[toolStyles.itemTitle, toolStyles.flex]}>{name}</Text><Text style={styles.progress}>{count}</Text></View>)}
+    </TravelPanel> : null}
+    <Text style={toolStyles.muted}>Kilometre, Google Zaman Çizelgesi aktarımı ve haritadaki konum noktalarından kuş uçuşu hesaplanır.</Text>
   </View>;
 }
 
@@ -262,18 +260,18 @@ export function PostcardTool() {
       <Text style={[styles.postTitle, { color: frame.ink }]} numberOfLines={2}>{title}</Text>
       <Text style={[styles.postFrom, { color: frame.ink }]}>— {profileName}</Text>
     </View>
-    <View style={toolStyles.chips}>{frames.map((item) => <Choice key={item.id} label={item.label} selected={frame.id === item.id} onPress={() => setFrame(item)} />)}</View>
+    <View style={toolStyles.chips}>{frames.map((item) => <ToolChoice key={item.id} label={item.label} selected={frame.id === item.id} onPress={() => setFrame(item)} />)}</View>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.thumbs}>
       <Pressable accessibilityRole="button" accessibilityLabel="Kendi fotoğrafını seç" style={[styles.thumb, styles.thumbAdd]} onPress={() => {
         void ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [4, 3], quality: 0.85 })
           .then((result) => { if (!result.canceled && result.assets[0]?.uri) setPhoto(result.assets[0].uri); }).catch(() => undefined);
-      }}><Ionicons name="add" size={26} color={colors.green} /></Pressable>
+      }}><Ionicons name="add" size={26} color={travel.ink} /></Pressable>
       {withImage.map((item) => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.name} onPress={() => { setPhoto(undefined); setPlace(item); }}
         style={[styles.thumb, place?.id === item.id && !photo && styles.thumbOn]}>
         <Image source={placeImage(item)!} style={styles.thumbImage} />
       </Pressable>)}
     </ScrollView>
-    <ActionButton title="Kartpostalı paylaş" icon="share-outline" busy={busy} onPress={() => { void share(); }} />
+    <TravelButton title="Kartpostalı paylaş" icon="share-outline" busy={busy} onPress={() => { void share(); }} />
   </View>;
 }
 
@@ -305,39 +303,39 @@ export function WorldClockTool() {
         time = now.toLocaleTimeString('tr-TR', { timeZone: zone, hour: '2-digit', minute: '2-digit' });
         diff = offsetHours(zone, now) - mine;
       } catch { /* saat dilimi desteklenmiyor */ }
-      return <GlassCard key={zone} style={[toolStyles.card, styles.clock]}>
-        <View style={ui.flex}><Text style={ui.itemTitle}>{entry.city}</Text><Text style={ui.muted}>{diff === 0 ? 'Seninle aynı saat' : (diff > 0 ? '+' : '') + diff + ' saat'}</Text></View>
+      return <TravelPanel key={zone} style={[toolStyles.card, styles.clock]}>
+        <View style={toolStyles.flex}><Text style={toolStyles.itemTitle}>{entry.city}</Text><Text style={toolStyles.muted}>{diff === 0 ? 'Seninle aynı saat' : (diff > 0 ? '+' : '') + diff + ' saat'}</Text></View>
         <Text style={styles.clockTime}>{time}</Text>
-      </GlassCard>;
+      </TravelPanel>;
     })}
-    <View style={toolStyles.chips}>{zones.map((item) => <Choice key={item.zone} label={item.city} selected={picked.includes(item.zone)}
+    <View style={toolStyles.chips}>{zones.map((item) => <ToolChoice key={item.zone} label={item.city} selected={picked.includes(item.zone)}
       onPress={() => setPicked(picked.includes(item.zone) ? picked.filter((zone) => zone !== item.zone) : [...picked, item.zone])} />)}</View>
   </View>;
 }
 
 const styles = StyleSheet.create({
   center: { alignItems: 'center' },
-  big: { fontSize: 34, fontWeight: '800', color: colors.ink, fontVariant: ['tabular-nums'] },
+  big: { fontSize: 34, fontWeight: '800', color: travel.ink, fontVariant: ['tabular-nums'] },
   dieWrap: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.md },
-  die: { width: 120, height: 120, borderRadius: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.coral },
-  dieHint: { fontSize: 15, fontWeight: '600', color: colors.muted },
+  die: { width: 85, height: 85, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: travel.ink },
+  dieHint: { fontSize: 15, fontWeight: '600', color: travel.muted },
   cover: { width: '100%', aspectRatio: 16 / 9, borderRadius: radius.md },
-  pickTitle: { fontSize: 24, fontWeight: '800', color: colors.ink, letterSpacing: -0.4 },
-  body: { fontSize: 15, lineHeight: 21, color: colors.ink },
+  pickTitle: { fontSize: 24, fontWeight: '800', color: travel.ink, letterSpacing: -0.4 },
+  body: { fontSize: 15, lineHeight: 21, color: travel.ink },
   challenge: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xs },
-  medal: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.paperDeep },
-  medalDone: { backgroundColor: colors.coral },
-  track: { height: 6, borderRadius: 3, backgroundColor: colors.line, overflow: 'hidden', marginTop: 6 },
+  medal: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: travel.subtle },
+  medalDone: { backgroundColor: travel.ink },
+  track: { height: 6, borderRadius: 3, backgroundColor: travel.line, overflow: 'hidden', marginTop: 6 },
   fill: { height: 6, borderRadius: 3 },
-  progress: { fontSize: 14, fontWeight: '700', color: colors.ink, fontVariant: ['tabular-nums'] },
-  recapHero: { alignItems: 'center', padding: spacing.lg, borderRadius: radius.xl, backgroundColor: colors.greenDark, gap: 4 },
-  recapYear: { fontSize: 56, fontWeight: '900', color: colors.onDark, letterSpacing: -2 },
-  recapName: { fontSize: 16, fontWeight: '600', color: colors.onDarkMuted },
+  progress: { fontSize: 14, fontWeight: '700', color: travel.ink, fontVariant: ['tabular-nums'] },
+  recapHero: { paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: travel.line, gap: 3 },
+  recapYear: { fontSize: 38, fontWeight: '800', color: travel.ink, letterSpacing: -1.2 },
+  recapName: { fontSize: 15, fontWeight: '600', color: travel.muted },
   postcard: { padding: spacing.md, borderRadius: radius.lg, gap: 4 },
   postcardImage: { width: '100%', aspectRatio: 4 / 3, justifyContent: 'flex-start', alignItems: 'flex-end' },
   postcardImageInner: { borderRadius: radius.md },
   postcardEmpty: { alignItems: 'center', justifyContent: 'center', borderRadius: radius.md, backgroundColor: '#00000010' },
-  stamp: { margin: spacing.sm, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, borderWidth: 2, borderColor: '#FFFFFF', borderStyle: 'dashed', backgroundColor: '#0B2E6E99', alignItems: 'center' },
+  stamp: { margin: spacing.sm, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, borderWidth: 2, borderColor: '#FFFFFF', borderStyle: 'dashed', backgroundColor: '#171717A6', alignItems: 'center' },
   stampText: { fontSize: 12, fontWeight: '900', color: '#FFFFFF', letterSpacing: 2 },
   stampSub: { fontSize: 10, fontWeight: '700', color: '#FFFFFFCC' },
   greeting: { marginTop: spacing.sm, fontSize: 14, fontWeight: '800', letterSpacing: 2, textTransform: 'uppercase' },
@@ -345,9 +343,9 @@ const styles = StyleSheet.create({
   postFrom: { fontSize: 15, fontStyle: 'italic', opacity: 0.85 },
   thumbs: { gap: spacing.xs },
   thumb: { width: 64, height: 64, borderRadius: radius.sm, overflow: 'hidden', borderWidth: 2, borderColor: 'transparent' },
-  thumbOn: { borderColor: colors.coral },
-  thumbAdd: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.mint },
+  thumbOn: { borderColor: travel.ink },
+  thumbAdd: { alignItems: 'center', justifyContent: 'center', backgroundColor: travel.subtle },
   thumbImage: { width: '100%', height: '100%' },
   clock: { flexDirection: 'row', alignItems: 'center' },
-  clockTime: { fontSize: 32, fontWeight: '800', color: colors.ink, fontVariant: ['tabular-nums'] },
+  clockTime: { fontSize: 32, fontWeight: '800', color: travel.ink, fontVariant: ['tabular-nums'] },
 });

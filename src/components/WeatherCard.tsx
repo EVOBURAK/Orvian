@@ -8,6 +8,7 @@ import type { DailyForecast, WeatherKind, WeatherReport } from '../services/weat
 import { colors, radius, spacing, systemFont, type } from '../theme';
 import { ActionButton, ui } from './ScreenKit';
 import { Sheet } from './Sheet';
+import { TravelButton, TravelPanel, travel } from './TravelUI';
 
 type ThemeKey = WeatherKind | 'night' | 'neutral';
 type WeatherTheme = { art: ImageSourcePropType; tint: [string, string]; accent: string; icon: IconName };
@@ -63,9 +64,11 @@ export function weatherIcon(report?: WeatherReport) {
   return themeFor(report).icon;
 }
 
-export function WeatherForecastSheet({ location, report, loading, stale, visible, onClose, onRetry }: Props & {
-  visible: boolean; onClose: () => void; onRetry: () => void;
+export function WeatherForecastSheet({ location, report, loading, stale, visible, onClose, onRetry, appearance }: Props & {
+  visible: boolean; onClose: () => void; onRetry: () => void; appearance?: 'minimal';
 }) {
+  const minimal = appearance === 'minimal';
+  const UpdateButton = minimal ? TravelButton : ActionButton;
   const current = report?.current;
   const days = report?.days ?? [];
   const theme = themeFor(report);
@@ -73,12 +76,14 @@ export function WeatherForecastSheet({ location, report, loading, stale, visible
   const high = days.length ? Math.max(...days.map((day) => day.max)) : low;
   const spread = Math.max(1, high - low);
   return (
-    <Sheet title="Hava durumu" visible={visible} onClose={onClose} swipeToClose>
+    <Sheet title="Hava durumu" visible={visible} onClose={onClose} appearance={appearance} swipeToClose>
       {visible ? <View style={styles.sheet}>
-        <LinearGradient colors={theme.tint} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0.7 }} style={styles.summary}>
-          <Image source={theme.art} resizeMode="contain" accessible={false} style={styles.artwork} />
+        <LinearGradient colors={minimal ? ['#CFE8DDE0', '#EAF2F7'] : theme.tint} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0.7 }}
+          style={[styles.summary, minimal && styles.glassSummary]}>
+          {minimal ? <View style={styles.weatherMark}><Ionicons name={theme.icon} size={39} color={travel.ink} /></View>
+            : <Image source={theme.art} resizeMode="contain" accessible={false} style={styles.artwork} />}
           <View style={styles.summaryCopy}>
-            <Text style={[styles.sectionLabel, { color: theme.accent }]}>{location}</Text>
+            <Text style={[styles.sectionLabel, { color: minimal ? travel.muted : theme.accent }]}>{location}</Text>
             {current ? <Text style={styles.temperature}>{degree(current.temperature)}</Text> : null}
             <Text style={styles.condition}>{current?.label ?? 'Hava durumu'}</Text>
             {current?.apparentTemperature !== undefined ? <Text style={styles.location}>Hissedilen {degree(current.apparentTemperature)}</Text> : null}
@@ -87,24 +92,29 @@ export function WeatherForecastSheet({ location, report, loading, stale, visible
         </LinearGradient>
         {stale ? <Text accessibilityLiveRegion="polite" style={ui.muted}>Bağlantı kurulamadı. Son alınan hava durumu gösteriliyor.</Text> : null}
         {days.length ? (
-          <View style={styles.forecast}>
+          <ForecastPanel minimal={minimal}>
             <Text accessibilityRole="header" style={styles.forecastTitle}>{days.length} günlük tahmin</Text>
-            {days.map((day) => <ForecastRow key={day.date} day={day} today={day.date === report?.forecastStart} low={low} spread={spread} />)}
-          </View>
+            {days.map((day) => <ForecastRow key={day.date} day={day} today={day.date === report?.forecastStart} low={low} spread={spread} minimal={minimal} />)}
+          </ForecastPanel>
         ) : null}
         {!report && loading ? <View style={styles.status}><ActivityIndicator color={colors.greenDark} /><Text style={ui.muted}>Hava durumu güncelleniyor</Text></View> : null}
         {!report && !loading ? <Text accessibilityLiveRegion="polite" style={ui.muted}>Hava durumu şu anda alınamadı.</Text> : null}
-        <ActionButton secondary title="Güncelle" icon="refresh-outline" busy={loading} onPress={onRetry} />
+        <UpdateButton secondary title="Güncelle" icon="refresh-outline" busy={loading} onPress={onRetry} />
         <Text style={styles.credit}>Hava durumu verisi · Open-Meteo</Text>
       </View> : null}
     </Sheet>
   );
 }
 
-function ForecastRow({ day, today, low, spread }: { day: DailyForecast; today: boolean; low: number; spread: number }) {
+function ForecastPanel({ minimal, children }: { minimal: boolean; children: React.ReactNode }) {
+  return minimal ? <TravelPanel style={styles.forecastGlass}>{children}</TravelPanel> : <View style={styles.forecast}>{children}</View>;
+}
+
+function ForecastRow({ day, today, low, spread, minimal }: { day: DailyForecast; today: boolean; low: number; spread: number; minimal: boolean }) {
   const date = parseISODate(day.date);
   const label = today ? 'Bugün' : date ? weekday(date) : day.date;
   const theme = themes[day.kind];
+  const accent = minimal ? travel.ink : theme.accent;
   const left = ((day.min - low) / spread) * 100;
   const width = Math.max(5, ((day.max - day.min) / spread) * 100);
   return (
@@ -114,13 +124,13 @@ function ForecastRow({ day, today, low, spread }: { day: DailyForecast; today: b
     ].join(', ')} style={styles.forecastRow}>
       <View style={styles.dayLabel}>
         <Text style={styles.day}>{label}</Text>
-        {day.rainChance !== undefined && day.rainChance > 0 ? <Text style={styles.rain}>Yağış %{day.rainChance}</Text> : null}
+        {day.rainChance !== undefined && day.rainChance > 0 ? <Text style={[styles.rain, minimal && styles.neutralRain]}>Yağış %{day.rainChance}</Text> : null}
       </View>
-      <Ionicons name={theme.icon} size={19} color={theme.accent} />
+      <Ionicons name={theme.icon} size={19} color={accent} />
       <View style={styles.range}>
         <Text style={styles.minimum}>{degree(day.min)}</Text>
         <View style={styles.track}>
-          <View style={[styles.fill, { left: Math.min(left, 100 - width) + '%', width: width + '%', backgroundColor: theme.accent }]} />
+          <View style={[styles.fill, { left: Math.min(left, 100 - width) + '%', width: width + '%', backgroundColor: accent }]} />
         </View>
         <Text style={styles.maximum}>{degree(day.max)}</Text>
       </View>
@@ -140,8 +150,11 @@ function degree(value: number) {
 }
 
 const styles = StyleSheet.create({
+  weatherMark: { position: 'absolute', right: 24, top: 24 },
+  neutralRain: { color: travel.muted },
   card: { backgroundColor: colors.surface, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, marginBottom: spacing.md },
   summary: { borderRadius: radius.lg, minHeight: 137, padding: spacing.md, position: 'relative', justifyContent: 'center', overflow: 'hidden' },
+  glassSummary: { borderRadius: 30, borderCurve: 'continuous', borderWidth: 1, borderColor: '#FFFFFFA6', minHeight: 154, paddingHorizontal: 19 },
   summaryCopy: { maxWidth: '64%', gap: spacing.xxs },
   sectionLabel: { ...type.caption, fontWeight: '700' },
   temperature: { ...type.hero, fontFamily: systemFont, fontWeight: '700', color: colors.ink, fontSize: 39, lineHeight: 45, fontVariant: ['tabular-nums'], letterSpacing: -1.2 },
@@ -153,6 +166,7 @@ const styles = StyleSheet.create({
   openText: { ...type.caption, color: colors.greenDark, fontWeight: '700' },
   sheet: { gap: spacing.md },
   forecast: { backgroundColor: colors.surface, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, paddingHorizontal: spacing.md },
+  forecastGlass: { borderRadius: 27, paddingHorizontal: 14 },
   forecastTitle: { ...type.headline, color: colors.ink, paddingVertical: spacing.sm },
   forecastRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.xs, minHeight: 50,
     borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },

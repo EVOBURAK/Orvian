@@ -2,6 +2,8 @@
 
 | Dosya | Fotoğrafçı | Kaynak | Lisans |
 | --- | --- | --- | --- |
+| muradiye-manisa.jpg | Dosseman | [Manisa Muradiye Camii from garden](https://commons.wikimedia.org/wiki/File:Manisa_Muradiye_Camii_from_garden_6079.jpg) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| sultan-camii-manisa.jpg | Ziegler175 | [Sultan Camii, Manisa](https://commons.wikimedia.org/wiki/File:IzManisaS01.jpg) | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
 | sardis.jpg | Basak | [20230429 Gymnasium at Sardis](https://commons.wikimedia.org/wiki/File:20230429_Gymnasium_at_Sardis.jpg) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
 | goreme.jpg | prilfish | [Göreme open air museum](https://commons.wikimedia.org/wiki/File:Göreme_open_air_museum.jpg) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
 | lake-bafa.jpg | Robin & Bazylek | [Bafa Lake (Turkey)](https://commons.wikimedia.org/wiki/File:Bafa_Lake_(Turkey).jpg) | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |

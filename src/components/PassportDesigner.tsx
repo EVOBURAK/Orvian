@@ -5,9 +5,9 @@ import { passportCoverArtwork } from '../data/entryArtwork';
 import { passportCovers, passportFrames } from '../data/passportStyle';
 import type { PassportCoverId, PassportFrameId, PassportStyle } from '../data/passportStyle';
 import { haptics } from '../services/haptics';
-import { colors, radius, spacing, type } from '../theme';
+import { radius, spacing, type } from '../theme';
 import { PassportBanner, PassportPortrait } from './PassportAppearance';
-import { ActionButton, ui } from './ScreenKit';
+import { TravelButton, travel } from './TravelUI';
 
 const covers = Object.keys(passportCovers) as PassportCoverId[];
 const frames = Object.keys(passportFrames) as PassportFrameId[];
@@ -28,7 +28,7 @@ export function PassportDesigner({ value, name, uri, onSave }: {
         </View>
       </View>
 
-      <Text accessibilityRole="header" style={ui.itemTitle}>Kapak</Text>
+      <Text accessibilityRole="header" style={styles.heading}>Kapak</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.options}>
         {covers.map((id) => {
           const current = passportCovers[id];
@@ -46,7 +46,7 @@ export function PassportDesigner({ value, name, uri, onSave }: {
         })}
       </ScrollView>
 
-      <Text accessibilityRole="header" style={ui.itemTitle}>Fotoğraf çerçevesi</Text>
+      <Text accessibilityRole="header" style={styles.heading}>Fotoğraf çerçevesi</Text>
       <View style={styles.frames}>
         {frames.map((id) => {
           const selected = draft.frame === id;
@@ -61,7 +61,7 @@ export function PassportDesigner({ value, name, uri, onSave }: {
           );
         })}
       </View>
-      <ActionButton icon="checkmark" title="Tasarımı kaydet" onPress={() => { haptics.success(); onSave(draft); }} />
+      <TravelButton icon="checkmark" title="Tasarımı kaydet" onPress={() => { haptics.success(); onSave(draft); }} />
     </View>
   );
 }
@@ -70,25 +70,26 @@ function OptionLabel({ title, selected }: { title: string; selected: boolean }) 
   return (
     <View style={styles.labelRow}>
       <Text style={styles.label}>{title}</Text>
-      {selected ? <Ionicons name="checkmark-circle" size={14} color={colors.green} /> : null}
+      {selected ? <Ionicons name="checkmark-circle" size={14} color={travel.ink} /> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   content: { gap: spacing.sm },
-  preview: { borderRadius: radius.lg, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
+  heading: { color: travel.ink, fontSize: 16, fontWeight: '800' },
+  preview: { borderRadius: 26, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: travel.line },
   previewBody: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm },
-  name: { ...type.title, flex: 1, minWidth: 0 },
+  name: { fontSize: 19, fontWeight: '800', flex: 1, minWidth: 0 },
   options: { gap: spacing.xs },
-  coverChoice: { width: 105, borderRadius: radius.md, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, padding: 5, gap: 5 },
+  coverChoice: { width: 105, borderRadius: radius.md, backgroundColor: travel.surface, borderWidth: 1, borderColor: travel.line, padding: 5, gap: 5 },
   thumbnail: { height: 53, borderRadius: radius.sm - 3, overflow: 'hidden' },
   thumbnailImage: { width: '100%', height: '100%' },
   frames: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
-  frameChoice: { minWidth: 68, flexGrow: 1, alignItems: 'center', gap: 4, borderRadius: radius.md, backgroundColor: colors.surface,
-    borderWidth: 1, borderColor: colors.line, paddingHorizontal: 5, paddingVertical: 6 },
+  frameChoice: { minWidth: 68, flexGrow: 1, alignItems: 'center', gap: 4, borderRadius: radius.md, backgroundColor: travel.surface,
+    borderWidth: 1, borderColor: travel.line, paddingHorizontal: 5, paddingVertical: 6 },
   frameSample: { height: 55, justifyContent: 'center' },
-  selected: { borderColor: colors.green, backgroundColor: colors.paleMint },
+  selected: { borderColor: travel.accent, backgroundColor: travel.mint },
   labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', gap: 3 },
-  label: { ...type.caption, fontSize: 12, fontWeight: '700', color: colors.ink, textAlign: 'center' },
+  label: { ...type.caption, fontSize: 12, fontWeight: '700', color: travel.ink, textAlign: 'center' },
 });

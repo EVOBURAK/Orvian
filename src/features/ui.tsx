@@ -1,42 +1,57 @@
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Ionicons } from '@react-native-vector-icons/ionicons';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { TextInputProps } from 'react-native';
-import { Glass } from '../components/Glass';
-import { colors, radius, spacing, type } from '../theme';
+import { TravelMaterial, TravelPanel, travel } from '../components/TravelUI';
+import type { IconName } from '../icons';
+import { haptics } from '../services/haptics';
 
-/** Araçlarda ortak giriş alanı: cam zemin, etiket yer tutucu. */
 export function Field({ label, multiline, style, ...props }: TextInputProps & { label: string }) {
-  return <View style={[toolStyles.field, multiline && toolStyles.fieldMulti]}>
-    <Glass pointerEvents="none" style={StyleSheet.absoluteFill} />
-    <TextInput {...props} multiline={multiline} placeholder={label} accessibilityLabel={label} placeholderTextColor={colors.muted}
-      style={[toolStyles.input, multiline && toolStyles.inputMulti, style]} />
-  </View>;
+  return <TextInput {...props} multiline={multiline} placeholder={label} accessibilityLabel={label}
+    placeholderTextColor={travel.muted} style={[toolStyles.field, multiline && toolStyles.fieldMulti, style]} />;
 }
 
 export function Stat({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
-  return <View style={[toolStyles.stat, accent && toolStyles.statAccent]}>
-    {accent ? null : <Glass pointerEvents="none" style={StyleSheet.absoluteFill} />}
-    <Text style={[toolStyles.statValue, accent && toolStyles.onDark]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
-    <Text style={[toolStyles.statLabel, accent && toolStyles.onDarkMuted]}>{label}</Text>
-  </View>;
+  return <TravelPanel style={[toolStyles.stat, accent && toolStyles.statAccent]}>
+    <Text style={toolStyles.statValue} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+    <Text style={toolStyles.statLabel}>{label}</Text>
+  </TravelPanel>;
+}
+
+export function ToolChoice({ label, selected, onPress, icon }: {
+  label: string; selected: boolean; onPress: () => void; icon?: IconName;
+}) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected }}
+    onPress={() => { haptics.selection(); onPress(); }}
+    style={({ pressed }) => [toolStyles.choice, selected && toolStyles.choiceSelected, pressed && toolStyles.pressed]}>
+    {selected ? <TravelMaterial radius={16} /> : null}
+    {icon ? <Ionicons name={icon} size={16} color={selected ? travel.pine : travel.ink} /> : null}
+    <Text style={[toolStyles.choiceLabel, selected && toolStyles.choiceLabelSelected]}>{label}</Text>
+  </Pressable>;
 }
 
 export const toolStyles = StyleSheet.create({
-  stack: { gap: spacing.sm, paddingBottom: spacing.lg },
-  card: { padding: spacing.md, gap: spacing.sm },
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  stack: { gap: 13, paddingBottom: 18 },
+  card: { padding: 14, gap: 11, borderRadius: 24 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  flex: { flex: 1, minWidth: 0 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  label: { flex: 1, fontSize: 15, fontWeight: '600', color: colors.ink },
-  eyebrow: { ...type.eyebrow, color: colors.green },
-  rule: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: colors.line },
-  field: { minHeight: 48, borderRadius: radius.md, overflow: 'hidden', justifyContent: 'center' },
-  fieldMulti: { minHeight: 110 },
-  input: { fontSize: 16, color: colors.ink, paddingHorizontal: spacing.md, paddingVertical: 12 },
-  inputMulti: { minHeight: 110, textAlignVertical: 'top' },
-  statRow: { flexDirection: 'row', gap: spacing.xs },
-  stat: { flex: 1, minHeight: 78, padding: spacing.sm, borderRadius: radius.lg, overflow: 'hidden', justifyContent: 'center' },
-  statAccent: { backgroundColor: colors.greenDark },
-  statValue: { fontSize: 20, fontWeight: '800', color: colors.ink, fontVariant: ['tabular-nums'] },
-  statLabel: { fontSize: 12, fontWeight: '600', color: colors.muted, marginTop: 2 },
-  onDark: { color: colors.onDark },
-  onDarkMuted: { color: colors.onDarkMuted },
+  label: { flex: 1, minWidth: 0, fontSize: 15, fontWeight: '600', color: travel.ink },
+  itemTitle: { fontSize: 15, lineHeight: 20, fontWeight: '700', color: travel.ink },
+  muted: { fontSize: 13, lineHeight: 18, color: travel.muted },
+  eyebrow: { fontSize: 12, lineHeight: 17, fontWeight: '700', color: travel.muted },
+  rule: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: travel.line },
+  field: { minHeight: 48, borderRadius: 14, borderWidth: 1, borderColor: travel.line, backgroundColor: '#FFFFFFCC',
+    fontSize: 16, color: travel.ink, paddingHorizontal: 12, paddingVertical: 10 },
+  fieldMulti: { minHeight: 104, textAlignVertical: 'top' },
+  choice: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5,
+    borderRadius: 16, borderWidth: 1, borderColor: travel.line, backgroundColor: '#FFFFFFA6', paddingHorizontal: 11, paddingVertical: 6 },
+  choiceSelected: { backgroundColor: travel.mint, borderColor: travel.accent },
+  choiceLabel: { flexShrink: 1, color: travel.ink, fontSize: 13, fontWeight: '600' },
+  choiceLabelSelected: { color: travel.pine, fontWeight: '700' },
+  pressed: { opacity: 0.65 },
+  statRow: { flexDirection: 'row', gap: 7 },
+  stat: { flex: 1, minWidth: 0, minHeight: 72, padding: 9, borderRadius: 18, justifyContent: 'center', gap: 3 },
+  statAccent: { borderColor: '#A8C6B7' },
+  statValue: { fontSize: 19, fontWeight: '800', color: travel.ink, fontVariant: ['tabular-nums'] },
+  statLabel: { fontSize: 12, fontWeight: '600', color: travel.muted },
 });

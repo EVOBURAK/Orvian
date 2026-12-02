@@ -8,10 +8,10 @@ import { passportCoverArtwork } from '../data/entryArtwork';
 import { passportCovers } from '../data/passportStyle';
 import type { PassportStyle } from '../data/passportStyle';
 import type { Place } from '../data/places';
-import { brand, colors, radius, serifFont, spacing, type } from '../theme';
+import { spacing, type } from '../theme';
 import { CityBadge } from './CityBadge';
 import { PassportBanner, PassportPortrait } from './PassportAppearance';
-import { ActionButton, ui } from './ScreenKit';
+import { TravelButton, TravelPanel, travel } from './TravelUI';
 import { Sheet } from './Sheet';
 
 type Props = {
@@ -40,6 +40,8 @@ export function ProfileShareSheet({ name, photo, bio, design, visits, cityCount,
   const visibleBadges = includeBadges ? badges.slice(0, 3) : [];
   const visibleShowcase = includeShowcase ? showcase.slice(0, 3) : [];
   const imageReady = artReady && (!includePhoto || !photo || photoReady);
+  const canIncludePhoto = Boolean(photo && Platform.OS !== 'web');
+  const hasOptions = canIncludePhoto || Boolean(bio) || badges.length > 0 || showcase.length > 0;
 
   async function shareImage() {
     if (sharing || !imageReady || !card.current) return;
@@ -77,16 +79,16 @@ export function ProfileShareSheet({ name, photo, bio, design, visits, cityCount,
   }
 
   return (
-    <Sheet title="Profilini paylaş" visible onClose={onClose}>
+    <Sheet appearance="minimal" title="Profilini paylaş" visible onClose={onClose}>
       <View style={styles.content}>
         <View ref={card} collapsable={false} style={styles.card}>
           <PassportBanner cover={design.cover} compact onArtReady={() => setArtReady(true)} />
           <View style={styles.body}>
             <PassportPortrait uri={includePhoto ? photo : undefined} name={name} frame={design.frame} accent={cover.ink}
               size={63} onPhotoReady={() => setPhotoReady(true)} />
-            <View style={ui.flex}>
+            <View style={styles.flex}>
               <Text accessibilityRole="header" style={[styles.name, { color: cover.ink }]} numberOfLines={3}>{name}</Text>
-              <Text style={ui.muted}>{visits} ziyaret · {cityCount} şehir</Text>
+              <Text style={styles.muted}>{visits} ziyaret · {cityCount} şehir</Text>
             </View>
           </View>
           {includeBio && bio ? <Text style={styles.bio}>{bio}</Text> : null}
@@ -106,17 +108,19 @@ export function ProfileShareSheet({ name, photo, bio, design, visits, cityCount,
           ) : null}
         </View>
 
-        {photo && Platform.OS !== 'web' ? <ShareOption
-          label="Profil fotoğrafını ekle" enabled={includePhoto} disabled={Boolean(sharing)}
-          onChange={(value) => { setPhotoReady(false); setIncludePhoto(value); }} /> : null}
-        {bio ? <ShareOption label="Kısa tanıtımını ekle" enabled={includeBio} disabled={Boolean(sharing)} onChange={setIncludeBio} /> : null}
-        {showcase.length ? <ShareOption label="Vitrindeki yerleri ekle" enabled={includeShowcase} disabled={Boolean(sharing)} onChange={setIncludeShowcase} /> : null}
-        {badges.length ? <ShareOption
-          label="Son şehir rozetlerini ekle" enabled={includeBadges} disabled={Boolean(sharing)} onChange={setIncludeBadges} /> : null}
+        {hasOptions ? <TravelPanel style={styles.options}>
+          {canIncludePhoto ? <ShareOption
+            label="Profil fotoğrafını ekle" enabled={includePhoto} disabled={Boolean(sharing)}
+            onChange={(value) => { setPhotoReady(false); setIncludePhoto(value); }} /> : null}
+          {bio ? <ShareOption label="Kısa tanıtımını ekle" enabled={includeBio} disabled={Boolean(sharing)} onChange={setIncludeBio} /> : null}
+          {showcase.length ? <ShareOption label="Vitrindeki yerleri ekle" enabled={includeShowcase} disabled={Boolean(sharing)} onChange={setIncludeShowcase} /> : null}
+          {badges.length ? <ShareOption
+            label="Son şehir rozetlerini ekle" enabled={includeBadges} disabled={Boolean(sharing)} onChange={setIncludeBadges} /> : null}
+        </TravelPanel> : null}
         {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
-        {Platform.OS !== 'web' ? <ActionButton icon="image-outline" title={imageReady ? 'Görseli paylaş' : 'Önizleme hazırlanıyor'}
+        {Platform.OS !== 'web' ? <TravelButton icon="image-outline" title={imageReady ? 'Görseli paylaş' : 'Önizleme hazırlanıyor'}
           busy={sharing === 'image' || !imageReady} onPress={shareImage} /> : null}
-        <ActionButton icon="document-text-outline" title="Metin olarak paylaş" secondary busy={sharing === 'text'} onPress={shareText} />
+        <TravelButton icon="document-text-outline" title="Metin olarak paylaş" secondary busy={sharing === 'text'} onPress={shareText} />
       </View>
     </Sheet>
   );
@@ -127,25 +131,29 @@ function ShareOption({ label, enabled, disabled, onChange }: {
 }) {
   return (
     <View style={styles.option}>
-      <Text style={[ui.itemTitle, ui.flex]}>{label}</Text>
+      <Text style={[styles.optionLabel, styles.flex]}>{label}</Text>
       <Switch accessibilityLabel={label} value={enabled} disabled={disabled} onValueChange={onChange}
-        trackColor={{ true: colors.green, false: colors.line }} />
+        trackColor={{ true: travel.pine, false: travel.mint }} ios_backgroundColor={travel.mint} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   content: { gap: spacing.sm },
-  card: { backgroundColor: brand.cream, borderRadius: radius.lg, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
+  flex: { flex: 1, minWidth: 0 },
+  muted: { fontSize: 13, color: travel.muted },
+  optionLabel: { fontSize: 15, color: travel.ink, fontWeight: '600' },
+  card: { backgroundColor: travel.surface, borderRadius: 26, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: travel.line },
   body: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md },
-  name: { ...type.title, fontFamily: serifFont, fontSize: 24, lineHeight: 29, marginBottom: 3 },
-  showcase: { marginHorizontal: spacing.md, paddingVertical: spacing.sm, gap: 4, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
-  showcaseLabel: { ...type.caption, color: brand.goldInk, fontWeight: '700' },
-  showcasePlace: { ...type.headline, color: brand.navy },
-  bio: { ...type.caption, color: colors.ink, paddingHorizontal: spacing.md, paddingBottom: spacing.sm },
+  name: { fontWeight: '800', fontSize: 24, lineHeight: 29, marginBottom: 3 },
+  showcase: { marginHorizontal: spacing.md, paddingVertical: spacing.sm, gap: 4, borderTopWidth: StyleSheet.hairlineWidth, borderColor: travel.line },
+  showcaseLabel: { ...type.caption, color: travel.muted, fontWeight: '700' },
+  showcasePlace: { ...type.headline, color: travel.ink },
+  bio: { ...type.caption, color: travel.ink, paddingHorizontal: spacing.md, paddingBottom: spacing.sm },
   badges: { flexDirection: 'row', justifyContent: 'space-around', paddingHorizontal: spacing.xs, paddingBottom: spacing.sm, gap: 5 },
   badge: { flex: 1, minWidth: 0, alignItems: 'center', gap: 4 },
-  badgeLabel: { ...type.caption, color: colors.ink, textAlign: 'center', fontSize: 11 },
-  option: { minHeight: 45, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  error: { ...type.caption, color: colors.coral },
+  badgeLabel: { ...type.caption, color: travel.ink, textAlign: 'center', fontSize: 11 },
+  options: { borderRadius: 22, paddingHorizontal: 13, paddingVertical: 4 },
+  option: { minHeight: 47, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: travel.line },
+  error: { ...type.caption, color: travel.ink },
 });

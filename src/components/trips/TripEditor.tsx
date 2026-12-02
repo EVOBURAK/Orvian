@@ -7,17 +7,7 @@ import { normalizeSearch } from '../../data/searchCatalog';
 import { addDays, dateRange, parseISODate, shortDate, toISODate } from '../../services/dates';
 import type { GeoPoint } from '../../services/geocoding';
 import { searchLocations } from '../../services/searchIndex';
-import { colors, radius, spacing, type } from '../../theme';
-import { ActionButton, Choice, IconButton, ui } from '../ScreenKit';
-import { SearchResultRow } from '../SearchSheet';
-
-const colorsForTrip = [
-  { value: '#2C5047', title: 'Çam yeşili' },
-  { value: '#365C8A', title: 'Deniz mavisi' },
-  { value: '#A45A41', title: 'Kiremit' },
-  { value: '#705683', title: 'Lavanta' },
-  { value: '#87672E', title: 'Kumtaşı' },
-];
+import { TravelButton, TravelIconButton, TravelPanel, travel } from '../TravelUI';
 
 const quickDestinations = [
   { name: 'Kapadokya', point: { latitude: 38.64, longitude: 34.84 } },
@@ -37,7 +27,6 @@ export function TripEditor({ initial, region, regionPoint, onSave }: {
   const [date, setDate] = useState(() => parseISODate(initial?.startDate ?? '') ?? addDays(new Date(), 1));
   const [calendar, setCalendar] = useState(false);
   const [dayCount, setDayCount] = useState(initial?.days.length || 3);
-  const [color, setColor] = useState(initial?.color ?? colorsForTrip[0].value);
   const [error, setError] = useState('');
   const matches = useMemo(() => {
     if (point) return [];
@@ -65,82 +54,97 @@ export function TripEditor({ initial, region, regionPoint, onSave }: {
       destinationPoint: point ?? (exact.length === 1 ? exact[0].point : undefined),
       startDate: toISODate(date),
       dayCount,
-      color,
+      color: initial?.color ?? travel.ink,
     });
     if (failure) setError(failure);
   }
 
   return (
     <View style={styles.form}>
-      <View style={styles.group}>
-        <Text style={ui.itemTitle}>Varış yeri</Text>
-        <TextInput accessibilityLabel="Şehir veya bölge" placeholder="Şehir veya bölge" placeholderTextColor={colors.muted}
-          value={destination} style={styles.input} maxLength={60} onChangeText={(value) => {
-            setDestination(value);
-            setPoint(undefined);
-            setError('');
-          }} />
-        {matches.length ? <View style={styles.options}>
-          {matches.map((location, index) => <SearchResultRow key={location.id} title={location.name} detail={location.subtitle}
-            icon="location-outline" divided={index < matches.length - 1} onPress={() => select(location.name, location.point)} />)}
-        </View> : null}
-        {!initial && !destination ? <View style={styles.choices}>
-          {quickDestinations.map((item) => <Choice key={item.name} label={item.name} selected={false} onPress={() => select(item.name, item.point)} />)}
-        </View> : null}
-        <Text style={ui.itemTitle}>Gezi adı</Text>
-        <TextInput accessibilityLabel="Gezi adı" placeholder={destination ? destination + ' gezisi' : 'Örneğin bahar gezisi'}
-          placeholderTextColor={colors.muted} value={title} style={styles.input} maxLength={60} onChangeText={setTitle} />
-      </View>
+      <TravelPanel style={styles.fields}>
+        <View style={styles.field}>
+          <Text style={styles.label}>Varış yeri</Text>
+          <TextInput accessibilityLabel="Şehir veya bölge" placeholder="Şehir veya bölge" placeholderTextColor={travel.muted}
+            value={destination} style={styles.input} maxLength={60} onChangeText={(value) => {
+              setDestination(value);
+              setPoint(undefined);
+              setError('');
+            }} />
+          {matches.length ? <View style={styles.results}>
+            {matches.map((location) => <Pressable key={location.id} accessibilityRole="button"
+              accessibilityLabel={[location.name, location.subtitle].filter(Boolean).join(', ')}
+              onPress={() => select(location.name, location.point)}
+              style={({ pressed }) => [styles.result, pressed && styles.pressed]}>
+              <Ionicons name="location-outline" size={17} color={travel.ink} />
+              <View style={styles.flex}>
+                <Text style={styles.label}>{location.name}</Text>
+                {location.subtitle ? <Text style={styles.meta}>{location.subtitle}</Text> : null}
+              </View>
+            </Pressable>)}
+          </View> : null}
+          {!initial && !destination ? <View style={styles.suggestions}>
+            {quickDestinations.map((item) => <Pressable key={item.name} accessibilityRole="button"
+              onPress={() => select(item.name, item.point)} style={({ pressed }) => [styles.suggestion, pressed && styles.pressed]}>
+              <Text style={styles.label}>{item.name}</Text>
+            </Pressable>)}
+          </View> : null}
+        </View>
 
-      <View style={styles.group}>
+        <View style={styles.field}>
+          <Text style={styles.label}>Gezi adı <Text style={styles.meta}>· İsteğe bağlı</Text></Text>
+          <TextInput accessibilityLabel="Gezi adı" placeholder={destination ? destination + ' gezisi' : 'Örneğin bahar gezisi'}
+            placeholderTextColor={travel.muted} value={title} style={styles.input} maxLength={60} onChangeText={setTitle} />
+        </View>
+      </TravelPanel>
+
+      <TravelPanel style={styles.schedule}>
         <Pressable accessibilityRole="button" accessibilityState={{ expanded: calendar }} accessibilityLabel={'Başlangıç tarihi, ' + shortDate(date)}
           onPress={() => { Keyboard.dismiss(); setCalendar((open) => !open); }}
-          style={({ pressed }) => [styles.calendarRow, pressed && ui.pressed]}>
-          <View style={styles.icon}><Ionicons name="calendar-outline" size={19} color={colors.greenDark} /></View>
-          <View style={ui.flex}>
-            <Text style={ui.itemTitle}>Başlangıç</Text>
-            <Text style={ui.muted}>{shortDate(date)} {date.getFullYear()}</Text>
+          style={({ pressed }) => [styles.scheduleRow, pressed && styles.pressed]}>
+          <View style={styles.dateIcon}><Ionicons name="calendar-outline" size={20} color={travel.ink} /></View>
+          <View style={styles.flex}>
+            <Text style={styles.label}>Başlangıç tarihi</Text>
+            <Text style={styles.meta}>{shortDate(date)} {date.getFullYear()}</Text>
           </View>
-          <Ionicons name={calendar ? 'chevron-up' : 'chevron-down'} size={17} color={colors.muted} />
+          <Ionicons name={calendar ? 'chevron-up' : 'chevron-down'} size={17} color={travel.muted} />
         </Pressable>
         {calendar ? <DateTimePicker value={date} mode="date" display={Platform.OS === 'ios' ? 'inline' : 'default'}
-          minimumDate={initial ? undefined : today} onDismiss={() => setCalendar(false)}
+          minimumDate={initial ? undefined : today} onDismiss={() => setCalendar(false)} accentColor={travel.ink}
           onValueChange={(_, value) => { setDate(value); setCalendar(false); }} /> : null}
-        <View style={styles.stepper}>
-          <View style={ui.flex}><Text style={ui.itemTitle}>{dayCount} gün</Text><Text style={ui.muted}>{dateRange(date, dayCount)}</Text></View>
-          <IconButton icon="remove" label="Süreyi bir gün azalt" onPress={() => { setDayCount((count) => Math.max(1, count - 1)); setError(''); }} />
-          <IconButton icon="add" label="Süreyi bir gün artır" onPress={() => { setDayCount((count) => Math.min(30, count + 1)); setError(''); }} />
+        <View style={[styles.scheduleRow, styles.stepper]}>
+          <View style={styles.flex}><Text style={styles.label}>{dayCount} gün</Text><Text style={styles.meta}>{dateRange(date, dayCount)}</Text></View>
+          <TravelIconButton icon="remove" label="Süreyi bir gün azalt"
+            onPress={() => { setDayCount((count) => Math.max(1, count - 1)); setError(''); }} />
+          <TravelIconButton icon="add" label="Süreyi bir gün artır"
+            onPress={() => { setDayCount((count) => Math.min(30, count + 1)); setError(''); }} />
         </View>
-      </View>
+      </TravelPanel>
 
-      <View style={styles.group}>
-        <Text style={ui.itemTitle}>Kart rengi</Text>
-        <View style={styles.choices}>{colorsForTrip.map((item) => (
-          <Pressable key={item.value} accessibilityRole="button" accessibilityLabel={item.title}
-            accessibilityState={{ selected: color === item.value }} onPress={() => setColor(item.value)}
-            style={[styles.swatch, { backgroundColor: item.value }]}>
-            {color === item.value ? <Ionicons name="checkmark" size={20} color={colors.onDark} /> : null}
-          </Pressable>
-        ))}</View>
-      </View>
       {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
-      <ActionButton icon="checkmark" title={initial ? 'Değişiklikleri kaydet' : 'Gezi oluştur'} onPress={save} />
+      <TravelButton title={initial ? 'Değişiklikleri kaydet' : 'Gezi oluştur'} onPress={save} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  form: { gap: spacing.md },
-  group: { backgroundColor: colors.surface, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.line, padding: spacing.md, gap: spacing.sm },
-  input: { minHeight: 48, paddingHorizontal: spacing.sm, borderRadius: radius.md, backgroundColor: colors.background,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, color: colors.ink, fontSize: 16 },
-  options: { backgroundColor: colors.background, borderRadius: radius.md },
-  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
-  calendarRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 48 },
-  icon: { width: 37, height: 37, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.paleMint },
-  stepper: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs,
-    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, paddingTop: spacing.sm },
-  swatch: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  error: { ...type.body, color: '#9F3F30' },
+  form: { gap: 15 },
+  fields: { padding: 13, gap: 13, borderRadius: 24 },
+  field: { gap: 7 },
+  label: { fontSize: 15, fontWeight: '700', color: travel.ink },
+  meta: { fontSize: 13, lineHeight: 18, fontWeight: '400', color: travel.muted },
+  input: { minHeight: 50, paddingHorizontal: 12, borderRadius: 14, backgroundColor: '#FFFFFFBB',
+    borderWidth: 1, borderColor: travel.line, color: travel.ink, fontSize: 16 },
+  results: { paddingHorizontal: 10, borderWidth: 1, borderColor: travel.line, borderRadius: 14, backgroundColor: '#FFFFFFBB' },
+  result: { minHeight: 49, paddingVertical: 7, gap: 8, flexDirection: 'row', alignItems: 'center',
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: travel.line },
+  suggestions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  suggestion: { minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, paddingVertical: 5,
+    borderRadius: 15, borderWidth: 1, borderColor: travel.line, backgroundColor: '#F0F7F3' },
+  schedule: { borderRadius: 24, paddingHorizontal: 13, paddingVertical: 3 },
+  dateIcon: { width: 39, height: 39, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: travel.mint },
+  scheduleRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 61, paddingVertical: 7 },
+  flex: { flex: 1, minWidth: 0, gap: 3 },
+  stepper: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: travel.line },
+  error: { color: travel.ink, fontSize: 14, fontWeight: '700', padding: 12, borderRadius: 14, backgroundColor: travel.subtle },
+  pressed: { opacity: 0.6 },
 });

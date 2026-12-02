@@ -2,7 +2,8 @@ import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { ImageSourcePropType } from 'react-native';
-import { placePhotos } from '../data/placePhotos';
+import { getBundledPlacePhoto } from '../data/placePhotos';
+import { travel } from './TravelUI';
 import { PlaceBadges } from './PlaceBadges';
 import { getPlaceCoordinates } from '../data/places';
 import type { Place } from '../data/places';
@@ -14,7 +15,7 @@ import { colors, radius, spacing, type } from '../theme';
 
 /** Bir yerin gösterilecek en iyi görseli: lisanslı yerel fotoğraf, kullanıcının fotoğrafı veya kaynaktaki görsel. */
 export function placeImage(place: Place, summaryImage?: string): ImageSourcePropType | undefined {
-  const credited = placePhotos[place.id];
+  const credited = getBundledPlacePhoto(place);
   if (credited) return credited.source;
   if (place.photoUri) return { uri: place.photoUri };
   if (place.imageUrl) return { uri: place.imageUrl };
@@ -38,13 +39,15 @@ export function usePlaceSummary(place: Place) {
 
 type Props = {
   place: Place;
+  appearance?: 'minimal';
   summary: PlaceSummary | null;
   summaryLoading?: boolean;
   nearby?: Place[];
   onOpenNearby?: (place: Place) => void;
 };
 
-export function PlaceInsights({ place, summary, summaryLoading, nearby = [], onOpenNearby }: Props) {
+export function PlaceInsights({ place, appearance, summary, summaryLoading, nearby = [], onOpenNearby }: Props) {
+  const minimal = appearance === 'minimal';
   const [expanded, setExpanded] = useState(false);
   const [sun, setSun] = useState<SunTimes | null>(null);
   const point = getPlaceCoordinates(place);
@@ -73,41 +76,41 @@ export function PlaceInsights({ place, summary, summaryLoading, nearby = [], onO
   if (details?.heritageRef) rows.push({ icon: 'document-text-outline', label: 'Tescil no', value: details.heritageRef });
 
   return <View style={styles.root}>
-    <PlaceBadges place={place} max={6} size="md" />
+    <PlaceBadges place={place} max={6} size="md" minimal={minimal} />
 
     {summaryLoading ? <ActivityIndicator style={styles.loader} color={colors.green} /> : null}
     {summary ? <View style={styles.summary}>
       <Text style={styles.summaryText} numberOfLines={expanded ? undefined : 4}>{summary.extract}</Text>
       <View style={styles.summaryFoot}>
-        <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setExpanded((value) => !value)}><Text style={styles.link}>{expanded ? 'Daha az' : 'Devamını oku'}</Text></Pressable>
+        <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setExpanded((value) => !value)}><Text style={[styles.link, minimal && styles.neutralText]}>{expanded ? 'Daha az' : 'Devamını oku'}</Text></Pressable>
         <Pressable accessibilityRole="link" hitSlop={8} onPress={() => { Linking.openURL(summary.pageUrl).catch(() => undefined); }}><Text style={styles.source}>Wikipedia ↗</Text></Pressable>
       </View>
     </View> : null}
 
-    {sun ? <View style={styles.sun}>
-      <View style={styles.sunItem}><Ionicons name="sunny-outline" size={18} color={colors.amber} /><View><Text style={styles.sunLabel}>Gün doğumu</Text><Text style={styles.sunValue}>{sun.sunrise}</Text></View></View>
+    {sun ? <View style={[styles.sun, minimal && styles.neutralSurface]}>
+      <View style={styles.sunItem}><Ionicons name="sunny-outline" size={18} color={minimal ? travel.ink : colors.amber} /><View><Text style={styles.sunLabel}>Gün doğumu</Text><Text style={styles.sunValue}>{sun.sunrise}</Text></View></View>
       <View style={styles.sunDivider} />
-      <View style={styles.sunItem}><Ionicons name="moon-outline" size={18} color={colors.coral} /><View><Text style={styles.sunLabel}>Gün batımı</Text><Text style={styles.sunValue}>{sun.sunset}</Text></View></View>
+      <View style={styles.sunItem}><Ionicons name="moon-outline" size={18} color={minimal ? travel.ink : colors.coral} /><View><Text style={styles.sunLabel}>Gün batımı</Text><Text style={styles.sunValue}>{sun.sunset}</Text></View></View>
     </View> : null}
 
-    {rows.length ? <View style={styles.rows}>{rows.map((row, index) => <Pressable key={row.label} disabled={!row.onPress} onPress={row.onPress}
+    {rows.length ? <View style={[styles.rows, minimal && styles.neutralSurface]}>{rows.map((row, index) => <Pressable key={row.label} disabled={!row.onPress} onPress={row.onPress}
       accessibilityRole={row.onPress ? 'link' : 'text'} style={[styles.row, index < rows.length - 1 && styles.rowDivider]}>
-      <Ionicons name={row.icon} size={17} color={colors.green} />
+      <Ionicons name={row.icon} size={17} color={minimal ? travel.ink : colors.green} />
       <Text style={styles.rowLabel}>{row.label}</Text>
-      <Text style={[styles.rowValue, row.onPress && styles.rowLink]} numberOfLines={2}>{row.value}</Text>
+      <Text style={[styles.rowValue, row.onPress && (minimal ? styles.neutralText : styles.rowLink)]} numberOfLines={2}>{row.value}</Text>
     </Pressable>)}</View> : null}
 
     {place.category === 'Konaklama' ? <View style={styles.googleRow}>
-      <GoogleLink icon="pricetag-outline" label="Booking.com’da fiyatlara bak"
+      <GoogleLink minimal={minimal} icon="pricetag-outline" label="Booking.com’da fiyatlara bak"
         onPress={() => openUrl(bookingSearchUrl([place.name, place.district].join(', '), defaultStayRequest()))} />
     </View> : null}
 
     {point ? <>
       <Text style={styles.nearbyLabel}>GOOGLE İLE BAK</Text>
       <View style={styles.googleRow}>
-        <GoogleLink icon="earth" label="Earth’te 3B" onPress={() => openUrl(earthUrl(point))} />
-        <GoogleLink icon="walk-outline" label="Street View" onPress={() => openUrl('https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=' + point.latitude + ',' + point.longitude)} />
-        <GoogleLink icon="logo-google" label="Haritalar" onPress={() => openUrl('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(place.name) + '%20' + point.latitude + ',' + point.longitude
+        <GoogleLink minimal={minimal} icon="earth" label="Earth’te 3B" onPress={() => openUrl(earthUrl(point))} />
+        <GoogleLink minimal={minimal} icon="walk-outline" label="Street View" onPress={() => openUrl('https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=' + point.latitude + ',' + point.longitude)} />
+        <GoogleLink minimal={minimal} icon="logo-google" label="Haritalar" onPress={() => openUrl('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(place.name) + '%20' + point.latitude + ',' + point.longitude
           + (details?.googlePlaceId ? '&query_place_id=' + encodeURIComponent(details.googlePlaceId) : ''))} />
       </View>
     </> : null}
@@ -117,9 +120,9 @@ export function PlaceInsights({ place, summary, summaryLoading, nearby = [], onO
     {nearby.length && onOpenNearby ? <>
       <Text style={styles.nearbyLabel}>YAKINDA</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.nearby}>
-        {nearby.map((item) => <Pressable key={item.id} accessibilityRole="button" onPress={() => onOpenNearby(item)} style={({ pressed }) => [styles.nearbyChip, pressed && styles.pressed]}>
-          <Ionicons name={item.icon} size={15} color={colors.green} />
-          <Text style={styles.nearbyText} numberOfLines={1}>{item.name}</Text>
+        {nearby.map((item) => <Pressable key={item.id} accessibilityRole="button" onPress={() => onOpenNearby(item)} style={({ pressed }) => [styles.nearbyChip, minimal && styles.neutralSurface, pressed && styles.pressed]}>
+          <Ionicons name={item.icon} size={15} color={minimal ? travel.ink : colors.green} />
+          <Text style={[styles.nearbyText, minimal && styles.neutralText]} numberOfLines={1}>{item.name}</Text>
         </Pressable>)}
       </ScrollView>
     </> : null}
@@ -135,14 +138,16 @@ function earthUrl(point: { latitude: number; longitude: number }) {
   return 'https://earth.google.com/web/@' + point.latitude.toFixed(6) + ',' + point.longitude.toFixed(6) + ',0a,1200d,35y,0h,60t,0r';
 }
 
-function GoogleLink({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
-  return <Pressable accessibilityRole="link" accessibilityLabel={label + ' (Google)'} onPress={onPress} style={({ pressed }) => [styles.googleLink, pressed && styles.pressed]}>
-    <Ionicons name={icon} size={18} color={colors.blue} />
-    <Text style={styles.googleText} numberOfLines={1}>{label}</Text>
+function GoogleLink({ icon, label, onPress, minimal }: { icon: IconName; label: string; onPress: () => void; minimal?: boolean }) {
+  return <Pressable accessibilityRole="link" accessibilityLabel={label + ' (Google)'} onPress={onPress} style={({ pressed }) => [styles.googleLink, minimal && styles.neutralSurface, pressed && styles.pressed]}>
+    <Ionicons name={icon} size={18} color={minimal ? travel.ink : colors.blue} />
+    <Text style={[styles.googleText, minimal && styles.neutralText]} numberOfLines={1}>{label}</Text>
   </Pressable>;
 }
 
 const styles = StyleSheet.create({
+  neutralSurface: { backgroundColor: travel.subtle },
+  neutralText: { color: travel.ink },
   googleRow: { flexDirection: 'row', gap: 6 },
   googleLink: { flex: 1, alignItems: 'center', gap: 4, paddingVertical: spacing.sm, borderRadius: radius.md, backgroundColor: colors.softBlue },
   googleText: { color: colors.blue, fontSize: 12, fontWeight: '700' },

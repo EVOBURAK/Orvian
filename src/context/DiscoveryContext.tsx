@@ -9,6 +9,7 @@ import { defaultPassportStyle, normalizePassportStyle } from '../data/passportSt
 import type { PassportStyle } from '../data/passportStyle';
 import type { GeoPoint } from '../services/geocoding';
 import { deletePhoto } from '../services/localPhotos';
+import { clearUserPlacePhotos, removeUserPlaceGallery } from '../services/placePhotoCollection';
 import { applyCoordinateFixes, fetchCoordinateFixes, loadStoredFixes } from '../services/coordinateFix';
 import { clearPlaceCache, onPlaceCacheCleared, pruneMapRegionCache } from '../services/placeCache';
 import type { TravelPoint } from '../services/timelineImport';
@@ -296,6 +297,7 @@ export function DiscoveryProvider({ children }: PropsWithChildren) {
   }
 
   function removeDiscovery(placeId: string) {
+    void removeUserPlaceGallery(placeId).catch(() => undefined);
     const photoUris = new Set([
       state.userPlaces.find((place) => place.id === placeId)?.photoUri,
       ...state.userPosts.filter((post) => post.placeId === placeId).map((post) => post.photoUri),
@@ -421,6 +423,7 @@ export function DiscoveryProvider({ children }: PropsWithChildren) {
       preferences: { route: state.routePreferences, mapProvider: state.mapProvider },
     }, null, 2),
     resetAllData: () => {
+      void clearUserPlacePhotos().catch(() => undefined);
       const photoUris = new Set([state.profilePhotoUri, ...state.userPlaces.map((place) => place.photoUri), ...state.userPosts.map((post) => post.photoUri)]);
       for (const uri of photoUris) if (uri) deletePhoto(uri);
       setState({ ...defaults, onboarded: true });

@@ -1,6 +1,6 @@
 import { BlurView } from 'expo-blur';
 import { GlassContainer, GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import type { PropsWithChildren } from 'react';
 import { AccessibilityInfo, Platform, StyleSheet, View } from 'react-native';
 import type { ColorValue, StyleProp, ViewStyle } from 'react-native';
@@ -18,26 +18,38 @@ function liquidSupported() {
 }
 
 const LIQUID = liquidSupported();
+const GlassPreference = createContext<GlassMode | undefined>(undefined);
 
 /**
  * iOS 26+: gerçek Liquid Glass. Daha eski iOS: sistem bulanıklığı.
  * Android, "Saydamlığı azalt" veya "Kontrastı artır" açıkken: opak yüzey.
  */
-export function useGlassMode(): GlassMode {
+function useSystemGlassMode(enabled: boolean): GlassMode {
   const [reduceTransparency, setReduceTransparency] = useState(false);
   const [increaseContrast, setIncreaseContrast] = useState(false);
   useEffect(() => {
-    if (Platform.OS !== 'ios') return;
+    if (!enabled || Platform.OS !== 'ios') return;
     let active = true;
     AccessibilityInfo.isReduceTransparencyEnabled().then((value) => { if (active) setReduceTransparency(value); }).catch(() => undefined);
     AccessibilityInfo.isDarkerSystemColorsEnabled().then((value) => { if (active) setIncreaseContrast(value); }).catch(() => undefined);
     const transparency = AccessibilityInfo.addEventListener('reduceTransparencyChanged', setReduceTransparency);
     const contrast = AccessibilityInfo.addEventListener('darkerSystemColorsChanged', setIncreaseContrast);
     return () => { active = false; transparency.remove(); contrast.remove(); };
-  }, []);
+  }, [enabled]);
   // "Saydamlığı azalt" veya "Kontrastı artır" açıksa cam yerine net kenarlı opak yüzey.
   if (Platform.OS !== 'ios' || reduceTransparency || increaseContrast) return 'solid';
   return LIQUID ? 'liquid' : 'blur';
+}
+
+export function GlassPreferences({ children }: PropsWithChildren) {
+  const mode = useSystemGlassMode(true);
+  return <GlassPreference.Provider value={mode}>{children}</GlassPreference.Provider>;
+}
+
+export function useGlassMode(): GlassMode {
+  const shared = useContext(GlassPreference);
+  const fallback = useSystemGlassMode(shared === undefined);
+  return shared ?? fallback;
 }
 
 type GlassProps = PropsWithChildren<{
@@ -53,6 +65,7 @@ type GlassProps = PropsWithChildren<{
   /** iOS 26 "belirgin cam" (glassProminent): ana düğmeler. Eski iOS'ta da renk koyu kalır ki beyaz yazı okunsun. */
   prominent?: boolean;
   pointerEvents?: 'box-none' | 'none' | 'box-only' | 'auto';
+  radius?: number;
 }>;
 
 /**
@@ -70,7 +83,7 @@ function useSettledKey(enabled: boolean) {
   return key;
 }
 
-export function Glass({ style, tint, interactive, dark, clear, prominent, pointerEvents, children }: GlassProps) {
+export function Glass({ style, tint, interactive, dark, clear, prominent, pointerEvents, radius, children }: GlassProps) {
   const mode = useGlassMode();
   // Yalnızca içi boş (arka plan katmanı) camlar: içerik yeniden kurulmasın, animasyonlar tekrar oynamasın.
   const settled = useSettledKey(mode === 'liquid' && children == null);
@@ -79,7 +92,8 @@ export function Glass({ style, tint, interactive, dark, clear, prominent, pointe
     // dokunuş ulaşmayabiliyor (haritadaki kontroller çalışmıyordu). Bu yüzden kapalı: düğmeler kendi yaylı
     // basma geri bildirimini veriyor. `interactive` prop'u uyumluluk için kabul edilir ama kullanılmaz.
     void interactive;
-    const glass = <GlassView key={settled} pointerEvents={pointerEvents} style={[styles.base, pointerEvents === 'none' ? StyleSheet.absoluteFill : null, pointerEvents === 'none' ? null : style]}
+    const shape = radius === undefined ? undefined : { borderRadius: radius, borderCurve: 'continuous' as const };
+    const glass = <GlassView key={settled} pointerEvents={pointerEvents} style={[styles.base, pointerEvents === 'none' ? StyleSheet.absoluteFill : style, shape]}
       glassEffectStyle={clear ? 'clear' : 'regular'} tintColor={tint} isInteractive={false} colorScheme={dark ? 'dark' : 'light'}>{children}</GlassView>;
     // Yalnızca arka plan katmanı olan camlar, dokunuşu kesinlikle geçiren düz bir görünümün içinde.
     return pointerEvents === 'none' ? <View pointerEvents="none" style={[styles.base, style]}>{glass}</View> : glass;

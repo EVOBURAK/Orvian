@@ -4,8 +4,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { IconButton, ui } from './ScreenKit';
 import { PassportStampHost } from './PassportStamp';
 import { colors } from '../theme';
+import { TravelBackdrop, TravelIconButton, travel } from './TravelUI';
 
-type Props = PropsWithChildren<{ title: string; visible: boolean; onClose: () => void; onBack?: () => void; swipeToClose?: boolean }>;
+type Props = PropsWithChildren<{ title: string; visible: boolean; onClose: () => void; onDismiss?: () => void; onBack?: () => void; swipeToClose?: boolean; appearance?: 'minimal' }>;
 
 /**
  * iOS'ta yerel kart sayfası (pageSheet), Android'de alttan açılan sayfa.
@@ -14,15 +15,19 @@ export function Sheet(props: Props) {
   return Platform.OS === 'ios' ? <NativeSheet {...props} /> : <BottomSheet {...props} />;
 }
 
-function NativeSheet({ title, visible, onClose, onBack, swipeToClose, children }: Props) {
+function NativeSheet({ title, visible, onClose, onDismiss, onBack, swipeToClose, appearance, children }: Props) {
+  const minimal = appearance === 'minimal';
+  const Button = minimal ? TravelIconButton : IconButton;
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal={swipeToClose} onRequestClose={onClose}>
-      <KeyboardAvoidingView style={styles.native} behavior="padding">
-        <View style={styles.grabber} />
-        <View style={[styles.header, styles.nativeHeader]}>
-          {onBack ? <IconButton icon="chevron-back" label="Geri dön" onPress={onBack} /> : null}
-          <Text accessibilityRole="header" accessibilityLanguage="tr-TR" style={ui.section} numberOfLines={2}>{title}</Text>
-          <IconButton icon="close" label="Kapat" onPress={onClose} />
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal={swipeToClose}
+      onRequestClose={onClose} onDismiss={onDismiss}>
+      <KeyboardAvoidingView style={[styles.native, minimal && styles.minimalSurface]} behavior="padding">
+        {minimal ? <TravelBackdrop /> : null}
+        <View style={[styles.grabber, minimal && styles.minimalGrabber]} />
+        <View style={[styles.header, styles.nativeHeader, minimal && styles.minimalHeader]}>
+          {onBack ? <Button icon="chevron-back" label="Geri dön" onPress={onBack} /> : null}
+          <Text accessibilityRole="header" accessibilityLanguage="tr-TR" style={minimal ? styles.minimalTitle : ui.section} numberOfLines={2}>{title}</Text>
+          <Button icon="close" label="Kapat" onPress={onClose} />
         </View>
         <ScrollView key={title} style={styles.flex} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
           contentContainerStyle={styles.nativeContent} automaticallyAdjustKeyboardInsets={false}>
@@ -35,18 +40,22 @@ function NativeSheet({ title, visible, onClose, onBack, swipeToClose, children }
   );
 }
 
-function BottomSheet({ title, visible, onClose, onBack, children }: Props) {
+function BottomSheet({ title, visible, onClose, onBack, appearance, children }: Props) {
+  const minimal = appearance === 'minimal';
+  const Button = minimal ? TravelIconButton : IconButton;
   const { bottom } = useSafeAreaInsets();
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onBack ?? onClose}>
-      <KeyboardAvoidingView style={styles.overlay} behavior="height">
-        <Pressable accessible={false} style={styles.scrim} onPress={onClose} />
-        <View accessibilityViewIsModal style={styles.sheet}>
-          <View style={styles.grabber} />
-          <View style={styles.header}>
-            {onBack ? <IconButton icon="chevron-back" label="Geri dön" onPress={onBack} /> : null}
-            <Text accessibilityRole="header" accessibilityLanguage="tr-TR" style={ui.section}>{title}</Text>
-            <IconButton icon="close" label="Kapat" onPress={onClose} />
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onBack ?? onClose}
+      statusBarTranslucent={minimal} navigationBarTranslucent={minimal}>
+      <KeyboardAvoidingView style={styles.overlay} behavior="height" enabled={!minimal}>
+        <Pressable accessible={false} style={[styles.scrim, minimal && styles.minimalScrim]} onPress={onClose} />
+        <View accessibilityViewIsModal style={[styles.sheet, minimal && styles.minimalSurface, minimal && styles.minimalSheet]}>
+          {minimal ? <TravelBackdrop /> : null}
+          <View style={[styles.grabber, minimal && styles.minimalGrabber]} />
+          <View style={[styles.header, minimal && styles.minimalHeader]}>
+            {onBack ? <Button icon="chevron-back" label="Geri dön" onPress={onBack} /> : null}
+            <Text accessibilityRole="header" accessibilityLanguage="tr-TR" style={minimal ? styles.minimalTitle : ui.section}>{title}</Text>
+            <Button icon="close" label="Kapat" onPress={onClose} />
           </View>
           <ScrollView key={title} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
             contentContainerStyle={{ paddingBottom: Math.max(bottom, 16) + 8 }}>
@@ -61,6 +70,12 @@ function BottomSheet({ title, visible, onClose, onBack, children }: Props) {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  minimalSurface: { backgroundColor: travel.background },
+  minimalSheet: { overflow: 'hidden', borderTopLeftRadius: 35, borderTopRightRadius: 35, borderCurve: 'continuous' },
+  minimalHeader: { minHeight: 51 },
+  minimalGrabber: { backgroundColor: '#8CA99E' },
+  minimalScrim: { backgroundColor: '#12292060' },
+  minimalTitle: { flex: 1, color: travel.ink, fontSize: 25, lineHeight: 31, fontWeight: '800', letterSpacing: -0.7 },
   native: { flex: 1, backgroundColor: colors.background },
   nativeHeader: { paddingHorizontal: 20, width: '100%', maxWidth: 690, alignSelf: 'center' },
   nativeContent: { paddingHorizontal: 20, paddingBottom: 40 },

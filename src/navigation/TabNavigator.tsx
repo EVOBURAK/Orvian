@@ -6,6 +6,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { useEffect } from 'react';
 import type { ComponentType } from 'react';
 import { Easing, Platform } from 'react-native';
+import { travel } from '../components/TravelUI';
 import { withErrorBoundary } from '../components/ErrorBoundary';
 import { useReduceMotion } from '../components/motion';
 import { FreezeDiscovery, useDiscovery } from '../context/DiscoveryContext';
@@ -17,6 +18,7 @@ import { ProfileScreen } from '../screens/ProfileScreen';
 import { TripsScreen } from '../screens/TripsScreen';
 import { colors, illustration } from '../theme';
 import { GlassTabBar } from './GlassTabBar';
+import { TravelTabBar } from './TravelTabBar';
 import { useTabBarHidden } from './chrome';
 import type { RootTabParamList } from './types';
 
@@ -76,13 +78,13 @@ function NativeTabs() {
   const reduceMotion = useReduceMotion();
 
   return (
-    <NativeTab.Navigator initialRouteName="Ana Menü" screenOptions={{
+    <NativeTab.Navigator initialRouteName="Ana Menü" screenOptions={({ route }) => ({
       headerShown: false,
       overrideScrollViewContentInsetAdjustmentBehavior: false,
-      tabBarActiveTintColor: illustration.violet,
+      tabBarActiveTintColor: route.name === 'Harita' ? illustration.violet : travel.pine,
       tabBarMinimizeBehavior: reduceMotion ? 'none' : 'onScrollDown',
       tabBarStyle: hidden ? { display: 'none' } : undefined,
-    }}>
+    })}>
       <NativeTab.Screen name="Ana Menü" component={SafeHome} options={nativeOptions('Keşfet', 'safari', 'safari.fill')} />
       <NativeTab.Screen name="Harita" component={NativeMap} options={nativeOptions('Harita', 'map', 'map.fill')} />
       <NativeTab.Screen name="Geziler" component={SafeTrips} options={nativeOptions('Geziler', 'suitcase', 'suitcase.fill')} />
@@ -111,11 +113,13 @@ const slideTransition: BottomTabNavigationOptions['transitionSpec'] = {
 function JsTabs() {
   const reduceMotion = useReduceMotion();
   return (
-    <Tab.Navigator initialRouteName="Ana Menü" tabBar={(props) => <GlassTabBar {...props} />} screenOptions={{
+    <Tab.Navigator initialRouteName="Ana Menü" tabBar={(props) => (
+      props.state.routes[props.state.index]?.name === 'Harita' ? <GlassTabBar {...props} /> : <TravelTabBar {...props} />
+    )} screenOptions={({ route }) => ({
       headerShown: false,
-      sceneStyle: { backgroundColor: colors.background },
+      sceneStyle: { backgroundColor: route.name === 'Harita' ? colors.background : travel.background },
       ...(reduceMotion ? { animation: 'none' } : { sceneStyleInterpolator: forSlide, transitionSpec: slideTransition }),
-    }}>
+    })}>
       <Tab.Screen name="Ana Menü" component={SafeHome} />
       <Tab.Screen name="Harita" component={SafeMap} options={reduceMotion ? undefined : { sceneStyleInterpolator: forFade }} />
       <Tab.Screen name="Geziler" component={SafeTrips} />

@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react';
 import type { ImageSourcePropType } from 'react-native';
-import { placePhotos, type PlacePhoto } from '../data/placePhotos';
+import { getBundledPlacePhoto, type PlacePhoto } from '../data/placePhotos';
 import type { Place } from '../data/places';
 import { getPlacePhoto, placePhotoKey } from '../services/placePhotography';
+import { useUserPlacePhotos } from './useUserPlacePhotos';
 
 export function usePlacePhoto(place: Place, enabled = true): { source?: ImageSourcePropType; credit?: PlacePhoto } {
+  const localPhoto = useUserPlacePhotos(place.id)[0];
   const key = placePhotoKey(place);
-  const bundled = placePhotos[place.id];
+  const bundled = getBundledPlacePhoto(place);
   const [found, setFound] = useState<{ key: string; photo: PlacePhoto }>();
   const photo = bundled ?? (found?.key === key ? found.photo : undefined);
   useEffect(() => {
-    if (!enabled || bundled || place.photoUri || place.id.startsWith('g-')) return;
+    if (!enabled || localPhoto || bundled || place.photoUri || place.id.startsWith('g-')) return;
     let current = true;
     void getPlacePhoto(place).then((result) => {
       if (current && result) setFound({ key, photo: result });
@@ -18,7 +20,8 @@ export function usePlacePhoto(place: Place, enabled = true): { source?: ImageSou
     return () => { current = false; };
     // The key tracks the place identity and source references.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, bundled, key, place.photoUri]);
+  }, [enabled, bundled, key, place.photoUri, localPhoto]);
+  if (localPhoto) return { source: { uri: localPhoto.uri } };
   if (place.photoUri) return { source: { uri: place.photoUri } };
   if (photo) return { source: photo.source, credit: photo };
   if (place.imageUrl && !/^https:\/\/(?:commons|upload|thumb)\.wikimedia\.org\//i.test(place.imageUrl)) {

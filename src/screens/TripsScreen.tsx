@@ -1,18 +1,15 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { useScrollToTop } from '@react-navigation/native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
-import { Glass } from '../components/Glass';
-import { EmptyGlass, GlassButton, GlassChips, GlassIconButton, InsetGroup, LargeTitle, ListRow, PlaceListRow, SectionTitle, glass } from '../components/glass/GlassKit';
-import { SpringPressable } from '../components/motion';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { TravelToolsSheet } from '../features/ToolsHub';
-import { Screen } from '../components/ScreenKit';
+import { TravelButton, TravelIconButton, TravelMaterial, TravelPanel, TravelScreen, travel } from '../components/TravelUI';
 import { PremiumPanel } from '../components/PremiumPanel';
 import { Sheet } from '../components/Sheet';
-import { formatTripDates, photoForTrip } from '../components/trips/TripCover';
+import { TripActionRow, TripTabs } from '../components/trips/TripControls';
+import { TripCover, formatTripDates, tripStopCount } from '../components/trips/TripCover';
 import { TripEditor } from '../components/trips/TripEditor';
 import { TripWorkspace } from '../components/trips/TripWorkspace';
 import { useDiscovery } from '../context/DiscoveryContext';
@@ -24,23 +21,9 @@ import type { RootTabParamList } from '../navigation/types';
 import { daysFromToday, parseISODate } from '../services/dates';
 import { haptics } from '../services/haptics';
 import { indexPlaces, searchPlaces } from '../services/searchIndex';
-import { colors } from '../theme';
 
-/*
- * GEZİLER — sıfırdan, Apple Liquid Glass diliyle (2 Aralık 2026). Görünüm GlassKit üzerine baştan yazıldı; gezi
- * oluşturma/düzenleme/silme (geri al), gün gün durak ekleme ve yol araçları aynen çalışır.
- *  - Büyük başlık + plan/durak sayısı + belirgin cam "+" düğmesi; cam Planlar/Geçmiş çipleri.
- *  - Sıradaki gezi: geniş kapak, geri sayım cam kapsülü, altta cam şeritte ad · yer · tarih · gün/durak/bavul.
- *  - Diğer geziler ikili ızgara fotoğraf kartları; boşken çizim + "Gezi oluştur".
- *  - "Yolculuk" gruplu listesi: yol araçları, haritada rota planla.
- *  - Durak ekleme: cam arama alanı + gruplu liste (dokununca güne eklenir).
- */
-
-const tripFilters = [
-  { id: 'Planlar', label: 'Planlar', icon: 'calendar-outline' },
-  { id: 'Geçmiş', label: 'Geçmiş', icon: 'archive-outline' },
-] as const;
-type TripFilter = typeof tripFilters[number]['id'];
+const tripFilters = ['Planlar', 'Geçmiş'] as const;
+type TripFilter = typeof tripFilters[number];
 type Panel = { page: 'new' } | { page: 'trip' | 'edit' | 'stops' | 'premium'; id: string };
 
 function tripTimestamp(trip: Trip) {
@@ -54,7 +37,7 @@ function isPast(trip: Trip) {
 
 export function TripsScreen({ navigation, route }: BottomTabScreenProps<RootTabParamList, 'Geziler'>) {
   const { trips, createTrip, deleteTrip, restoreTrip, updateTrip, region, regionPoint, regionSelection,
-    userPlaces, catalogPlaces, savedPlaceIds, plannedPlaceIds } = useDiscovery();
+    userPlaces, catalogPlaces, savedPlaceIds, plannedPlaceIds, requestRoutePlan } = useDiscovery();
   const { showUndo } = useUndo();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   useScrollToTop(scroll);
@@ -128,50 +111,55 @@ export function TripsScreen({ navigation, route }: BottomTabScreenProps<RootTabP
     : panel?.page === 'stops' ? (dayIndex + 1) + '. güne durak ekle' : panel?.page === 'premium' ? 'Üyelik' : 'Gezi ayrıntısı';
   const broad = region === 'Türkiye' || region === 'Tüm dünya' || regionSelection?.kind === 'country';
 
-  const { width } = useWindowDimensions();
-  const contentWidth = width - glass.gutter * 2;
-  const half = Math.floor((contentWidth - 12) / 2);
-  const totalStops = trips.reduce((sum, trip) => sum + trip.days.reduce((count, day) => count + day.placeIds.length, 0), 0);
+  const newTrip = () => setPanel({ page: 'new' });
 
   return (
     <>
-      <Screen ref={scroll} title="Geziler" titleAfter={70} ambient={false}
-        titleAction={<GlassIconButton icon="add" label="Yeni gezi" prominent onPress={() => setPanel({ page: 'new' })} />}>
-        <LargeTitle eyebrow={upcoming.length ? upcoming.length + ' plan · ' + totalStops + ' durak' : 'Planla, gün gün gez'} title="Geziler"
-          trailing={<GlassIconButton icon="add" label="Yeni gezi" prominent onPress={() => setPanel({ page: 'new' })} />} />
-
-        <View style={styles.chips}><GlassChips items={tripFilters} value={filter} onChange={setFilter} /></View>
-
-        {next ? <>
-          <SectionTitle title="Sıradaki gezi" />
-          <NextTripCard trip={next} width={contentWidth} onPress={() => showTrip(next.id)} />
-        </> : null}
-
-        {listed.length ? <>
-          <SectionTitle title={filter === 'Geçmiş' ? 'Gittiğin geziler' : next ? 'Diğer planlar' : 'Planların'} subtitle={listed.length + ' gezi'} />
-          <View style={styles.grid}>
-            {listed.map((trip) => <TripCard key={trip.id} trip={trip} width={half} onPress={() => showTrip(trip.id)} />)}
+      <TravelScreen ref={scroll} title="Geziler" titleAfter={76}
+        titleAction={<TravelIconButton icon="add" label="Yeni gezi" onPress={newTrip} />}>
+        <View style={styles.content}>
+          <View style={styles.pageHeader}>
+            <Text accessibilityRole="header" style={styles.title}>Geziler</Text>
+            <TravelButton icon="add" title="Yeni gezi" onPress={newTrip} />
           </View>
-        </> : null}
+          <TripTabs values={tripFilters} value={filter} onChange={setFilter} />
 
-        {!next && !listed.length ? (filter === 'Planlar'
-          ? <View style={styles.emptyPlan}>
-            <Image source={require('../../assets/experience/veyora-road-trip.webp')} style={styles.emptyArt} resizeMode="cover" accessible={false} />
-            <EmptyGlass icon="airplane-outline" title="Henüz bir gezi planın yok" body="Bir şehir seç, tarihini belirle ve görmek istediğin yerleri günlerine ekle."
-              action={<GlassButton title="Gezi oluştur" icon="add" onPress={() => setPanel({ page: 'new' })} style={styles.emptyButton} />} />
-          </View>
-          : <EmptyGlass icon="archive-outline" title="Henüz geçmiş gezi yok" body="Tarihi geçen gezilerini burada bulabilirsin." />) : null}
+          {next ? <View style={styles.section}>
+            <Text accessibilityRole="header" style={styles.sectionTitle}>Sıradaki gezi</Text>
+            <TripCover trip={next} onPress={() => showTrip(next.id)} />
+          </View> : null}
 
-        <InsetGroup title="Yolculuk" footer="Bütçe, bavul listesi, döviz, sözlük, acil numaralar ve daha fazlası internetsiz çalışır.">
-          <ListRow icon="briefcase" color="#C98A00" title="Yol araçları" subtitle="Bütçe, bavul, döviz ve 20 araç" onPress={() => { haptics.selection(); setToolsOpen(true); }} />
-          <ListRow icon="map" color="#3E7CB1" title="Haritada rota planla" subtitle="Kaydettiğin yerlerden tek seferde rota" onPress={() => navigation.navigate('Harita')} last />
-        </InsetGroup>
-      </Screen>
+          {listed.length ? <View style={styles.section}>
+            {next ? <Text accessibilityRole="header" style={styles.sectionTitle}>Diğer planlar</Text> : null}
+            <TravelPanel style={styles.list}>
+              {listed.map((trip, index) => <TripListItem key={trip.id} trip={trip} divided={index < listed.length - 1}
+                onPress={() => showTrip(trip.id)} />)}
+            </TravelPanel>
+          </View> : null}
+
+          {!next && !listed.length ? <TravelPanel style={styles.empty}>
+            <View style={styles.emptyIcon}>
+              <Ionicons name={filter === 'Planlar' ? 'calendar-outline' : 'archive-outline'} size={26} color={travel.ink} />
+            </View>
+            <View style={styles.emptyCopy}>
+              <Text accessibilityRole="header" style={styles.emptyTitle}>
+                {filter === 'Planlar' ? 'Henüz gezi planın yok' : 'Henüz geçmiş gezi yok'}
+              </Text>
+              {filter === 'Planlar' ? <Text style={styles.meta}>Tarihini seç, görmek istediğin yerleri günlerine ekle.</Text> : null}
+            </View>
+          </TravelPanel> : null}
+
+          <TravelPanel style={styles.actions}>
+            <TripActionRow icon="briefcase-outline" title="Yol araçları" divided onPress={() => { haptics.selection(); setToolsOpen(true); }} />
+            <TripActionRow icon="map-outline" title="Haritada rota planla" onPress={() => { requestRoutePlan(); navigation.navigate('Harita'); }} />
+          </TravelPanel>
+        </View>
+      </TravelScreen>
 
       <TravelToolsSheet visible={toolsOpen} onClose={() => setToolsOpen(false)}
         onOpenPlace={(place) => navigation.navigate('Harita', { focusPlace: place, focusRequest: Date.now() })}
         onDirections={(target) => { setToolsOpen(false); navigation.navigate('Harita', { directionsTo: target }); }} />
-      <Sheet title={title} visible={panel?.page === 'new' || Boolean(open)} onClose={close} swipeToClose
+      <Sheet appearance="minimal" title={title} visible={panel?.page === 'new' || Boolean(open)} onClose={close} swipeToClose
         onBack={open && (panel?.page === 'edit' || panel?.page === 'stops' || panel?.page === 'premium') ? () => setPanel({ page: 'trip', id: open.id }) : undefined}>
         {panel?.page === 'new' ? <TripEditor region={broad ? undefined : region} regionPoint={broad ? undefined : regionPoint} onSave={create} /> : null}
         {open && panel?.page === 'trip' ? <TripWorkspace trip={open} all={byId} dayIndex={dayIndex} onDay={setCurrentDay}
@@ -188,75 +176,20 @@ export function TripsScreen({ navigation, route }: BottomTabScreenProps<RootTabP
   );
 }
 
-/* ───────────── Parçalar ───────────── */
-
-function countdown(trip: Trip) {
-  const date = parseISODate(trip.startDate);
-  if (!date) return 'Tarih yok';
-  const days = daysFromToday(date);
-  if (days > 1) return days + ' gün kaldı';
-  if (days === 1) return 'Yarın';
-  if (days === 0) return 'Bugün başlıyor';
-  return 'Yolda · ' + Math.min(trip.days.length, 1 - days) + '. gün';
-}
-
-function stopCount(trip: Trip) {
-  return trip.days.reduce((sum, day) => sum + day.placeIds.length, 0);
-}
-
-/** Gezi kapağı: fotoğraf ya da gezi renginde zemin. */
-function TripPhoto({ trip, style }: { trip: Trip; style?: object }) {
-  const photo = photoForTrip(trip);
-  const [failed, setFailed] = useState(false);
-  return <View style={[styles.photo, style]}>
-    <LinearGradient colors={[trip.color || colors.green, '#161A17']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
-    {photo && !failed ? <Image source={photo.source} style={StyleSheet.absoluteFill} resizeMode="cover" onError={() => setFailed(true)} accessible={false} /> : null}
-    <LinearGradient pointerEvents="none" colors={['#00000000', '#00000000', '#00000059']} locations={[0, 0.5, 1]} style={StyleSheet.absoluteFill} />
-  </View>;
-}
-
-/** Sıradaki gezi: geniş kapak, üstte geri sayım kapsülü, altta cam şerit (ad, yer · tarih, gün/durak). */
-function NextTripCard({ trip, width, onPress }: { trip: Trip; width: number; onPress: () => void }) {
-  const dates = formatTripDates(trip);
-  return <SpringPressable accessibilityRole="button" accessibilityLabel={[trip.title, trip.destination, dates, countdown(trip)].join(', ')} scaleTo={0.97}
-    onPress={() => { haptics.light(); onPress(); }} style={[styles.next, { width, height: Math.round(width * 1.05) }]}>
-    <TripPhoto trip={trip} style={StyleSheet.absoluteFill} />
-    <View style={styles.nextTop}>
-      <Glass clear dark pointerEvents="none" style={styles.countdown}>
-        <View style={styles.countdownHit}><Ionicons name="time-outline" size={14} color={colors.onDark} /><Text style={styles.countdownText}>{countdown(trip)}</Text></View>
-      </Glass>
+function TripListItem({ trip, divided, onPress }: { trip: Trip; divided?: boolean; onPress: () => void }) {
+  const destination = trip.title === trip.destination ? undefined : trip.destination;
+  const meta = [destination, formatTripDates(trip), tripStopCount(trip) + ' durak'].filter(Boolean);
+  return <Pressable accessibilityRole="button" accessibilityLabel={[trip.title, ...meta].join(', ')}
+    onPress={() => { haptics.light(); onPress(); }} style={({ pressed }) => [styles.listItem, divided && styles.divided, pressed && styles.pressed]}>
+    <View style={styles.rowIcon}><Ionicons name="calendar-outline" size={19} color={travel.ink} /></View>
+    <View style={styles.flex}>
+      <Text style={styles.listTitle}>{trip.title}</Text>
+      <Text style={styles.meta}>{meta.join(' · ')}</Text>
     </View>
-    <Glass clear dark pointerEvents="none" style={styles.nextCaption}>
-      <Text style={styles.nextMeta} numberOfLines={1}>{(trip.destination + ' · ' + dates).toLocaleUpperCase('tr-TR')}</Text>
-      <Text style={styles.nextTitle} numberOfLines={2}>{trip.title}</Text>
-      <View style={styles.nextStats}>
-        <Stat icon="calendar-outline" text={trip.days.length + ' gün'} />
-        <Stat icon="location-outline" text={stopCount(trip) + ' durak'} />
-        {trip.packing.length ? <Stat icon="bag-check-outline" text={trip.packing.filter((item) => item.done).length + '/' + trip.packing.length + ' bavul'} /> : null}
-      </View>
-    </Glass>
-  </SpringPressable>;
+    <Ionicons name="chevron-forward" size={17} color={travel.faint} />
+  </Pressable>;
 }
 
-function Stat({ icon, text }: { icon: 'calendar-outline' | 'location-outline' | 'bag-check-outline'; text: string }) {
-  return <View style={styles.stat}><Ionicons name={icon} size={14} color="#FFFFFFD9" /><Text style={styles.statText}>{text}</Text></View>;
-}
-
-/** İkili ızgara gezi kartı. */
-function TripCard({ trip, width, onPress }: { trip: Trip; width: number; onPress: () => void }) {
-  const dates = formatTripDates(trip);
-  return <SpringPressable accessibilityRole="button" accessibilityLabel={[trip.title, trip.destination, dates].join(', ')} scaleTo={0.96}
-    onPress={() => { haptics.light(); onPress(); }} style={[styles.card, { width, height: Math.round(width * 1.25) }]}>
-    <TripPhoto trip={trip} style={StyleSheet.absoluteFill} />
-    <Glass clear dark pointerEvents="none" style={styles.cardCaption}>
-      <Text style={styles.cardMeta} numberOfLines={1}>{dates}</Text>
-      <Text style={styles.cardTitle} numberOfLines={2}>{trip.title}</Text>
-      <Text style={styles.cardSub} numberOfLines={1}>{trip.destination} · {stopCount(trip)} durak</Text>
-    </Glass>
-  </SpringPressable>;
-}
-
-/** Güne durak ekleme: cam arama alanı + gruplu liste (dokununca eklenir). */
 function StopPicker({ trip, all, saved, planned, onSelect, onDone }: {
   trip: Trip; all: Map<string, Place>; saved: string[]; planned: string[]; onSelect: (place: Place) => void; onDone: () => void;
 }) {
@@ -282,53 +215,56 @@ function StopPicker({ trip, all, saved, planned, onSelect, onDone }: {
 
   const shown = matching.slice(0, limit);
   return <View style={styles.picker}>
-    <Glass style={styles.searchGlass}>
-      <View style={styles.searchRow}>
-        <Ionicons name="search" size={19} color={colors.muted} />
-        <TextInput value={query} onChangeText={(text) => { setQuery(text); setLimit(16); }} accessibilityLabel="Durak ara"
-          placeholder="Müze, seyir noktası veya yer" placeholderTextColor={colors.muted} style={styles.searchInput} />
-        {query ? <Pressable accessibilityRole="button" accessibilityLabel="Aramayı temizle" hitSlop={8} onPress={() => setQuery('')}>
-          <Ionicons name="close-circle" size={18} color={colors.muted} />
-        </Pressable> : null}
-      </View>
-    </Glass>
-    {added.length ? <Text accessibilityLiveRegion="polite" style={styles.feedback}>✓ {added.join(', ')} eklendi</Text> : null}
-    {shown.length ? <View style={styles.group}>
-      {shown.map((place, index) => <PlaceListRow key={place.id} place={place} saved={savedIds.has(place.id)} last={index === shown.length - 1} onOpen={add} />)}
-    </View> : <EmptyGlass icon="search-outline" title={query.trim() ? 'Eşleşen durak yok' : 'Yakında listelenecek durak yok'}
-      body={query.trim() ? 'Yer veya şehir adıyla tekrar ara.' : 'Aramadan yer bulabilir ya da Keşfet’te bir yer kaydedebilirsin.'} />}
-    {matching.length > limit ? <GlassButton secondary icon="chevron-down" title="Daha fazla yer" onPress={() => setLimit((value) => value + 16)} /> : null}
-    <GlassButton icon="checkmark" title="Bitti" onPress={onDone} />
+    <View style={styles.searchRow}>
+      <TravelMaterial />
+      <Ionicons name="search-outline" size={20} color={travel.ink} />
+      <TextInput value={query} onChangeText={(text) => { setQuery(text); setLimit(16); }} accessibilityLabel="Durak ara"
+        placeholder="Müze, seyir noktası veya yer" placeholderTextColor={travel.muted} style={styles.searchInput} />
+      {query ? <Pressable accessibilityRole="button" accessibilityLabel="Aramayı temizle"
+        style={styles.clear} onPress={() => { setQuery(''); setLimit(16); }}>
+        <Ionicons name="close" size={18} color={travel.ink} />
+      </Pressable> : null}
+    </View>
+    {added.length ? <Text accessibilityLiveRegion="polite" style={styles.feedback}>{added.join(', ')} eklendi</Text> : null}
+    {shown.length ? <TravelPanel style={styles.list}>
+      {shown.map((place, index) => <Pressable key={place.id} accessibilityRole="button"
+        accessibilityLabel={place.name + ' durağını ekle'} onPress={() => add(place)}
+        style={({ pressed }) => [styles.listItem, index < shown.length - 1 && styles.divided, pressed && styles.pressed]}>
+        <View style={styles.flex}>
+          <Text style={styles.listTitle}>{place.name}</Text>
+          <Text style={styles.meta}>{[place.typeLabel ?? place.category, place.district, savedIds.has(place.id) ? 'Kayıtlı' : undefined].filter(Boolean).join(' · ')}</Text>
+        </View>
+        <Ionicons name="add" size={22} color={travel.ink} />
+      </Pressable>)}
+    </TravelPanel> : <Text style={styles.emptyTitle}>{query.trim() ? 'Eşleşen durak yok' : 'Yakında listelenecek durak yok'}</Text>}
+    {matching.length > limit ? <TravelButton secondary icon="chevron-down" title="Daha fazla yer" onPress={() => setLimit((value) => value + 16)} /> : null}
+    <TravelButton title="Bitti" onPress={onDone} />
   </View>;
 }
 
 const styles = StyleSheet.create({
-  chips: { marginTop: 12 },
-  photo: { overflow: 'hidden' },
-  next: { borderRadius: glass.card, overflow: 'hidden', justifyContent: 'space-between' },
-  nextTop: { flexDirection: 'row', padding: 12 },
-  countdown: { height: 32, borderRadius: 16 },
-  countdownHit: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12 },
-  countdownText: { fontSize: 13, fontWeight: '700', color: colors.onDark },
-  nextCaption: { margin: 10, borderRadius: 22, paddingHorizontal: 16, paddingVertical: 14, gap: 4 },
-  nextMeta: { fontSize: 11, fontWeight: '700', letterSpacing: 0.9, color: '#FFFFFFD9' },
-  nextTitle: { fontSize: 28, lineHeight: 32, fontWeight: '800', letterSpacing: -0.8, color: colors.onDark },
-  nextStats: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 4 },
-  stat: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  statText: { fontSize: 13, fontWeight: '600', color: '#FFFFFFE6' },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  card: { borderRadius: glass.tile, overflow: 'hidden', justifyContent: 'flex-end' },
-  cardCaption: { margin: 7, borderRadius: 16, paddingHorizontal: 11, paddingVertical: 9, gap: 1 },
-  cardMeta: { fontSize: 11, fontWeight: '700', color: '#FFFFFFD9' },
-  cardTitle: { fontSize: 16, lineHeight: 20, fontWeight: '800', color: colors.onDark, letterSpacing: -0.3 },
-  cardSub: { fontSize: 12, fontWeight: '600', color: '#FFFFFFD9' },
-  emptyPlan: { borderRadius: glass.card, backgroundColor: colors.surface, overflow: 'hidden', marginTop: 16 },
-  emptyArt: { width: '100%', aspectRatio: 1.9 },
-  emptyButton: { alignSelf: 'stretch', marginTop: 8 },
+  content: { gap: 18 },
+  pageHeader: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10, paddingTop: 5 },
+  title: { fontSize: 37, lineHeight: 44, letterSpacing: -1.52, color: travel.ink, fontWeight: '800' },
+  section: { gap: 10 },
+  sectionTitle: { fontSize: 20, lineHeight: 25, fontWeight: '800', letterSpacing: -0.45, color: travel.ink },
+  empty: { gap: 15, minHeight: 144, borderRadius: 30, padding: 17, justifyContent: 'center', alignItems: 'flex-start' },
+  emptyIcon: { width: 50, height: 50, borderRadius: 17, backgroundColor: travel.mint, alignItems: 'center', justifyContent: 'center' },
+  emptyCopy: { gap: 5 },
+  emptyTitle: { color: travel.ink, fontSize: 19, lineHeight: 23, fontWeight: '800', letterSpacing: -0.3 },
+  meta: { color: travel.muted, fontSize: 14, lineHeight: 20 },
+  actions: { borderRadius: 26, paddingHorizontal: 13, paddingVertical: 3 },
+  list: { borderRadius: 25, paddingHorizontal: 13, paddingVertical: 3 },
+  listItem: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 62, paddingVertical: 9 },
+  rowIcon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 14, backgroundColor: travel.subtle },
+  divided: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: travel.line },
+  listTitle: { color: travel.ink, fontSize: 16, lineHeight: 21, fontWeight: '700' },
+  pressed: { opacity: 0.68 },
+  flex: { flex: 1, minWidth: 0, gap: 2 },
   picker: { gap: 12 },
-  searchGlass: { height: 50, borderRadius: 25 },
-  searchRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16 },
-  searchInput: { flex: 1, fontSize: 17, color: colors.ink, minHeight: 46 },
-  feedback: { fontSize: 14, fontWeight: '700', color: colors.green },
-  group: { borderRadius: glass.group, backgroundColor: colors.surface, overflow: 'hidden' },
+  searchRow: { flexDirection: 'row', alignItems: 'center', minHeight: 52,
+    paddingLeft: 15, paddingRight: 4, gap: 9, borderRadius: 24 },
+  searchInput: { flex: 1, minWidth: 0, minHeight: 48, color: travel.ink, fontSize: 16 },
+  clear: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  feedback: { color: travel.ink, fontSize: 14, lineHeight: 20, fontWeight: '600' },
 });

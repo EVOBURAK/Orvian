@@ -5,6 +5,8 @@ import { requestJson } from './request';
 
 type WikiPage = { title: string; pageimage?: string; coordinates?: { lat: number; lon: number }[]; imageinfo?: WikiImage[] };
 type WikiImage = { url?: string; thumburl?: string; descriptionurl?: string; mime?: string; extmetadata?: Record<string, { value: string }> };
+type CommonsImageClaim = { rank?: string; mainsnak?: { datavalue?: { value?: string } } };
+type WikidataImageResponse = { claims?: { P18?: CommonsImageClaim[] } };
 type WikiResponse = { query?: { pages?: WikiPage[] } };
 const commons = 'https://commons.wikimedia.org';
 const headers = { Accept: 'application/json', 'User-Agent': 'Veyora/1.0 (travel discovery)' };
@@ -23,7 +25,7 @@ function runNext() {
 function mediaWiki(origin: string, params: Record<string, string>) {
   const query = new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', origin: '*', ...params });
   return requestJson<WikiResponse>(origin + '/w/api.php?' + query.toString(), { headers }, 4_500)
-    .then((body) => body.query?.pages ?? []);
+    .then((body) => body.query?.pages ?? []).catch(() => []);
 }
 
 function readableText(value: string | undefined) {
@@ -83,12 +85,27 @@ function longNameMatches(candidate: string, name: string) {
   return actual === expected || (expected.length >= 10 && expected.includes(' ') && (' ' + actual + ' ').includes(' ' + expected + ' '));
 }
 
+async function findWikidataPhoto(place: Place) {
+  const id = place.details?.wikidata ?? place.id.match(/^wd-(Q\d+)$/)?.[1] ?? place.sourceUrl?.match(/^https:\/\/www\.wikidata\.org\/wiki\/(Q\d+)$/)?.[1];
+  if (!id || !/^Q\d{1,12}$/.test(id)) return undefined;
+  const query = new URLSearchParams({ action: 'wbgetclaims', entity: id, property: 'P18', format: 'json' });
+  const result = await requestJson<WikidataImageResponse>('https://www.wikidata.org/w/api.php?' + query.toString(), { headers }, 4_500)
+    .catch(() => undefined);
+  const claims = result?.claims?.P18 ?? [];
+  const claim = claims.find((item) => item.rank === 'preferred') ?? claims.find((item) => item.rank !== 'deprecated');
+  const filename = claim?.mainsnak?.datavalue?.value;
+  return typeof filename === 'string' ? fetchFile(filename, place.name) : undefined;
+}
+
 async function resolvePhoto(place: Place): Promise<PlacePhoto | undefined> {
   const file = fileFromCommonsUrl(place.imageUrl);
   if (file) {
     const photo = await fetchFile(file, place.name);
     if (photo) return photo;
   }
+
+  const identifiedPhoto = await findWikidataPhoto(place);
+  if (identifiedPhoto) return identifiedPhoto;
 
   const wiki = place.sourceUrl?.match(/^https:\/\/([a-z-]{2,12})\.wikipedia\.org\/wiki\/([^?#]+)$/i);
   if (wiki) {
@@ -126,7 +143,7 @@ async function resolvePhoto(place: Place): Promise<PlacePhoto | undefined> {
 }
 
 export function placePhotoKey(place: Place) {
-  return [place.id, place.name, place.sourceUrl, place.imageUrl].join('|');
+  return [place.id, place.name, place.sourceUrl, place.imageUrl, place.details?.wikidata].join('|');
 }
 
 export function getPlacePhoto(place: Place): Promise<PlacePhoto | undefined> {

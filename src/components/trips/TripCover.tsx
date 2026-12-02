@@ -1,16 +1,15 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Trip } from '../../context/DiscoveryContext';
 import { destinationPhoto, placePhotos } from '../../data/placePhotos';
 import type { PlacePhoto } from '../../data/placePhotos';
 import { countdownLabel, dateRange, parseISODate } from '../../services/dates';
-import { colors, radius, spacing, type } from '../../theme';
-import { SpringPressable } from '../motion';
+import { haptics } from '../../services/haptics';
 import { PhotoCredit } from '../PhotoCredit';
+import { TravelMaterial, TravelPanel, travel } from '../TravelUI';
 
-export function photoForTrip(trip: Trip) {
+function photoForTrip(trip: Trip) {
   for (const day of trip.days) {
     for (const id of day.placeIds) {
       const photo = placePhotos[id];
@@ -25,55 +24,69 @@ export function formatTripDates(trip: Trip) {
   return date ? dateRange(date, Math.max(1, trip.days.length)) + ' ' + date.getFullYear() : 'Tarih belirtilmedi';
 }
 
-export function TripCover({ trip, photo, compact, onPress }: { trip: Trip; photo?: PlacePhoto; compact?: boolean; onPress?: () => void }) {
+export function tripStopCount(trip: Trip) {
+  return trip.days.reduce((sum, day) => sum + day.placeIds.length, 0);
+}
+
+export function TripCover({ trip, onPress }: { trip: Trip; onPress: () => void }) {
   const [failed, setFailed] = useState<PlacePhoto>();
+  const photo = photoForTrip(trip);
   const image = photo === failed ? undefined : photo;
   const start = parseISODate(trip.startDate);
-  const stops = trip.days.reduce((sum, day) => sum + day.placeIds.length, 0);
   const status = start ? countdownLabel(start, Math.max(1, trip.days.length)) : undefined;
-
-  const content = (
-    <>
-      {image ? <Image source={image.source} accessibilityLabel={image.subject ?? trip.destination} resizeMode="cover"
-        style={styles.image} onError={() => setFailed(image)} /> : null}
-      {image ? <LinearGradient colors={['#14272006', '#14272068', '#12231DF2']} locations={[0, 0.35, 1]}
-        style={StyleSheet.absoluteFill} pointerEvents="none" /> : null}
-      <View style={styles.copy}>
-        <Text style={[styles.destination, image && styles.lightCaption]}>{trip.destination}</Text>
-        <Text accessibilityRole={onPress ? undefined : 'header'} style={[styles.title, compact && styles.compactTitle, image && styles.white]}
-          numberOfLines={2}>{trip.title}</Text>
-        <Text style={[styles.meta, image && styles.lightCaption]}>{formatTripDates(trip)} · {trip.days.length} gün · {stops} durak</Text>
-        {onPress && status ? <Text style={[styles.status, image ? styles.white : { color: trip.color }]}>{status}</Text> : null}
-      </View>
-      {onPress ? <Ionicons name="chevron-forward" size={18} color={image ? colors.onDark : colors.greenDark} /> : null}
-    </>
-  );
-  const card = [styles.card, image && styles.withPhoto, compact && image && styles.compact];
+  const date = formatTripDates(trip);
+  const destination = trip.title === trip.destination ? undefined : trip.destination;
+  const packing = trip.packing.length ? trip.packing.filter((item) => item.done).length + '/' + trip.packing.length + ' bavul' : undefined;
+  const plan = [trip.days.length + ' gün', tripStopCount(trip) + ' durak', packing].filter(Boolean).join(' · ');
 
   return (
     <View style={styles.wrapper}>
-      {onPress ? (
-        <SpringPressable accessibilityRole="button" accessibilityLabel={[trip.title, trip.destination, formatTripDates(trip), status].filter(Boolean).join(', ')}
-          scaleTo={0.985} onPress={onPress} style={card}>{content}</SpringPressable>
-      ) : <View style={card}>{content}</View>}
-      {image ? <PhotoCredit photo={image} showSubject /> : null}
+      <Pressable accessibilityRole="button" accessibilityLabel={[trip.title, destination, date, status, plan].filter(Boolean).join(', ')}
+        onPress={() => { haptics.light(); onPress(); }} style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
+        <TravelPanel style={styles.panel}>
+          {image ? <View style={styles.artwork}>
+            <Image source={image.source} accessible={false} resizeMode="cover" style={styles.image} onError={() => setFailed(image)} />
+            <View style={styles.imageArrow}>
+              <TravelMaterial radius={22} />
+              <Ionicons name="arrow-forward" size={20} color={travel.ink} />
+            </View>
+          </View> : null}
+          <View style={styles.content}>
+            <View style={styles.text}>
+              {status ? <Text style={styles.status}>{status}</Text> : null}
+              <Text numberOfLines={3} style={styles.title}>{trip.title}</Text>
+              <Text style={styles.meta}>{[destination, date].filter(Boolean).join(' · ')}</Text>
+            </View>
+            {!image ? <View style={styles.inlineArrow}><Ionicons name="arrow-forward" size={21} color={travel.ink} /></View> : null}
+          </View>
+          <View style={styles.footer}>
+            <Ionicons name="calendar-outline" size={17} color={travel.muted} />
+            <Text style={styles.plan}>{plan}</Text>
+          </View>
+        </TravelPanel>
+      </Pressable>
+      {image ? <PhotoCredit photo={image} /> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrapper: { gap: spacing.xxs },
-  card: { minHeight: 117, flexDirection: 'row', alignItems: 'flex-end', padding: spacing.md, gap: spacing.xs, borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, overflow: 'hidden', backgroundColor: colors.surface },
-  withPhoto: { minHeight: 205, borderWidth: 0, backgroundColor: colors.greenDark },
-  compact: { minHeight: 140 },
-  image: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
-  copy: { flex: 1, minWidth: 0, gap: spacing.xxs },
-  destination: { ...type.caption, fontWeight: '700', color: colors.greenDark },
-  title: { ...type.display, color: colors.ink, fontSize: 27, lineHeight: 31 },
-  compactTitle: { ...type.title, color: colors.ink },
-  meta: { ...type.caption, color: colors.muted },
-  white: { color: colors.onDark },
-  lightCaption: { color: '#F5F8F4' },
-  status: { ...type.caption, fontWeight: '700' },
+  wrapper: { gap: 6 },
+  card: { borderRadius: 30 },
+  pressed: { opacity: 0.72 },
+  panel: { gap: 13, padding: 10, borderRadius: 30 },
+  artwork: { width: '100%', aspectRatio: 2.25, borderRadius: 22, overflow: 'hidden', backgroundColor: travel.mint },
+  image: { width: '100%', height: '100%' },
+  imageArrow: { position: 'absolute', bottom: 9, right: 9, width: 44, height: 44, borderRadius: 22,
+    alignItems: 'center', justifyContent: 'center' },
+  inlineArrow: { width: 44, height: 44, borderRadius: 16, backgroundColor: travel.mint, alignItems: 'center', justifyContent: 'center' },
+  content: { flexDirection: 'row', alignItems: 'center', gap: 11, paddingHorizontal: 5, paddingTop: 2 },
+  text: { flex: 1, minWidth: 0, gap: 5 },
+  title: { color: travel.ink, fontSize: 26, lineHeight: 31, fontWeight: '800', letterSpacing: -0.75 },
+  status: { alignSelf: 'flex-start', color: travel.ink, fontSize: 12, fontWeight: '700', borderRadius: 11, overflow: 'hidden',
+    paddingVertical: 4, paddingHorizontal: 8, backgroundColor: travel.mint },
+  meta: { color: travel.muted, fontSize: 14, lineHeight: 19 },
+  footer: { paddingHorizontal: 5, paddingTop: 10, paddingBottom: 4, marginHorizontal: 3,
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: travel.line, gap: 7, flexDirection: 'row', alignItems: 'center' },
+  plan: { flex: 1, color: travel.muted, fontSize: 13, fontWeight: '600' },
 });

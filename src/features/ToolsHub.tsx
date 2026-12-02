@@ -4,11 +4,11 @@ import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { SpringPressable } from '../components/motion';
 import { Sheet } from '../components/Sheet';
+import { TravelMaterial, TravelPanel, travel } from '../components/TravelUI';
 import type { Place } from '../data/places';
 import { lordicons } from '../data/lordicons';
 import type { LordiconKey } from '../data/lordicons';
 import { haptics } from '../services/haptics';
-import { brand, colors, radius, spacing, type } from '../theme';
 import { AirQualityTool, GoldenHourTool } from './daylight';
 import { ChallengesTool, PostcardTool, RandomDiscoveryTool, RecapTool, WorldClockTool } from './fun';
 import { AudioGuideTool, PhrasebookTool, RegionalFoodTool } from './guide';
@@ -43,17 +43,15 @@ export const tools: Tool[] = [
   { id: 'recap', title: 'Gezi yılım', subtitle: 'Yıllık özetin', icon: 'globe', group: 'Anı', component: RecapTool },
 ];
 
-function Tile({ tool, onPress }: { tool: Tool; onPress: () => void }) {
+function Tile({ tool, divided, onPress }: { tool: Tool; divided: boolean; onPress: () => void }) {
   return <SpringPressable accessibilityRole="button" accessibilityLabel={tool.title + ', ' + tool.subtitle} scaleTo={0.97}
-    onPress={() => { haptics.light(); onPress(); }} style={styles.tile}>
-    <View style={styles.tileIcon}>
-      <Ionicons name={lordicons[tool.icon].fallback} size={22} color={brand.navy} />
-    </View>
+    onPress={() => { haptics.light(); onPress(); }} style={[styles.tile, divided && styles.divided]}>
+    <View style={styles.tileIcon}><Ionicons name={lordicons[tool.icon].fallback} size={21} color={travel.ink} /></View>
     <View style={styles.tileCopy}>
       <Text style={styles.tileTitle}>{tool.title}</Text>
       <Text style={styles.tileSub}>{tool.subtitle}</Text>
     </View>
-    <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+    <Ionicons name="chevron-forward" size={16} color={travel.muted} />
   </SpringPressable>;
 }
 
@@ -72,19 +70,22 @@ export function TravelToolsSheet({ visible, onClose, onOpenPlace, onDirections }
     onClose();
   }
 
-  return <Sheet title={open?.title ?? 'Yol araçları'} visible={visible} onClose={close} onBack={open ? () => setOpen(undefined) : undefined} swipeToClose>
+  return <Sheet appearance="minimal" title={open?.title ?? 'Yol araçları'} visible={visible} onClose={close} onBack={open ? () => setOpen(undefined) : undefined} swipeToClose>
     {Active ? <Active onOpenPlace={(place) => { close(); onOpenPlace?.(place); }}
       onDirections={onDirections ? (target) => { close(); onDirections(target); } : undefined} /> : <>
       <View style={styles.search}>
-        <Ionicons name="search-outline" size={19} color={colors.muted} />
+        <TravelMaterial radius={24} />
+        <Ionicons name="search-outline" size={19} color={travel.muted} />
         <TextInput accessibilityLabel="Araç ara" value={query} onChangeText={setQuery} placeholder="Araç ara"
-          placeholderTextColor={colors.muted} autoCorrect={false} returnKeyType="search" style={styles.input} />
+          placeholderTextColor={travel.muted} autoCorrect={false} returnKeyType="search" style={styles.input} />
       </View>
       {groups.map((group) => {
         const items = shown.filter((tool) => tool.group === group);
         return items.length ? <View key={group} style={styles.group}>
           <Text accessibilityRole="header" style={styles.groupLabel}>{group}</Text>
-          <View style={styles.list}>{items.map((tool) => <Tile key={tool.id} tool={tool} onPress={() => setOpen(tool)} />)}</View>
+          <TravelPanel style={styles.list}>
+            {items.map((tool, index) => <Tile key={tool.id} tool={tool} divided={index < items.length - 1} onPress={() => setOpen(tool)} />)}
+          </TravelPanel>
         </View> : null;
       })}
       {shown.length ? null : <Text accessibilityLiveRegion="polite" style={styles.tileSub}>Aramana uygun araç bulunamadı.</Text>}
@@ -97,15 +98,15 @@ function normalizeSearch(text: string) {
 }
 
 const styles = StyleSheet.create({
-  search: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: 50, paddingHorizontal: spacing.md,
-    backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, marginBottom: spacing.lg },
-  input: { ...type.body, color: colors.ink, flex: 1, minHeight: 48 },
-  group: { gap: spacing.xs, marginBottom: spacing.lg },
-  groupLabel: { ...type.title, color: colors.ink },
-  list: { gap: 5 },
-  tile: { minHeight: 66, backgroundColor: colors.surface, padding: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderRadius: radius.md },
-  tileIcon: { width: 40, height: 40, borderRadius: radius.sm, backgroundColor: brand.goldWash, alignItems: 'center', justifyContent: 'center' },
-  tileCopy: { flex: 1, gap: 2 },
-  tileTitle: { ...type.headline, color: colors.ink },
-  tileSub: { ...type.caption, color: colors.muted },
+  search: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 52, paddingHorizontal: 15, borderRadius: 24, marginBottom: 17 },
+  input: { color: travel.ink, fontSize: 16, flex: 1, minWidth: 0, minHeight: 47 },
+  group: { gap: 8, marginBottom: 17 },
+  groupLabel: { color: travel.ink, fontSize: 17, lineHeight: 22, fontWeight: '800' },
+  list: { borderRadius: 24, paddingHorizontal: 12, paddingVertical: 3 },
+  tile: { minHeight: 60, paddingVertical: 7, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  tileIcon: { width: 37, height: 37, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: travel.mint },
+  divided: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: travel.line },
+  tileCopy: { flex: 1, minWidth: 0, gap: 2 },
+  tileTitle: { color: travel.ink, fontSize: 15, fontWeight: '700' },
+  tileSub: { color: travel.muted, fontSize: 13, lineHeight: 18 },
 });

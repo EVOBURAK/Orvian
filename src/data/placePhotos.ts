@@ -2,6 +2,7 @@ import type { ImageSourcePropType } from 'react-native';
 import { commonsPhotos } from './commonsPhotos';
 import { normalizeSearch } from './searchCatalog';
 import type { GeoPoint } from '../services/geocoding';
+import type { Place } from './places';
 
 export type PlacePhoto = {
   source: ImageSourcePropType;
@@ -30,6 +31,24 @@ const goreme: PlacePhoto = {
   attributionUrl: 'https://commons.wikimedia.org/wiki/File:Göreme_open_air_museum.jpg',
 };
 
+const muradiye: PlacePhoto = {
+  source: require('../../assets/places/muradiye-manisa.jpg'),
+  subject: 'Muradiye Camii, Manisa',
+  author: 'Dosseman',
+  license: 'CC BY-SA 4.0',
+  licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
+  attributionUrl: 'https://commons.wikimedia.org/wiki/File:Manisa_Muradiye_Camii_from_garden_6079.jpg',
+};
+
+const sultanMosque: PlacePhoto = {
+  source: require('../../assets/places/sultan-camii-manisa.jpg'),
+  subject: 'Sultan Camii, Manisa',
+  author: 'Ziegler175',
+  license: 'CC BY-SA 3.0',
+  licenseUrl: 'https://creativecommons.org/licenses/by-sa/3.0/',
+  attributionUrl: 'https://commons.wikimedia.org/wiki/File:IzManisaS01.jpg',
+};
+
 export const placePhotos: Partial<Record<string, PlacePhoto>> = {
   sardes: {
     source: require('../../assets/places/sardis.jpg'),
@@ -41,6 +60,10 @@ export const placePhotos: Partial<Record<string, PlacePhoto>> = {
   },
   goreme,
   'bafa-park': bafa,
+  'wd-Q17011687': muradiye,
+  'osm-way-327748816': muradiye,
+  'wd-Q7636705': sultanMosque,
+  'osm-relation-5910974': sultanMosque,
   kybele: {
     source: require('../../assets/places/kybele-manisa.jpg'),
     subject: 'Kybele Kaya Anıtı',
@@ -67,6 +90,10 @@ export const placePhotos: Partial<Record<string, PlacePhoto>> = {
   'unesco-600': commonsPhotos.seine,
   'unesco-688': commonsPhotos.kyoto,
 };
+
+export function getBundledPlacePhoto(place: Place) {
+  return placePhotos[place.id] ?? (place.details?.wikidata ? placePhotos['wd-' + place.details.wikidata] : undefined);
+}
 
 const destinationPhotos: Array<{ names: string[]; point: GeoPoint; photo: PlacePhoto }> = [
   { names: ['manisa'], point: { latitude: 38.62, longitude: 27.43 }, photo: commonsPhotos.spil },

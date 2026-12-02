@@ -1,0 +1,141 @@
+import { Ionicons } from '@react-native-vector-icons/ionicons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useState } from 'react';
+import type { ComponentRef, PropsWithChildren, ReactNode, Ref } from 'react';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import type { ScrollViewProps, StyleProp, ViewStyle } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { IconName } from '../icons';
+import { Glass, useGlassMode } from './Glass';
+
+export const travel = {
+  background: '#EEF3F1',
+  surface: '#FAFCFB',
+  subtle: '#E7F0EC',
+  line: '#CEDDD6',
+  ink: '#142621',
+  muted: '#4B625A',
+  faint: '#536A62',
+  inverse: '#FFFFFF',
+  pine: '#215646',
+  night: '#0C211B',
+  mint: '#DDEDE6',
+  ice: '#E9F1F4',
+  accent: '#28715C',
+};
+
+export function TravelBackdrop({ topColor = travel.mint }: { topColor?: string }) {
+  return <LinearGradient pointerEvents="none" colors={[topColor, travel.background, travel.ice]}
+    locations={[0, 0.6, 1]} start={{ x: 0.18, y: 0 }} end={{ x: 0.9, y: 1 }} style={StyleSheet.absoluteFill} />;
+}
+
+export function TravelMaterial({ style, radius = 24, dark = false, clear = false }: {
+  style?: StyleProp<ViewStyle>; radius?: number; dark?: boolean; clear?: boolean;
+}) {
+  const mode = useGlassMode();
+  const shape = { borderRadius: radius, borderCurve: 'continuous' as const };
+  return <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, styles.clip, shape, style]}>
+    {mode !== 'solid' ? <Glass pointerEvents="none" radius={radius} dark={dark} clear={clear} style={[StyleSheet.absoluteFill, shape]} />
+      : Platform.OS === 'ios' ? <View style={[StyleSheet.absoluteFill, { backgroundColor: dark ? travel.night : travel.surface }]} />
+        : <LinearGradient pointerEvents="none" colors={dark ? ['#355A51F5', '#122C25FA'] : ['#FFFFFFF7', '#ECF7F1DB']}
+          start={{ x: 0, y: 0 }} end={{ x: 0.8, y: 1 }} style={StyleSheet.absoluteFill} />}
+    {mode !== 'liquid' ? <View style={[StyleSheet.absoluteFill, shape, styles.materialRim, dark && styles.darkRim]} /> : null}
+  </View>;
+}
+
+export function TravelPanel({ style, dark = false, children }: PropsWithChildren<{ style?: StyleProp<ViewStyle>; dark?: boolean }>) {
+  const { borderRadius = 30 } = StyleSheet.flatten(style) ?? {};
+  return <View style={[styles.panel, dark && styles.panelDark, style]}>
+    <LinearGradient pointerEvents="none" colors={dark ? ['#30574B', travel.night] : ['#FFFFFFF0', '#F2F8F5CC']}
+      start={{ x: 0.12, y: 0 }} end={{ x: 0.85, y: 1 }} style={[StyleSheet.absoluteFill, { borderRadius, borderCurve: 'continuous' }]} />
+    {children}
+  </View>;
+}
+
+type TravelScreenProps = ScrollViewProps & {
+  ref?: Ref<ComponentRef<typeof ScrollView>>;
+  hero?: ReactNode;
+  title?: string;
+  titleAfter?: number;
+  titleAction?: ReactNode;
+  topColor?: string;
+};
+
+export function TravelScreen({ children, ref, hero, title, titleAction, titleAfter = 160, topColor, onScroll, ...props }: TravelScreenProps) {
+  const { bottom, top } = useSafeAreaInsets();
+  const [compact, setCompact] = useState(false);
+
+  return (
+    <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
+      <TravelBackdrop topColor={topColor} />
+      <ScrollView {...props} ref={ref} style={[styles.scroll, props.style]}
+        onScroll={title ? (event) => {
+          const next = event.nativeEvent.contentOffset.y > titleAfter;
+          if (compact !== next) setCompact(next);
+          onScroll?.(event);
+        } : onScroll}
+        scrollEventThrottle={16}
+        contentContainerStyle={[{ paddingBottom: Math.max(bottom, 8) + 96 }, props.contentContainerStyle]}
+        keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+        showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="never">
+        {hero}
+        <View style={styles.column}>{children}</View>
+      </ScrollView>
+      {compact && title ? <View style={[styles.bar, { top }]}>
+        <View style={styles.barContent}>
+          <TravelMaterial radius={27} />
+          <Text accessibilityRole="header" style={styles.barTitle} numberOfLines={1}>{title}</Text>
+          {titleAction}
+        </View>
+      </View> : null}
+    </SafeAreaView>
+  );
+}
+
+export function TravelButton({ title, icon, onPress, secondary, busy, disabled, style }: {
+  title: string; icon?: IconName; onPress: () => void; secondary?: boolean; busy?: boolean; disabled?: boolean; style?: StyleProp<ViewStyle>;
+}) {
+  const color = secondary ? travel.ink : travel.inverse;
+  return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled: Boolean(disabled || busy), busy }}
+    disabled={disabled || busy} onPress={onPress}
+    style={({ pressed }) => [styles.button, secondary && styles.secondary, style, (pressed || disabled) && styles.pressed]}>
+    <TravelMaterial radius={25} dark={!secondary} />
+    {busy ? <ActivityIndicator size="small" color={color} /> : icon ? <Ionicons name={icon} size={18} color={color} /> : null}
+    <Text style={[styles.buttonText, { color }]}>{title}</Text>
+  </Pressable>;
+}
+
+export function TravelIconButton({ icon, label, onPress, selected, size = 44, color = travel.ink, style, dark, clear }: {
+  icon: IconName; label: string; onPress: () => void; selected?: boolean; size?: number; color?: string; style?: StyleProp<ViewStyle>;
+  dark?: boolean; clear?: boolean;
+}) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={selected === undefined ? undefined : { selected }}
+    onPress={onPress} style={({ pressed }) => [styles.iconButton, { width: size, minHeight: size, borderRadius: size / 2 }, (selected || dark) && styles.iconSelected, style,
+      pressed && styles.pressed]}>
+    <TravelMaterial radius={size / 2} dark={selected || dark} clear={clear} />
+    <Ionicons name={icon} size={21} color={selected || dark ? travel.inverse : color} />
+  </Pressable>;
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: travel.background },
+  scroll: { flex: 1 },
+  clip: { overflow: 'hidden' },
+  materialRim: { borderWidth: 1, borderColor: '#FFFFFFBF' },
+  darkRim: { borderColor: '#E3FFF34A' },
+  panel: { borderRadius: 30, borderCurve: 'continuous', backgroundColor: '#F6FAF7', borderWidth: 1, borderColor: '#FFFFFFC4',
+    boxShadow: '0px 8px 24px #243F3212' },
+  panelDark: { borderColor: '#FFFFFF30', backgroundColor: travel.night },
+  column: { width: '100%', maxWidth: 740, alignSelf: 'center', paddingHorizontal: 18, paddingTop: 16 },
+  bar: { position: 'absolute', left: 16, right: 16 },
+  barContent: { width: '100%', maxWidth: 704, minHeight: 54, alignSelf: 'center', flexDirection: 'row', alignItems: 'center',
+    justifyContent: 'space-between', paddingLeft: 18, paddingRight: 5, borderRadius: 27, borderCurve: 'continuous', boxShadow: '0px 6px 20px #19352B22' },
+  barTitle: { flex: 1, color: travel.ink, fontSize: 17, fontWeight: '700' },
+  button: { minHeight: 50, paddingVertical: 10, paddingHorizontal: 16, borderRadius: 25, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center',
+    backgroundColor: travel.pine, flexDirection: 'row', gap: 8 },
+  secondary: { backgroundColor: '#FFFFFF40' },
+  buttonText: { flexShrink: 1, textAlign: 'center', fontSize: 14, fontWeight: '700' },
+  iconButton: { borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
+  iconSelected: { backgroundColor: '#14262144' },
+  pressed: { opacity: 0.68 },
+});

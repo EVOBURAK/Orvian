@@ -1,5 +1,5 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Keyboard, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { Place } from '../data/places';
@@ -14,17 +14,22 @@ import { colors, radius, spacing, type } from '../theme';
 import { DiscoveryRow } from './DiscoveryRow';
 import { ActionButton, IconButton, ui } from './ScreenKit';
 import { Sheet } from './Sheet';
+import { TravelButton, TravelIconButton, TravelMaterial, travel } from './TravelUI';
+
+const MinimalSearch = createContext(false);
 
 type Props = {
   title: string;
   visible: boolean;
   placeholder?: string;
   initialQuery?: string;
+  appearance?: 'minimal';
   region?: string;
   places: Place[];
   savedIds?: readonly string[];
   onSave?: (place: Place) => void;
   onClose: () => void;
+  onDismiss?: () => void;
   onPlace: (place: Place) => void;
   onLocation: (location: SearchLocation) => void;
   emptyContent?: ReactNode;
@@ -33,18 +38,21 @@ type Props = {
   near?: GeoPoint;
 };
 
-export function SearchSheet({ title, visible, onClose, ...content }: Props) {
+export function SearchSheet({ title, visible, onClose, onDismiss, appearance, ...content }: Props) {
   return (
-    <Sheet title={title} visible={visible} onClose={onClose} swipeToClose>
-      {visible ? <SearchContent {...content} /> : null}
+    <Sheet title={title} visible={visible} onClose={onClose} onDismiss={onDismiss} appearance={appearance} swipeToClose>
+      {visible ? <MinimalSearch.Provider value={appearance === 'minimal'}><SearchContent {...content} /></MinimalSearch.Provider> : null}
     </Sheet>
   );
 }
 
 function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQuery = '', region, places, savedIds,
-  onSave, onPlace, onLocation, emptyContent, leadingAction, near }: Omit<Props, 'title' | 'visible' | 'onClose'>) {
+  onSave, onPlace, onLocation, emptyContent, leadingAction, near }: Omit<Props, 'title' | 'visible' | 'onClose' | 'onDismiss' | 'appearance'>) {
   // Yazarken adres/işletme/mahalle araması (Photon). Eskiden internet araması yalnızca "Ara"ya basınca ve cihazda
   // hiçbir eşleşme yokken çalışıyordu: kelime bir şehre benzediğinde dükkân/sokak hiç aranmıyordu.
+  const minimal = useContext(MinimalSearch);
+  const ClearButton = minimal ? TravelIconButton : IconButton;
+  const OnlineAction = minimal ? TravelButton : ActionButton;
   const [live, setLive] = useState<SearchLocation[]>([]);
   const [liveBusy, setLiveBusy] = useState(false);
   const [recent, setRecent] = useStored<SearchLocation[]>('search.recent', []);
@@ -149,12 +157,13 @@ function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQ
 
   return (
     <View style={styles.content}>
-      <View style={styles.field}>
-        <Ionicons name="search-outline" size={20} color={colors.greenDark} />
+      <View style={[styles.field, minimal && styles.neutralField]}>
+        {minimal ? <TravelMaterial radius={26} /> : null}
+        <Ionicons name="search-outline" size={20} color={minimal ? travel.ink : colors.greenDark} />
         <TextInput ref={input} autoFocus autoCorrect={false} selectTextOnFocus={Boolean(initialQuery)}
           accessibilityLabel={placeholder} placeholder={placeholder} placeholderTextColor={colors.muted}
           style={styles.input} value={query} onChangeText={change} returnKeyType="search" onSubmitEditing={submit} maxLength={120} />
-        {query ? <IconButton icon="close-circle-outline" label="Aramayı temizle" onPress={() => { change(''); input.current?.focus(); }} /> : null}
+        {query ? <ClearButton icon="close-circle-outline" label="Aramayı temizle" onPress={() => { change(''); input.current?.focus(); }} /> : null}
       </View>
       {leadingAction}
       {!term && recent.length ? <SearchGroup title="Son aramalar" action={<Pressable accessibilityRole="button" onPress={() => setRecent([])} hitSlop={8}>
@@ -182,7 +191,7 @@ function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQ
       </SearchGroup> : null}
       {localPlaces.length ? <SearchGroup title="Keşif noktaları">
         {localPlaces.slice(0, placesLimit).map((place, index) => (
-          <DiscoveryRow key={place.id} place={place} saved={saved.has(place.id)}
+          <DiscoveryRow key={place.id} place={place} saved={saved.has(place.id)} minimal={minimal}
             last={index === Math.min(localPlaces.length, placesLimit) - 1} onOpen={() => selectPlace(place)}
             onSave={onSave ? () => onSave(place) : undefined} />
         ))}
@@ -192,7 +201,7 @@ function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQ
         ? <Text style={ui.muted}>Eşleşme yok. Daha geniş bir arama için internette ara.</Text> : null}
       {notice ? <Text style={ui.muted} accessibilityLiveRegion="polite">{notice}</Text> : null}
       {ready && coordinate === undefined && !searched && !liveBusy ? (
-        <ActionButton secondary title={busy ? 'İnternette aranıyor…' : 'İnternette ara'} icon="globe-outline" busy={busy} onPress={() => { void searchOnline(); }} />
+        <OnlineAction secondary title={busy ? 'İnternette aranıyor…' : 'İnternette ara'} icon="globe-outline" busy={busy} onPress={() => { void searchOnline(); }} />
       ) : null}
       {online.length ? <SearchGroup title="İnternet sonuçları">
         {online.map((result, index) => <SearchResultRow key={result.id} title={result.name} detail={result.subtitle}
@@ -207,22 +216,24 @@ function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQ
 }
 
 function MoreResults({ title, onPress }: { title: string; onPress: () => void }) {
+  const minimal = useContext(MinimalSearch);
   return (
     <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.more, pressed && ui.pressed]}>
-      <Text style={styles.moreLabel}>{title}</Text>
-      <Ionicons name="chevron-down" size={16} color={colors.greenDark} />
+      <Text style={[styles.moreLabel, minimal && styles.neutralText]}>{title}</Text>
+      <Ionicons name="chevron-down" size={16} color={minimal ? travel.ink : colors.greenDark} />
     </Pressable>
   );
 }
 
 export function SearchGroup({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
+  const minimal = useContext(MinimalSearch);
   return (
     <View style={styles.group}>
       <View style={styles.groupHead}>
         <Text accessibilityRole="header" style={styles.groupTitle}>{title}</Text>
         {action}
       </View>
-      <View style={styles.results}>{children}</View>
+      <View style={[styles.results, minimal && styles.neutralResults]}>{children}</View>
     </View>
   );
 }
@@ -230,10 +241,11 @@ export function SearchGroup({ title, children, action }: { title: string; childr
 export function SearchResultRow({ title, detail, icon, divided, onPress }: {
   title: string; detail?: string; icon: IconName; divided?: boolean; onPress: () => void;
 }) {
+  const minimal = useContext(MinimalSearch);
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={[title, detail].filter(Boolean).join(', ')} onPress={onPress}
       style={({ pressed }) => [styles.result, divided && styles.divided, pressed && ui.pressed]}>
-      <View style={styles.icon}><Ionicons name={icon} size={19} color={colors.greenDark} /></View>
+      <View style={[styles.icon, minimal && styles.neutralIcon]}><Ionicons name={icon} size={19} color={minimal ? travel.ink : colors.greenDark} /></View>
       <View style={ui.flex}>
         <Text style={ui.itemTitle}>{title}</Text>
         {detail ? <Text style={ui.muted} numberOfLines={2}>{detail}</Text> : null}
@@ -245,6 +257,10 @@ export function SearchResultRow({ title, detail, icon, divided, onPress }: {
 
 const styles = StyleSheet.create({
   content: { gap: spacing.sm },
+  neutralField: { minHeight: 52, borderRadius: 26, borderCurve: 'continuous', backgroundColor: 'transparent', borderColor: 'transparent' },
+  neutralResults: { borderRadius: 24, borderCurve: 'continuous', borderColor: '#FFFFFFCF', backgroundColor: '#FCFEFCDD' },
+  neutralIcon: { backgroundColor: travel.subtle, borderRadius: 17 },
+  neutralText: { color: travel.ink },
   field: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingLeft: spacing.md, paddingRight: 6,
     minHeight: 54, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
   input: { flex: 1, minWidth: 0, minHeight: 48, color: colors.ink, fontSize: 16, paddingVertical: spacing.xs },

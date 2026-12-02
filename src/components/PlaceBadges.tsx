@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import type { Place } from '../data/places';
 import type { IconName } from '../icons';
 import { radius } from '../theme';
+import { travel } from './TravelUI';
 
 export type Badge = { key: string; icon: IconName; label: string; short: string; tone: string };
 
@@ -22,14 +23,14 @@ export function placeBadges(place: Place): Badge[] {
 }
 
 /** Kısa rozet satırı. `max` kadarını gösterir; `onDark` fotoğraf üzerinde kullanım içindir. */
-export function PlaceBadges({ place, max = 2, size = 'sm', onDark }: { place: Place; max?: number; size?: 'sm' | 'md'; onDark?: boolean }) {
+export function PlaceBadges({ place, max = 2, size = 'sm', onDark, minimal }: { place: Place; max?: number; size?: 'sm' | 'md'; onDark?: boolean; minimal?: boolean }) {
   const badges = placeBadges(place).slice(0, max);
   if (!badges.length) return null;
   return <View style={styles.row} accessible accessibilityLabel={badges.map((badge) => badge.label).join(', ')}>
     {badges.map((badge) => <View key={badge.key} style={[styles.badge, size === 'md' && styles.badgeMd,
-      onDark ? styles.onDark : { backgroundColor: badge.tone + '1A' }]}>
-      <Ionicons name={badge.icon} size={size === 'md' ? 13 : 11} color={onDark ? '#FFFFFF' : badge.tone} />
-      <Text style={[styles.text, size === 'md' && styles.textMd, { color: onDark ? '#FFFFFF' : badge.tone }]} numberOfLines={1}>{size === 'md' ? badge.label : badge.short}</Text>
+      onDark ? styles.onDark : { backgroundColor: minimal ? travel.subtle : badge.tone + '1A' }]}>
+      <Ionicons name={badge.icon} size={size === 'md' ? 13 : 11} color={onDark ? '#FFFFFF' : minimal ? travel.ink : badge.tone} />
+      <Text style={[styles.text, size === 'md' && styles.textMd, { color: onDark ? '#FFFFFF' : minimal ? travel.ink : badge.tone }]} numberOfLines={1}>{size === 'md' ? badge.label : badge.short}</Text>
     </View>)}
   </View>;
 }

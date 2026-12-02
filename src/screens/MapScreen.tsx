@@ -541,24 +541,32 @@ export function MapScreen({ navigation, route }: {
    */
   // iOS'ta her işaret canlı bir görünüm (bkz. AdaptiveMarker): sayı Android'den düşük tutulur.
   const pinLimit = Platform.OS === 'ios' ? (dense ? 70 : 30) : (dense ? 100 : 36);
-  const { markers, pins: spreadPins, visible: visibleAll, priority: pinPriority } = useMemo(() => {
+  // Süzgeçten geçen yerler ve konumları: harita kaydıkça DEĞİŞMEZ. Eskiden her kaydırmada binlerce yer baştan
+  // birleştirilip süzülüyordu (emülatörde ~100 ms/kaydırma, 2 Aralık ölçümü); artık kaydırmada yalnız ekran denetimi.
+  const filteredPlaces = useMemo(() => {
     const pool = filter === 'Kaydedilen' || filter === 'Gittiğim' ? places
       : [...new Map([...seedPlaces, ...userPlaces, ...fetched, ...(selected ? [selected] : [])].map((place) => [place.id, place])).values()];
-    const center = { latitude: viewport.latitude, longitude: viewport.longitude };
-    const visible = pool.flatMap((place): Array<{ place: Place; point: GeoPoint; distance: number }> => {
+    const saved = new Set(savedPlaceIds);
+    const visited = new Set(visitedPlaceIds);
+    return pool.flatMap((place): Array<{ place: Place; point: GeoPoint }> => {
       if (filter === 'Tarih' && place.category !== 'Tarih' && place.category !== 'Mimari miras') return [];
       if (filter === 'Doğa' && place.category !== 'Doğa' && place.category !== 'Yürüyüş') return [];
       if (filter === 'Manzara' && place.category !== 'Manzara') return [];
       if (filter === 'Az bilinen' && !place.lesserKnown) return [];
-      if (filter === 'Kaydedilen' && !savedPlaceIds.includes(place.id)) return [];
-      if (filter === 'Gittiğim' && !visitedPlaceIds.includes(place.id)) return [];
+      if (filter === 'Kaydedilen' && !saved.has(place.id)) return [];
+      if (filter === 'Gittiğim' && !visited.has(place.id)) return [];
       if (filter === 'Notlarım' && !place.author) return [];
       if (filter === 'İbadet' && !isReligious(place)) return [];
       if ((filter === 'Tümü' || filter === 'Tarih' || filter === 'Az bilinen') && place.id !== selected?.id && isReligious(place) && !isFamous(place)
-        && !savedPlaceIds.includes(place.id) && !visitedPlaceIds.includes(place.id)) return [];
+        && !saved.has(place.id) && !visited.has(place.id)) return [];
       const point = getPlaceCoordinates(place);
-      return point && inViewport(point, viewport) ? [{ place, point, distance: distanceMeters(center, point) }] : [];
+      return point ? [{ place, point }] : [];
     });
+  }, [places, userPlaces, fetched, selected, filter, savedPlaceIds, visitedPlaceIds]);
+  const { markers, pins: spreadPins, visible: visibleAll, priority: pinPriority } = useMemo(() => {
+    const center = { latitude: viewport.latitude, longitude: viewport.longitude };
+    const visible = filteredPlaces.flatMap(({ place, point }): Array<{ place: Place; point: GeoPoint; distance: number }> =>
+      inViewport(point, viewport) ? [{ place, point, distance: distanceMeters(center, point) }] : []);
     const saved = new Set(savedPlaceIds);
     const visited = new Set(visitedPlaceIds);
     // Önem sırası: seçili > kaydedilen/gidilen > UNESCO > tescilli/bilinen > seyir noktası > diğerleri; sınıf içinde tanınırlık
@@ -580,7 +588,7 @@ export function MapScreen({ navigation, route }: {
       .slice(0, pinLimit);
     const listed = pickSpread<(typeof visible)[number]>(visible, viewport, dense ? 260 : 120, priority).sort((a, b) => a.distance - b.distance);
     return { markers: listed, pins: spread, visible, priority };
-  }, [places, userPlaces, fetched, selected, viewport, filter, savedPlaceIds, visitedPlaceIds, dense, zoomedOut, pinLimit, screenWidth, screenHeight]);
+  }, [filteredPlaces, selected, viewport, savedPlaceIds, visitedPlaceIds, dense, zoomedOut, pinLimit, screenWidth, screenHeight]);
 
   // SABİT İŞARETLER (kasma düzeltmesi): yeni yerler geldikçe ya da harita biraz kayınca önem dağılımı değişiyor ve
   // ekrandaki işaretlerin bir kısmı kaybolup başka yerde beliriyordu ("karışık yükleniyor"). Her değişim iOS'ta yerel

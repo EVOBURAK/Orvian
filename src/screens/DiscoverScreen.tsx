@@ -300,7 +300,7 @@ export function DiscoverScreen() {
   const intro = (
     <DiscoverIntro city={cityLabel} nearMe={nearMe} showWeather={!broad} report={report} profileName={profileName} profilePhotoUri={profilePhotoUri}
       locating={probing && locationStatus === 'locating'} onSearch={openSearch} onWeather={openWeather} onLocate={locateMe}
-      onProfile={() => navigation.navigate('Profil')} />
+      onProfile={() => navigation.navigate('Profil')} onFeed={() => navigation.navigate('Akış')} />
   );
   const turkeyRoutes = useMemo(() => routeExamples.filter((route) => routeArt[route.id]), []);
   const savedRoutes = useMemo(() => new Set(savedRouteIds), [savedRouteIds]);
@@ -434,9 +434,9 @@ const routeArt: Record<string, ImageSourcePropType> = {
 const heroArt = require('../../assets/experience/cover-trail.jpg');
 const ROUTE_WIDTH = 232;
 
-function DiscoverIntro({ city, nearMe, showWeather, report, locating, profileName, profilePhotoUri, onSearch, onWeather, onLocate, onProfile }: {
+function DiscoverIntro({ city, nearMe, showWeather, report, locating, profileName, profilePhotoUri, onSearch, onWeather, onLocate, onProfile, onFeed }: {
   city: string; nearMe: boolean; showWeather: boolean; report?: WeatherReport; locating: boolean; profileName: string; profilePhotoUri?: string;
-  onSearch: () => void; onWeather: () => void; onLocate: () => void; onProfile: () => void;
+  onSearch: () => void; onWeather: () => void; onLocate: () => void; onProfile: () => void; onFeed: () => void;
 }) {
   const current = report?.current;
   const { width } = useWindowDimensions();
@@ -447,10 +447,17 @@ function DiscoverIntro({ city, nearMe, showWeather, report, locating, profileNam
         <Image source={brandSymbol} style={styles.brandIcon} accessible={false} />
         <Text style={styles.wordmarkText}>Veyora</Text>
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel="Profil" onPress={onProfile} style={({ pressed }) => [styles.avatar, pressed && styles.pressed]}>
-        {profilePhotoUri ? <Image source={{ uri: profilePhotoUri }} style={styles.avatarImage} />
-          : <Text style={styles.avatarText}>{profileInitials(profileName)}</Text>}
-      </Pressable>
+      <View style={styles.topActions}>
+        {/* Akış alt çubuktan kalktı (tasarımdaki zilin yeri): gezgin paylaşımları buradan açılır. */}
+        <Pressable accessibilityRole="button" accessibilityLabel="Akış: gezgin paylaşımları" onPress={() => { haptics.selection(); onFeed(); }}
+          style={({ pressed }) => [styles.topButton, pressed && styles.pressed]}>
+          <Ionicons name="albums-outline" size={22} color={travel.ink} />
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Profil" onPress={onProfile} style={({ pressed }) => [styles.avatar, pressed && styles.pressed]}>
+          {profilePhotoUri ? <Image source={{ uri: profilePhotoUri }} style={styles.avatarImage} />
+            : <Text style={styles.avatarText}>{profileInitials(profileName)}</Text>}
+        </Pressable>
+      </View>
     </View>
 
     <View style={styles.context}>
@@ -677,6 +684,9 @@ const styles = StyleSheet.create({
   wordmark: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   brandIcon: { width: 48, height: 48, resizeMode: 'contain', borderRadius: 13 },
   wordmarkText: { fontSize: 32, lineHeight: 38, fontWeight: '800', color: travel.ink, letterSpacing: -1 },
+  topActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  topButton: { width: 48, height: 48, borderRadius: 16, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: travel.surface,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: travel.line, ...cardShadowSoft },
   avatar: { width: 48, height: 48, borderRadius: 24, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: travel.pine,
     borderWidth: 2, borderColor: '#FFFFFF', ...cardShadowSoft },
   avatarImage: { width: '100%', height: '100%' },

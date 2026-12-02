@@ -8,14 +8,15 @@ import { colors, spacing } from '../../theme';
 import { Glass } from '../Glass';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
-type Tab = { route: keyof RootTabParamList; label: string; icon: IconName; active: IconName };
+type Tab = { route: keyof RootTabParamList | 'plan'; label: string; icon: IconName; active: IconName };
 
+// Uygulamanın alt çubuğuyla aynı sıra (navigation/TravelTabBar): Keşfet · Harita · + Planla · Geziler · Profil.
 const tabs: Tab[] = [
-  { route: 'Ana Menü', label: 'Keşfet', icon: 'compass-outline', active: 'compass' },
+  { route: 'Ana Menü', label: 'Keşfet', icon: 'home-outline', active: 'home' },
   { route: 'Harita', label: 'Harita', icon: 'map-outline', active: 'map' },
+  { route: 'plan', label: 'Planla', icon: 'add', active: 'add' },
   { route: 'Geziler', label: 'Geziler', icon: 'briefcase-outline', active: 'briefcase' },
-  { route: 'Akış', label: 'Akış', icon: 'albums-outline', active: 'albums' },
-  { route: 'Profil', label: 'Profil', icon: 'person-circle-outline', active: 'person-circle' },
+  { route: 'Profil', label: 'Profil', icon: 'person-outline', active: 'person' },
 ];
 
 /** Dok ölçüleri (MapScreen kart/panel konumunu bunlardan hesaplar). */
@@ -77,9 +78,18 @@ function MapDockImpl<T extends string>({ width, compact, explore, badge, filter,
         {label ? <View style={[styles.badge, styles.roundBadge]}><Text style={styles.badgeText}>{label}</Text></View> : null}
       </Pressable> : <View accessibilityRole="tablist" style={styles.tabs}>
         {tabs.map((tab) => {
-          const selected = tab.route === 'Harita';
-          return <Pressable key={tab.route} accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLabel={tab.label}
-            onPress={() => { if (selected) return; haptics.selection(); onNavigate(tab.route); }} style={[styles.tab, selected && styles.tabSelected]}>
+          const route = tab.route;
+          if (route === 'plan') {
+            // Ortadaki mor "+ Planla": haritada rota planını açar.
+            return <Pressable key="plan" accessibilityRole="button" accessibilityLabel="Planla: rota planı aç"
+              onPress={() => { haptics.medium(); onRoute(); }} style={styles.tab}>
+              <View style={styles.plan}><Ionicons name="add" size={24} color="#FFFFFF" /></View>
+              <Text style={styles.tabLabel} numberOfLines={1}>{tab.label}</Text>
+            </Pressable>;
+          }
+          const selected = route === 'Harita';
+          return <Pressable key={route} accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLabel={tab.label}
+            onPress={() => { if (selected) return; haptics.selection(); onNavigate(route); }} style={[styles.tab, selected && styles.tabSelected]}>
             <View>
               <Ionicons name={selected ? tab.active : tab.icon} size={22} color={selected ? colors.green : colors.ink} />
               {selected && label ? <View style={styles.badge}><Text style={styles.badgeText}>{label}</Text></View> : null}
@@ -137,6 +147,7 @@ const styles = StyleSheet.create({
   tabs: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 },
   tab: { flex: 1, height: DOCK.bar - 8, borderRadius: (DOCK.bar - 8) / 2, alignItems: 'center', justifyContent: 'center', gap: 2 },
   tabSelected: { backgroundColor: colors.green + '24' },
+  plan: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.green },
   tabLabel: { fontSize: 10, fontWeight: '600', color: colors.ink },
   tabLabelSelected: { color: colors.green, fontWeight: '700' },
   hit: { flex: 1, alignItems: 'center', justifyContent: 'center' },

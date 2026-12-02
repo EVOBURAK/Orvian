@@ -10,6 +10,8 @@ import { useUndo } from '../../context/UndoContext';
 import type { Place } from '../../data/places';
 import { getPlaceCoordinates } from '../../data/places';
 import { offlinePlacesIn } from '../../data/turkeyPlaces';
+import { provincePlateAt } from '../../data/provinceLocation';
+import { findProvince, provinces } from '../../data/provinces';
 import { locationStatus } from '../../services/coordinateRefine';
 import { planDay } from '../../services/dayPlanner';
 import { addDays, countdownLabel, parseISODate, shortDate, weekday } from '../../services/dates';
@@ -33,9 +35,18 @@ type Props = {
   onPremium: () => void;
   onRoute: () => void;
   onPlace: (place: Place) => void;
+  /** Gezinin ili haritada (dışı gri); `stays`: otel listesi ve karşılaştırmayla aç. */
+  onExploreCity: (plate: number, stays: boolean) => void;
 };
 
-export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, onDelete, onPremium, onRoute, onPlace }: Props) {
+/** Gezinin ili: seçilen yerin konumundan, yoksa adından ("İzmir", "İzmir, Türkiye"). */
+function tripProvince(trip: Trip) {
+  const plate = trip.destinationPoint ? provincePlateAt(trip.destinationPoint) : undefined;
+  if (plate) return provinces.find((item) => item.plate === plate);
+  return findProvince(trip.destination.split(',')[0] ?? '');
+}
+
+export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, onDelete, onPremium, onRoute, onPlace, onExploreCity }: Props) {
   const { updateTrip, setPlannedPlaceIds, requestRoutePlan, visitedPlaceIds, registerPlaces } = useDiscovery();
   const { showUndo } = useUndo();
   const { active: premium } = usePremium();
@@ -175,6 +186,7 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
   }
 
   const emptyDays = trip.days.filter((value) => !value.placeIds.length).length;
+  const city = tripProvince(trip);
   const destination = trip.title !== trip.destination ? trip.destination : undefined;
   const tripStatus = start ? countdownLabel(start, Math.max(1, trip.days.length)) : undefined;
   const availableSuggestions = packingSuggestions.filter((text) => !trip.packing.some((item) => item.text === text));
@@ -199,6 +211,12 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
           </Pressable>
         </View>
       </TravelPanel>
+      {city ? <View style={styles.cityActions}>
+        <TravelButton icon="map" title={city.name + ' haritası'} style={styles.cityButton}
+          onPress={() => { haptics.light(); onExploreCity(city.plate, false); }} />
+        <TravelButton icon="bed-outline" title="Konaklama" secondary style={styles.cityButton}
+          onPress={() => { haptics.light(); onExploreCity(city.plate, true); }} />
+      </View> : null}
       <TripTabs values={tabs} value={tab} onChange={setTab} />
 
       {tab === 'Plan' ? <View style={styles.section}>
@@ -338,6 +356,8 @@ const styles = StyleSheet.create({
   workspace: { gap: 15 },
   section: { gap: 10 },
   summary: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 27, padding: 14 },
+  cityActions: { flexDirection: 'row', gap: 8 },
+  cityButton: { flex: 1 },
   status: { marginTop: 3, color: travel.ink, fontSize: 13, lineHeight: 18, fontWeight: '600' },
   toolbar: { flexDirection: 'row', borderRadius: 24, padding: 1 },
   toolbarButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },

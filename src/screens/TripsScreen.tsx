@@ -170,7 +170,8 @@ export function TripsScreen({ navigation, route }: BottomTabScreenProps<RootTabP
           onEdit={() => setPanel({ page: 'edit', id: open.id })} onAddPlace={() => setPanel({ page: 'stops', id: open.id })}
           onDelete={() => remove(open)} onPremium={() => setPanel({ page: 'premium', id: open.id })}
           onRoute={() => { close(); navigation.navigate('Harita'); }}
-          onPlace={(place) => { close(); navigation.navigate('Harita', { focusPlace: place, focusRequest: Date.now() }); }} /> : null}
+          onPlace={(place) => { close(); navigation.navigate('Harita', { focusPlace: place, focusRequest: Date.now() }); }}
+          onExploreCity={(plate, stays) => { close(); navigation.navigate('Harita', { focusCity: { plate, tripId: open.id, stays, request: Date.now() } }); }} /> : null}
         {open && panel?.page === 'premium' ? <PremiumPanel /> : null}
         {open && panel?.page === 'edit' ? <TripEditor initial={open} onSave={(value) => edit(open, value)} /> : null}
         {open && panel?.page === 'stops' ? <StopPicker trip={open} all={byId} saved={savedPlaceIds} planned={plannedPlaceIds}

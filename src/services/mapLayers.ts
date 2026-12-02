@@ -225,6 +225,30 @@ function lodgingPlace(element: OverpassElement, regionName: string): Place | und
   };
 }
 
+/**
+ * Şehir konaklama listesi (3 Aralık 2026): bölgenin tamamı TEK sorguyla Avrupa/Türkiye Overpass sunucusuna
+ * (ovp.dresel.systems; Manisa merkezi 0,7 sn). Karo karo yükleme yanıt vermeyen sunuculara da dağıtıldığı için
+ * liste dakikalarca "güncelleniyor"da kalıyordu. Bu sunucu yoksa/hata verirse karo yüklemesine düşer.
+ */
+export async function getAreaLodging(area: Area, regionName: string, signal?: AbortSignal, onPartial?: (places: Place[]) => void): Promise<Place[]> {
+  const offline = catalogLodging(area);
+  const south = area.latitude - area.latitudeDelta / 2, north = area.latitude + area.latitudeDelta / 2;
+  const west = area.longitude - area.longitudeDelta / 2, east = area.longitude + area.longitudeDelta / 2;
+  const query = '[out:json][timeout:20];' + selectWithCoordinates('nwr["tourism"~"^(' + Object.keys(lodgingTypes).join('|') + ')$"]["name"]('
+    + [south, west, north, east].map((value) => value.toFixed(4)).join(',') + ');', 600);
+  try {
+    const body = await queryEuropeanOverpass(query, signal, 12_000);
+    if (body && !(body.remark && /runtime error|timed out|out of memory/i.test(body.remark))) {
+      const live = (body.elements ?? []).flatMap((element) => { const place = lodgingPlace(element, regionName); return place ? [place] : []; });
+      const liveNames = new Set(live.map((place) => normalizeSearch(place.name)));
+      return [...live, ...offline.filter((place) => !liveNames.has(normalizeSearch(place.name)))];
+    }
+  } catch (error) {
+    if (signal?.aborted) throw error;
+  }
+  return getLodging(area, regionName, signal, onPartial);
+}
+
 /** Görünür alandaki oteller, pansiyonlar, hosteller ve kamp alanları (OpenStreetMap). Karolar geldikçe `onPartial`. */
 export async function getLodging(area: Area, regionName: string, signal?: AbortSignal, onPartial?: (places: Place[]) => void): Promise<Place[]> {
   if (area.latitudeDelta > 1) return [];

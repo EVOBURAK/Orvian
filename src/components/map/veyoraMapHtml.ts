@@ -10,6 +10,7 @@ import { FIRST_LABEL_LAYER, MAP_LIMITS, turkeyMask, turkeyOutline, turkeyWithin,
  *   RN → harita: window.veyoraMap(komut, veri)
  *     upsert [[id, katman], …] · remove [id, …] · region {lat, lon, deltalar} · camera {center, heading, pitch, zoom, duration}
  *     fit {points, padding, animated} · padding {top, right, bottom, left} · theme 'day'|'night'
+ *     focus {rings, bounds, fit?} | null (şehir odağı: ilin dışı gri, kamera ille sınırlı)
  *     prefetch [[z, x, y], …] (navigasyonda önündeki 5 km'nin karoları; bellekte tutulur, sinyal giderse buradan çizilir)
  *   harita → RN: ready · region {region, heading, pitch, zoom} · drag · click · contextmenu (uzun bas) · press {id}
  *
@@ -297,6 +298,47 @@ function pinShape(layer) {
   return a ? [a.name, a.size, a.checked ? 1 : 0, a.rotation, a.light, a.tilt, layer.glyph].join('|') : 'dot|' + layer.glyph + '|' + layer.color;
 }
 
+/* ── Şehir odağı (3 Aralık 2026) ──
+ * Geziler'den bir il seçilince: ilin dışındaki kara gri örtüyle kapanır (denizler mavi kalır), il sınırı mor çizgiyle
+ * çevrilir, kamera ile sığdırılır ve il çevresinden fazla uzaklaşamaz. data = null odağı kaldırır. */
+const BASE_BOUNDS = ${JSON.stringify(MAP_LIMITS.bounds)};
+let focusState = null;
+function focusColors() {
+  return theme === 'night' ? { mask: '#1A1D1A', line: '#B79BFF', glow: '#9469F0' } : { mask: '#D9D5E0', line: '#522AA2', glow: '#9469F0' };
+}
+function paintFocus() {
+  const c = focusColors();
+  if (map.getLayer('focus-mask')) map.setPaintProperty('focus-mask', 'fill-color', c.mask);
+  if (map.getLayer('focus-glow')) map.setPaintProperty('focus-glow', 'line-color', c.glow);
+  if (map.getLayer('focus-line')) map.setPaintProperty('focus-line', 'line-color', c.line);
+}
+function applyFocus(data) {
+  for (const id of ['focus-line', 'focus-glow', 'focus-mask']) if (map.getLayer(id)) map.removeLayer(id);
+  for (const id of ['focus-mask', 'focus-outline']) if (map.getSource(id)) map.removeSource(id);
+  focusState = data && data.rings && data.rings.length ? data : null;
+  if (!focusState) { map.setMaxBounds(BASE_BOUNDS); return; }
+  const world = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
+  map.addSource('focus-mask', { type: 'geojson', tolerance: 0.3,
+    data: { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [world].concat(focusState.rings) } } });
+  map.addSource('focus-outline', { type: 'geojson', tolerance: 0.3,
+    data: { type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: focusState.rings } } });
+  // Örtü suyun altında (denizler ve göller mavi kalsın), sınır çizgisi yer adlarının altında.
+  map.addLayer({ id: 'focus-mask', type: 'fill', source: 'focus-mask', paint: { 'fill-color': '#D9D5E0', 'fill-opacity': 0.86, 'fill-antialias': false } },
+    map.getLayer('water-over') ? 'water-over' : undefined);
+  const before = map.getLayer(FIRST_LABEL) ? FIRST_LABEL : undefined;
+  map.addLayer({ id: 'focus-glow', type: 'line', source: 'focus-outline', layout: { 'line-join': 'round' },
+    paint: { 'line-color': '#9469F0', 'line-width': 10, 'line-blur': 7, 'line-opacity': 0.35 } }, before);
+  map.addLayer({ id: 'focus-line', type: 'line', source: 'focus-outline', layout: { 'line-join': 'round' },
+    paint: { 'line-color': '#522AA2', 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.6, 12, 2.6], 'line-opacity': 0.9 } }, before);
+  paintFocus();
+  const [w, s, e, n] = focusState.bounds;
+  const padX = Math.max(0.35, (e - w) * 0.6), padY = Math.max(0.3, (n - s) * 0.6);
+  map.setMaxBounds([[w - padX, s - padY], [e + padX, n + padY]]);
+  if (focusState.fit !== false) {
+    map.fitBounds([[w, s], [e, n]], { padding: 18, animate: true, duration: 900, maxZoom: 13, bearing: 0, pitch: 0 });
+  }
+}
+
 /* ── Kamera ── */
 let initial = true;
 let padding = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -341,6 +383,8 @@ window.veyoraMap = function (command, data) {
       fit = { top: 14, right: 14, bottom: 14, left: 14 };
     }
     map.fitBounds(b, { padding: fit, animate: data.animated !== false, duration: 800, maxZoom: 16.5, bearing: 0, pitch: 0 });
+  } else if (command === 'focus') {
+    applyFocus(data);
   } else if (command === 'theme') {
     if (data === theme) return;
     theme = data;
@@ -349,6 +393,7 @@ window.veyoraMap = function (command, data) {
       if (!map.getLayer(layer.id)) continue;
       for (const [name, value] of Object.entries(layer.paint || {})) map.setPaintProperty(layer.id, name, value);
     }
+    paintFocus();
     document.body.className = data;
   }
 };

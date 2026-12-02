@@ -27,3 +27,31 @@ export function provincePlateAt(point: GeoPoint) {
   }
   return undefined;
 }
+
+export type ProvinceShape = {
+  plate: number;
+  /** [batı, güney, doğu, kuzey] */
+  bounds: [number, number, number, number];
+  /** Her parçanın dış halkası ([boylam, enlem]): haritadaki gri örtünün delikleri. */
+  rings: Vertex[][];
+  polygons: Polygon[];
+};
+let shapes: Map<number, ProvinceShape> | undefined;
+
+/** İlin sınırı (şehir odağı, 3 Aralık 2026: haritada ilin dışı gri, kamera ille sınırlı). */
+export function provinceShape(plate: number): ProvinceShape | undefined {
+  if (!shapes) {
+    const boundaries = require('./provinceBoundaries.json') as Boundary[];
+    shapes = new Map(boundaries.map(([id, bounds, polygons]) => [id, { plate: id, bounds, polygons, rings: polygons.map(([outer]) => outer) }]));
+  }
+  return shapes.get(plate);
+}
+
+/** Nokta bu ilin sınırları içinde mi? */
+export function insideProvince(point: GeoPoint, plate: number) {
+  const shape = provinceShape(plate);
+  if (!shape) return false;
+  const [west, south, east, north] = shape.bounds;
+  if (point.longitude < west || point.longitude > east || point.latitude < south || point.latitude > north) return false;
+  return shape.polygons.some(([outer, ...holes]) => insideRing(point, outer) && !holes.some((hole) => insideRing(point, hole)));
+}

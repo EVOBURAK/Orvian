@@ -10,10 +10,17 @@ import {
 } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import MapView, { PROVIDER_GOOGLE, type MKPointOfInterestCategoryType, type Region } from 'react-native-maps';
+import MapView, { Polygon, PROVIDER_GOOGLE, type MKPointOfInterestCategoryType, type Region } from 'react-native-maps';
 import { Accuracy, requestForegroundPermissionsAsync, watchHeadingAsync, type LocationSubscription } from 'expo-location';
 import { simplifyForDisplay, splitDisplayLine } from '../services/routeDisplay';
-import { AdaptiveMarker as Marker, AdaptivePolyline as Polyline, AdaptiveTile as UrlTile, OpenMapSurface, setSnapshotMarkers, type MapCamera } from '../components/OpenMapSurface';
+import { AdaptiveMarker as Marker, AdaptivePolyline as Polyline, AdaptiveTile as UrlTile, OpenMapSurface, setSnapshotMarkers, type MapCamera, type MapFocus } from '../components/OpenMapSurface';
+import { CityStaysSheet } from '../components/map/CityStaysSheet';
+import { formatTripDates } from '../components/trips/TripCover';
+import { insideProvince, provinceShape } from '../data/provinceLocation';
+import { provinces } from '../data/provinces';
+import type { ProvinceShape } from '../data/provinceLocation';
+import { defaultStayRequest } from '../services/stayRates';
+import type { StayRequest } from '../services/stayRates';
 import { catalogTrails, detailedTrailSpan, getLodging, getPaths, markedTrailSpan, pathStyle, peakVisorTurkeyGuide, tileLayers } from '../services/mapLayers';
 import type { MapPath } from '../services/mapLayers';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -70,7 +77,7 @@ import { getBundledNearbyPhoto } from '../data/placeGalleryPhotos';
 import { routeExamples } from '../data/routes';
 import type { IconName } from '../icons';
 import type { RootTabParamList } from '../navigation/types';
-import { addDays, parseISODate, shortDate, weekday } from '../services/dates';
+import { addDays, parseISODate, shortDate, toISODate, weekday } from '../services/dates';
 import { PlaceDetailSheet } from '../components/place/PlaceDetailSheet';
 import { reverseAddress, searchGlobalLocations } from '../services/geocoding';
 import type { GeoPoint } from '../services/geocoding';
@@ -173,6 +180,8 @@ const categoryTone: Record<PlaceCategory, string> = {
 const PIN_TIP = { anchor: { x: 0.5, y: 42 / 46 }, centerOffset: { x: 0, y: -19 } };
 /** Keşif işaretinin ekranda kapladığı kutu (34 pt simge; birkaç pt değmesine izin var). Bundan yakın iki işaret çizilmez. */
 const PIN_BOX = 31;
+/** Apple/Google haritasında şehir odağı örtüsünün dış kutusu (Türkiye ve çevresi). */
+const FOCUS_BOX = [{ latitude: 30, longitude: 20 }, { latitude: 30, longitude: 50 }, { latitude: 46, longitude: 50 }, { latitude: 46, longitude: 20 }];
 /** Yol üstü hizmet işareti 40 px; aralarında birkaç piksel boşluk. */
 const SERVICE_BOX = 42;
 
@@ -248,6 +257,10 @@ export function MapScreen({ navigation, route }: {
   const [fetched, setFetched] = useState<Place[]>([]);
   const [refresh, setRefresh] = useState(0);
   const [scope, setScope] = useState<'Keşif' | 'Rota'>('Keşif');
+  // ŞEHİR ODAĞI (3 Aralık 2026): Geziler'den bir il seçilince haritada yalnız o il; dışı gri, kamera ille sınırlı.
+  const [cityFocus, setCityFocus] = useState<{ plate: number; name: string; center: GeoPoint; tripId?: string; shape: ProvinceShape } | null>(null);
+  const [staysView, setStaysView] = useState<{ latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number } | null>(null);
+  const insideCityCache = useRef(new Map<string, boolean>());
   // Harita sürüklenirken keşif kontrolleri ve sekmeler daha az alan kaplar.
   const [tabCompact, setTabCompact] = useState(false);
   const tabCompactRef = useRef(false);
@@ -553,6 +566,15 @@ export function MapScreen({ navigation, route }: {
       : [...new Map([...seedPlaces, ...userPlaces, ...fetched, ...(selected ? [selected] : [])].map((place) => [place.id, place])).values()];
     const saved = new Set(savedPlaceIds);
     const visited = new Set(visitedPlaceIds);
+    // Şehir odağında yalnız o ilin sınırları içindeki yerler (sonuç yer başına saklanır: süzgeç sık yeniden çalışır).
+    const plate = cityFocus?.plate;
+    const inCity = (id: string, point: GeoPoint) => {
+      if (plate === undefined) return true;
+      const key = plate + ':' + id;
+      let inside = insideCityCache.current.get(key);
+      if (inside === undefined) { inside = insideProvince(point, plate); insideCityCache.current.set(key, inside); }
+      return inside;
+    };
     return pool.flatMap((place): Array<{ place: Place; point: GeoPoint }> => {
       if (filter === 'Tarih' && place.category !== 'Tarih' && place.category !== 'Mimari miras') return [];
       if (filter === 'Doğa' && place.category !== 'Doğa' && place.category !== 'Yürüyüş') return [];
@@ -565,9 +587,9 @@ export function MapScreen({ navigation, route }: {
       if ((filter === 'Tümü' || filter === 'Tarih' || filter === 'Az bilinen') && place.id !== selected?.id && isReligious(place) && !isFamous(place)
         && !saved.has(place.id) && !visited.has(place.id)) return [];
       const point = getPlaceCoordinates(place);
-      return point ? [{ place, point }] : [];
+      return point && inCity(place.id, point) ? [{ place, point }] : [];
     });
-  }, [places, userPlaces, fetched, selected, filter, savedPlaceIds, visitedPlaceIds]);
+  }, [places, userPlaces, fetched, selected, filter, savedPlaceIds, visitedPlaceIds, cityFocus]);
   const { markers, pins: spreadPins, visible: visibleAll, priority: pinPriority } = useMemo(() => {
     const center = { latitude: viewport.latitude, longitude: viewport.longitude };
     const visible = filteredPlaces.flatMap(({ place, point }): Array<{ place: Place; point: GeoPoint; distance: number }> =>
@@ -782,6 +804,44 @@ export function MapScreen({ navigation, route }: {
     routeInApp({ name: target.name, point: { latitude: target.latitude, longitude: target.longitude } });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focused, route.params?.directionsTo]);
+
+  // Geziler → "İl haritası" / "Konaklama": şehir odağını aç (isteğe bağlı otel listesiyle).
+  useEffect(() => {
+    const request = route.params?.focusCity;
+    if (!focused || !request) return;
+    navigation.setParams({ focusCity: undefined });
+    const shape = provinceShape(request.plate);
+    const province = provinces.find((item) => item.plate === request.plate);
+    if (!shape || !province || navigatingRef.current) return;
+    clearPin();
+    setSelected(null);
+    setScope('Keşif');
+    setFilter('Tümü');
+    setLayersOpen(false);
+    setCityFocus({ plate: province.plate, name: province.name, center: province.point, tripId: request.tripId, shape });
+    // Veroya haritası ili kendisi sığdırır; Apple/Google'da bölgeye git.
+    const [west, south, east, north] = shape.bounds;
+    if (!veyora) center({ latitude: (south + north) / 2, longitude: (west + east) / 2, latitudeDelta: (north - south) * 1.15, longitudeDelta: (east - west) * 1.15 });
+    if (request.stays) setTimeout(() => openCityStays(shape.bounds), 900);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focused, route.params?.focusCity]);
+
+  /** Otel listesi: harita bir ilçeye yakınsa görünen bölge, değilse ilin tamamı. */
+  function openCityStays(bounds?: [number, number, number, number]) {
+    const whole = bounds ?? cityFocus?.shape.bounds;
+    if (!whole) return;
+    haptics.selection();
+    const near = !bounds && viewport.latitudeDelta <= 0.6 && Boolean(cityFocus && insideProvince(viewport, cityFocus.plate));
+    const [west, south, east, north] = whole;
+    setStaysView(near ? { latitude: viewport.latitude, longitude: viewport.longitude, latitudeDelta: viewport.latitudeDelta, longitudeDelta: viewport.longitudeDelta }
+      : { latitude: (south + north) / 2, longitude: (west + east) / 2, latitudeDelta: north - south, longitudeDelta: east - west });
+  }
+
+  function exitCityFocus() {
+    haptics.selection();
+    setStaysView(null);
+    setCityFocus(null);
+  }
 
   useEffect(() => {
     const place = route.params?.focusPlace;
@@ -2012,6 +2072,29 @@ export function MapScreen({ navigation, route }: {
     revealNav();
   }
 
+  // Şehir odağı: Veroya haritasına il sınırı (navigasyonda kapalı: araç ilden çıkınca kamera sınırda takılmasın).
+  const mapFocus = useMemo<MapFocus | null>(() => cityFocus && !navigating
+    ? { key: 'il-' + cityFocus.plate, rings: cityFocus.shape.rings, bounds: cityFocus.shape.bounds } : null, [cityFocus, navigating]);
+  // Apple/Google haritasında aynı örtü: Türkiye'yi kapsayan kutu, il parçaları delik.
+  const focusHoles = useMemo(() => !webMap && mapFocus
+    ? mapFocus.rings.map((ring) => ring.map(([longitude, latitude]) => ({ latitude, longitude }))) : null, [webMap, mapFocus]);
+  const focusTrip = cityFocus?.tripId ? trips.find((item) => item.id === cityFocus.tripId) : undefined;
+  // Otel listesi için: gezinin bu ildeki durakları ve tarihleri.
+  const cityStops = useMemo(() => {
+    if (!cityFocus || !focusTrip) return [];
+    const byId = new Map(places.map((place) => [place.id, place]));
+    return [...new Set(focusTrip.days.flatMap((day) => day.placeIds))].flatMap((id) => {
+      const place = byId.get(id);
+      const point = place && getPlaceCoordinates(place);
+      return place && point && insideProvince(point, cityFocus.plate) ? [{ name: place.name, point }] : [];
+    });
+  }, [cityFocus, focusTrip, places]);
+  const cityStay = useMemo<StayRequest>(() => {
+    const start = focusTrip ? parseISODate(focusTrip.startDate) : undefined;
+    if (!focusTrip || !start) return defaultStayRequest();
+    return { ...defaultStayRequest(), checkin: toISODate(start), checkout: toISODate(addDays(start, Math.max(1, focusTrip.days.length))) };
+  }, [focusTrip]);
+
   // Geliştirme ölçümü: hangi durum değişikliği ekranı yeniden çizdiriyor (services/perfProbe.tsx).
   useRenderReasons('Harita', { viewport, fetched, places, markers, pins, selected, focusedId, loadStatus, scanStep, foundFlash, userPoint, userFix,
     refinedTick, catalogPlaces, userPlaces, savedPlaceIds, visitedPlaceIds, trackMarkers, cameraHeading, cameraPitch, headerHeight, bottomHeight,
@@ -2055,6 +2138,8 @@ export function MapScreen({ navigation, route }: {
           ? (navServiceKind && progress ? upcoming(services, navServiceKind, progress.along, 8) : [])
           : mapServices).filter((item) => !serviceStops.some((stop) => stop.id === item.id))]
           .map((item) => <ServiceMarker key={item.id} service={item} added={serviceStops.some((stop) => stop.id === item.id)} onPress={() => focusService(item)} />) : null}
+        {focusHoles ? <Polygon coordinates={FOCUS_BOX} holes={focusHoles} fillColor="rgba(217,213,224,0.86)" strokeColor="#522AA2" strokeWidth={2}
+          tappable={false} zIndex={1} /> : null}
         {/* Kayıtlı noktalar: Ev, İş, Aracım (P). Navigasyonda gizli. */}
         {navigating ? null : spotKinds.map((kind) => {
           const spot = spots[kind];
@@ -2106,7 +2191,7 @@ export function MapScreen({ navigation, route }: {
     <View style={styles.root}>
       {focused ? <StatusBar style={darkMap ? 'light' : 'dark'} /> : null}
       {webMap ? <OpenMapSurface key={veyora ? 'veyora' : 'leaflet'} ref={attachMap} initialRegion={pendingCamera} engine={veyora ? 'veyora' : 'leaflet'}
-        theme={nightNavigation ? 'night' : 'day'} prefetch={veyora && ahead ? ahead : undefined}
+        theme={nightNavigation ? 'night' : 'day'} prefetch={veyora && ahead ? ahead : undefined} focus={veyora ? mapFocus : null}
         padding={navigating ? { top: insets.top + 200, right: 0, bottom: 150, left: 0 } : { top: headerHeight, right: 0, bottom: Math.max(0, bottomHeight - insets.bottom), left: 0 }}
         onMapReady={onMapReady} onRegionChange={onRegionChange} onPress={() => { revealNav(); if (pin) clearPin(); else if (selected && !fixing) setSelected(null); }}
         onLongPress={onMapLongPress} onDrag={onMapDrag}>{mapContent}</OpenMapSurface> : <MapView
@@ -2227,6 +2312,22 @@ export function MapScreen({ navigation, route }: {
             </View>
           </View>}
         </View>}
+        {/* Şehir odağı çubuğu: hangi il, kaç yer, oteller, odaktan çık. */}
+        {scope === 'Keşif' && cityFocus ? <View style={styles.cityBar}>
+          <TravelMaterial floating radius={26} />
+          <View style={styles.cityBadge}><Ionicons name="business" size={18} color={travel.inverse} /></View>
+          <View style={styles.flex}>
+            <Text accessibilityRole="header" style={styles.cityTitle} numberOfLines={1}>{cityFocus.name}</Text>
+            <Text style={styles.citySubtitle} numberOfLines={1}>{[focusTrip && focusTrip.title.toLocaleLowerCase('tr-TR') !== cityFocus.name.toLocaleLowerCase('tr-TR')
+              ? focusTrip.title : focusTrip ? formatTripDates(focusTrip) : undefined, filteredPlaces.length + ' yer'].filter(Boolean).join(' · ')}</Text>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel={cityFocus.name + ' konaklama yerleri ve karşılaştırma'} onPress={() => openCityStays()}
+            style={({ pressed }) => [styles.cityStays, pressed && styles.pressed]}>
+            <Ionicons name="bed" size={16} color={travel.inverse} />
+            <Text style={styles.cityStaysText}>Oteller</Text>
+          </Pressable>
+          <TravelIconButton icon="close" label="Şehir odağını kapat" size={40} onPress={exitCityFocus} />
+        </View> : null}
       </View>
 
       <View style={[styles.controls, { top: headerHeight + 10, right: insets.right + 14 }]}>
@@ -2664,6 +2765,10 @@ export function MapScreen({ navigation, route }: {
         </>} /> : null}
       <DayPlanSheet visible={dayPlanOpen} start={dayPlanStart} startLabel={userPoint ? 'Bulunduğun yer' : region === 'Türkiye' || region === 'Tüm dünya' ? 'Harita merkezi' : region}
         places={places} visitedIds={visitedPlaceIds} onClose={() => setDayPlanOpen(false)} onStart={startDayPlan} />
+      {cityFocus ? <CityStaysSheet visible={Boolean(staysView)} onClose={() => setStaysView(null)}
+        city={{ name: cityFocus.name, plate: cityFocus.plate, center: cityFocus.center }}
+        area={staysView ?? { ...cityFocus.center, latitudeDelta: 0.3, longitudeDelta: 0.4 }} stops={cityStops} stay={cityStay}
+        onShow={(place) => { setStaysView(null); showStay(place); setTimeout(() => setSelected(place), 400); }} /> : null}
       <SearchSheet title="Haritada ara" visible={placeSearch} appearance="minimal" region={region} places={searchablePlaces} onClose={() => setPlaceSearch(false)} turkeyOnly
         near={userPoint ?? (viewport ? { latitude: viewport.latitude, longitude: viewport.longitude } : regionPoint)}
         placeholder="Yer, adres, mahalle, dükkân veya koordinat"
@@ -3191,6 +3296,13 @@ const styles = StyleSheet.create({
   placeCardSurface: { backgroundColor: '#FAF5FFEB', borderWidth: 1, borderColor: '#FFFFFFE8', borderCurve: 'continuous' },
   fixBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 13 },
   pinCard: { padding: 14, gap: 13 },
+  cityBar: { width: '100%', maxWidth: 660, alignSelf: 'center', marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 10,
+    padding: 6, paddingLeft: 8, borderRadius: 26, borderCurve: 'continuous', overflow: 'hidden' },
+  cityBadge: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: travel.pine },
+  cityTitle: { color: travel.ink, fontSize: 17, fontWeight: '800' },
+  citySubtitle: { color: travel.muted, fontSize: 13 },
+  cityStays: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, borderRadius: 20, backgroundColor: travel.pine },
+  cityStaysText: { color: travel.inverse, fontSize: 14, fontWeight: '700' },
   spotPin: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', borderWidth: 2.5, borderColor: colors.onDark },
   spotRow: { flexDirection: 'row', gap: 8 },
   spotChip: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 8,

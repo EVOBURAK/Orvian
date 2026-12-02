@@ -240,10 +240,13 @@ type OpenMapProps = {
   theme?: MapTheme;
   /** Yalnız veyora: navigasyonda önündeki 5 km'nin karoları (services/routeAhead); WebView belleğinde tutulur. */
   prefetch?: { key: string; tiles: Array<[number, number, number]> };
+  /** Yalnız veyora: şehir odağı (ilin dışı gri, kamera ille sınırlı). `key` değişince yeniden gönderilir. */
+  focus?: MapFocus | null;
 };
+export type MapFocus = { key: string; rings: Array<Array<[number, number]>>; bounds: [number, number, number, number] };
 
 export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onRegionChange,
-  onPress, onLongPress, onDrag, engine = 'leaflet', padding, theme = 'day', prefetch }: OpenMapProps) {
+  onPress, onLongPress, onDrag, engine = 'leaflet', padding, theme = 'day', prefetch, focus }: OpenMapProps) {
   const web = useRef<WebView<object>>(null);
   const ready = useRef(false);
   const registry = useRef(new Map<string, { layer: Layer; press?: () => void }>());
@@ -283,6 +286,10 @@ export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onReg
   prefetchRef.current = prefetch;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (engine === 'veyora') send('prefetch', prefetch?.tiles ?? []); }, [engine, prefetch?.key, send]);
+  const focusRef = useRef(focus);
+  focusRef.current = focus;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (engine === 'veyora') send('focus', focus ? { rings: focus.rings, bounds: focus.bounds } : null); }, [engine, focus?.key, send]);
   useImperativeHandle(ref, () => ({
     animateToRegion: (region) => send('region', region),
     animateCamera: (next, options) => send('camera', { ...next, duration: options?.duration }),
@@ -296,7 +303,12 @@ export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onReg
       case 'ready':
         ready.current = true;
         sent.current.clear();
-        if (engine === 'veyora') { if (padding) send('padding', padding); send('theme', theme); if (prefetchRef.current) send('prefetch', prefetchRef.current.tiles); }
+        if (engine === 'veyora') {
+          if (padding) send('padding', padding);
+          send('theme', theme);
+          if (prefetchRef.current) send('prefetch', prefetchRef.current.tiles);
+          if (focusRef.current) send('focus', { rings: focusRef.current.rings, bounds: focusRef.current.bounds });
+        }
         onMapReady();
         flush();
         break;

@@ -43,6 +43,8 @@ type Props = {
   progress: NavProgress | null;
   tone: string;
   destination: string;
+  /** Varış kartında kısa bilgi (ör. "Park yerin kaydedildi"). */
+  arrivalNote?: string;
   speedMs?: number;
   following: boolean;
   rerouting: boolean;
@@ -286,7 +288,7 @@ export function NavigationHUD(props: Props) {
       {currentRoad && !arrived && !updating && !waiting ? <View style={styles.roadPill} accessibilityLabel={'Şu an ' + currentRoad}>
         <Text style={styles.roadPillText} numberOfLines={1}>{currentRoad}</Text>
       </View> : null}
-      {arrived ? <ArrivalCard destination={props.destination} tone={tone} night={night} trip={props.trip} visited={props.visited}
+      {arrived ? <ArrivalCard destination={props.destination} tone={tone} night={night} trip={props.trip} visited={props.visited} note={props.arrivalNote}
         onMarkVisited={props.onMarkVisited} onExplore={props.onExplore} onExit={props.onExit} />
         : calm ? null : <TripSheet progress={progress} destination={props.destination} tone={tone} night={night} driving={props.driving} trip={props.trip}
           towns={props.towns ?? noTowns} services={services} servicesLoading={props.servicesLoading} servicesError={props.servicesError}

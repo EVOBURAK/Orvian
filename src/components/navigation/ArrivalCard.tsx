@@ -17,6 +17,8 @@ type Props = {
   night: boolean;
   trip: { startedAt: number; travelledMeters: number };
   visited?: boolean;
+  /** Kısa bilgi satırı (ör. araçla varınca "Park yerin kaydedildi"). */
+  note?: string;
   onMarkVisited?: () => void;
   onExplore?: () => void;
   onExit: () => void;
@@ -32,7 +34,7 @@ export function ArrivalBanner({ destination }: { destination: string }) {
   </View></Rise>;
 }
 
-export function ArrivalCard({ tone, night, trip, visited, onMarkVisited, onExplore, onExit }: Props) {
+export function ArrivalCard({ tone, night, trip, visited, note, onMarkVisited, onExplore, onExit }: Props) {
   // Süre varış anında donar: eskiden her çizimde Date.now() alınıyor, beklerken ortalama hız düşüyordu.
   const [arrivedAt] = useState(() => Date.now());
   const elapsed = Math.max(0, (arrivedAt - trip.startedAt) / 1000);
@@ -46,6 +48,10 @@ export function ArrivalCard({ tone, night, trip, visited, onMarkVisited, onExplo
       <Stat label="Yol" value={formatDistance(trip.travelledMeters)} ink={ink} muted={muted} />
       <Stat label="Ort. hız" value={elapsed > 60 ? Math.round((trip.travelledMeters / elapsed) * 3.6) + ' km/sa' : '–'} ink={ink} muted={muted} />
     </View>
+    {note ? <View style={styles.note}>
+      <View style={[styles.noteBadge, { backgroundColor: tone }]}><Text style={styles.noteBadgeText}>P</Text></View>
+      <Text style={[styles.noteText, { color: muted }]}>{note}</Text>
+    </View> : null}
     <View style={styles.actions}>
       {onMarkVisited ? <Pressable accessibilityRole="button" accessibilityLabel={visited ? 'Gittim olarak işaretlendi' : 'Gittim olarak işaretle'} onPress={() => { haptics.selection(); onMarkVisited(); }}
         style={[styles.secondary, { borderColor: visited ? tone : night ? 'rgba(255,255,255,0.25)' : colors.line }]}>
@@ -69,6 +75,10 @@ function Stat({ label, value, ink, muted }: { label: string; value: string; ink:
 }
 
 const styles = StyleSheet.create({
+  note: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  noteBadge: { width: 24, height: 24, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
+  noteBadgeText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
+  noteText: { flex: 1, fontSize: 14, lineHeight: 19 },
   flex: { flex: 1, minWidth: 0 },
   banner: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md, borderRadius: radius.xl, backgroundColor: '#0B7A3E',
     shadowColor: '#000', shadowOpacity: 0.28, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 10 },

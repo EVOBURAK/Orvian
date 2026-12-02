@@ -35,6 +35,8 @@ import { Sheet } from '../components/Sheet';
 import { TravelButton, TravelIconButton, TravelMaterial, travel } from '../components/TravelUI';
 import { useDiscovery } from '../context/DiscoveryContext';
 import { useUndo } from '../context/UndoContext';
+import { spotAge, spotKinds, spotMeta, useSavedSpots } from '../services/savedSpots';
+import type { SpotKind } from '../services/savedSpots';
 import { NavigationHUD } from '../components/NavigationHUD';
 import type { AheadCamera } from '../components/navigation/RouteAhead';
 import { TrafficLight } from '../components/navigation/TrafficLight';
@@ -223,6 +225,9 @@ export function MapScreen({ navigation, route }: {
   const celebrateRef = useRef(celebrateVisit);
   celebrateRef.current = celebrateVisit;
   const { showUndo } = useUndo();
+  // Ev, İş ve Aracım (park yeri): services/savedSpots.
+  const { spots, save: saveSpot, clear: clearSpot } = useSavedSpots();
+  const [arrivalNote, setArrivalNote] = useState<string | undefined>();
   const focused = useIsFocused();
   const reduceMotion = useReduceMotion();
   const insets = useSafeAreaInsets();
@@ -279,7 +284,7 @@ export function MapScreen({ navigation, route }: {
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [draftPoint, setDraftPoint] = useState<GeoPoint>();
   // Haritaya basılı tutunca bırakılan iğne (Apple/Google Haritalar gibi): adres, yol tarifi, buradan başla.
-  const [pin, setPin] = useState<{ point: GeoPoint; title?: string; subtitle?: string; loading: boolean } | null>(null);
+  const [pin, setPin] = useState<{ point: GeoPoint; title?: string; subtitle?: string; loading: boolean; spot?: SpotKind } | null>(null);
   const pinTask = useRef<AbortController | null>(null);
   // Varsayılan: uygulamanın kendi haritası (Veroya; components/map). Apple/Google haritası Katmanlar'da seçilebilir.
   const [mapType, setMapType] = useState<'veyora' | 'standard' | 'vivid' | 'hybrid' | 'satellite' | 'terrain'>('veyora');
@@ -1369,6 +1374,12 @@ export function MapScreen({ navigation, route }: {
     if (state.arrived && !arrivedOnce.current) {
       arrivedOnce.current = true;
       haptics.success();
+      // Araçla varınca park yeri kendiliğinden kaydedilir (haritada "P"; dönüşte "Aracıma yürü").
+      const parkedAt = userPoint ?? state.progress?.snapped;
+      if (routePreferences.mode === 'Araç' && parkedAt) {
+        saveSpot('car', { point: parkedAt, name: destination.name + ' yakını', at: Date.now() });
+        setArrivalNote('Park yerin kaydedildi: dönüşte haritadaki P işaretine dokun.');
+      } else setArrivalNote(undefined);
     }
   }
   const applySessionRef = useRef(applySession);
@@ -1906,6 +1917,47 @@ export function MapScreen({ navigation, route }: {
     setPin(null);
   }
 
+  /** Raptiyeyi Ev / İş / Aracım olarak kaydet (öncekinin üzerine yazar; geri alınabilir). */
+  function pinAsSpot(kind: SpotKind) {
+    if (!pin) return;
+    const previous = spots[kind];
+    saveSpot(kind, { point: pin.point, name: pin.title || (kind === 'car' ? 'Park yeri' : spotMeta[kind].label), at: Date.now() });
+    haptics.success();
+    clearPin();
+    showUndo(spotMeta[kind].label + ' kaydedildi', () => { if (previous) saveSpot(kind, previous); else clearSpot(kind); });
+  }
+
+  /** Haritadaki Ev / İş / P işaretine dokununca: o noktanın kartı. */
+  function openSpot(kind: SpotKind) {
+    const spot = spots[kind];
+    if (!spot) return;
+    haptics.selection();
+    pinTask.current?.abort();
+    setSelected(null);
+    setPin({ point: spot.point, title: spotMeta[kind].label, loading: false, spot: kind,
+      subtitle: kind === 'car' ? 'Park edildi · ' + spotAge(spot.at) : spot.name });
+  }
+
+  function forgetSpot(kind: SpotKind) {
+    const previous = spots[kind];
+    if (!previous) return;
+    haptics.selection();
+    clearSpot(kind);
+    clearPin();
+    showUndo(spotMeta[kind].label + ' kaydı silindi', () => saveSpot(kind, previous));
+  }
+
+  /** Park yerine rota: yakınsa (≤ 3 km) yaya; uzaktaysan yürümek anlamsız, seçili ulaşım moduyla. */
+  const carNearby = Boolean(spots.car && userPoint && distanceMeters(userPoint, spots.car.point) <= 3_000);
+  function walkToCar() {
+    const spot = spots.car;
+    if (!spot) return;
+    haptics.light();
+    clearPin();
+    if (carNearby) setRoutePreferences({ mode: 'Yaya' });
+    routeInApp({ name: 'Aracım', point: spot.point });
+  }
+
   /** İğnenin adı: bulunan adres ya da koordinat. */
   function pinEndpoint(target: NonNullable<typeof pin>): Endpoint {
     return { name: target.title || target.point.latitude.toFixed(5) + ', ' + target.point.longitude.toFixed(5), point: target.point };
@@ -2003,6 +2055,17 @@ export function MapScreen({ navigation, route }: {
           ? (navServiceKind && progress ? upcoming(services, navServiceKind, progress.along, 8) : [])
           : mapServices).filter((item) => !serviceStops.some((stop) => stop.id === item.id))]
           .map((item) => <ServiceMarker key={item.id} service={item} added={serviceStops.some((stop) => stop.id === item.id)} onPress={() => focusService(item)} />) : null}
+        {/* Kayıtlı noktalar: Ev, İş, Aracım (P). Navigasyonda gizli. */}
+        {navigating ? null : spotKinds.map((kind) => {
+          const spot = spots[kind];
+          return spot ? <Marker key={'spot-' + kind} coordinate={spot.point} title={spotMeta[kind].label} webGlyph={spotMeta[kind].glyph}
+            webColor={spotMeta[kind].color} anchor={{ x: 0.5, y: 0.5 }} tracksViewChanges={trackMarkers} zIndex={7}
+            onPress={(event) => { event.stopPropagation?.(); openSpot(kind); }}>
+            <View style={[styles.spotPin, { backgroundColor: spotMeta[kind].color }]}>
+              <Ionicons name={spotMeta[kind].icon} size={15} color={colors.onDark} />
+            </View>
+          </Marker> : null;
+        })}
         {signalMarkers.map((item) => <Marker key={item.key} coordinate={item.point} webGlyph={veyora ? 'signal' : '•'} anchor={{ x: 0.5, y: 0.5 }}
           tracksViewChanges={false} tappable={false} zIndex={8} title="Trafik ışığı">
           <View style={styles.signalPin}><TrafficLight size={20} /></View>
@@ -2101,7 +2164,7 @@ export function MapScreen({ navigation, route }: {
         </Pressable>
       </View> : null}
 
-      {navigating ? <NavigationHUD progress={progress} tone={routeTone} destination={destination.name} speedMs={userFix?.speed}
+      {navigating ? <NavigationHUD progress={progress} tone={routeTone} destination={destination.name} speedMs={userFix?.speed} arrivalNote={arrivalNote}
         following={following} rerouting={rerouting} waitingForGps={!progress} services={services} servicesLoading={servicesStatus === 'loading'}
         routeStart={current?.coordinates[0]}
         servicesError={servicesStatus === 'error'} onRetryServices={() => setServicesRetry((value) => value + 1)}
@@ -2314,7 +2377,7 @@ export function MapScreen({ navigation, route }: {
         {pin && !fixing && !navigating ? <View style={[styles.sheetCard, styles.placeCardSurface, styles.pinCard]}>
           <PlaceCardBackdrop />
           <View style={styles.pinHead}>
-            <View style={styles.pinBadge}><Ionicons name="location" size={21} color={travel.pine} /></View>
+            <View style={styles.pinBadge}><Ionicons name={pin.spot ? spotMeta[pin.spot].icon : 'location'} size={21} color={travel.pine} /></View>
             <View style={styles.flex}>
               <Text accessibilityRole="header" style={styles.pinTitle} numberOfLines={2}>{pin.loading ? 'Adres bulunuyor…' : pin.title || 'İşaretli konum'}</Text>
               <Text style={styles.pinSubtitle} numberOfLines={2}>{[pin.subtitle || pin.point.latitude.toFixed(5) + ', ' + pin.point.longitude.toFixed(5),
@@ -2332,13 +2395,27 @@ export function MapScreen({ navigation, route }: {
               <TravelButton icon="radio-button-on" title="Başlangıç yap" secondary style={styles.pinAction}
                 onPress={() => { haptics.selection(); pinAsOrigin(); }} />
             </> : <>
-              <TravelButton icon="navigate-outline" title="Yol tarifi" style={styles.pinAction}
-                onPress={() => { haptics.light(); pinDirections(); }} />
+              {pin.spot === 'car' ? <TravelButton icon={carNearby ? 'walk-outline' : 'navigate-outline'} title={carNearby ? 'Aracıma yürü' : 'Aracıma git'}
+                style={styles.pinAction} onPress={walkToCar} />
+                : <TravelButton icon="navigate-outline" title="Yol tarifi" style={styles.pinAction}
+                  onPress={() => { haptics.light(); pinDirections(); }} />}
               <TravelButton icon="radio-button-on" title="Buradan başla" secondary style={styles.pinAction}
                 onPress={() => { haptics.selection(); pinAsOrigin(); }} />
               <TravelIconButton icon="add" label="Keşif olarak ekle" size={50} onPress={() => { haptics.selection(); pinDiscovery(); }} />
             </>}
           </View>
+          {/* Ev / İş / Park yerim olarak kaydet; kayıtlı noktanın kartında "kaydı sil". */}
+          {pin.spot ? <Pressable accessibilityRole="button" onPress={() => forgetSpot(pin.spot!)} style={({ pressed }) => [styles.spotForget, pressed && styles.pressed]}>
+            <Ionicons name="trash-outline" size={16} color={travel.muted} />
+            <Text style={styles.spotForgetText}>{spotMeta[pin.spot].label} kaydını sil</Text>
+          </Pressable> : pin.loading ? null : <View style={styles.spotRow}>
+            {spotKinds.map((kind) => <Pressable key={kind} accessibilityRole="button"
+              accessibilityLabel={spotMeta[kind].label + ' olarak kaydet' + (spots[kind] ? ' (öncekinin yerine)' : '')}
+              onPress={() => pinAsSpot(kind)} style={({ pressed }) => [styles.spotChip, pressed && styles.pressed]}>
+              <Ionicons name={(spotMeta[kind].icon + '-outline') as IconName} size={16} color={travel.pine} />
+              <Text style={styles.spotChipText} numberOfLines={1}>{spotMeta[kind].saveLabel}</Text>
+            </Pressable>)}
+          </View>}
         </View> : null}
 
         {scope === 'Keşif' && selected && !fixing && !pin ? <PlaceDetail key={selected.id} place={selected} point={selectedPoint} distance={distanceLabel(selectedPoint)}
@@ -2570,8 +2647,21 @@ export function MapScreen({ navigation, route }: {
         onClose={() => setSearchField(null)}
         onPlace={(place) => { const point = getPlaceCoordinates(place); if (point) setEndpoint(searchField, { name: place.name, point }); }}
         onLocation={(result) => setEndpoint(searchField, { name: result.name, point: result.point })}
-        leadingAction={searchField === 'origin' ? <SearchResultRow title="Mevcut konum" detail={origin.current ? 'Başlangıç noktası seçili' : 'Buradan yola çık'}
-          icon="navigate-outline" onPress={() => setEndpoint('origin', currentEndpoint)} /> : undefined} /> : null}
+        leadingAction={<>
+          {searchField === 'origin' ? <SearchResultRow title="Mevcut konum" detail={origin.current ? 'Başlangıç noktası seçili' : 'Buradan yola çık'}
+            icon="navigate-outline" onPress={() => setEndpoint('origin', currentEndpoint)} /> : null}
+          {spotKinds.some((kind) => spots[kind]) ? <View style={styles.spotRow}>
+            {spotKinds.map((kind) => {
+              const spot = spots[kind];
+              return spot ? <Pressable key={kind} accessibilityRole="button" accessibilityLabel={spotMeta[kind].label + ', ' + spot.name}
+                onPress={() => { haptics.selection(); setEndpoint(searchField, { name: spotMeta[kind].label, point: spot.point }); }}
+                style={({ pressed }) => [styles.spotChip, pressed && styles.pressed]}>
+                <Ionicons name={spotMeta[kind].icon} size={16} color={travel.pine} />
+                <Text style={styles.spotChipText} numberOfLines={1}>{spotMeta[kind].label}</Text>
+              </Pressable> : null;
+            })}
+          </View> : searchField === 'destination' ? <Text style={styles.spotHint}>İpucu: haritada bir yere basılı tut, “Ev yap” ya da “İş yap” de; burada tek dokunuşla çıkar.</Text> : null}
+        </>} /> : null}
       <DayPlanSheet visible={dayPlanOpen} start={dayPlanStart} startLabel={userPoint ? 'Bulunduğun yer' : region === 'Türkiye' || region === 'Tüm dünya' ? 'Harita merkezi' : region}
         places={places} visitedIds={visitedPlaceIds} onClose={() => setDayPlanOpen(false)} onStart={startDayPlan} />
       <SearchSheet title="Haritada ara" visible={placeSearch} appearance="minimal" region={region} places={searchablePlaces} onClose={() => setPlaceSearch(false)} turkeyOnly
@@ -3101,6 +3191,14 @@ const styles = StyleSheet.create({
   placeCardSurface: { backgroundColor: '#FAF5FFEB', borderWidth: 1, borderColor: '#FFFFFFE8', borderCurve: 'continuous' },
   fixBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 13 },
   pinCard: { padding: 14, gap: 13 },
+  spotPin: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', borderWidth: 2.5, borderColor: colors.onDark },
+  spotRow: { flexDirection: 'row', gap: 8 },
+  spotChip: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 8,
+    borderRadius: 22, borderCurve: 'continuous', backgroundColor: travel.mint },
+  spotChipText: { color: travel.pine, fontSize: 14, fontWeight: '600', flexShrink: 1 },
+  spotForget: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  spotForgetText: { color: travel.muted, fontSize: 14, fontWeight: '600' },
+  spotHint: { color: travel.muted, fontSize: 13, lineHeight: 18 },
   pinHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   pinBadge: { width: 42, height: 42, borderRadius: 15, backgroundColor: travel.mint, alignItems: 'center', justifyContent: 'center' },
   pinTitle: { color: travel.ink, fontSize: 17, fontWeight: '800', lineHeight: 22 },

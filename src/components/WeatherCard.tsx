@@ -18,9 +18,9 @@ const themes: Record<ThemeKey, WeatherTheme> = {
   rainy: { art: require('../../assets/weather/rainy.webp'), tint: ['#F3F9FA', '#D8E9ED'], accent: '#2D596B', icon: 'rainy-outline' },
   stormy: { art: require('../../assets/weather/stormy.webp'), tint: ['#F5F4FA', '#E5E1EF'], accent: '#52486D', icon: 'thunderstorm-outline' },
   snowy: { art: require('../../assets/weather/snowy.webp'), tint: ['#F7FAFB', '#E6EEF5'], accent: '#315D77', icon: 'snow-outline' },
-  foggy: { art: require('../../assets/weather/foggy.webp'), tint: ['#F7F8F3', '#E6EBE1'], accent: '#3E5D53', icon: 'cloud-outline' },
+  foggy: { art: require('../../assets/weather/foggy.webp'), tint: ['#F7F8F3', '#E6EBE1'], accent: '#493D5E', icon: 'cloud-outline' },
   night: { art: require('../../assets/weather/night.webp'), tint: ['#F4F6FC', '#DFE7F4'], accent: '#39537E', icon: 'moon-outline' },
-  neutral: { art: require('../../assets/weather/neutral.webp'), tint: ['#FBFAF5', '#E4EFE9'], accent: '#31594D', icon: 'cloud-outline' },
+  neutral: { art: require('../../assets/weather/neutral.webp'), tint: ['#FBFAF5', '#E4EFE9'], accent: '#3F305A', icon: 'cloud-outline' },
 };
 
 type Props = {
@@ -78,7 +78,7 @@ export function WeatherForecastSheet({ location, report, loading, stale, visible
   return (
     <Sheet title="Hava durumu" visible={visible} onClose={onClose} appearance={appearance} swipeToClose>
       {visible ? <View style={styles.sheet}>
-        <LinearGradient colors={minimal ? ['#CFE8DDE0', '#EAF2F7'] : theme.tint} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0.7 }}
+        <LinearGradient colors={minimal ? ['#D8CEE9E0', '#EAF2F7'] : theme.tint} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0.7 }}
           style={[styles.summary, minimal && styles.glassSummary]}>
           {minimal ? <View style={styles.weatherMark}><Ionicons name={theme.icon} size={39} color={travel.ink} /></View>
             : <Image source={theme.art} resizeMode="contain" accessible={false} style={styles.artwork} />}

@@ -7,7 +7,7 @@ import { travel } from './TravelUI';
 
 export type Badge = { key: string; icon: IconName; label: string; short: string; tone: string };
 
-export const badgeTones = { unesco: '#B8860B', heritage: '#A06A2C', lesser: '#EE7623', popular: '#3E8B4E', rating: '#5FAE6E', stars: '#6A55B0' };
+export const badgeTones = { unesco: '#B8860B', heritage: '#A06A2C', lesser: '#EE7623', popular: '#5A3C8D', rating: '#7B5DB0', stars: '#6A55B0' };
 
 /** Bir yerin rozetleri, önem sırasıyla. */
 export function placeBadges(place: Place): Badge[] {

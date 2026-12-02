@@ -215,7 +215,7 @@ const styles = StyleSheet.create({
   progressFill: { height: 4, borderRadius: 2, backgroundColor: nav.blue },
   nextLine: { fontSize: 13, fontWeight: '500', marginTop: 8, color: nav.secondary },
   end: { minHeight: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', backgroundColor: nav.red, marginTop: 4 },
-  endText: { fontSize: 17, fontWeight: '600', color: nav.label },
+  endText: { fontSize: 17, fontWeight: '700', color: nav.label },
   body: { maxHeight: 430 },
   bodyContent: { paddingHorizontal: spacing.md, paddingBottom: spacing.md, gap: spacing.xs },
   label: { fontSize: 11, fontWeight: '800', letterSpacing: 0.8, marginTop: spacing.sm },

@@ -58,7 +58,7 @@ const styles = StyleSheet.create({
     boxShadow: '0px 9px 28px #122F2C38' },
   backing: { backgroundColor: '#ECF6F0A6' },
   item: { flex: 1, minWidth: 0, minHeight: 56, gap: 3, paddingHorizontal: 3, borderRadius: 29, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
-  active: { backgroundColor: '#C9E4D6' },
+  active: { backgroundColor: '#D3C8E5' },
   label: { color: travel.muted, fontSize: 11, fontWeight: '500', textAlign: 'center' },
   selected: { color: travel.pine, fontWeight: '800' },
   badge: { position: 'absolute', top: -5, right: -10, minWidth: 16, height: 16, paddingHorizontal: 2, borderRadius: 8,

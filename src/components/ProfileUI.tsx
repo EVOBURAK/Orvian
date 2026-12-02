@@ -147,7 +147,7 @@ const styles = StyleSheet.create({
   footer: { fontSize: 12, lineHeight: 17, color: travel.muted },
   row: { flexDirection: 'row', alignItems: 'center' },
   rowBody: { flex: 1, minHeight: 55, paddingVertical: 9, paddingHorizontal: 13, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  rowIcon: { width: 34, height: 34, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#E3F0EA' },
+  rowIcon: { width: 34, height: 34, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#E8E3F0' },
   divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: travel.line },
   trailing: { marginRight: 12, flexShrink: 1 },
   bookmark: { width: 44, height: 44, borderRadius: 17, alignItems: 'center', justifyContent: 'center',

@@ -51,7 +51,7 @@ export const toolStyles = StyleSheet.create({
   pressed: { opacity: 0.65 },
   statRow: { flexDirection: 'row', gap: 7 },
   stat: { flex: 1, minWidth: 0, minHeight: 72, padding: 9, borderRadius: 18, justifyContent: 'center', gap: 3 },
-  statAccent: { borderColor: '#A8C6B7' },
+  statAccent: { borderColor: '#B3A7C7' },
   statValue: { fontSize: 19, fontWeight: '800', color: travel.ink, fontVariant: ['tabular-nums'] },
   statLabel: { fontSize: 12, fontWeight: '600', color: travel.muted },
 });

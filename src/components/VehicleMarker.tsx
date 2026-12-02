@@ -131,5 +131,5 @@ const styles = StyleSheet.create({
   full: { position: 'absolute', width: 60, height: 60 },
   shadow: { position: 'absolute', width: 32, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: '#14223F25' },
   shadowCore: { width: 23, height: 33, borderRadius: 17, backgroundColor: '#0B172D32' },
-  pulse: { position: 'absolute', width: 40, height: 40, borderRadius: 20, backgroundColor: '#3E8B4E' },
+  pulse: { position: 'absolute', width: 40, height: 40, borderRadius: 20, backgroundColor: '#5A3C8D' },
 });

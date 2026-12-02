@@ -412,7 +412,7 @@ export function SettingsSheet({ visible, onClose, onEditProfile }: Props) {
     </Group> : <EmptyState icon="search-outline" title="Ayar bulunamadı" body={'“' + query.trim() + '” için sonuç yok.'} />) : <>
       <SpringPressable accessibilityRole="button" accessibilityLabel={'Hesap ve profil, ' + (profileName || 'Gezgin')}
         onPress={() => open('account')} hitSlop={0} scaleTo={0.98} style={styles.profileCard}>
-        <LinearGradient pointerEvents="none" colors={['#EFF5FA', '#E0EEE7']} start={{ x: 0.1, y: 0 }} end={{ x: 0.94, y: 1 }}
+        <LinearGradient pointerEvents="none" colors={['#EFF5FA', '#E5E0EE']} start={{ x: 0.1, y: 0 }} end={{ x: 0.94, y: 1 }}
           style={StyleSheet.absoluteFill} />
         {avatar(55)}
         <View style={styles.flex}>
@@ -529,7 +529,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   root: { flex: 1, backgroundColor: travel.background, overflow: 'hidden' },
   layer: { ...StyleSheet.absoluteFill, backgroundColor: travel.background },
-  detail: { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: '#CCDCD6' },
+  detail: { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: '#D2CCDC' },
   header: { width: '100%', maxWidth: 740, alignSelf: 'center', paddingHorizontal: 20, paddingBottom: 10, gap: 3 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   title: { flex: 1, fontSize: 35, lineHeight: 42, fontWeight: '800', letterSpacing: -1.1, color: travel.ink },
@@ -543,7 +543,7 @@ const styles = StyleSheet.create({
   accountArrow: { width: 38, height: 38, borderRadius: 19, overflow: 'hidden', borderWidth: 1,
     borderColor: '#FFFFFFD9', alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF80' },
   avatar: { overflow: 'hidden', alignItems: 'center', justifyContent: 'center', borderWidth: 2,
-    borderColor: '#FFFFFFD9', backgroundColor: '#E0EEE7' },
+    borderColor: '#FFFFFFD9', backgroundColor: '#E5E0EE' },
   avatarImage: { width: '100%', height: '100%' },
   profileName: { fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.35, color: travel.ink },
   profileMeta: { color: travel.muted, fontSize: 13, lineHeight: 18 },
@@ -559,10 +559,10 @@ const styles = StyleSheet.create({
   voiceRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   voiceCard: { flexGrow: 1, flexBasis: '46%', minHeight: 103, padding: 11, gap: 4, borderRadius: 22, overflow: 'hidden',
     backgroundColor: '#FFFFFF80', borderWidth: 1, borderColor: '#FFFFFFD9' },
-  voiceCardOn: { backgroundColor: '#DEEEE6', borderColor: '#98BEB0' },
+  voiceCardOn: { backgroundColor: '#E4DEEE', borderColor: '#A697BF' },
   voiceIcon: { alignSelf: 'flex-start', marginBottom: 2, width: 32, height: 32, borderRadius: 12,
     alignItems: 'center', justifyContent: 'center', backgroundColor: '#E7F1ED' },
-  voiceIconOn: { backgroundColor: '#CEE3D9' },
+  voiceIconOn: { backgroundColor: '#D6CDE4' },
   voiceName: { fontSize: 17, fontWeight: '800', color: travel.ink },
   voiceDetail: { fontSize: 12, lineHeight: 17, color: travel.muted },
   voiceCheck: { position: 'absolute', top: 8, right: 8, width: 24, height: 24, borderRadius: 12,

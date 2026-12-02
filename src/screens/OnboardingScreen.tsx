@@ -74,7 +74,7 @@ export function OnboardingScreen() {
                 contentContainerStyle={styles.content}>
                 <TravelPanel style={styles.slidePanel}>
                   <View style={[styles.artworkFrame, { height: artworkHeight }]}>
-                    <LinearGradient pointerEvents="none" colors={['#D5E9E0', '#F5F8F7']} start={{ x: 0.08, y: 0 }} end={{ x: 0.88, y: 1 }} style={StyleSheet.absoluteFill} />
+                    <LinearGradient pointerEvents="none" colors={['#DCD5E9', '#F5F8F7']} start={{ x: 0.08, y: 0 }} end={{ x: 0.88, y: 1 }} style={StyleSheet.absoluteFill} />
                     <Image source={onboardingArtwork[item.art]} style={styles.artwork} resizeMode="contain" accessible={false} />
                     <View style={styles.mark} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
                       <TravelMaterial radius={22} />
@@ -130,6 +130,6 @@ const styles = StyleSheet.create({
   footer: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 5, paddingBottom: 11 },
   footerPanel: { padding: 10, borderRadius: 26, gap: 11 },
   progress: { justifyContent: 'center', flexDirection: 'row', alignItems: 'center', minHeight: 9, gap: 6 },
-  segment: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#B6C9BE' },
-  segmentCurrent: { width: 22, backgroundColor: '#2F5445' },
+  segment: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#BDB6C9' },
+  segmentCurrent: { width: 22, backgroundColor: '#3C2E55' },
 });

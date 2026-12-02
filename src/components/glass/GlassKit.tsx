@@ -198,7 +198,7 @@ export function placeTint(place: Place): [string, string] {
     case 'Doğa': case 'Yürüyüş': return ['#9ED3A8', '#3E8B4E'];
     case 'Manzara': return ['#9CC9E6', '#3E7CB1'];
     case 'Konaklama': return ['#C9B8E8', '#6F5BC4'];
-    default: return ['#C7D2C4', '#5C7262'];
+    default: return ['#D8D0E6', '#6B6280'];
   }
 }
 

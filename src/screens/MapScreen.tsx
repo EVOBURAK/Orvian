@@ -190,7 +190,7 @@ function samePlaceContent(a: Place, b: Place) {
 }
 
 function toneFor(place: Place) {
-  return place.author ? '#3E8B4E' : categoryTone[place.category] ?? colors.green;
+  return place.author ? '#5A3C8D' : categoryTone[place.category] ?? colors.green;
 }
 
 type MapTabProps = BottomTabScreenProps<RootTabParamList, 'Harita'>;
@@ -2127,7 +2127,7 @@ export function MapScreen({ navigation, route }: {
               title={offlineJob?.busy ? 'İndiriliyor · durdurmak için dokun' : 'Bu bölgeyi indir'}
               subtitle={offlineJob?.text ?? 'Yerler ve fotoğraflar internetsiz görünsün (harita altlığı hariç)'} onPress={downloadVisibleArea}
               trailing={offlineJob?.busy ? <ActivityIndicator size="small" color={colors.green} /> : undefined} />
-            {offlineAreas.map((item) => <ListRow key={item.id} icon="checkmark-circle" color="#3E8B4E" title={item.name}
+            {offlineAreas.map((item) => <ListRow key={item.id} icon="checkmark-circle" color="#5A3C8D" title={item.name}
               subtitle={item.places + ' yer · ' + item.photos + ' fotoğraf · ' + shortDate(new Date(item.at))}
               onPress={() => { setLayersOpen(false); center(item.area); }}
               trailing={<Pressable accessibilityRole="button" accessibilityLabel={item.name + ' kaydını listeden kaldır'} hitSlop={10}
@@ -2263,7 +2263,7 @@ export function MapScreen({ navigation, route }: {
                     onPress={() => setServiceStops((list) => list.filter((stop) => stop.id !== item.id))} />} />)}
               </RowGroup>
               <RowGroup>
-                <ListRow icon="eye" color="#3E8B4E" title="Manzaralı durak öner" subtitle="Yol üstündeki seyir noktaları ve tarihî yerler"
+                <ListRow icon="eye" color="#5A3C8D" title="Manzaralı durak öner" subtitle="Yol üstündeki seyir noktaları ve tarihî yerler"
                   onPress={() => setRoutePreferences({ scenic: !routePreferences.scenic })}
                   trailing={<Switch value={routePreferences.scenic} onValueChange={(scenic) => setRoutePreferences({ scenic })} trackColor={switchTrack} ios_backgroundColor={switchOff} />} />
                 {routePreferences.mode === 'Araç' ? <ListRow icon="card" color={colors.coral} title="Ücretli yoldan kaçın" subtitle="Otoyol ve köprü geçişleri dışlanır"

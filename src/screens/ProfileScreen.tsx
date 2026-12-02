@@ -260,7 +260,7 @@ export function ProfileScreen() {
           </View>
 
           <View style={styles.identity}>
-            <LinearGradient pointerEvents="none" colors={['#F0F5FA', '#DDEDE6', '#EFF8F4']} locations={[0, 0.56, 1]}
+            <LinearGradient pointerEvents="none" colors={['#F0F5FA', '#E3DDED', '#EFF8F4']} locations={[0, 0.56, 1]}
               start={{ x: 0.05, y: 0.04 }} end={{ x: 0.94, y: 1 }} style={StyleSheet.absoluteFill} />
             <LinearGradient pointerEvents="none" colors={['#FFFFFFA6', '#FFFFFF00']} start={{ x: 0.3, y: 0 }} end={{ x: 0.7, y: 1 }}
               style={StyleSheet.absoluteFill} />
@@ -599,9 +599,9 @@ const styles = StyleSheet.create({
   coverageEyebrow: { fontSize: 14, fontWeight: '700', color: travel.muted },
   coverageCount: { fontSize: 33, lineHeight: 40, fontWeight: '800', letterSpacing: -0.5, color: travel.ink, fontVariant: ['tabular-nums'] },
   coverageOf: { fontSize: 16, fontWeight: '600', color: travel.muted },
-  passportIcon: { width: 44, height: 44, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: '#DCECE5' },
-  track: { height: 4, marginTop: 7, borderRadius: 2, backgroundColor: '#DFEDE6', overflow: 'hidden' },
-  fill: { height: 4, borderRadius: 2, backgroundColor: '#326558' },
+  passportIcon: { width: 44, height: 44, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: '#E2DCEC' },
+  track: { height: 4, marginTop: 7, borderRadius: 2, backgroundColor: '#E4DFED', overflow: 'hidden' },
+  fill: { height: 4, borderRadius: 2, backgroundColor: '#443166' },
   coverageNote: { fontSize: 13, color: travel.muted, marginTop: 1 },
   tabs: { flexDirection: 'row', marginTop: 2, gap: 4, padding: 4, borderRadius: 23, overflow: 'hidden',
     borderWidth: 1, borderColor: '#FFFFFFD9', backgroundColor: '#FFFFFF80' },

@@ -9,19 +9,20 @@ import type { IconName } from '../icons';
 import { Glass, useGlassMode } from './Glass';
 
 export const travel = {
-  background: '#EEF3F1',
-  surface: '#FAFCFB',
-  subtle: '#E7F0EC',
-  line: '#CEDDD6',
-  ink: '#142621',
-  muted: '#4B625A',
-  faint: '#536A62',
+  // Evo moru (2 Aralık 2026, kullanıcının seçimi; theme.ts ile aynı). Beyaz üstünde (ölçülen): ink 17,9:1 · muted 7,0:1 · faint 5,7:1.
+  background: '#F8F5FE',
+  surface: '#FFFFFF',
+  subtle: '#F2EBFC',
+  line: '#E4DCF2',
+  ink: '#1C1035',
+  muted: '#5E5473',
+  faint: '#6B6280',
   inverse: '#FFFFFF',
-  pine: '#215646',
-  night: '#0C211B',
-  mint: '#DDEDE6',
-  ice: '#E9F1F4',
-  accent: '#28715C',
+  pine: '#522AA2',
+  night: '#1C1035',
+  mint: '#EDE4FB',
+  ice: '#F3EEFE',
+  accent: '#6B44C9',
 };
 
 export function TravelBackdrop({ topColor = travel.mint }: { topColor?: string }) {
@@ -37,7 +38,7 @@ export function TravelMaterial({ style, radius = 24, dark = false, clear = false
   return <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, styles.clip, shape, style]}>
     {mode !== 'solid' ? <Glass pointerEvents="none" radius={radius} dark={dark} clear={clear} style={[StyleSheet.absoluteFill, shape]} />
       : Platform.OS === 'ios' ? <View style={[StyleSheet.absoluteFill, { backgroundColor: dark ? travel.night : travel.surface }]} />
-        : <LinearGradient pointerEvents="none" colors={dark ? ['#355A51F5', '#122C25FA'] : ['#FFFFFFF7', '#ECF7F1DB']}
+        : <LinearGradient pointerEvents="none" colors={dark ? ['#42345BF5', '#1B112DFA'] : ['#FFFFFFF7', '#ECF7F1DB']}
           start={{ x: 0, y: 0 }} end={{ x: 0.8, y: 1 }} style={StyleSheet.absoluteFill} />}
     {mode !== 'liquid' ? <View style={[StyleSheet.absoluteFill, shape, styles.materialRim, dark && styles.darkRim]} /> : null}
   </View>;
@@ -46,7 +47,7 @@ export function TravelMaterial({ style, radius = 24, dark = false, clear = false
 export function TravelPanel({ style, dark = false, children }: PropsWithChildren<{ style?: StyleProp<ViewStyle>; dark?: boolean }>) {
   const { borderRadius = 30 } = StyleSheet.flatten(style) ?? {};
   return <View style={[styles.panel, dark && styles.panelDark, style]}>
-    <LinearGradient pointerEvents="none" colors={dark ? ['#30574B', travel.night] : ['#FFFFFFF0', '#F2F8F5CC']}
+    <LinearGradient pointerEvents="none" colors={dark ? ['#3E2F58', travel.night] : ['#FFFFFFF0', '#F2F8F5CC']}
       start={{ x: 0.12, y: 0 }} end={{ x: 0.85, y: 1 }} style={[StyleSheet.absoluteFill, { borderRadius, borderCurve: 'continuous' }]} />
     {children}
   </View>;
@@ -122,20 +123,20 @@ const styles = StyleSheet.create({
   scroll: { flex: 1 },
   clip: { overflow: 'hidden' },
   materialRim: { borderWidth: 1, borderColor: '#FFFFFFBF' },
-  darkRim: { borderColor: '#E3FFF34A' },
+  darkRim: { borderColor: '#EDE3FF4A' },
   panel: { borderRadius: 30, borderCurve: 'continuous', backgroundColor: '#F6FAF7', borderWidth: 1, borderColor: '#FFFFFFC4',
-    boxShadow: '0px 8px 24px #243F3212' },
+    boxShadow: '0px 8px 24px #2E234012' },
   panelDark: { borderColor: '#FFFFFF30', backgroundColor: travel.night },
   column: { width: '100%', maxWidth: 740, alignSelf: 'center', paddingHorizontal: 18, paddingTop: 16 },
   bar: { position: 'absolute', left: 16, right: 16 },
   barContent: { width: '100%', maxWidth: 704, minHeight: 54, alignSelf: 'center', flexDirection: 'row', alignItems: 'center',
-    justifyContent: 'space-between', paddingLeft: 18, paddingRight: 5, borderRadius: 27, borderCurve: 'continuous', boxShadow: '0px 6px 20px #19352B22' },
+    justifyContent: 'space-between', paddingLeft: 18, paddingRight: 5, borderRadius: 27, borderCurve: 'continuous', boxShadow: '0px 6px 20px #23183622' },
   barTitle: { flex: 1, color: travel.ink, fontSize: 17, fontWeight: '700' },
   button: { minHeight: 50, paddingVertical: 10, paddingHorizontal: 16, borderRadius: 25, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center',
     backgroundColor: travel.pine, flexDirection: 'row', gap: 8 },
   secondary: { backgroundColor: '#FFFFFF40' },
   buttonText: { flexShrink: 1, textAlign: 'center', fontSize: 14, fontWeight: '700' },
   iconButton: { borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
-  iconSelected: { backgroundColor: '#14262144' },
+  iconSelected: { backgroundColor: '#1A142644' },
   pressed: { opacity: 0.68 },
 });

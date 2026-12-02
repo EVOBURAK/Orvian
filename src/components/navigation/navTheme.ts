@@ -4,7 +4,8 @@
  *  - mavi  = rota ve "şimdi/ilerleme" (Apple Haritalar'daki rota mavisi)
  *  - kırmızı = rotayı bitir
  *  - yeşil = iyi haber (GPS geri geldi, daha hızlı yol)
- * Yazı ve simgeler tek renk (beyaz / ikincil). Kontrast (#1C1C1E üstünde): beyaz 17:1, ikincil ~6,4:1.
+ * Yazı ve simgeler tek renk (beyaz / ikincil). Kontrast (#1C1C1E üstünde, ölçülen): beyaz 17,0:1, ikincil 6,2:1.
+ * Beyaz yazı mavi üstünde 3,65:1, kırmızı üstünde 3,41:1: bu düğmelerde yazı kalın (Apple: kalın yazıda en az 3:1).
  */
 export const nav = {
   /** Manevra kartı, alt panel, düğme grubu (hafif saydam: harita arkada sezilir). */

@@ -272,7 +272,7 @@ function Field({ label, icon, inputRef, trailing, hint, valid, onFocus, onBlur, 
       <Ionicons name={icon} size={19} color={invalid ? travel.muted : focused ? travel.ink : travel.muted} />
       <TextInput ref={inputRef} accessibilityLabel={label} placeholderTextColor={travel.faint} style={styles.input}
         onFocus={(event) => { setFocused(true); onFocus?.(event); }} onBlur={(event) => { setFocused(false); onBlur?.(event); }} {...props} />
-      {trailing ?? (valid && props.value ? <Ionicons name="checkmark-circle" size={19} color="#2E8B57" /> : null)}
+      {trailing ?? (valid && props.value ? <Ionicons name="checkmark-circle" size={19} color="#4F2C8D" /> : null)}
     </View>
     {hint ? <Text accessibilityLiveRegion="polite" style={styles.hint}>{hint}</Text> : null}
   </View>;
@@ -346,7 +346,7 @@ const styles = StyleSheet.create({
   wordmarkText: { fontSize: 22, fontWeight: '800', color: travel.ink, letterSpacing: -0.7 },
   guestLink: { minHeight: 44, minWidth: 84, borderRadius: 22, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5, paddingHorizontal: 11 },
   guestText: { fontSize: 14, color: travel.ink, fontWeight: '700' },
-  welcomeHero: { borderRadius: 30, overflow: 'hidden', minHeight: 282, padding: 12, justifyContent: 'flex-end', backgroundColor: '#173B32' },
+  welcomeHero: { borderRadius: 30, overflow: 'hidden', minHeight: 282, padding: 12, justifyContent: 'flex-end', backgroundColor: '#24163C' },
   heroImage: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
   heroCaption: { borderRadius: 23, padding: 13, gap: 3 },
   welcomeTitle: { fontSize: 43, lineHeight: 48, letterSpacing: -2.4, fontWeight: '800', color: travel.inverse },

@@ -1,31 +1,33 @@
 import { Platform } from 'react-native';
 
 /**
- * Veyora tasarım dili (1 Aralık 2026): "waypath" seyahat uygulaması örneğine göre — doğa yeşili, güneş sarısı, açık gri.
- * - Açık sıcak gri zemin, bembeyaz büyük yuvarlak kartlar: sakin, ferah.
- * - Yeşil (#3E8B4E): ana vurgu (düğmeler, seçimler, bağlantılar). Koyu yeşil (#24552F): güçlü yüzeyler.
- * - Sarı (#F2D13A): ikon daireleri, seçili sekme, öne çıkan küçük dolgular (üstünde koyu ikon/yazı).
- * - Amber (coral anahtarı): küçük vurgu yazıları ve rozetler (sarının okunur koyusu).
- * - Neredeyse siyah yazı ve alt çubuk; gri tonlar metin hiyerarşisi ve ayırıcılar.
- * Eski anahtar adları (green, coral…) korunur; tüm ekranlar yeni paleti otomatik alır.
+ * Veyora tasarım dili (2 Aralık 2026, kullanıcının seçimi): Evo Console iOS paleti — mor, lavanta, turuncu.
+ * Apple HIG'ye göre: tek vurgu rengi (mor) yalnız ana eylemlerde, seçimlerde ve durum göstergelerinde; kontroller ve
+ * yazı tek renk. Renkler Evo'nun iOS paketinden (3.1.4).
+ * - Lavanta-beyaz zemin, beyaz yüzeyler.
+ * - Mor (#522AA2): ana vurgu. Koyu mor (#3B1F73 / #1C1035): güçlü yüzeyler, kapaklar.
+ * - Parlak mor (#9469F0): ikincil mor. Turuncu: küçük vurgu ve rozetler (metinde yalnız büyük boyutta).
+ * Kontrast (beyaz üstünde, ölçülen): mürekkep #1C1035 17,9:1 · ikincil #6B6280 5,7:1 · mor #522AA2 9,5:1.
+ * Navigasyon kendi koyu sistem renklerini kullanır (components/navigation/navTheme).
+ * Eski anahtar adları (green, coral, yellow…) korunur; tüm ekranlar yeni paleti otomatik alır.
  */
 const palette = {
-  paper: '#E9EAE6',
-  paperDeep: '#DFE1DC',
+  paper: '#F8F5FE',
+  paperDeep: '#EEE7FA',
   cream: '#FFFFFF',
-  pine: '#24552F',
-  pineSoft: '#2F6B3B',
-  teal: '#3E8B4E',
-  tealWash: '#E2EFE0',
-  sand: '#D4D6CF',
-  sandWash: '#F1F2EE',
-  coral: '#C98A00',
-  coralWash: '#FBF1CC',
-  ink: '#161A17',
-  stone: '#6B6F69',
-  hairline: '#DCDED8',
-  sky: '#3E7CB1',
-  skyWash: '#E6EEF6',
+  pine: '#3B1F73',
+  pineSoft: '#6B44C9',
+  teal: '#522AA2',
+  tealWash: '#F2EBFC',
+  sand: '#D9CFEA',
+  sandWash: '#F5F0FC',
+  coral: '#EE7623',
+  coralWash: '#FDEBDD',
+  ink: '#1C1035',
+  stone: '#6B6280',
+  hairline: '#E9E2F5',
+  sky: '#9469F0',
+  skyWash: '#F3EEFE',
 };
 
 // Eski anahtar adları korunuyor; tüm ekranlar yeni paleti otomatik alır.
@@ -38,13 +40,13 @@ export const colors = {
   green: palette.teal,
   greenDark: palette.pine,
   mint: palette.tealWash,
-  paleMint: '#EEF5EC',
+  paleMint: '#F4EFFD',
   amber: '#B8661A',
   paleAmber: palette.sandWash,
   coral: palette.coral,
   paleCoral: palette.coralWash,
   blue: palette.sky,
-  lime: '#E4F0DC',
+  lime: '#E6DCFA',
   softBlue: palette.skyWash,
   // Yeni anahtarlar
   paperDeep: palette.paperDeep,
@@ -52,31 +54,31 @@ export const colors = {
   sand: palette.sand,
   onDark: '#FFFFFF',
   onDarkMuted: '#FFFFFFCC',
-  scrim: '#161A1799',
-  /** Sarı dolgu (ikon daireleri, seçili sekme) ve üstündeki koyu içerik. */
-  yellow: '#F2D13A',
-  onYellow: '#2B2600',
+  scrim: '#1C103599',
+  /** Öne çıkan küçük dolgu (ikon daireleri, seçili öğe) ve üstündeki içerik: lavanta + koyu mor. */
+  yellow: '#E6DCFA',
+  onYellow: '#3B1F73',
 };
 
-// Koyu yüzeyler (alt çubuk, kapaklar): yeşile çalan siyah. Anahtar adı "navy" korunur.
+// Koyu yüzeyler (karşılama, kapaklar): Evo'nun gece moru. Anahtar adı "navy" korunur.
 export const brand = {
-  navy: '#161A17',
-  navyLight: '#24552F',
-  gold: '#F2D13A',
-  goldInk: '#6B5400',
-  goldWash: '#FBF1CC',
-  cream: '#FFFFFF',
-  mutedOnNavy: '#C3CCC4',
+  navy: '#1C1035',
+  navyLight: '#3B1F73',
+  gold: '#F4C577',
+  goldInk: '#81531B',
+  goldWash: '#F8EDD9',
+  cream: '#FFFBF8',
+  mutedOnNavy: '#C9BEDF',
 };
 
 export const illustration = {
-  ink: '#1F3A26',
-  violet: '#3E8B4E',
-  lavender: '#E2EFE0',
-  sky: '#BFE3F0',
-  mint: '#DCF4E3',
-  peach: '#FFF1C7',
-  coralInk: '#7A5A00',
+  ink: '#2E2258',
+  violet: '#522AA2',
+  lavender: '#F2EBFC',
+  sky: '#BFEFF6',
+  mint: '#DCF4EB',
+  peach: '#FFE7D6',
+  coralInk: '#9D421B',
 };
 
 /** 4 pt ızgara. */
@@ -131,7 +133,7 @@ export const springs = {
 
 /** Yumuşak, nötr derinlik gölgesi (Figma "3D UI Perspective": 0 30 15 · #452A7C %15). */
 export const cardShadow = {
-  shadowColor: '#1A2A1E',
+  shadowColor: '#452A7C',
   shadowOffset: { width: 0, height: 12 },
   shadowOpacity: 0.1,
   shadowRadius: 18,
@@ -140,7 +142,7 @@ export const cardShadow = {
 
 /** Parlama gölgesi (yeşil): öne çıkan düğme ve rozetlerin altında. */
 export const glowShadow = {
-  shadowColor: '#3E8B4E',
+  shadowColor: '#7B4DE0',
   shadowOffset: { width: 0, height: 10 },
   shadowOpacity: 0.35,
   shadowRadius: 24,

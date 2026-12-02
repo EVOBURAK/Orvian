@@ -309,7 +309,7 @@ export function DiscoverScreen() {
   return <>
     {focused ? <StatusBar style="dark" /> : null}
     {probing && focused ? <LocationProbe onFix={() => setProbing(false)} /> : null}
-    <TravelScreen hero={intro} topColor="#CFE7DC"
+    <TravelScreen hero={intro} topColor="#D8CEE8"
       refreshControl={<RefreshControl refreshing={pulled && status === 'loading'} tintColor={travel.ink}
         colors={[travel.ink]} onRefresh={refresh} />}>
       <View style={styles.shortcuts}>
@@ -464,7 +464,7 @@ const FeaturedPlace = memo(function FeaturedPlace({ place, distance, saved, onOp
     <Pressable accessibilityRole="button" accessibilityLabel={'Ayrıntıları aç, ' + place.name} onPress={() => onOpen(place)}
       style={({ pressed }) => [styles.featureLink, pressed && styles.pressed]}>
       <PlaceArtwork source={source} icon={place.icon} style={styles.featureArt} />
-      <LinearGradient pointerEvents="none" colors={['#09251A00', '#10271F22', '#081C16F5']} locations={[0, 0.45, 1]}
+      <LinearGradient pointerEvents="none" colors={['#13082600', '#180F2822', '#0F071CF5']} locations={[0, 0.45, 1]}
         style={StyleSheet.absoluteFill} />
       <View style={styles.featureCaption}>
         <View style={styles.rowCopy}>
@@ -560,21 +560,21 @@ const styles = StyleSheet.create({
   weatherValue: { color: travel.ink, fontWeight: '700', fontSize: 16, fontVariant: ['tabular-nums'] },
   introTitle: { marginTop: 2, fontSize: 44, lineHeight: 49, fontWeight: '800', letterSpacing: -2, color: travel.ink },
   searchBar: { flexDirection: 'row', alignItems: 'center', minHeight: 56, borderRadius: 28, borderCurve: 'continuous',
-    boxShadow: '0px 5px 20px #20463918' },
+    boxShadow: '0px 5px 20px #2E1F4718' },
   searchAction: { flex: 1, minWidth: 0, minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 9 },
   searchText: { flexShrink: 1, color: travel.muted, fontSize: 15, fontWeight: '600' },
   locate: { width: 55, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: travel.line },
   shortcuts: { flexDirection: 'row', paddingHorizontal: 5, paddingVertical: 4, gap: 3, borderRadius: 28, borderCurve: 'continuous',
-    boxShadow: '0px 4px 18px #20463912' },
+    boxShadow: '0px 4px 18px #2E1F4712' },
   shortcut: { flex: 1, minWidth: 0, minHeight: 59, gap: 5, paddingVertical: 4, alignItems: 'center', justifyContent: 'center' },
   shortcutText: { color: travel.ink, fontSize: 12, fontWeight: '700', textAlign: 'center' },
   locationNotice: { marginTop: 12, borderRadius: 22, padding: 12, gap: 9 },
   featureSection: { marginTop: 23, gap: 10 },
   label: { fontSize: 23, fontWeight: '800', letterSpacing: -0.65, color: travel.ink },
-  feature: { borderRadius: 32, borderCurve: 'continuous', boxShadow: '0px 10px 25px #193B2C26' },
+  feature: { borderRadius: 32, borderCurve: 'continuous', boxShadow: '0px 10px 25px #25183C26' },
   featureLink: { minHeight: 228, paddingTop: 115, justifyContent: 'flex-end', borderRadius: 32, borderCurve: 'continuous',
     backgroundColor: travel.pine, overflow: 'hidden' },
-  featureArt: { ...StyleSheet.absoluteFill, backgroundColor: '#2F5E4C' },
+  featureArt: { ...StyleSheet.absoluteFill, backgroundColor: '#402E5F' },
   artwork: { overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: travel.subtle },
   cover: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' },
   featureSave: { position: 'absolute', right: 12, top: 12 },
@@ -612,7 +612,7 @@ const styles = StyleSheet.create({
   detailActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   detailAction: { flexGrow: 1, flexBasis: '44%', padding: 8, minHeight: 46, flexDirection: 'row', gap: 6,
     alignItems: 'center', justifyContent: 'center', borderRadius: 23, borderCurve: 'continuous' },
-  detailSelected: { backgroundColor: '#24655132' },
+  detailSelected: { backgroundColor: '#3B226732' },
   detailActionText: { flexShrink: 1, color: travel.ink, fontSize: 13, fontWeight: '600', textAlign: 'center' },
   pressed: { opacity: 0.65 },
 });

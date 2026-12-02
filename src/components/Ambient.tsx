@@ -17,8 +17,8 @@ type Palette = { base: [string, string, string]; blobs: [string, string, string]
 
 export const ambientPalettes: Record<AmbientTone, Palette> = {
   // AURORA (1 Aralık 2026, Figma "3D UI Perspective" dili): lavanta → mor → kobalt zemin, pembe/mor/kobalt ışık lekeleri.
-  default: { base: ['#EEF0EB', '#E2EFE0', '#E2EFDD'], blobs: ['#5FAE6E', '#F2D13A', '#8CC79A'] },
-  aurora: { base: ['#EEF0EB', '#E2EFE0', '#E2EFDD'], blobs: ['#5FAE6E', '#F2D13A', '#8CC79A'] },
+  default: { base: ['#F8F3FF', '#F2EBFC', '#EDE4FB'], blobs: ['#9469F0', '#F5C5AD', '#A077E5'] },
+  aurora: { base: ['#F8F3FF', '#F2EBFC', '#EDE4FB'], blobs: ['#9469F0', '#F5C5AD', '#A077E5'] },
   sunny: { base: ['#FFF6E8', '#FBEFE2', '#F3F6F0'], blobs: ['#FFC86B', '#FF9B7A', '#9ED8C9'] },
   cloudy: { base: ['#F1F3F4', '#ECEFF1', '#F4F2EE'], blobs: ['#AFC3CF', '#C9D5DA', '#D8CDBF'] },
   rainy: { base: ['#EDF1F4', '#E6ECEF', '#EEF1EF'], blobs: ['#7FA3BC', '#93B7B0', '#A9B4C6'] },

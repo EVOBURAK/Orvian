@@ -318,7 +318,7 @@ const styles = StyleSheet.create({
   bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: spacing.sm, gap: spacing.xs },
   // Haritayı kaydırınca: tek mavi ana eylem.
   recenter: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 18, minHeight: 44, borderRadius: 22, backgroundColor: nav.blue, ...navShadow },
-  recenterText: { fontSize: 16, fontWeight: '600', color: nav.label },
+  recenterText: { fontSize: 16, fontWeight: '700', color: nav.label },
   faster: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm, borderRadius: 22, backgroundColor: nav.surface,
     borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, ...navShadow },
   fasterIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: nav.raised },

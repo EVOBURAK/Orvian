@@ -1,5 +1,5 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { ComponentProps } from 'react';
 import { PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NavProgress } from '../../routing';
@@ -9,9 +9,9 @@ import { serviceMeta, upcoming } from '../../services/roadServices';
 import type { RoadService, ServiceKind } from '../../services/roadServices';
 import type { RouteTown } from '../../services/routeTowns';
 import { colors, radius, spacing } from '../../theme';
-import { Glass } from '../Glass';
 import { Rise, SpringPressable } from '../motion';
 import { clockAfter, distanceParts, durationParts } from './navFormat';
+import { nav, navShadow } from './navTheme';
 
 /*
  * YOLCULUK PANELİ (alt; Yandex Navigator düzeni, 1 Aralık 2026).
@@ -24,7 +24,7 @@ import { clockAfter, distanceParts, durationParts } from './navFormat';
  *  - Yol üstü hizmetler (yakıt, lezzet, mola, şarj) ve rotaya durak ekleme
  *  - Geçilecek şehirler ve her birine tahmini varış saati
  *  - Canlı yolculuk istatistiği (geçen süre, kat edilen yol, ortalama hız)
- * "Bitir" yanlışlıkla dokunmaya karşı iki adımlı: ilk dokunuş "Emin misin?" (3 sn), ikincisi bitirir.
+ * "Rotayı Bitir" yalnız açılan panelde (paneli açmak bilinçli ilk adım), tek kırmızı ana eylem.
  */
 export type VoiceLevel = 'full' | 'alerts' | 'off';
 
@@ -61,9 +61,6 @@ const slowKinds: ServiceKind[] = ['food', 'rest'];
 export function TripSheet(props: Props) {
   const { progress, tone, night, panel } = props;
   const [open, setOpen] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const confirmTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(confirmTimer.current), []);
   const pan = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 12 && Math.abs(g.dy) > Math.abs(g.dx) * 1.4,
     onPanResponderRelease: (_, g) => {
@@ -71,17 +68,11 @@ export function TripSheet(props: Props) {
     },
   }), []);
 
-  function exit() {
-    if (confirming) { clearTimeout(confirmTimer.current); haptics.medium(); props.onExit(); return; }
-    haptics.warning();
-    setConfirming(true);
-    clearTimeout(confirmTimer.current);
-    confirmTimer.current = setTimeout(() => setConfirming(false), 3_000);
-  }
-
-  const ink = night ? colors.onDark : colors.ink;
-  const muted = night ? colors.onDarkMuted : colors.muted;
-  const line = night ? 'rgba(255,255,255,0.14)' : colors.line;
+  // Navigasyonda harita hep koyu: panel de hep koyu (Apple Haritalar). `night` artık yalnız uyumluluk için.
+  void night;
+  const ink = nav.label;
+  const muted = nav.secondary;
+  const line = nav.hairline;
   const along = progress?.along ?? 0;
   const remainingMeters = progress?.remainingMeters ?? 0;
   const remainingSeconds = progress?.remainingSeconds ?? 0;
@@ -95,52 +86,30 @@ export function TripSheet(props: Props) {
   const duration = progress ? durationParts(remainingSeconds) : { value: '–', unit: 'dk' };
   const distance = progress ? distanceParts(remainingMeters) : { value: '–', unit: 'km' };
 
-  const square = night ? 'rgba(255,255,255,0.1)' : colors.paperDeep;
-  const openPanel = (kind: ServiceKind) => { haptics.selection(); setOpen(true); props.onPanel(panel === kind ? null : kind); };
   return <View style={styles.sheet}>
-    <Glass dark={night} pointerEvents="none" style={StyleSheet.absoluteFill} />
     <View {...pan.panHandlers}>
-      {/* Özet: genel bakış · kalan yol · varış · kalan süre · bitir */}
-      <View style={styles.head}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Rotaya genel bakış" onPress={() => { haptics.selection(); props.onOverview(); }} style={[styles.square, { backgroundColor: square }]}>
-          <Ionicons name="git-branch-outline" size={22} color={ink} />
-        </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => { haptics.selection(); setOpen((value) => !value); }} style={styles.headText}
-          accessibilityLabel={progress ? 'Varış ' + clockAfter(remainingSeconds) + ', ' + formatDuration(remainingSeconds) + ', ' + formatDistance(remainingMeters) + ' kaldı. Paneli ' + (open ? 'kapat' : 'aç') : 'Varış hesaplanıyor'}>
-          <View style={styles.trio}>
-            <Text style={[styles.trioValue, { color: ink }]} numberOfLines={1}>{distance.value}<Text style={styles.trioUnit}> {distance.unit}</Text></Text>
-            <Text style={[styles.trioValue, { color: ink }]} numberOfLines={1}>{progress ? clockAfter(remainingSeconds) : '--:--'}</Text>
-            <Text style={[styles.trioValue, { color: ink }]} numberOfLines={1}>{duration.value}<Text style={styles.trioUnit}> {duration.unit}</Text></Text>
-          </View>
-          <View style={[styles.progress, { backgroundColor: line }]}>
-            <View style={[styles.progressFill, { width: travelled * 100 + '%', backgroundColor: tone }]} />
-            <View style={[styles.progressDot, { left: travelled * 100 + '%', borderColor: tone }]} />
-          </View>
-        </Pressable>
-        <SpringPressable accessibilityRole="button" accessibilityLabel={confirming ? 'Navigasyonu bitirmek için tekrar dokun' : 'Navigasyonu bitir'} scaleTo={0.94}
-          onPress={exit} style={[styles.square, { backgroundColor: confirming ? '#D62D20' : square }, confirming && styles.exitWide]}>
-          {confirming ? <Text style={styles.exitText}>Emin misin?</Text> : <Ionicons name="close" size={26} color={ink} />}
-        </SpringPressable>
-      </View>
-      <Text style={[styles.nextLine, { color: muted }]} numberOfLines={1}>
-        {nextTown && pace ? nextTown.name + ' · ' + formatDistance(nextTown.alongMeters - along) + ' · ' + clockAfter((nextTown.alongMeters - along) * pace) : props.destination}
-      </Text>
+      {/* Apple Haritalar alt kartı: tutamak + üç değer (varış · süre · yol). Dokun ya da yukarı çek: seçenekler. */}
+      <Pressable accessibilityRole="button" onPress={() => { haptics.selection(); setOpen((value) => !value); }} style={styles.headHit}
+        accessibilityLabel={progress ? 'Varış ' + clockAfter(remainingSeconds) + ', ' + formatDuration(remainingSeconds) + ', ' + formatDistance(remainingMeters) + ' kaldı. Seçenekleri ' + (open ? 'kapat' : 'aç') : 'Varış hesaplanıyor'}>
+        <View style={styles.grabber} />
+        <View style={styles.trio}>
+          <Value value={progress ? clockAfter(remainingSeconds) : '--:--'} label="varış" />
+          <Value value={duration.value} label={duration.unit} />
+          <Value value={distance.value} label={distance.unit} />
+        </View>
+        <View style={styles.progress}><View style={[styles.progressFill, { width: travelled * 100 + '%' }]} /></View>
+        <Text style={styles.nextLine} numberOfLines={1}>
+          {nextTown && pace ? nextTown.name + ' · ' + formatDistance(nextTown.alongMeters - along) + ' · ' + clockAfter((nextTown.alongMeters - along) * pace) : props.destination}
+        </Text>
+      </Pressable>
     </View>
-    {/* Araç çubuğu (Yandex'teki arama · benzinlik · kayıtlar · ayarlar sırası). Sürüşte çekilir. */}
-    {props.compact && !open ? null : <View style={[styles.toolbar, { borderColor: line }]}>
-      {kinds.map((kind) => <Pressable key={kind} accessibilityRole="button" accessibilityState={{ selected: panel === kind }} accessibilityLabel={'Yol üstü ' + serviceMeta[kind].label}
-        onPress={() => openPanel(kind)} style={styles.tool}>
-        <Ionicons name={serviceMeta[kind].icon} size={25} color={panel === kind ? serviceMeta[kind].color : ink} />
-      </Pressable>)}
-      <Pressable accessibilityRole="button" accessibilityLabel="Varışı paylaş" onPress={() => { haptics.selection(); props.onShareEta(); }} style={styles.tool}>
-        <Ionicons name="share-outline" size={25} color={ink} />
-      </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={open ? 'Yolculuk ayarlarını kapat' : 'Yolculuk ayarları'} onPress={() => { haptics.selection(); setOpen((value) => !value); }} style={styles.tool}>
-        <Ionicons name={open ? 'chevron-down' : 'settings-sharp'} size={25} color={open ? tone : ink} />
-      </Pressable>
-    </View>}
 
     {open ? <Rise><ScrollView style={styles.body} contentContainerStyle={styles.bodyContent} showsVerticalScrollIndicator={false}>
+      {/* Tek kırmızı, tek ana eylem. Panel açmak zaten bilinçli bir adım: ikinci onay yok. */}
+      <SpringPressable accessibilityRole="button" accessibilityLabel="Rotayı bitir" scaleTo={0.97}
+        onPress={() => { haptics.medium(); props.onExit(); }} style={styles.end}>
+        <Text style={styles.endText}>Rotayı Bitir</Text>
+      </SpringPressable>
       <Text style={[styles.label, { color: muted }]}>SESLİ YÖNLENDİRME</Text>
       <View style={[styles.segment, { backgroundColor: line }]}>
         {([['full', 'Tam', 'volume-high'], ['alerts', 'Yalnız uyarılar', 'warning-outline'], ['off', 'Sessiz', 'volume-mute']] as const).map(([value, label, icon]) => {
@@ -220,26 +189,33 @@ function Action({ icon, label, active, tone, ink, line, onPress }: {
   </SpringPressable>;
 }
 
+/** Alt karttaki tek değer: büyük rakam, altında küçük ikincil etiket. */
+function Value({ value, label }: { value: string; label: string }) {
+  return <View style={styles.value}>
+    <Text style={styles.valueText} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+    <Text style={styles.valueLabel}>{label}</Text>
+  </View>;
+}
+
 function Stat({ label, value, ink, muted }: { label: string; value: string; ink: string; muted: string }) {
   return <View style={styles.stat}><Text style={[styles.statValue, { color: ink }]}>{value}</Text><Text style={[styles.statLabel, { color: muted }]}>{label}</Text></View>;
 }
 
 const styles = StyleSheet.create({
-  sheet: { borderRadius: 26, overflow: 'hidden', shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 16, shadowOffset: { width: 0, height: -2 }, elevation: 10 },
-  head: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: 10, paddingTop: 10 },
-  headText: { flex: 1, minWidth: 0, gap: 8 },
-  square: { width: 50, height: 50, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  exitWide: { width: 108 },
-  trio: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', paddingHorizontal: 4 },
-  trioValue: { fontSize: 26, fontWeight: '700', letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
-  trioUnit: { fontSize: 17, fontWeight: '600' },
-  progress: { height: 6, borderRadius: 3, marginHorizontal: 4, justifyContent: 'center' },
-  progressFill: { position: 'absolute', left: 0, top: 0, bottom: 0, borderRadius: 3 },
-  progressDot: { position: 'absolute', width: 12, height: 12, marginLeft: -6, borderRadius: 6, borderWidth: 3, backgroundColor: '#FFFFFF' },
-  toolbar: { flexDirection: 'row', justifyContent: 'space-around', marginTop: 8, paddingVertical: 4, borderTopWidth: StyleSheet.hairlineWidth },
-  tool: { flex: 1, minHeight: 50, alignItems: 'center', justifyContent: 'center' },
-  nextLine: { fontSize: 13, fontWeight: '700', marginTop: 6, paddingHorizontal: 70 },
-  exitText: { fontSize: 15, fontWeight: '800', color: colors.onDark },
+  // 2 Aralık 2026 (Apple Haritalar dili): koyu, sakin kart; üç değer ortada; renk yalnız ilerleme (mavi) ve bitir (kırmızı).
+  sheet: { borderRadius: 30, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: nav.surface,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, ...navShadow },
+  headHit: { paddingHorizontal: spacing.md, paddingBottom: 12, alignItems: 'center' },
+  grabber: { width: 36, height: 5, borderRadius: 3, marginTop: 7, marginBottom: 10, backgroundColor: nav.tertiary },
+  trio: { flexDirection: 'row', alignSelf: 'stretch' },
+  value: { flex: 1, alignItems: 'center', minWidth: 0 },
+  valueText: { fontSize: 26, lineHeight: 31, fontWeight: '700', color: nav.label, letterSpacing: -0.4, fontVariant: ['tabular-nums'] },
+  valueLabel: { fontSize: 13, fontWeight: '500', color: nav.secondary },
+  progress: { alignSelf: 'stretch', height: 4, borderRadius: 2, marginTop: 12, backgroundColor: nav.hairline, overflow: 'hidden' },
+  progressFill: { height: 4, borderRadius: 2, backgroundColor: nav.blue },
+  nextLine: { fontSize: 13, fontWeight: '500', marginTop: 8, color: nav.secondary },
+  end: { minHeight: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', backgroundColor: nav.red, marginTop: 4 },
+  endText: { fontSize: 17, fontWeight: '600', color: nav.label },
   body: { maxHeight: 430 },
   bodyContent: { paddingHorizontal: spacing.md, paddingBottom: spacing.md, gap: spacing.xs },
   label: { fontSize: 11, fontWeight: '800', letterSpacing: 0.8, marginTop: spacing.sm },

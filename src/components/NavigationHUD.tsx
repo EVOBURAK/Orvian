@@ -20,7 +20,8 @@ import { colors, radius, spacing, springs } from '../theme';
 import { Glass } from './Glass';
 import { Rise, useReduceMotion } from './motion';
 import { ArrivalBanner, ArrivalCard } from './navigation/ArrivalCard';
-import { ManeuverCard, NAV_BLUE } from './navigation/ManeuverCard';
+import { ManeuverCard } from './navigation/ManeuverCard';
+import { nav, navShadow } from './navigation/navTheme';
 import type { AheadCamera, AheadSignal } from './navigation/RouteAhead';
 import { SpeedCluster } from './navigation/SpeedCluster';
 import { TripSheet } from './navigation/TripSheet';
@@ -94,10 +95,14 @@ type Props = {
 };
 
 /** Yandex Navigator'daki koyu, köşeleri yuvarlak kare harita düğmesi. */
+/**
+ * Harita düğmesi (Apple Haritalar): koyu kapsül içinde 48 pt kare dokunma alanı, tek renk simge.
+ * Seçili durum renkle değil dolu simge + mavi ile gösterilir (yalnız "kuzey yukarı" gibi açık/kapalı düğmelerde).
+ */
 function NavButton({ icon, label, onPress, active, dim }: { icon: ComponentProps<typeof Ionicons>['name']; label: string; onPress: () => void; active?: boolean; dim?: boolean }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={active === undefined ? undefined : { selected: active }}
-    onPress={() => { haptics.selection(); onPress(); }} style={({ pressed }) => [styles.navButton, active && styles.navButtonActive, pressed && styles.navButtonPressed]}>
-    <Ionicons name={icon} size={24} color={dim ? 'rgba(255,255,255,0.45)' : colors.onDark} />
+    onPress={() => { haptics.selection(); onPress(); }} style={({ pressed }) => [styles.navButton, pressed && styles.navButtonPressed]}>
+    <Ionicons name={icon} size={22} color={dim ? nav.tertiary : active ? nav.blue : nav.label} />
   </Pressable>;
 }
 
@@ -221,14 +226,19 @@ export function NavigationHUD(props: Props) {
     {/* Sağ alt: bütün harita düğmeleri tek sütunda, başparmağa yakın — ses, genel bakış, yön/kuzey, ardından + / −.
         Araç hareket edince sağa çekilir; durunca ya da haritaya dokununca geri gelir. */}
     {!arrived ? <Animated.View pointerEvents={calm ? 'none' : 'box-none'} style={[styles.right, { bottom: bottomHeight + spacing.sm }, slide]}>
-      <NavButton icon={voice === 'off' ? 'volume-mute' : voice === 'alerts' ? 'warning-outline' : 'volume-high'} dim={voice === 'off'}
-        label={voice === 'off' ? 'Sesi aç' : 'Sesi kapat'} onPress={() => changeVoice(voice === 'off' ? 'full' : 'off')} />
-      <NavButton icon="git-network-outline" label="Rotaya genel bakış" onPress={props.onOverview} />
-      <NavButton icon={props.northUp ? 'compass' : 'navigate-circle-outline'} active={props.northUp}
-        label={props.northUp ? 'Gidiş yönüne çevir' : 'Kuzey yukarı'} onPress={props.onToggleNorthUp} />
-      {props.onZoom ? <View style={styles.zoomPair}>
+      {/* Tek kapsülde gruplu: ses · genel bakış · yön. Ayrı kapsülde yakınlaştırma. */}
+      <View style={styles.group}>
+        <NavButton icon={voice === 'off' ? 'volume-mute' : voice === 'alerts' ? 'warning' : 'volume-high'} dim={voice === 'off'}
+          label={voice === 'off' ? 'Sesi aç' : 'Sesi kapat'} onPress={() => changeVoice(voice === 'off' ? 'full' : 'off')} />
+        <View style={styles.groupDivider} />
+        <NavButton icon="map" label="Rotaya genel bakış" onPress={props.onOverview} />
+        <View style={styles.groupDivider} />
+        <NavButton icon={props.northUp ? 'compass' : 'navigate'} active={props.northUp}
+          label={props.northUp ? 'Gidiş yönüne çevir' : 'Kuzey yukarı'} onPress={props.onToggleNorthUp} />
+      </View>
+      {props.onZoom ? <View style={styles.group}>
         <NavButton icon="add" label="Yakınlaştır" onPress={() => props.onZoom?.(1)} />
-        <View style={styles.zoomDivider} />
+        <View style={styles.groupDivider} />
         <NavButton icon="remove" label="Uzaklaştır" onPress={() => props.onZoom?.(-1)} />
       </View> : null}
     </Animated.View> : null}
@@ -241,14 +251,14 @@ export function NavigationHUD(props: Props) {
     {/* Alt: bildirimler + panel */}
     <View pointerEvents="box-none" style={[styles.bottom, { paddingBottom: insets.bottom + spacing.xs }]} onLayout={(event) => setBottomHeight(event.nativeEvent.layout.height)}>
       {gpsBack && !arrived ? <Rise><View style={styles.gpsBack} accessibilityLiveRegion="polite">
-        <Ionicons name="locate" size={17} color={colors.onDark} />
+        <Ionicons name="checkmark-circle" size={18} color={nav.green} />
         <Text style={styles.gpsBackText}>GPS sinyali geri geldi</Text>
       </View></Rise> : null}
       {!props.following && !arrived ? <Pressable accessibilityRole="button" accessibilityLabel="Konumuma ortala" onPress={props.onRecenter} style={styles.recenter}>
-        <Ionicons name="navigate" size={16} color={colors.onDark} /><Text style={styles.recenterText}>Ortala</Text>
+        <Ionicons name="location" size={16} color={nav.label} /><Text style={styles.recenterText}>Konumuma dön</Text>
       </Pressable> : null}
       {props.fasterRoute && !arrived ? <Rise><View style={styles.faster} accessibilityLiveRegion="polite">
-        <View style={styles.fasterIcon}><Ionicons name="flash" size={18} color="#17775C" /></View>
+        <View style={styles.fasterIcon}><Ionicons name="flash" size={18} color={nav.green} /></View>
         <View style={styles.flex}>
           <Text style={styles.fasterTitle}>{formatDuration(props.fasterRoute.savedSeconds)} kazandıran yol</Text>
           <Text style={styles.fasterText}>Trafiksiz süre tahminine göre daha kısa</Text>
@@ -260,17 +270,17 @@ export function NavigationHUD(props: Props) {
           <Text style={styles.fasterGoText}>Geç</Text>
         </Pressable>
       </View></Rise> : null}
-      {advisory && !arrived ? <Rise><View style={[styles.advisory, night && styles.advisoryNight]} accessibilityLiveRegion="polite">
-        <Ionicons name={advisory.cue === 'night' ? 'moon' : 'cafe'} size={20} color={colors.amber} />
+      {advisory && !arrived ? <Rise><View style={styles.advisory} accessibilityLiveRegion="polite">
+        <Ionicons name={advisory.cue === 'night' ? 'moon' : 'cafe'} size={20} color={nav.orange} />
         <View style={styles.flex}>
-          <Text style={[styles.advisoryTitle, night && styles.onDark]}>{advisory.title}</Text>
-          <Text style={[styles.advisoryText, night && styles.onDarkMuted]}>{advisory.message}</Text>
+          <Text style={styles.advisoryTitle}>{advisory.title}</Text>
+          <Text style={styles.advisoryText}>{advisory.message}</Text>
           {advisory.cue !== 'night' ? <Pressable accessibilityRole="button" onPress={() => { setPanel('rest'); dismiss(); }} style={styles.advisoryAction}>
             <Text style={styles.advisoryLink}>Mola yerlerini göster</Text>
           </Pressable> : null}
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel="Hatırlatmayı kapat" onPress={dismiss} hitSlop={9}>
-          <Ionicons name="close" size={18} color={night ? colors.onDarkMuted : colors.muted} />
+          <Ionicons name="close" size={18} color={nav.secondary} />
         </Pressable>
       </View></Rise> : null}
       {currentRoad && !arrived && !updating && !waiting ? <View style={styles.roadPill} accessibilityLabel={'Şu an ' + currentRoad}>
@@ -293,36 +303,38 @@ const styles = StyleSheet.create({
   onDarkMuted: { color: colors.onDarkMuted },
   top: { position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: spacing.sm },
   right: { position: 'absolute', right: spacing.sm, alignItems: 'center', gap: spacing.sm },
-  zoomPair: { borderRadius: 18, overflow: 'hidden', backgroundColor: '#1E2129F2' },
-  zoomDivider: { height: StyleSheet.hairlineWidth, marginHorizontal: 12, backgroundColor: 'rgba(255,255,255,0.18)' },
-  gpsBack: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, minHeight: 40, borderRadius: radius.pill,
-    backgroundColor: '#17775C', shadowColor: '#000', shadowOpacity: 0.22, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 6 },
-  gpsBackText: { fontSize: 15, fontWeight: '800', color: colors.onDark },
-  navButton: { width: 56, height: 56, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: '#1E2129F2',
-    shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 6 },
-  navButtonActive: { backgroundColor: NAV_BLUE },
-  navButtonPressed: { transform: [{ scale: 0.94 }] },
+  // Apple Haritalar: düğmeler koyu kapsüllerde gruplu, ince ayırıcılı.
+  group: { width: 48, borderRadius: 24, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: nav.surface,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, ...navShadow },
+  groupDivider: { height: StyleSheet.hairlineWidth, marginHorizontal: 10, backgroundColor: nav.hairline },
+  gpsBack: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, minHeight: 44, borderRadius: 22,
+    backgroundColor: nav.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, ...navShadow },
+  gpsBackText: { fontSize: 15, fontWeight: '600', color: nav.label },
+  navButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  navButtonPressed: { backgroundColor: 'rgba(255,255,255,0.08)' },
   left: { position: 'absolute', left: spacing.md },
   origin: { transformOrigin: 'left top' },
   originBottom: { transformOrigin: 'left bottom' },
   bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: spacing.sm, gap: spacing.xs },
-  recenter: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, minHeight: 40, borderRadius: radius.pill, backgroundColor: '#1F4FB8',
-    shadowColor: '#000', shadowOpacity: 0.22, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 6 },
-  recenterText: { fontSize: 15, fontWeight: '800', color: colors.onDark },
-  faster: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm, borderRadius: radius.lg, backgroundColor: '#17775C' },
-  fasterIcon: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.onDark },
-  fasterTitle: { fontSize: 15, fontWeight: '800', color: colors.onDark },
-  fasterText: { fontSize: 12, fontWeight: '600', color: colors.onDarkMuted, marginTop: 1 },
-  fasterStay: { fontSize: 14, fontWeight: '700', color: colors.onDark, paddingHorizontal: 4 },
-  fasterGo: { paddingHorizontal: 16, paddingVertical: 9, borderRadius: radius.pill, backgroundColor: colors.onDark },
-  fasterGoText: { fontSize: 15, fontWeight: '800', color: '#17775C' },
-  advisory: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xs, padding: spacing.sm, borderRadius: radius.lg, backgroundColor: colors.surface,
-    shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 4 },
-  advisoryNight: { backgroundColor: '#101A2E' },
-  advisoryTitle: { fontSize: 15, fontWeight: '700', color: colors.ink },
-  advisoryText: { fontSize: 13, color: colors.muted, marginTop: 1 },
-  advisoryAction: { paddingTop: 6, alignSelf: 'flex-start' },
-  advisoryLink: { color: colors.amber, fontSize: 13, fontWeight: '800' },
-  roadPill: { alignSelf: 'center', maxWidth: '80%', paddingHorizontal: 14, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: '#101A2EE6' },
-  roadPillText: { color: colors.onDark, fontSize: 14, fontWeight: '700' },
+  // Haritayı kaydırınca: tek mavi ana eylem.
+  recenter: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 18, minHeight: 44, borderRadius: 22, backgroundColor: nav.blue, ...navShadow },
+  recenterText: { fontSize: 16, fontWeight: '600', color: nav.label },
+  faster: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm, borderRadius: 22, backgroundColor: nav.surface,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, ...navShadow },
+  fasterIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: nav.raised },
+  fasterTitle: { fontSize: 16, fontWeight: '600', color: nav.label },
+  fasterText: { fontSize: 13, color: nav.secondary, marginTop: 1 },
+  fasterStay: { fontSize: 16, fontWeight: '500', color: nav.secondary, paddingHorizontal: 6 },
+  fasterGo: { paddingHorizontal: 18, minHeight: 40, justifyContent: 'center', borderRadius: 20, backgroundColor: nav.green },
+  fasterGoText: { fontSize: 16, fontWeight: '600', color: '#062A12' },
+  advisory: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xs, padding: spacing.sm, borderRadius: 22, backgroundColor: nav.surface,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, ...navShadow },
+  advisoryTitle: { fontSize: 16, fontWeight: '600', color: nav.label },
+  advisoryText: { fontSize: 14, color: nav.secondary, marginTop: 2 },
+  advisoryAction: { paddingTop: 8, alignSelf: 'flex-start', minHeight: 32 },
+  advisoryLink: { color: nav.orange, fontSize: 15, fontWeight: '600' },
+  // Şu anki yol: alt kartın üstünde küçük koyu hap.
+  roadPill: { alignSelf: 'center', maxWidth: '80%', paddingHorizontal: 14, paddingVertical: 7, borderRadius: 16, backgroundColor: nav.surface,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline },
+  roadPillText: { color: nav.label, fontSize: 15, fontWeight: '600' },
 });

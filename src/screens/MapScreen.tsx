@@ -167,8 +167,8 @@ const navigationPoi: MKPointOfInterestCategoryType[] = ['gasStation', 'evCharger
 
 const worshipLabel = /cami|mescit|kilise|sinagog|tekke/i;
 const CARD_WIDTH = 272;
-/** Navigasyonda araç rotasının rengi (Yandex yeşili). */
-const NAV_ROUTE_GREEN = '#5CCB2B';
+/** Rota mavisi: iOS systemBlue (koyu), navigasyon renkleriyle aynı (components/navigation/navTheme). */
+const NAV_ROUTE_BLUE = '#0A84FF';
 const CARD_GAP = 10;
 
 function regionCamera(name: string, point: GeoPoint): Region {
@@ -598,7 +598,8 @@ export function MapScreen({ navigation, route }: {
   // Navigasyonda harita HER ZAMAN koyu (gri/lacivert gece teması; 2 Aralık 2026, kullanıcı isteği: gündüz de koyu kalsın).
   const nightNavigation = navigating;
   // Araç navigasyonunda rota Yandex Navigator'daki gibi parlak yeşil (koyu haritada en iyi seçilen renk); planlamada marka moru.
-  const routeTone = navigating && routePreferences.mode === 'Araç' ? NAV_ROUTE_GREEN : routePreferences.mode === 'Araç' ? colors.green : routePreferences.mode === 'Bisiklet' ? colors.coral : routePreferences.mode === 'Yaya' ? colors.blue : '#B5522F';
+  // Rota çizgisi Apple Haritalar gibi mavi (araç ve yaya; planlarken de yolculukta da). Bisiklet turuncu, patika toprak rengi.
+  const routeTone = routePreferences.mode === 'Araç' || routePreferences.mode === 'Yaya' ? NAV_ROUTE_BLUE : routePreferences.mode === 'Bisiklet' ? colors.coral : '#B5522F';
   const routeDash = routePreferences.mode === 'Araç' || routePreferences.mode === 'Bisiklet' ? undefined : routePreferences.mode === 'Yaya' ? [2, 8] : [10, 6];
   const routeMarkerKey = plannedPlaceIds.join('|') + ':' + (current?.id ?? '') + ':' + scope;
   const currentKey = current ? [current.id, current.coordinates.length, current.coordinates[0]?.latitude,

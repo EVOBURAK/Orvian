@@ -256,6 +256,13 @@ Katmanlar:
 - **Tasarım:** aurora zemin (Figma "3D UI Perspective" dili, `Ambient.tsx` 'aurora'), `Flourish.tsx` (ProgressDial, CountUp, Glow). Menü hızlandırma `4b10bcb` (arka plan sekmeleri yeniden çizilmiyor).
 - **iOS'ta görünmeyen işaretler ("57 yer bu alanda" ama harita boş):** react-native-maps 1.29 iOS'ta Marker `image` resmini `[RCTBridge currentBridge]` ile yüklüyor; bridgeless New Architecture'da köprü yok → resim yüklenmiyor. `AdaptiveMarker` (OpenMapSurface.tsx) iOS'ta resmi çocuk `<Image>` olarak koyuyor. Yeni bir Marker'a iOS'ta doğrudan `image` verme, `AdaptiveMarker` kullan.
 
+**2 Aralık — navigasyon uçtan uca test (Android emülatörü `EvoConsole_API36`, sahte GPS):**
+- Sahte GPS: API 36 emülatöründe `adb emu geo nmea` konumu GÜNCELLEMİYOR; `adb emu geo fix <boylam> <enlem> <yükseklik> <uydu> <hız_knot>` çalışıyor. Konum yalnız bir uygulama dinlerken iletilir: saniyede bir gönder. Aynı anda iki akış çalıştırma (birbirini ezer).
+- Bulunan/düzeltilen (`3ef4493`, `6bbb9e3`): Başlat'ta ~20 ses oynatıcısı aynı anda kuruluyor, JS 2,2 sn donuyordu (`navigationAudio.warmUp` artık sıralı) · Android'de harita konum akışı "Dengeli"de tek konumdan sonra güncellenmeyebiliyordu (`deviceLocation.watchPosition` her zaman GPS) · GPS yönü 0 gelince yön-yukarı harita dönmüyordu (`session.ts`: rotadayken çelişen GPS yönü yok sayılır) · MapLibre `fitBounds` boşluğu harita iç boşluğuna EKLENİYOR, toplam ekranı aşınca sığdırma sessizce yapılmıyordu (`veyoraMapHtml` 'fit') · akaryakıt işaretleri yığılması · harita aramasında yalnız Türkiye + yakındakiler önde + kopyalar tek · varış kartı/özet metinleri · arka plan Keşfet konumla yeniden çizilmiyor · Android WebView çökerse yeniden yüklenir.
+- Geliştirmede her kod değişikliği (Fast Refresh) MapScreen'i yeniden kurup navigasyonu kapatıyor; düzeltmeleri toplu yapıp sonra test et. 1–2 sn'lik "Harita çizimi" ölçümleri çoğunlukla yenilemeden hemen sonraki ilk çizimler.
+- Yeni özellik (`a1a63d5`): Ev / İş / Aracım (`services/savedSpots.ts`, `roamly.tool.map.spots`): raptiye kartından kaydet, haritada Ev/İş/P, araçla varınca park yeri kendiliğinden, "Aracıma yürü", rota aramasında kısayollar.
+- Çözülmedi: bir kez görülen `Uncaught (in promise) TypeError: undefined is not a function` (harita katmanları değişirken; tekrar etmedi).
+
 ---
 
 ## 10. Kaldığımız nokta ve yapılacaklar

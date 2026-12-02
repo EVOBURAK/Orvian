@@ -11,7 +11,7 @@ import {
 import type { StyleProp, ViewStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import MapView, { PROVIDER_GOOGLE, type MKPointOfInterestCategoryType, type Region } from 'react-native-maps';
-import { Accuracy, getCurrentPositionAsync, getLastKnownPositionAsync, requestForegroundPermissionsAsync, watchHeadingAsync, watchPositionAsync, type LocationSubscription } from 'expo-location';
+import { Accuracy, requestForegroundPermissionsAsync, watchHeadingAsync, type LocationSubscription } from 'expo-location';
 import { simplifyForDisplay, splitDisplayLine } from '../services/routeDisplay';
 import { AdaptiveMarker as Marker, AdaptivePolyline as Polyline, AdaptiveTile as UrlTile, OpenMapSurface, setSnapshotMarkers, type MapCamera } from '../components/OpenMapSurface';
 import { catalogTrails, detailedTrailSpan, getLodging, getPaths, markedTrailSpan, pathStyle, peakVisorTurkeyGuide, tileLayers } from '../services/mapLayers';
@@ -48,6 +48,7 @@ import type { VehicleKind } from '../components/VehicleMarker';
 import { townsAlongRoute } from '../services/routeTowns';
 import { aheadBucket, aheadSlice } from '../services/routeAhead';
 import { isInTurkey } from '../data/turkeyBorder';
+import { currentPosition as deviceFix, lastKnownPosition, watchPosition } from '../services/deviceLocation';
 import { MapDock, animateDock, dockHeight } from '../components/map/MapDock';
 import { MapExploreHeader } from '../components/map/MapExploreHeader';
 import type { RouteTown } from '../services/routeTowns';
@@ -425,7 +426,7 @@ export function MapScreen({ navigation, route }: {
     if (!(webMap || navigating) || !showsUser || !focused) return;
     let active = true;
     let subscription: LocationSubscription | undefined;
-    void watchPositionAsync(
+    void watchPosition(
       navigating ? { accuracy: Accuracy.BestForNavigation, timeInterval: 1_000, distanceInterval: 0 }
         : { accuracy: Accuracy.Balanced, timeInterval: 5_000, distanceInterval: 8 },
       ({ coords }) => { if (active) locationHandler.current(coords); },
@@ -1065,10 +1066,10 @@ export function MapScreen({ navigation, route }: {
 
   /** Hızlı konum: önce cihazın son bilinen konumu (anında), sonra kesin konum. */
   async function quickFix(maxAgeMs: number) {
-    const last = await getLastKnownPositionAsync({ maxAge: maxAgeMs, requiredAccuracy: 500 }).catch(() => null);
+    const last = await lastKnownPosition({ maxAge: maxAgeMs, requiredAccuracy: 500 });
     if (last && isUsableFix(last.coords)) return last.coords;
     const fresh = await Promise.race([
-      getCurrentPositionAsync({ accuracy: Accuracy.Balanced }),
+      deviceFix({ accuracy: Accuracy.Balanced }),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 12_000)),
     ]).catch(() => null);
     return fresh && isUsableFix(fresh.coords) ? fresh.coords : null;

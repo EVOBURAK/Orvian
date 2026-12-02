@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { Accuracy, getCurrentPositionAsync, requestForegroundPermissionsAsync } from 'expo-location';
+import { Accuracy, requestForegroundPermissionsAsync } from 'expo-location';
+import { currentPosition } from '../services/deviceLocation';
 import { getLocationStatus, isUsableFix, reportLocation, setLocationStatus } from '../services/currentLocation';
 
 export function LocationProbe({ onFix, timeoutMs = 15_000 }: { onFix?: () => void; timeoutMs?: number }) {
@@ -17,7 +18,7 @@ export function LocationProbe({ onFix, timeoutMs = 15_000 }: { onFix?: () => voi
         const permission = await requestForegroundPermissionsAsync();
         if (!active) return;
         if (!permission.granted) { setLocationStatus('unavailable'); return; }
-        const { coords } = await getCurrentPositionAsync({ accuracy: Accuracy.Balanced });
+        const { coords } = await currentPosition({ accuracy: Accuracy.Balanced });
         if (!active) return;
         if (!isUsableFix(coords)) { setLocationStatus('unavailable'); return; }
         reportLocation({ latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy ?? undefined });

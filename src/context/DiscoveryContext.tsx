@@ -7,6 +7,8 @@ import type { FeedPost, Place, PlaceKind } from '../data/places';
 import type { TravelMode } from '../data/routes';
 import { defaultPassportStyle, normalizePassportStyle } from '../data/passportStyle';
 import type { PassportStyle } from '../data/passportStyle';
+import { normalizeProfileInterests } from '../data/profileInterests';
+import type { ProfileInterest } from '../data/profileInterests';
 import type { GeoPoint } from '../services/geocoding';
 import { deletePhoto } from '../services/localPhotos';
 import { clearUserPlacePhotos, removeUserPlaceGallery } from '../services/placePhotoCollection';
@@ -59,7 +61,10 @@ export type NewDiscovery = {
   kind: PlaceKind;
   photoUri?: string;
   photoAspectRatio?: number;
+  isStory?: boolean;
 };
+
+export type FeedComment = { id: string; postId: string; author: string; text: string; createdAt: number };
 
 type RouteRequest = { version: number; presetId?: string; saved?: SavedRoute };
 
@@ -78,11 +83,14 @@ type PersistedState = {
   profileBio: string;
   profilePhotoUri?: string;
   profileAccent: string;
+  profileInterests: ProfileInterest[];
   profileShowcaseIds: string[];
   passportStyle: PassportStyle;
   mapProvider: MapProviderChoice;
   likedPostIds: string[];
   savedPostIds: string[];
+  followedFeedChannelIds: string[];
+  feedComments: FeedComment[];
   catalogPlaces: Place[];
   trips: Trip[];
   visitedPlaceIds: string[];
@@ -116,7 +124,10 @@ type DiscoveryContextValue = Omit<PersistedState, 'catalogPlaces'> & {
   removeDiscovery: (placeId: string) => void;
   removeFeedPost: (postId: string) => void;
   toggleSavedPost: (postId: string) => void;
-  updateProfile: (next: { name?: string; bio?: string; photoUri?: string | null; accent?: string }) => void;
+  toggleFeedChannel: (channelId: string) => void;
+  addFeedComment: (postId: string, text: string) => void;
+  removeFeedComment: (id: string) => void;
+  updateProfile: (next: { name?: string; bio?: string; photoUri?: string | null; accent?: string; interests?: readonly ProfileInterest[] }) => void;
   updatePassportStyle: (style: PassportStyle) => void;
   toggleProfileShowcase: (place: Place) => void;
   setMapProvider: (provider: MapProviderChoice) => void;
@@ -132,7 +143,7 @@ type DiscoveryContextValue = Omit<PersistedState, 'catalogPlaces'> & {
   /** Yeri gidildi olarak ekler (zaten varsa dokunmaz). */
   markVisited: (id: string) => void;
   setAutoCheckIn: (value: boolean) => void;
-  /** Cihazdaki tüm Veyora verisini JSON olarak verir. */
+  /** Cihazdaki tüm Veroya verisini JSON olarak verir. */
   exportData: () => string;
   /** Tüm kayıtları siler ve başlangıç durumuna döner. */
   resetAllData: () => void;
@@ -157,11 +168,14 @@ const defaults: PersistedState = {
   profileName: 'Gezgin',
   profileBio: '',
   profileAccent: '#146957',
+  profileInterests: [],
   profileShowcaseIds: [],
   passportStyle: defaultPassportStyle,
   mapProvider: 'apple',
   likedPostIds: [],
   savedPostIds: [],
+  followedFeedChannelIds: [],
+  feedComments: [],
   catalogPlaces: [],
   trips: [],
   visitedPlaceIds: [],
@@ -171,7 +185,8 @@ const defaults: PersistedState = {
   autoCheckIn: true,
 };
 
-const arrayKeys = ['profileShowcaseIds', 'savedPlaceIds', 'plannedPlaceIds', 'savedRouteIds', 'savedUserRoutes', 'userPlaces', 'userPosts', 'likedPostIds', 'savedPostIds', 'catalogPlaces', 'trips', 'visitedPlaceIds', 'recentSearches', 'travelPoints'] as const;
+const arrayKeys = ['profileShowcaseIds', 'savedPlaceIds', 'plannedPlaceIds', 'savedRouteIds', 'savedUserRoutes', 'userPlaces', 'userPosts', 'likedPostIds', 'savedPostIds',
+  'followedFeedChannelIds', 'feedComments', 'catalogPlaces', 'trips', 'visitedPlaceIds', 'recentSearches', 'travelPoints'] as const;
 
 /** Bozuk veya eski sürümden kalan kayıtların uygulamayı çökertmesini engeller. */
 function sanitize(saved: Partial<PersistedState>): PersistedState {
@@ -189,6 +204,10 @@ function sanitize(saved: Partial<PersistedState>): PersistedState {
   next.travelPoints = next.travelPoints.filter((item) => item && Number.isFinite(item.latitude) && Number.isFinite(item.longitude)
     && !(Math.abs(item.latitude) < 0.01 && Math.abs(item.longitude) < 0.01));
   if (typeof next.profileName !== 'string' || !next.profileName.trim()) next.profileName = defaults.profileName;
+  next.profileInterests = normalizeProfileInterests(next.profileInterests);
+  next.followedFeedChannelIds = next.followedFeedChannelIds.filter((id) => typeof id === 'string');
+  next.feedComments = next.feedComments.filter((comment) => comment && typeof comment.id === 'string' && typeof comment.postId === 'string'
+    && typeof comment.author === 'string' && typeof comment.text === 'string' && Number.isFinite(comment.createdAt));
   if (next.mapProvider !== 'apple' && next.mapProvider !== 'google') next.mapProvider = defaults.mapProvider;
   next.trips = next.trips.filter((trip) => trip && typeof trip.id === 'string' && Array.isArray(trip.days)).map((trip) => ({
     ...trip,
@@ -314,6 +333,7 @@ export function DiscoveryProvider({ children }: PropsWithChildren) {
         userPosts: current.userPosts.filter((post) => !postIds.has(post.id)),
         likedPostIds: current.likedPostIds.filter((id) => !postIds.has(id)),
         savedPostIds: current.savedPostIds.filter((id) => !postIds.has(id)),
+        feedComments: current.feedComments.filter((comment) => !postIds.has(comment.postId)),
         savedPlaceIds,
         plannedPlaceIds,
         visitedPlaceIds,
@@ -355,12 +375,13 @@ export function DiscoveryProvider({ children }: PropsWithChildren) {
     requestRoutePlan: (presetId) => setRouteRequest((current) => ({ version: current.version + 1, presetId })),
     requestSavedRoutePlan: (saved) => setRouteRequest((current) => ({ version: current.version + 1, saved })),
     setRoutePreferences: (next) => setState((current) => ({ ...current, routePreferences: { ...current.routePreferences, ...next } })),
-    updateProfile: ({ name, bio, photoUri, accent }) => setState((current) => ({
+    updateProfile: ({ name, bio, photoUri, accent, interests }) => setState((current) => ({
       ...current,
       profileName: name === undefined ? current.profileName : name.trim() || 'Gezgin',
       profileBio: bio === undefined ? current.profileBio : bio.trim(),
       profilePhotoUri: photoUri === undefined ? current.profilePhotoUri : photoUri ?? undefined,
       profileAccent: accent ?? current.profileAccent,
+      profileInterests: interests === undefined ? current.profileInterests : normalizeProfileInterests(interests),
     })),
     updatePassportStyle: (passportStyle) => setState((current) => ({ ...current, passportStyle: normalizePassportStyle(passportStyle) })),
     toggleProfileShowcase: (place) => {
@@ -378,6 +399,15 @@ export function DiscoveryProvider({ children }: PropsWithChildren) {
     setMapProvider: (mapProvider) => setState((current) => ({ ...current, mapProvider })),
     toggleLike: (id) => setState((current) => ({ ...current, likedPostIds: toggle(current.likedPostIds, id) })),
     toggleSavedPost: (id) => setState((current) => ({ ...current, savedPostIds: toggle(current.savedPostIds, id) })),
+    toggleFeedChannel: (id) => setState((current) => ({ ...current, followedFeedChannelIds: toggle(current.followedFeedChannelIds, id) })),
+    addFeedComment: (postId, input) => {
+      const text = input.trim().slice(0, 500);
+      if (!text) return;
+      const createdAt = Date.now();
+      const id = 'comment-' + createdAt + '-' + Math.random().toString(36).slice(2, 8);
+      setState((current) => ({ ...current, feedComments: [...current.feedComments, { id, postId, author: current.profileName, text, createdAt }] }));
+    },
+    removeFeedComment: (id) => setState((current) => ({ ...current, feedComments: current.feedComments.filter((comment) => comment.id !== id) })),
     toggleVisited: (id) => setState((current) => {
       const visitedPlaceIds = toggle(current.visitedPlaceIds, id);
       return { ...current, visitedPlaceIds, catalogPlaces: retainPlaces(current, current.savedPlaceIds, current.plannedPlaceIds, current.trips, visitedPlaceIds) };
@@ -411,13 +441,18 @@ export function DiscoveryProvider({ children }: PropsWithChildren) {
     }),
     setAutoCheckIn: (autoCheckIn) => setState((current) => ({ ...current, autoCheckIn })),
     exportData: () => JSON.stringify({
-      app: 'Veyora', exportedAt: new Date().toISOString(), version: 1,
-      profile: { name: state.profileName, bio: state.profileBio, accent: state.profileAccent, passportStyle: state.passportStyle, showcase: state.profileShowcaseIds },
+      app: 'Veroya', exportedAt: new Date().toISOString(), version: 1,
+      profile: {
+        name: state.profileName, bio: state.profileBio, accent: state.profileAccent, interests: state.profileInterests,
+        passportStyle: state.passportStyle, showcase: state.profileShowcaseIds,
+      },
       savedPlaces: state.savedPlaceIds.map((id) => [...seedPlaces, ...state.userPlaces, ...catalogPlaces].find((place) => place.id === id) ?? { id }),
       visitedPlaces: state.visitedPlaceIds,
       discoveries: state.userPlaces,
       posts: state.userPosts,
       savedPostIds: state.savedPostIds,
+      followedFeedChannelIds: state.followedFeedChannelIds,
+      feedComments: state.feedComments,
       routes: state.savedUserRoutes,
       trips: state.trips,
       preferences: { route: state.routePreferences, mapProvider: state.mapProvider },
@@ -476,6 +511,7 @@ export function DiscoveryProvider({ children }: PropsWithChildren) {
           userPosts: current.userPosts.filter((item) => item.id !== postId),
           likedPostIds: current.likedPostIds.filter((id) => id !== postId),
           savedPostIds: current.savedPostIds.filter((id) => id !== postId),
+          feedComments: current.feedComments.filter((comment) => comment.postId !== postId),
         };
       });
       if (post.photoUri) deletePhoto(post.photoUri);
@@ -485,6 +521,7 @@ export function DiscoveryProvider({ children }: PropsWithChildren) {
       const text = input.description.trim();
       const coordinates = input.coordinates?.trim() || undefined;
       if (coordinates && !parsePlaceCoordinates(coordinates)) throw new Error('Geçersiz koordinat');
+      if (input.isStory && !input.photoUri) throw new Error('Hikâye fotoğrafı eksik');
       if (!title && (coordinates || (!text && !input.photoUri))) throw new Error('Keşif notu eksik');
       const createdAt = Date.now();
       const id = 'community-' + createdAt + '-' + Math.random().toString(36).slice(2, 8);
@@ -504,6 +541,7 @@ export function DiscoveryProvider({ children }: PropsWithChildren) {
           photoUri: input.photoUri,
           photoAspectRatio: input.photoAspectRatio,
           createdAt,
+          isStory: input.isStory || undefined,
         };
         const userPosts = [post, ...current.userPosts];
         if (!coordinates) return { ...current, userPosts };

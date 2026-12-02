@@ -226,6 +226,7 @@ export type FeedPost = {
   photoAspectRatio?: number;
   createdAt?: number;
   routeId?: string;
+  isStory?: boolean;
 };
 
 export const feedPosts: FeedPost[] = [

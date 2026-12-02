@@ -5,7 +5,7 @@ import { turkeyBorder } from '../../data/turkeyBorder';
  *
  * Veri: OpenFreeMap (OpenMapTiles şeması, OSM; anahtarsız, ücretsiz). Karo en çok z14'tür, MapLibre z22'ye kadar
  * ölçekleyerek çizer: cadde, sokak, patika, bina, kapı numarası (z17+) dahil. Stil burada sıfırdan yazıldı:
- *  - Apple Haritalar'a yakın palet: açık sıcak gri kara, parlak mavi su, canlı yeşil park; otoyol sarı-turuncu, devlet
+ *  - Veroya gündüz paleti: lavanta alt tonlu açık kara, yumuşak mavi su, adaçayı yeşili park; otoyol kehribar, devlet
  *    yolu açık sarı, caddeler beyaz + ince gri kenar, patika kesikli toprak rengi, demiryolu çizgili.
  *  - TÜRKİYE ÖNE ÇIKAR: uzaktan mor parlamalı sınır ve büyük mor ad; il sınırları kesikli açık mor (yakında söner).
  *  - DÜNYA GÖRÜNÜR, YERLER YALNIZ TÜRKİYE'DE: kamera dünyaya kadar uzaklaşır (MAP_LIMITS). Dış ülkeler sade gri kara;
@@ -31,18 +31,17 @@ type Palette = {
 };
 
 export const palettes: Record<MapTheme, Palette> = {
-  // Gündüz: Apple Haritalar havası — açık sıcak gri kara, parlak gök mavisi su, canlı yeşil parklar, sarı otoyol,
-  // beyaz caddeler ince gri kenarla, açık gri binalar. Dış ülkeler maskeyle düz gri (mask).
+  // Gündüz: yol ve su sınıflarının renk ayrımını koruyan Veroya paleti.
   day: {
-    background: '#F5F3EF', residential: '#EEECE8', commercial: '#F1ECE7', industrial: '#ECEAE6', park: '#C9E8B5', wood: '#BCE0A6',
-    grass: '#D4EDC2', farmland: '#F1F0E8', sand: '#F5EBCB', wetland: '#CBE6D8', cemetery: '#D2E6C4', hospital: '#F9DEDE', school: '#F6EAD5',
-    ice: '#F7FBFF', water: '#A3D2F7', waterLine: '#8EC5F2', waterLabel: '#3A78BE', building: '#E5E2DD', buildingTop: '#EEEBE6',
-    buildingLine: '#D6D2CC', motorway: '#FCC75C', motorwayCase: '#E2A33C', trunk: '#FDDC86', trunkCase: '#E7BA5E', primary: '#FFFFFF',
-    primaryCase: '#D4CFC6', secondary: '#FFFFFF', secondaryCase: '#D9D5CE', minor: '#FFFFFF', minorCase: '#E1DDD6', service: '#FFFFFF',
-    path: '#C2AE8B', track: '#CDBB98', rail: '#B1B2B6', tunnelOpacity: 0.55, label: '#55585F', labelMuted: '#8A8C92', halo: '#FFFFFF',
-    city: '#26282D', boundary: '#A9A3B8', poi: '#6B6E75', poiDot: '#8E7CC3', aeroway: '#E6E5EA', pitch: '#C5E6B0',
-    mask: '#D8DAD5', maskLabel: '#949890', border: '#B1B5AD',
-    turkey: '#522AA2', turkeyGlow: '#9469F0', province: '#8E78C8',
+    background: '#F4F0F5', residential: '#EDE8EF', commercial: '#F0E9EE', industrial: '#EAE6EC', park: '#D4E4CB', wood: '#C4D9BB',
+    grass: '#DAE8D0', farmland: '#F0EFE8', sand: '#F5EBD4', wetland: '#CDE2DB', cemetery: '#D7E5CF', hospital: '#F8DEDF', school: '#F6EAD8',
+    ice: '#F7FBFF', water: '#BCD9ED', waterLine: '#8CB6D7', waterLabel: '#3C6995', building: '#E4DFE8', buildingTop: '#EEEAEE',
+    buildingLine: '#D3CDD7', motorway: '#F2C88A', motorwayCase: '#C59759', trunk: '#F7DFA8', trunkCase: '#D5AD69', primary: '#FFFFFF',
+    primaryCase: '#D2CDD6', secondary: '#FFFFFF', secondaryCase: '#D8D3DA', minor: '#FFFFFF', minorCase: '#E0DBE1', service: '#FFFFFF',
+    path: '#B69F83', track: '#C7B093', rail: '#A6A3B0', tunnelOpacity: 0.55, label: '#4D485A', labelMuted: '#706B7B', halo: '#FFFFFF',
+    city: '#302546', boundary: '#A9A0B9', poi: '#635C70', poiDot: '#836AB7', aeroway: '#E4E1E9', pitch: '#CBDDBD',
+    mask: '#DFDCE4', maskLabel: '#706A78', border: '#B5AFBD',
+    turkey: '#522AA2', turkeyGlow: '#9469F0', province: '#9380BD',
   },
   // Gece: Apple'ın koyu teması gibi — mavimsi koyu gri kara, gece mavisi su, sönük turuncu otoyol.
   // Gece (navigasyon): Yandex Navigator'ın lacivert gece haritası gibi — koyu çivit kara, mavi-gri yollar ve binalar,
@@ -254,11 +253,11 @@ export function veyoraStyle(theme: MapTheme, placeholders = false) {
       paint: { 'text-color': p.label, ...halo } },
     { id: 'place-town', type: 'symbol', source: 'omt', 'source-layer': 'place', minzoom: 7, maxzoom: 15,
       filter: ['==', ['get', 'class'], 'town'],
-      layout: { 'text-field': NAME, 'text-font': FONT_BOLD, 'text-size': ['interpolate', ['linear'], ['zoom'], 7, 11, 14, 17], 'text-max-width': 8 },
+      layout: { 'text-field': NAME, 'text-font': FONT_BOLD, 'text-size': ['interpolate', ['linear'], ['zoom'], 7, 11, 14, 16], 'text-max-width': 8 },
       paint: { 'text-color': p.city, ...halo } },
     { id: 'place-city', type: 'symbol', source: 'omt', 'source-layer': 'place', minzoom: 4, maxzoom: 14.5,
       filter: ['==', ['get', 'class'], 'city'],
-      layout: { 'text-field': NAME, 'text-font': FONT_BOLD, 'text-size': ['interpolate', ['linear'], ['zoom'], 4, 11, 8, 15, 13, 21], 'text-max-width': 8,
+      layout: { 'text-field': NAME, 'text-font': FONT_BOLD, 'text-size': ['interpolate', ['linear'], ['zoom'], 4, 11, 8, 14, 13, 20], 'text-max-width': 8,
         'symbol-sort-key': ['coalesce', ['get', 'rank'], 99] },
       paint: { 'text-color': p.city, ...halo, 'text-halo-width': 2 } },
     // Ülke adları her yerde (dünya görünümünde yön bulmak için); Türkiye dışında başka yazı yok.
@@ -283,7 +282,7 @@ export function veyoraStyle(theme: MapTheme, placeholders = false) {
 
   return {
     version: 8,
-    name: 'Veyora ' + theme,
+    name: 'Veroya ' + theme,
     sources: {
       omt: { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '© OpenFreeMap © OpenMapTiles © OpenStreetMap' },
       'turkey-mask': { type: 'geojson', data: placeholders ? COMPACT.mask : turkeyMask(), tolerance: 0.5, buffer: 16 },

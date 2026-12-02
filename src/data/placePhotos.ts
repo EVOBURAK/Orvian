@@ -7,6 +7,7 @@ import type { Place } from './places';
 export type PlacePhoto = {
   source: ImageSourcePropType;
   subject?: string;
+  archival?: boolean;
   author: string;
   license: string;
   licenseUrl: string;

@@ -1,25 +1,25 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
-import { useIsFocused, useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation, useScrollToTop } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import type { ComponentRef } from 'react';
+import { AppState, Image, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import type { ImageSourcePropType, StyleProp, ViewStyle } from 'react-native';
+import { DiscoverNotifications } from '../components/DiscoverNotifications';
 import { LocationProbe } from '../components/LocationProbe';
-import { PhotoCredit } from '../components/PhotoCredit';
-import { PlaceInsights, placeImage, usePlaceSummary } from '../components/PlaceInsights';
+import { placeImage } from '../components/PlaceInsights';
 import { useVisitCelebration } from '../components/PassportStamp';
-import { PlacePhotoGallery } from '../components/PlacePhotoGallery';
+import { DiscoverNearby } from '../components/place/DiscoverNearby';
+import { PlaceDetailSheet } from '../components/place/PlaceDetailSheet';
 import { TravelButton, TravelMaterial, TravelPanel, TravelScreen, travel } from '../components/TravelUI';
 import { SearchResultRow, SearchSheet } from '../components/SearchSheet';
 import { Sheet } from '../components/Sheet';
-import { useUserPlacePhotos } from '../components/useUserPlacePhotos';
 import { usePlacePhoto } from '../components/usePlacePhoto';
 import { WeatherForecastSheet, weatherIcon } from '../components/WeatherCard';
 import { profileInitials, useDiscovery } from '../context/DiscoveryContext';
-import { brandSymbol } from '../data/entryArtwork';
 import { routeExamples } from '../data/routes';
 import type { RouteExample } from '../data/routes';
 import { getPlaceCoordinates, getPlacesForRegion } from '../data/places';
@@ -36,11 +36,11 @@ import { formatDistance } from '../services/routing';
 import { getCachedWeather, getWeatherReport } from '../services/weather';
 import type { WeatherReport } from '../services/weather';
 
-type Intent = 'forYou' | 'hidden' | 'museums' | 'views' | 'history' | 'nature' | 'saved';
+type Intent = 'forYou' | 'popular' | 'hidden' | 'museums' | 'views' | 'history' | 'nature' | 'saved';
 
 /** Taramanın kısmi sonuçları ekrana en çok bu aralıkla yansır. */
 const PARTIAL_MS = 1_000;
-const PAGE = 10;
+const PAGE = 6;
 const NO_PLACES: Place[] = [];
 
 type Ranked = { place: Place; distance: number };
@@ -60,9 +60,20 @@ function matchesIntent(place: Place, intent: Intent, saved: Set<string>) {
   }
 }
 
+function placeRecognition(place: Place) {
+  const details = place.details;
+  const articles = Math.max(0, details?.sitelinks ?? 0);
+  const catalogPriority = Number.parseInt(details?.popularity ?? '', 10) || 0;
+  return (details?.unesco ? 50 : 0) + Math.min(50, articles) + (details?.heritageRef ? 10 : 0) + catalogPriority;
+}
+
 export function DiscoverScreen() {
   const navigation = useNavigation<BottomTabNavigationProp<RootTabParamList>>();
   const focused = useIsFocused();
+  const { width, fontScale } = useWindowDimensions();
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const placesHeading = useRef<ComponentRef<typeof View>>(null);
+  useScrollToTop(scrollRef);
   const {
     region, regionPoint, setRegion, userPlaces, catalogPlaces, registerPlaces, savedPlaceIds, toggleSaved, visitedPlaceIds, toggleVisited,
     plannedPlaceIds, togglePlanned, requestRoutePlan, addRecentSearch, coordsVersion, profileName, profilePhotoUri, savedRouteIds, toggleSavedRoute,
@@ -221,33 +232,37 @@ export function DiscoverScreen() {
       if (place.details?.heritageRef) score += 1;
       if (indoorDay) score += isMuseum(place) ? 6 : isOutdoor(place) ? -5 : 0;
       if (brightDay && isOutdoor(place)) score += 3;
+      if (region === 'Manisa' && place.id === 'sardes' && !indoorDay && !visitedSet.has(place.id)) score += 7;
       if (visitedSet.has(place.id)) score -= 4;
       score += Math.max(0, 3 - distance / 10_000) - index * 0.02;
       return { place, score, image: Boolean(image) };
     });
     // Kartlar büyük fotoğraflı: fotoğrafı olanlar önce.
     return scored.sort((a, b) => Number(b.image) - Number(a.image) || b.score - a.score).slice(0, 3).map(({ place }) => place);
-  }, [all, indoorDay, brightDay, visitedSet]);
-  const pick = picks[0];
+  }, [all, region, indoorDay, brightDay, visitedSet]);
 
   const [intent, setIntent] = useState<Intent>('forYou');
   const [pageSize, setPageSize] = useState(PAGE);
   // "Kaydettiklerim" dışında kayıt listesi değişince filtre yeniden çalışmaz.
   const intentSaved = intent === 'saved' ? savedSet : undefined;
-  const feed = useMemo(() => {
-    const matches = all.map(({ place }) => place).filter((place) => matchesIntent(place, intent, intentSaved ?? new Set()));
-    return intent === 'forYou' && matches.length > 1 ? matches.filter((place) => place.id !== pick?.id) : matches;
-  }, [all, intent, intentSaved, pick]);
+  const nearbyRanked = useMemo(() => {
+    const currentSaved = intentSaved ?? new Set<string>();
+    const matches = all.filter(({ place }) => matchesIntent(place, intent, currentSaved));
+    if (intent === 'popular') matches.sort((first, second) => placeRecognition(second.place) - placeRecognition(first.place) || first.distance - second.distance);
+    return matches;
+  }, [all, intent, intentSaved]);
   const searchable = useMemo(() => all.map(({ place }) => place), [all]);
 
   /* ── Sabit geri çağrılar (memo bileşenler bunlar sayesinde yeniden çizilmez) ── */
   const [selected, setSelected] = useState<Place | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const placeAfterSearch = useRef<Place | null>(null);
   const openPlace = useCallback((place: Place) => { haptics.light(); setSelected(place); }, []);
   const savePlace = useCallback((place: Place) => toggleSaved(place.id), [toggleSaved]);
   const chooseIntent = useCallback((next: Intent) => { setIntent(next); setPageSize(PAGE); }, []);
   const openSearch = useCallback(() => setSearchOpen(true), []);
+  const openFilters = useCallback(() => { haptics.selection(); setFiltersOpen(true); }, []);
   const closeSearch = useCallback(() => { placeAfterSearch.current = null; setSearchOpen(false); }, []);
   const onSearchDismiss = useCallback(() => {
     const place = placeAfterSearch.current;
@@ -266,7 +281,10 @@ export function DiscoverScreen() {
     setRetry((value) => value + 1);
   }, []);
 
-  function showOnMap(place: Place) { setSelected(null); navigation.navigate('Harita', { focusPlace: place, focusRequest: Date.now() }); }
+  function showOnMap(place: Place, focusIn3D = false) {
+    setSelected(null);
+    navigation.navigate('Harita', { focusPlace: place, focusRequest: Date.now(), focusIn3D });
+  }
   // Yol tarifi uygulamanın kendi haritasında açılır (Google/Apple Haritalar'a gitmez).
   function directionsTo(place: Place) {
     const point = getPlaceCoordinates(place);
@@ -299,26 +317,35 @@ export function DiscoverScreen() {
   const loading = status === 'loading' && !broad;
   const intro = (
     <DiscoverIntro city={cityLabel} nearMe={nearMe} showWeather={!broad} report={report} profileName={profileName} profilePhotoUri={profilePhotoUri}
-      locating={probing && locationStatus === 'locating'} onSearch={openSearch} onWeather={openWeather} onLocate={locateMe}
-      onProfile={() => navigation.navigate('Profil')} onFeed={() => navigation.navigate('Akış')} />
+      onSearch={openSearch} onWeather={openWeather} onFilters={openFilters}
+      onProfile={() => navigation.navigate('Profil')} onOpenTrip={(openTripId) => navigation.navigate('Geziler', { openTripId })} />
   );
-  const turkeyRoutes = useMemo(() => routeExamples.filter((route) => routeArt[route.id]), []);
+  const turkeyRoutes = useMemo(() => routeExamples.filter((route) => routeArt[route.id])
+    .sort((left, right) => Number(right.region === region) - Number(left.region === region)), [region]);
   const savedRoutes = useMemo(() => new Set(savedRouteIds), [savedRouteIds]);
   const openRoute = useCallback((id: string) => { haptics.selection(); requestRoutePlan(id); navigation.navigate('Harita'); }, [navigation, requestRoutePlan]);
-  const showSaved = useCallback(() => { haptics.selection(); chooseIntent('saved'); }, [chooseIntent]);
+  const openPlanner = useCallback(() => { requestRoutePlan(); navigation.navigate('Harita'); }, [navigation, requestRoutePlan]);
+  const browsePlaces = useCallback((next: Intent) => {
+    haptics.selection();
+    chooseIntent(next);
+    const scroll = scrollRef.current;
+    const content = scroll?.getInnerViewRef();
+    if (scroll && content) placesHeading.current?.measureLayout(content, (_, y) => scroll.scrollTo({ y: Math.max(0, y - 8) }), () => undefined);
+  }, [chooseIntent]);
+  const categoryWidth = Math.max(fontScale > 1.15 ? 76 : 52, Math.floor((Math.min(width, 740) - 36 - 5 * CATEGORY_GAP) / 6));
 
   return <>
     {focused ? <StatusBar style="dark" /> : null}
     {probing && focused ? <LocationProbe onFix={() => setProbing(false)} /> : null}
-    <TravelScreen hero={intro} topColor="#EFE8FC"
+    <TravelScreen ref={scrollRef} hero={intro} topColor="#F2EDFA"
       refreshControl={<RefreshControl refreshing={pulled && status === 'loading'} tintColor={travel.ink}
         colors={[travel.ink]} onRefresh={refresh} />}>
       {/* Kısayollar: dört kutu */}
       <View style={styles.shortcuts}>
         <Shortcut label="Harita" icon="map-outline" primary onPress={() => navigation.navigate('Harita')} />
-        <Shortcut label="Rota Planla" icon="git-branch-outline" onPress={() => { requestRoutePlan(); navigation.navigate('Harita'); }} />
+        <Shortcut label="Rota Planla" icon="git-branch-outline" onPress={openPlanner} />
         <Shortcut label="Gezilerim" icon="briefcase-outline" onPress={() => navigation.navigate('Geziler')} />
-        <Shortcut label="Kaydedilenler" icon="bookmark-outline" onPress={showSaved} />
+        <Shortcut label="Kaydedilenler" icon="bookmark-outline" onPress={() => browsePlaces('saved')} />
       </View>
 
       {probing && locationStatus === 'unavailable' ? <TravelPanel style={styles.locationNotice}>
@@ -328,64 +355,60 @@ export function DiscoverScreen() {
 
       {/* Günün önerisi: en iyi üç yer, kaydırmalı */}
       {picks.length ? <View style={styles.section}>
-        <SectionHeading title="Günün Önerisi" action="Haritada gör" onAction={() => navigation.navigate('Harita')} />
-        <FeaturedCarousel places={picks} distances={broad ? undefined : distances} onOpen={openPlace} />
+        <SectionHeading title="Günün Önerisi" action="Tüm yerler" onAction={() => browsePlaces('forYou')} />
+        <FeaturedCarousel key={scanKey} places={picks} distances={broad ? undefined : distances} onOpen={openPlace} />
       </View> : loading ? <View style={styles.featureSkeleton} accessible accessibilityLabel="Öneriler hazırlanıyor" /> : null}
 
       {/* Keşif kategorileri */}
       <View style={styles.section}>
-        <SectionHeading title="Keşif Kategorileri" />
+        <SectionHeading title="Keşif Kategorileri" action="Filtrele" onAction={openFilters} />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categories} style={styles.bleed}
           accessibilityRole="tablist">
-          {categories.map((item) => <CategoryTile key={item.id} label={item.label} icon={item.icon} active={item.id === intent}
-            onPress={() => { haptics.selection(); chooseIntent(item.id); }} />)}
+          {categories.map((item) => <CategoryTile key={item.id} label={item.shortLabel ?? item.label} accessibleLabel={item.label} icon={item.icon} active={item.id === intent}
+            width={categoryWidth} onPress={() => browsePlaces(item.id)} />)}
         </ScrollView>
       </View>
 
       {/* Senin için rotalar */}
       {turkeyRoutes.length ? <View style={styles.section}>
-        <SectionHeading title="Senin İçin Rotalar" />
+        <SectionHeading title="Senin İçin Rotalar" action="Rota planla" onAction={openPlanner} />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.routes} style={styles.bleed}
-          snapToInterval={ROUTE_WIDTH + 12} decelerationRate="fast">
+          snapToInterval={ROUTE_WIDTH + ROUTE_GAP} decelerationRate="fast">
           {turkeyRoutes.map((route) => <RouteCard key={route.id} route={route} saved={savedRoutes.has(route.id)}
             onOpen={openRoute} onSave={toggleSavedRoute} />)}
         </ScrollView>
       </View> : null}
 
-      {/* Seçili kategoriye göre yakındaki yerler */}
-      <View style={styles.section}>
-        <View style={styles.sectionHeading}>
-          <Text accessibilityRole="header" style={styles.sectionTitle}>{intent === 'saved' ? 'Kaydedilenler' : intent === 'forYou' ? 'Yakınındaki Yerler'
-            : categories.find((item) => item.id === intent)?.label ?? 'Yerler'}</Text>
-          {loading ? <ActivityIndicator size="small" color={travel.muted} /> : <Text style={styles.caption}>{feed.length.toLocaleString('tr-TR')} yer</Text>}
-        </View>
-        {feed.length ? <PlaceList places={feed} pageSize={pageSize} broad={broad} distances={distances}
-          savedIds={savedSet} visitedIds={visitedSet} onOpen={openPlace} onSave={savePlace} /> : (
-          <TravelPanel style={styles.empty}>
-            <Text style={styles.emptyTitle}>{loading ? 'Yakındaki yerler aranıyor'
-              : intent === 'saved' ? 'Bu bölgede kaydettiğin yer yok' : 'Bu kategoride yer bulunamadı'}</Text>
-            {!loading ? <Text style={styles.caption}>{status === 'error' ? 'Yenilemek için ekranı aşağı çek.'
-              : 'Başka bir kategori veya bölge seçebilirsin.'}</Text> : null}
-          </TravelPanel>
-        )}
-        {feed.length > pageSize ? <TravelButton secondary icon="chevron-down" title="Daha fazla göster" onPress={showMore} style={styles.more} /> : null}
+      <View ref={placesHeading} collapsable={false} style={styles.section}>
+        <DiscoverNearby ranked={nearbyRanked} title={intent === 'saved' ? 'Kaydedilenler' : broad ? 'Keşfedilecek yerler' : 'Yakınında şimdi'}
+          activeFilter={intent} onFilter={chooseIntent} loading={loading} error={status === 'error'} showDistance={!broad} limit={pageSize}
+          savedIds={savedSet} visitedIds={visitedSet} onOpen={openPlace} onSave={savePlace}
+          onMap={() => navigation.navigate('Harita', { browseNearby: true })} onMore={showMore} />
       </View>
 
       <Text style={styles.credit}>© OpenStreetMap katkıcıları · Wikidata · Wikipedia · Open-Meteo · Fotoğraflar: Wikimedia Commons katkıcıları</Text>
     </TravelScreen>
 
-    <Sheet title={selected?.name ?? ''} visible={Boolean(selected)} onClose={closeDetail} appearance="minimal">
-      {selected ? <PlaceSheetBody key={selected.id} place={selected} distance={distances.get(selected.id)} saved={savedSet.has(selected.id)} visited={visitedSet.has(selected.id)}
-        planned={plannedPlaceIds.includes(selected.id)}
-        nearby={all.filter(({ place, distance }) => place.id !== selected.id && distance < 30_000).slice(0, 6).map(({ place }) => place)}
-        onSave={() => toggleSaved(selected.id)} onVisited={() => {
-          if (visitedSet.has(selected.id)) haptics.light(); else celebrateVisit(selected);
-          toggleVisited(selected.id);
-        }}
-        onPlan={() => togglePlanned(selected.id)} onMap={() => showOnMap(selected)} onDirections={() => directionsTo(selected)} onOpenNearby={setSelected} /> : null}
+    <Sheet title="Keşif filtreleri" visible={filtersOpen} onClose={() => setFiltersOpen(false)} appearance="minimal" swipeToClose>
+      {filtersOpen ? <View style={styles.filtersSheet}>
+        <View accessibilityRole="tablist" style={styles.filterGrid}>
+          {categories.map((item) => <CategoryTile key={item.id} label={item.label} icon={item.icon} active={item.id === intent}
+            onPress={() => { setFiltersOpen(false); browsePlaces(item.id); }} />)}
+        </View>
+        <TravelButton secondary icon="navigate-outline" title="Konumuma göre öner" onPress={() => { setFiltersOpen(false); locateMe(); }} />
+      </View> : null}
     </Sheet>
 
-    <QuietSearchSheet title="Yer ara" appearance="minimal" visible={searchOpen} region={region} places={searchable} placeholder="Yer, şehir, müze veya adres"
+    {selected ? <PlaceDetailSheet place={selected} visible onClose={closeDetail} distance={broad ? undefined : distances.get(selected.id)}
+      saved={savedSet.has(selected.id)} visited={visitedSet.has(selected.id)} planned={plannedPlaceIds.includes(selected.id)}
+      nearby={all.filter(({ place, distance }) => place.id !== selected.id && distance < 30_000).slice(0, 6).map(({ place }) => place)}
+      onSave={() => toggleSaved(selected.id)} onVisited={() => {
+        if (visitedSet.has(selected.id)) haptics.light(); else celebrateVisit(selected);
+        toggleVisited(selected.id);
+      }} onPlan={() => togglePlanned(selected.id)} onMap={() => showOnMap(selected)}
+      onShow3D={() => showOnMap(selected, true)} onDirections={() => directionsTo(selected)} onOpenNearby={setSelected} /> : null}
+
+    <QuietSearchSheet title="Yer ara" appearance="minimal" visible={searchOpen} region={region} places={searchable} placeholder="Şehir, ülke veya yer"
       savedIds={savedPlaceIds} onSave={savePlace} onClose={closeSearch} onDismiss={onSearchDismiss}
       onPlace={onSearchPlace} onLocation={onSearchLocation} leadingAction={searchLeading} />
 
@@ -399,104 +422,127 @@ export function DiscoverScreen() {
 const QuietSearchSheet = memo(SearchSheet);
 const QuietWeatherSheet = memo(WeatherForecastSheet);
 
-/*
- * KEŞFET (2 Aralık 2026, kullanıcının verdiği tasarıma göre):
- *   [simge] Veyora                         (profil)
- *   [📍 Manisa ⌄]                     [⛅ 6° Kapalı]
- *   Keşfet,                      ╭~~ manzara (sağa taşar,
- *   planla,                      │   sola doğru zemine erir)
- *   yola çık.  (mor)
- *   açıklama
- *   [🔍 Şehir, mekân veya rota ara        | ⌖ ]
- *   [Harita] [Rota Planla] [Gezilerim] [Kaydedilenler]
- *   Günün Önerisi — kaydırmalı büyük fotoğraf kartları, noktalar
- *   Keşif Kategorileri — simgeli kutular (seçili mor)
- *   Senin İçin Rotalar — fotoğraflı rota kartları
- *   Yakınındaki Yerler — seçili kategoriye göre liste
- * Tasarımdaki zil ve "Lezzet/Kamp" konmadı: uygulamada bildirim ve o kategorilerde veri yok (çalışmayan öğe konmaz).
- */
-const categories: ReadonlyArray<{ id: Intent; label: string; icon: IconName }> = [
+const categories: ReadonlyArray<{ id: Intent; label: string; shortLabel?: string; icon: IconName }> = [
   { id: 'forYou', label: 'Tümü', icon: 'grid-outline' },
   { id: 'history', label: 'Tarih', icon: 'business-outline' },
   { id: 'nature', label: 'Doğa', icon: 'leaf-outline' },
+  { id: 'museums', label: 'Müzeler', shortLabel: 'Müze', icon: 'color-palette-outline' },
   { id: 'views', label: 'Manzara', icon: 'camera-outline' },
-  { id: 'museums', label: 'Müzeler', icon: 'color-palette-outline' },
-  { id: 'hidden', label: 'Saklı Köşeler', icon: 'sparkles-outline' },
+  { id: 'hidden', label: 'Saklı Köşeler', shortLabel: 'Saklı', icon: 'sparkles-outline' },
 ];
 
-/** Hazır Türkiye rotalarının kapak fotoğrafları (Wikimedia Commons; kaynaklar assets/places/README.md). */
 const routeArt: Record<string, ImageSourcePropType> = {
   'izmir-bodrum': require('../../assets/places/lake-bafa.jpg'),
   'manisa-loop': require('../../assets/places/commons-spil.jpg'),
   'karadeniz-road': require('../../assets/places/commons-sumela.jpg'),
   'cappadocia-walk': require('../../assets/places/commons-pasabag.jpg'),
 };
-const heroArt = require('../../assets/experience/cover-trail.jpg');
-const ROUTE_WIDTH = 232;
+const routeNames: Partial<Record<string, string>> = {
+  'manisa-loop': 'Spil Dağı ve Sardes',
+  'izmir-bodrum': 'Bafa Gölü Rotası',
+  'karadeniz-road': 'Sümela ve Rize',
+  'cappadocia-walk': 'Kapadokya Yürüyüşü',
+};
 
-function DiscoverIntro({ city, nearMe, showWeather, report, locating, profileName, profilePhotoUri, onSearch, onWeather, onLocate, onProfile, onFeed }: {
-  city: string; nearMe: boolean; showWeather: boolean; report?: WeatherReport; locating: boolean; profileName: string; profilePhotoUri?: string;
-  onSearch: () => void; onWeather: () => void; onLocate: () => void; onProfile: () => void; onFeed: () => void;
+const nightArtwork = require('../../assets/experience/veroya-discover-night.webp');
+const discoverHeroSchedule = [
+  { until: 5, artwork: nightArtwork },
+  { until: 10, artwork: require('../../assets/experience/veroya-discover-morning.webp') },
+  { until: 16, artwork: require('../../assets/experience/veroya-discover-day.webp') },
+  { until: 20, artwork: require('../../assets/experience/veroya-discover-coast.webp') },
+  { until: 24, artwork: nightArtwork },
+] as const;
+const CATEGORY_GAP = 7;
+const ROUTE_WIDTH = 145;
+const ROUTE_GAP = 9;
+
+function heroPeriod(date: Date) {
+  return discoverHeroSchedule.find(({ until }) => date.getHours() < until) ?? discoverHeroSchedule[0];
+}
+
+function DiscoverHeroArtwork({ width, faded }: { width: number; faded: boolean }) {
+  const focused = useIsFocused();
+  const [artwork, setArtwork] = useState<ImageSourcePropType>(() => heroPeriod(new Date()).artwork);
+
+  useEffect(() => {
+    if (!focused) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    function refreshArtwork() {
+      clearTimeout(timer);
+      const now = new Date();
+      const period = heroPeriod(now);
+      setArtwork(period.artwork);
+      const boundary = new Date(now);
+      boundary.setHours(period.until, 0, 0, 0);
+      timer = setTimeout(refreshArtwork, Math.max(1, boundary.getTime() - now.getTime()));
+    }
+    refreshArtwork();
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next === 'active') refreshArtwork();
+      else clearTimeout(timer);
+    });
+    return () => { clearTimeout(timer); subscription.remove(); };
+  }, [focused]);
+
+  return <View pointerEvents="none" style={[styles.heroArt, { width, height: width * 712 / 960 }, faded && styles.heroArtFaded]}>
+    <Image source={artwork} resizeMode="contain" accessible={false} style={styles.cover} />
+  </View>;
+}
+
+function DiscoverIntro({ city, nearMe, showWeather, report, profileName, profilePhotoUri, onSearch, onWeather, onFilters, onProfile, onOpenTrip }: {
+  city: string; nearMe: boolean; showWeather: boolean; report?: WeatherReport; profileName: string; profilePhotoUri?: string;
+  onSearch: () => void; onWeather: () => void; onFilters: () => void; onProfile: () => void; onOpenTrip: (id: string) => void;
 }) {
   const current = report?.current;
-  const { width } = useWindowDimensions();
-  const artWidth = Math.min(width * 0.62, 420);
+  const { width, fontScale } = useWindowDimensions();
+  const narrow = width < 350 || fontScale > 1.25;
+  const artWidth = Math.min(width * 0.66, 450);
+  const weatherButton = showWeather ? <Pressable accessibilityRole="button" accessibilityLabel={current
+    ? 'Hava durumu, ' + current.temperature + ' derece, ' + current.label : 'Hava durumu'}
+    onPress={onWeather} style={({ pressed }) => [styles.pill, styles.weatherPill, pressed && styles.pressed]}>
+    <Ionicons name={weatherIcon(report)} size={17} color={travel.pine} />
+    <Text style={styles.weatherValue}>{current ? current.temperature + '°' : 'Hava'}</Text>
+    {narrow && current ? <Text style={styles.weatherLabel} numberOfLines={1}>{current.label}</Text> : null}
+  </Pressable> : null;
   return <View style={styles.intro}>
     <View style={styles.topBar}>
-      <View style={styles.wordmark} accessible accessibilityRole="header" accessibilityLabel="Veyora, Keşfet">
-        <Image source={brandSymbol} style={styles.brandIcon} accessible={false} />
-        <Text style={styles.wordmarkText}>Veyora</Text>
+      <View style={styles.topContext}>
+        <Pressable accessibilityRole="button" accessibilityLabel={'Bölgeyi değiştir, ' + city} onPress={onSearch}
+          style={({ pressed }) => [styles.pill, styles.locationPill, pressed && styles.pressed]}>
+          <Ionicons name={nearMe ? 'navigate-outline' : 'location-outline'} size={21} color={travel.pine} />
+          <Text style={styles.pillText} numberOfLines={1}>{city}</Text>
+          <Ionicons name="chevron-down" size={15} color={travel.ink} />
+        </Pressable>
+        {!narrow ? weatherButton : null}
       </View>
       <View style={styles.topActions}>
-        {/* Akış alt çubuktan kalktı (tasarımdaki zilin yeri): gezgin paylaşımları buradan açılır. */}
-        <Pressable accessibilityRole="button" accessibilityLabel="Akış: gezgin paylaşımları" onPress={() => { haptics.selection(); onFeed(); }}
-          style={({ pressed }) => [styles.topButton, pressed && styles.pressed]}>
-          <Ionicons name="albums-outline" size={22} color={travel.ink} />
-        </Pressable>
+        <DiscoverNotifications onOpenTrip={onOpenTrip} />
         <Pressable accessibilityRole="button" accessibilityLabel="Profil" onPress={onProfile} style={({ pressed }) => [styles.avatar, pressed && styles.pressed]}>
-          {profilePhotoUri ? <Image source={{ uri: profilePhotoUri }} style={styles.avatarImage} />
-            : <Text style={styles.avatarText}>{profileInitials(profileName)}</Text>}
+          {profilePhotoUri ? <Image source={{ uri: profilePhotoUri }} style={styles.avatarImage} accessible={false} />
+            : <Text style={styles.avatarText}>{profileInitials(profileName) || '?'}</Text>}
         </Pressable>
       </View>
     </View>
+    {narrow && weatherButton ? <View style={styles.weatherBelow}>{weatherButton}</View> : null}
 
-    <View style={styles.context}>
-      <Pressable accessibilityRole="button" accessibilityLabel={'Bölgeyi değiştir, ' + city} onPress={onSearch}
-        style={({ pressed }) => [styles.pill, styles.locationPill, pressed && styles.pressed]}>
-        <Ionicons name={nearMe ? 'navigate-outline' : 'location-outline'} size={20} color={travel.pine} />
-        <Text style={styles.pillText} numberOfLines={1}>{city}</Text>
-        <Ionicons name="chevron-down" size={16} color={travel.ink} />
-      </Pressable>
-      {showWeather ? <Pressable accessibilityRole="button" accessibilityLabel={current
-        ? 'Hava durumu, ' + current.temperature + ' derece, ' + current.label : 'Hava durumu'}
-        onPress={onWeather} style={({ pressed }) => [styles.pill, pressed && styles.pressed]}>
-        <Ionicons name={weatherIcon(report)} size={22} color={travel.pine} />
-        {current ? <Text style={styles.weatherValue}>{current.temperature}°</Text> : null}
-        <Text style={styles.weatherLabel} numberOfLines={1}>{current?.label ?? 'Hava'}</Text>
-      </Pressable> : null}
-    </View>
-
-    {/* Kapak: solda başlık, sağda kenara taşan ve sola doğru zemine eriyen manzara */}
     <View style={styles.hero}>
-      <View pointerEvents="none" style={[styles.heroArt, { width: artWidth }]}>
-        <Image source={heroArt} resizeMode="cover" style={styles.cover} accessible={false} />
-        <LinearGradient colors={[travel.background, '#F8F5FEB0', '#F8F5FE00']} locations={[0, 0.28, 0.6]} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }}
-          style={StyleSheet.absoluteFill} />
-        <LinearGradient colors={['#F8F5FE00', '#F8F5FE00', travel.background]} locations={[0, 0.72, 1]} style={StyleSheet.absoluteFill} />
+      <DiscoverHeroArtwork width={artWidth} faded={fontScale > 1.22} />
+      <View style={[styles.heroCopy, fontScale > 1.22 && styles.heroCopyWide]}>
+        <Text accessibilityRole="header" style={styles.heroTitle}>Keşfet,{'\n'}planla,{'\n'}<Text style={styles.heroAccent}>yola çık.</Text></Text>
+        <Text style={styles.heroLead}>Yeni rotalar ve saklı{fontScale > 1.22 ? ' ' : '\n'}duraklar seni bekliyor.</Text>
       </View>
-      <Text accessibilityRole="header" style={styles.heroTitle}>Keşfet,{'\n'}planla,{'\n'}<Text style={styles.heroAccent}>yola çık.</Text></Text>
-      <Text style={styles.heroLead}>Yeni rotalar, saklı duraklar ve unutulmaz yerler seni bekliyor.</Text>
     </View>
 
     <View style={styles.searchBar}>
-      <Pressable accessibilityRole="search" accessibilityLabel="Şehir, mekân veya rota ara" onPress={onSearch} style={styles.searchAction}>
+      <Pressable accessibilityRole="search" accessibilityLabel="Şehir, ülke veya yer ara" onPress={onSearch}
+        style={({ pressed }) => [styles.searchAction, pressed && styles.pressed]}>
         <Ionicons name="search" size={22} color={travel.ink} />
-        <Text style={styles.searchText} numberOfLines={1}>Şehir, mekân veya rota ara</Text>
+        <Text style={styles.searchText} numberOfLines={1}>Şehir, ülke veya yer ara</Text>
       </Pressable>
-      {!nearMe ? <Pressable accessibilityRole="button" accessibilityLabel="Konumuma göre öner" accessibilityState={{ busy: locating, disabled: locating }}
-        disabled={locating} onPress={onLocate} style={styles.locate}>
-        {locating ? <ActivityIndicator size="small" color={travel.ink} /> : <Ionicons name="locate-outline" size={22} color={travel.ink} />}
-      </Pressable> : null}
+      <Pressable accessibilityRole="button" accessibilityLabel="Keşif filtreleri" onPress={onFilters}
+        style={({ pressed }) => [styles.searchFilters, pressed && styles.pressed]}>
+        <Ionicons name="options-outline" size={22} color={travel.ink} />
+      </Pressable>
     </View>
   </View>;
 }
@@ -504,8 +550,8 @@ function DiscoverIntro({ city, nearMe, showWeather, report, locating, profileNam
 function Shortcut({ label, icon, onPress, primary }: { label: string; icon: IconName; onPress: () => void; primary?: boolean }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => { haptics.light(); onPress(); }}
     style={({ pressed }) => [styles.shortcut, primary && styles.shortcutPrimary, pressed && styles.pressed]}>
-    <Ionicons name={icon} size={26} color={travel.ink} />
-    <Text style={styles.shortcutText} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
+    <Ionicons name={icon} size={24} color={travel.ink} />
+    <Text style={styles.shortcutText} numberOfLines={2}>{label}</Text>
   </Pressable>;
 }
 
@@ -519,11 +565,13 @@ function SectionHeading({ title, action, onAction }: { title: string; action?: s
   </View>;
 }
 
-function CategoryTile({ label, icon, active, onPress }: { label: string; icon: IconName; active: boolean; onPress: () => void }) {
-  return <Pressable accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={label} onPress={onPress}
-    style={({ pressed }) => [styles.category, active && styles.categoryActive, pressed && styles.pressed]}>
-    <Ionicons name={icon} size={24} color={active ? travel.inverse : travel.ink} />
-    <Text style={[styles.categoryText, active && styles.categoryTextActive]} numberOfLines={1}>{label}</Text>
+function CategoryTile({ label, accessibleLabel, icon, active, width, onPress }: {
+  label: string; accessibleLabel?: string; icon: IconName; active: boolean; width?: number; onPress: () => void;
+}) {
+  return <Pressable accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={accessibleLabel ?? label} onPress={onPress}
+    style={({ pressed }) => [styles.category, width === undefined ? styles.sheetCategory : { width }, active && styles.categoryActive, pressed && styles.pressed]}>
+    <Ionicons name={icon} size={21} color={active ? travel.inverse : travel.ink} />
+    <Text style={[styles.categoryText, active && styles.categoryTextActive]} numberOfLines={2}>{label}</Text>
   </Pressable>;
 }
 
@@ -533,33 +581,34 @@ const FeaturedCarousel = memo(function FeaturedCarousel({ places, distances, onO
 }) {
   const { width } = useWindowDimensions();
   const cardWidth = Math.min(width, 740) - 36;
+  const cardHeight = Math.max(131, Math.min(221, cardWidth / 2.54));
   const [page, setPage] = useState(0);
   return <View>
-    <ScrollView horizontal pagingEnabled={false} snapToInterval={cardWidth + 12} decelerationRate="fast" showsHorizontalScrollIndicator={false}
+    <ScrollView horizontal snapToInterval={cardWidth + 12} decelerationRate="fast" showsHorizontalScrollIndicator={false}
       contentContainerStyle={styles.featureRow} style={styles.bleed}
-      onMomentumScrollEnd={(event) => setPage(Math.round(event.nativeEvent.contentOffset.x / (cardWidth + 12)))}>
-      {places.map((place, index) => <FeaturedPlace key={place.id} place={place} width={cardWidth} badge={index === 0 ? 'Günün keşfi' : place.details?.unesco ? 'UNESCO' : 'Öne çıkan'}
-        distance={distances?.get(place.id)} onOpen={onOpen} />)}
+      onMomentumScrollEnd={(event) => setPage(Math.max(0, Math.min(places.length - 1, Math.round(event.nativeEvent.contentOffset.x / (cardWidth + 12)))))}>
+      {places.map((place, index) => <FeaturedPlace key={place.id} place={place} width={cardWidth} badge={index === 0 ? 'Öne çıkan keşif' : place.details?.unesco ? 'UNESCO' : 'Öne çıkan'}
+        distance={distances?.get(place.id)} height={cardHeight} showIndicators={places.length > 1} onOpen={onOpen} />)}
     </ScrollView>
-    {places.length > 1 ? <View style={styles.dots} accessible accessibilityLabel={(page + 1) + ' / ' + places.length}>
+    {places.length > 1 ? <View pointerEvents="none" style={styles.dots} accessible accessibilityLabel={(page + 1) + ' / ' + places.length + ' öneri'}>
       {places.map((place, index) => <View key={place.id} style={[styles.dot, index === page && styles.dotActive]} />)}
     </View> : null}
   </View>;
 });
 
-const FeaturedPlace = memo(function FeaturedPlace({ place, distance, width, badge, onOpen }: {
-  place: Place; distance?: number; width: number; badge: string; onOpen: (place: Place) => void;
+const FeaturedPlace = memo(function FeaturedPlace({ place, distance, width, height, badge, showIndicators, onOpen }: {
+  place: Place; distance?: number; width: number; height: number; badge: string; showIndicators: boolean; onOpen: (place: Place) => void;
 }) {
   const { source } = usePlacePhoto(place);
   return <Pressable accessibilityRole="button" accessibilityLabel={badge + ', ' + place.name + ', ' + placeMeta(place, distance)} onPress={() => onOpen(place)}
-    style={({ pressed }) => [styles.feature, { width }, pressed && styles.pressed]}>
+    style={({ pressed }) => [styles.feature, { width, minHeight: height }, pressed && styles.pressed]}>
     <PlaceArtwork source={source} icon={place.icon} style={styles.featureArt} />
-    <LinearGradient pointerEvents="none" colors={['#1C103500', '#1C103522', '#1C1035E6']} locations={[0, 0.45, 1]} style={StyleSheet.absoluteFill} />
+    <LinearGradient pointerEvents="none" colors={['#120E1800', '#120E1826', '#120E18EA']} locations={[0, 0.42, 1]} style={StyleSheet.absoluteFill} />
     <View style={styles.badge}>
-      <Ionicons name="sparkles-outline" size={14} color={travel.ink} />
+      <Ionicons name="sparkles-outline" size={13} color={travel.pine} />
       <Text style={styles.badgeText}>{badge}</Text>
     </View>
-    <View style={styles.featureCaption}>
+    <View style={[styles.featureCaption, showIndicators && styles.featureCaptionRaised]}>
       <View style={styles.rowCopy}>
         <Text style={styles.featureTitle} numberOfLines={2}>{place.name}</Text>
         <View style={styles.featureMetaRow}>
@@ -567,27 +616,27 @@ const FeaturedPlace = memo(function FeaturedPlace({ place, distance, width, badg
           <Text style={styles.featureMeta} numberOfLines={1}>{placeMeta(place, distance)}</Text>
         </View>
       </View>
-      <View style={styles.featureArrow}><Ionicons name="arrow-forward" size={22} color={travel.ink} /></View>
+      <View style={styles.featureArrow}><Ionicons name="arrow-forward" size={19} color={travel.ink} /></View>
     </View>
   </Pressable>;
 });
 
 /** Hazır rota kartı: kapak fotoğrafı, ad, uzaklık; sağ üstte kaydet. Dokununca haritada rota planı açılır. */
 function RouteCard({ route, saved, onOpen, onSave }: { route: RouteExample; saved: boolean; onOpen: (id: string) => void; onSave: (id: string) => void }) {
-  const [name, detail] = route.title.split(' · ');
+  const title = routeNames[route.id] ?? route.title;
   return <View style={styles.route}>
     <Pressable accessibilityRole="button" accessibilityLabel={route.title + ', ' + route.tollFree.distance + '. Rotayı haritada aç'} onPress={() => onOpen(route.id)}
       style={({ pressed }) => [styles.routeLink, pressed && styles.pressed]}>
       <Image source={routeArt[route.id]} resizeMode="cover" style={styles.cover} accessible={false} />
       <LinearGradient pointerEvents="none" colors={['#1C103500', '#1C1035D9']} locations={[0.4, 1]} style={StyleSheet.absoluteFill} />
       <View style={styles.routeCaption}>
-        <Text style={styles.routeTitle} numberOfLines={1}>{detail ?? name}</Text>
-        <Text style={styles.routeMeta} numberOfLines={1}>{name} · {route.tollFree.distance.replace('≈ ', '')}</Text>
+        <Text style={styles.routeTitle} numberOfLines={2}>{title}</Text>
+        <Text style={styles.routeMeta} numberOfLines={1}>{route.tollFree.distance.replace('≈ ', '')}</Text>
       </View>
     </Pressable>
     <Pressable accessibilityRole="button" accessibilityState={{ selected: saved }} accessibilityLabel={saved ? 'Rotayı kayıtlardan çıkar' : 'Rotayı kaydet'}
-      hitSlop={6} onPress={() => { haptics.light(); onSave(route.id); }} style={styles.routeSave}>
-      <Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={18} color={travel.inverse} />
+      onPress={() => { haptics.light(); onSave(route.id); }} style={styles.routeSave}>
+      <View style={styles.routeSaveBubble}><Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={17} color={travel.inverse} /></View>
     </Pressable>
   </View>;
 }
@@ -596,190 +645,101 @@ function placeMeta(place: Place, distance?: number) {
   return [place.district || place.region, distance !== undefined && Number.isFinite(distance) ? formatDistance(distance) : ''].filter(Boolean).join(' · ');
 }
 
-function PlaceArtwork({ source, icon, style, label }: {
-  source?: ImageSourcePropType; icon: IconName; style: StyleProp<ViewStyle>; label?: string;
+function PlaceArtwork({ source, icon, style }: {
+  source?: ImageSourcePropType; icon: IconName; style: StyleProp<ViewStyle>;
 }) {
   const uri = source ? Image.resolveAssetSource(source)?.uri : undefined;
   const [failed, setFailed] = useState<string>();
   return <View style={[styles.artwork, style]}>
     {source && uri !== failed ? <Image source={source} resizeMode="cover" style={styles.cover}
-      accessible={Boolean(label)} accessibilityLabel={label} onError={() => setFailed(uri)} />
+      accessible={false} onError={() => setFailed(uri)} />
       : <Ionicons name={icon} size={23} color={travel.faint} />}
   </View>;
 }
 
-type PlaceActionProps = { place: Place; distance?: number; saved: boolean; onOpen: (place: Place) => void; onSave: (place: Place) => void };
-
-const PlaceList = memo(function PlaceList({ places, pageSize, broad, distances, savedIds, visitedIds, onOpen, onSave }: {
-  places: Place[]; pageSize: number; distances: Map<string, number>; broad: boolean; savedIds: Set<string>; visitedIds: Set<string>;
-  onOpen: (place: Place) => void; onSave: (place: Place) => void;
-}) {
-  return <TravelPanel style={styles.placeGroup}>{places.slice(0, pageSize).map((place, index) => <PlaceRow key={place.id} place={place} first={index === 0}
-    distance={broad ? undefined : distances.get(place.id)} saved={savedIds.has(place.id)} visited={visitedIds.has(place.id)}
-    onOpen={onOpen} onSave={onSave} />)}</TravelPanel>;
-});
-
-const PlaceRow = memo(function PlaceRow({ place, distance, saved, visited, onOpen, onSave, first }: PlaceActionProps & { visited: boolean; first: boolean }) {
-  const { source } = usePlacePhoto(place);
-  return <View style={[styles.placeRow, !first && styles.rowDivider]}>
-    <Pressable accessibilityRole="button" accessibilityLabel={[place.name, place.typeLabel ?? place.category, visited ? 'Gidildi' : undefined].filter(Boolean).join(', ')}
-      onPress={() => onOpen(place)} style={({ pressed }) => [styles.rowOpen, pressed && styles.pressed]}>
-      <PlaceArtwork source={source} icon={place.icon} style={styles.thumb} />
-      <View style={styles.rowCopy}>
-        <Text style={styles.rowTitle} numberOfLines={2}>{place.name}</Text>
-        <Text style={styles.caption} numberOfLines={1}>{[place.typeLabel ?? place.category, placeMeta(place, distance)].filter(Boolean).join(' · ')}</Text>
-      </View>
-      {visited ? <Ionicons name="checkmark-circle-outline" size={17} color={travel.muted} /> : null}
-    </Pressable>
-    <Pressable accessibilityRole="button" accessibilityState={{ selected: saved }} accessibilityLabel={saved ? place.name + ' kaydını kaldır' : place.name + ' kaydet'}
-      onPress={() => onSave(place)} style={({ pressed }) => [styles.rowSave, pressed && styles.pressed]}>
-      <Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={19} color={travel.ink} />
-    </Pressable>
-  </View>;
-});
-
-function PlaceSheetBody({ place, distance, saved, visited, planned, nearby, onSave, onVisited, onPlan, onMap, onDirections, onOpenNearby }: {
-  place: Place; distance?: number; saved: boolean; visited: boolean; planned: boolean; nearby: Place[];
-  onSave: () => void; onVisited: () => void; onPlan: () => void; onMap: () => void; onDirections: () => void; onOpenNearby: (place: Place) => void;
-}) {
-  const summary = usePlaceSummary(place);
-  const { source, credit } = usePlacePhoto(place);
-  const photos = useUserPlacePhotos(place.id);
-  const [preview, setPreview] = useState<string>();
-  const localPhoto = photos.find(({ uri }) => uri === preview) ?? photos[0];
-  const point = getPlaceCoordinates(place);
-  return <View style={styles.detail}>
-    <View style={styles.media}>
-      <PlaceArtwork source={localPhoto ? { uri: localPhoto.uri } : source} icon={place.icon} style={styles.detailArt} label={place.name + ' fotoğrafı'} />
-      {credit && !localPhoto ? <PhotoCredit photo={credit} /> : null}
-    </View>
-    <Text style={styles.caption}>{[place.typeLabel ?? place.category, placeMeta(place, distance)].filter(Boolean).join(' · ')}</Text>
-    {point ? <TravelButton title="Yol tarifi al" icon="navigate-outline" onPress={onDirections} /> : null}
-    <View style={styles.detailActions}>
-      <DetailAction icon={saved ? 'bookmark' : 'bookmark-outline'} label={saved ? 'Kayıtlı' : 'Kaydet'} selected={saved} onPress={onSave} />
-      <DetailAction icon={visited ? 'checkmark-circle' : 'flag-outline'} label={visited ? 'Gidildi' : 'Gittim'} selected={visited} onPress={onVisited} />
-      <DetailAction icon={planned ? 'checkmark' : 'trail-sign-outline'} label={planned ? 'Rotada' : 'Rotaya ekle'} selected={planned} onPress={onPlan} />
-      <DetailAction icon="map-outline" label="Haritada göster" onPress={onMap} />
-    </View>
-    <PlacePhotoGallery placeId={place.id} photos={photos} activeUri={localPhoto?.uri} onPreview={setPreview} />
-    <PlaceInsights appearance="minimal" place={place} summary={summary.value} summaryLoading={summary.loading} nearby={nearby} onOpenNearby={onOpenNearby} />
-  </View>;
-}
-
-function DetailAction({ icon, label, selected, onPress }: { icon: IconName; label: string; selected?: boolean; onPress: () => void }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={selected === undefined ? undefined : { selected }} onPress={onPress}
-    style={({ pressed }) => [styles.detailAction, selected && styles.detailSelected, pressed && styles.pressed]}>
-    <TravelMaterial radius={23} />
-    <Ionicons name={icon} size={18} color={travel.ink} />
-    <Text style={styles.detailActionText}>{label}</Text>
-  </Pressable>;
-}
-
-const cardShadowSoft = { shadowColor: '#1C1035', shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 3 } as const;
+const cardShadowSoft = { shadowColor: '#302344', shadowOpacity: 0.07, shadowRadius: 9, shadowOffset: { width: 0, height: 3 }, elevation: 2 } as const;
 
 const styles = StyleSheet.create({
-  // Üst bölüm
-  intro: { width: '100%', maxWidth: 740, alignSelf: 'center', paddingHorizontal: 18, paddingTop: 8 },
-  topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  wordmark: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  brandIcon: { width: 48, height: 48, resizeMode: 'contain', borderRadius: 13 },
-  wordmarkText: { fontSize: 32, lineHeight: 38, fontWeight: '800', color: travel.ink, letterSpacing: -1 },
-  topActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  topButton: { width: 48, height: 48, borderRadius: 16, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: travel.surface,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: travel.line, ...cardShadowSoft },
-  avatar: { width: 48, height: 48, borderRadius: 24, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: travel.pine,
-    borderWidth: 2, borderColor: '#FFFFFF', ...cardShadowSoft },
+  intro: { width: '100%', maxWidth: 740, alignSelf: 'center', paddingHorizontal: 18, paddingTop: 5 },
+  topBar: { flexDirection: 'row', alignItems: 'center', gap: 8, zIndex: 3 },
+  topContext: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  topActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  avatar: { width: 44, height: 44, borderRadius: 22, overflow: 'hidden', alignItems: 'center', justifyContent: 'center',
+    backgroundColor: travel.pine, borderWidth: 1, borderColor: '#FFFFFF', ...cardShadowSoft },
   avatarImage: { width: '100%', height: '100%' },
-  avatarText: { color: travel.inverse, fontSize: 17, fontWeight: '800' },
-  context: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginTop: 16, zIndex: 2 },
-  pill: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, borderRadius: 24, borderCurve: 'continuous',
-    backgroundColor: travel.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: travel.line, ...cardShadowSoft },
-  locationPill: { flexShrink: 1, maxWidth: '58%' },
-  pillText: { flexShrink: 1, color: travel.ink, fontSize: 17, fontWeight: '700' },
-  weatherValue: { color: travel.ink, fontSize: 17, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  weatherLabel: { flexShrink: 1, color: travel.muted, fontSize: 14, fontWeight: '600' },
-  hero: { minHeight: 236, justifyContent: 'center', marginTop: 6 },
-  // Sağa taşar (sayfa boşluğu 18), soldaki köşeleri büyük yuvarlak: organik kenar.
-  heroArt: { position: 'absolute', right: -18, top: -6, bottom: -8, overflow: 'hidden', borderTopLeftRadius: 130, borderBottomLeftRadius: 90 },
-  heroTitle: { fontSize: 42, lineHeight: 46, fontWeight: '800', color: travel.ink, letterSpacing: -1.4, maxWidth: '62%' },
+  avatarText: { color: travel.inverse, fontSize: 16, fontWeight: '800' },
+  pill: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 23,
+    borderCurve: 'continuous', backgroundColor: '#FFFFFFDA', borderWidth: 1, borderColor: '#FFFFFF', ...cardShadowSoft },
+  locationPill: { flexShrink: 1, minWidth: 68, paddingHorizontal: 10 },
+  pillText: { flexShrink: 1, color: travel.ink, fontSize: 14, fontWeight: '800' },
+  weatherPill: { alignSelf: 'flex-start', paddingHorizontal: 8, minWidth: 47, gap: 3, marginTop: 0 },
+  weatherValue: { color: travel.ink, fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  weatherBelow: { marginTop: 5 },
+  weatherLabel: { flexShrink: 1, color: travel.muted, fontSize: 12, fontWeight: '600', marginLeft: 3 },
+  hero: { minHeight: 164, position: 'relative', justifyContent: 'center', paddingVertical: 6, marginTop: 4 },
+  heroArt: { position: 'absolute', right: -34, top: -9 },
+  heroArtFaded: { opacity: 0.28 },
+  heroCopy: { width: '50%', maxWidth: 265, gap: 9 },
+  heroCopyWide: { width: '92%', maxWidth: 490 },
+  heroTitle: { fontSize: 34, lineHeight: 34, fontWeight: '900', color: travel.ink, letterSpacing: -1.35 },
   heroAccent: { color: travel.pine },
-  heroLead: { marginTop: 10, maxWidth: '62%', color: travel.muted, fontSize: 16, lineHeight: 22 },
-  searchBar: { flexDirection: 'row', alignItems: 'center', minHeight: 60, marginTop: 14, borderRadius: 30, borderCurve: 'continuous',
-    backgroundColor: travel.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: travel.line,
-    shadowColor: '#1C1035', shadowOpacity: 0.1, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 5 },
-  searchAction: { flex: 1, minWidth: 0, minHeight: 60, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18 },
-  searchText: { flexShrink: 1, color: travel.muted, fontSize: 16, fontWeight: '500' },
-  locate: { width: 60, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: travel.line },
-  // Kısayollar
-  shortcuts: { flexDirection: 'row', gap: 10 },
-  shortcut: { flex: 1, minWidth: 0, minHeight: 96, gap: 8, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center', borderRadius: 22, borderCurve: 'continuous',
-    backgroundColor: travel.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: travel.line, ...cardShadowSoft },
-  shortcutPrimary: { backgroundColor: travel.mint, borderColor: '#DCCFF5' },
-  shortcutText: { color: travel.ink, fontSize: 13, fontWeight: '600', textAlign: 'center' },
-  locationNotice: { marginTop: 12, borderRadius: 22, padding: 12, gap: 9 },
-  // Bölümler
-  section: { marginTop: 28, gap: 12 },
-  sectionHeading: { flexDirection: 'row', alignItems: 'center', gap: 10, justifyContent: 'space-between' },
-  sectionTitle: { flex: 1, color: travel.ink, fontSize: 24, fontWeight: '800', letterSpacing: -0.7 },
-  seeAll: { flexDirection: 'row', alignItems: 'center', gap: 2, minHeight: 32 },
-  seeAllText: { color: travel.muted, fontSize: 15, fontWeight: '500' },
+  heroLead: { maxWidth: 175, color: travel.muted, fontSize: 13.5, lineHeight: 18, fontWeight: '500' },
+  searchBar: { minHeight: 48, flexDirection: 'row', alignItems: 'center', marginTop: -4, borderRadius: 27, borderCurve: 'continuous',
+    backgroundColor: '#FFFFFFF7', borderWidth: 1, borderColor: '#FFFFFF', zIndex: 2,
+    shadowColor: '#302344', shadowOpacity: 0.13, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 4 },
+  searchAction: { flex: 1, minWidth: 0, minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14 },
+  searchText: { flexShrink: 1, color: travel.muted, fontSize: 14, fontWeight: '700' },
+  searchFilters: { width: 50, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderLeftWidth: 1, borderLeftColor: travel.line },
+  shortcuts: { flexDirection: 'row', gap: 7, marginTop: -4 },
+  shortcut: { flex: 1, minWidth: 0, minHeight: 56, gap: 4, paddingHorizontal: 2, paddingVertical: 5,
+    alignItems: 'center', justifyContent: 'center', borderRadius: 17, borderCurve: 'continuous',
+    backgroundColor: '#F5F0FEDD', borderWidth: 1, borderColor: '#FFFFFFF0', ...cardShadowSoft },
+  shortcutPrimary: { backgroundColor: '#E9DFF8', borderColor: '#FFFFFF' },
+  shortcutText: { color: travel.ink, fontSize: 11, fontWeight: '800', textAlign: 'center' },
+  locationNotice: { marginTop: 12, borderRadius: 20, padding: 12, gap: 9 },
+  section: { marginTop: 13, gap: 5 },
+  sectionHeading: { flexDirection: 'row', alignItems: 'center', gap: 6, justifyContent: 'space-between', minHeight: 32 },
+  sectionTitle: { flex: 1, color: travel.ink, fontSize: 20, lineHeight: 25, fontWeight: '900', letterSpacing: -0.55 },
+  seeAll: { flexDirection: 'row', alignItems: 'center', gap: 2, minHeight: 30, paddingLeft: 6 },
+  seeAllText: { color: travel.muted, fontSize: 12.5, fontWeight: '700' },
   bleed: { marginHorizontal: -18 },
-  // Günün önerisi
   featureRow: { gap: 12, paddingHorizontal: 18 },
-  feature: { height: 236, borderRadius: 28, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: travel.night, justifyContent: 'space-between',
-    shadowColor: '#1C1035', shadowOpacity: 0.18, shadowRadius: 18, shadowOffset: { width: 0, height: 10 }, elevation: 6 },
+  feature: { borderRadius: 22, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: travel.night, justifyContent: 'space-between' },
   featureArt: { ...StyleSheet.absoluteFill, backgroundColor: '#3B1F73' },
-  badge: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, margin: 14, paddingHorizontal: 12, paddingVertical: 7,
-    borderRadius: 16, backgroundColor: '#FFFFFFF0' },
-  badgeText: { color: travel.ink, fontSize: 13, fontWeight: '600' },
-  featureCaption: { flexDirection: 'row', alignItems: 'flex-end', gap: 12, padding: 18 },
-  featureTitle: { fontSize: 28, lineHeight: 32, color: travel.inverse, fontWeight: '800', letterSpacing: -0.8 },
-  featureMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 },
-  featureMeta: { flexShrink: 1, color: '#FFFFFFE6', fontSize: 15, fontWeight: '500' },
-  featureArrow: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF' },
-  featureSkeleton: { height: 236, backgroundColor: travel.subtle, borderRadius: 28, marginTop: 28 },
-  dots: { flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: 12 },
-  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#D9CFEA' },
-  dotActive: { width: 24, backgroundColor: travel.pine },
-  // Kategoriler
-  categories: { gap: 10, paddingHorizontal: 18, paddingVertical: 4 },
-  category: { width: 96, minHeight: 82, gap: 6, alignItems: 'center', justifyContent: 'center', borderRadius: 20, borderCurve: 'continuous',
-    backgroundColor: travel.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: travel.line, ...cardShadowSoft },
+  badge: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, margin: 10, paddingHorizontal: 9, paddingVertical: 5,
+    borderRadius: 12, backgroundColor: '#F4E9FFFF' },
+  badgeText: { color: travel.ink, fontSize: 11, fontWeight: '800' },
+  featureCaption: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 13, paddingBottom: 10 },
+  featureCaptionRaised: { paddingBottom: 18 },
+  featureTitle: { fontSize: 22, lineHeight: 25, color: travel.inverse, fontWeight: '900', letterSpacing: -0.6 },
+  featureMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 1 },
+  featureMeta: { flexShrink: 1, color: '#FFFFFFEC', fontSize: 12, fontWeight: '600' },
+  featureArrow: { width: 39, height: 39, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFFF1' },
+  featureSkeleton: { height: 138, backgroundColor: travel.subtle, borderRadius: 22, marginTop: 13 },
+  dots: { position: 'absolute', bottom: 8, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 5 },
+  dot: { width: 5, height: 5, borderRadius: 3, backgroundColor: '#FFFFFFA3' },
+  dotActive: { width: 21, height: 4, backgroundColor: '#FFFFFF' },
+  categories: { gap: CATEGORY_GAP, paddingHorizontal: 18, paddingVertical: 2 },
+  category: { minHeight: 53, gap: 3, alignItems: 'center', justifyContent: 'center', padding: 3, borderRadius: 15, borderCurve: 'continuous',
+    backgroundColor: '#F6F0FFE8', borderWidth: 1, borderColor: '#FFFFFF', ...cardShadowSoft },
   categoryActive: { backgroundColor: travel.pine, borderColor: travel.pine },
-  categoryText: { color: travel.ink, fontSize: 13, fontWeight: '600' },
+  categoryText: { color: travel.ink, fontSize: 10.5, fontWeight: '800', textAlign: 'center' },
   categoryTextActive: { color: travel.inverse },
-  // Rotalar
-  routes: { gap: 12, paddingHorizontal: 18, paddingVertical: 4 },
-  route: { width: ROUTE_WIDTH, height: 168, borderRadius: 24, borderCurve: 'continuous', ...cardShadowSoft },
-  routeLink: { flex: 1, borderRadius: 24, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: travel.night, justifyContent: 'flex-end' },
-  routeCaption: { padding: 14, gap: 2 },
-  routeTitle: { color: travel.inverse, fontSize: 19, fontWeight: '800', letterSpacing: -0.4 },
-  routeMeta: { color: '#FFFFFFD9', fontSize: 13, fontWeight: '500' },
-  routeSave: { position: 'absolute', top: 10, right: 10, width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: '#1C103573' },
-  // Liste (değişmedi)
+  filtersSheet: { gap: 13, paddingVertical: 3 },
+  filterGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  sheetCategory: { flexGrow: 1, flexBasis: '29%', minHeight: 61 },
+  routes: { gap: ROUTE_GAP, paddingHorizontal: 18, paddingVertical: 2 },
+  route: { width: ROUTE_WIDTH, height: 104, borderRadius: 15, borderCurve: 'continuous', ...cardShadowSoft },
+  routeLink: { flex: 1, borderRadius: 15, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: travel.night, justifyContent: 'flex-end' },
+  routeCaption: { paddingHorizontal: 9, paddingBottom: 8, gap: 1 },
+  routeTitle: { color: travel.inverse, fontSize: 13.5, lineHeight: 16, fontWeight: '900', letterSpacing: -0.2 },
+  routeMeta: { color: '#FFFFFFE1', fontSize: 10.5, fontWeight: '600' },
+  routeSave: { position: 'absolute', top: 1, right: 1, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  routeSaveBubble: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: '#201A1AA0' },
   artwork: { overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: travel.subtle },
   cover: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' },
-  placeGroup: { paddingHorizontal: 11, paddingVertical: 2, borderRadius: 27 },
-  placeRow: { minHeight: 72, flexDirection: 'row', alignItems: 'center' },
-  rowDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: travel.line },
-  rowOpen: { flex: 1, minHeight: 68, flexDirection: 'row', alignItems: 'center', paddingVertical: 8, gap: 10 },
-  thumb: { width: 55, height: 51, borderRadius: 15, borderCurve: 'continuous' },
   rowCopy: { flex: 1, minWidth: 0, gap: 3 },
-  rowTitle: { fontSize: 15, lineHeight: 19, color: travel.ink, fontWeight: '700' },
   caption: { fontSize: 13, lineHeight: 18, color: travel.muted },
-  rowSave: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  empty: { padding: 18, gap: 5, borderRadius: 24 },
-  emptyTitle: { fontSize: 15, color: travel.ink, fontWeight: '700' },
-  more: { marginTop: 2 },
   credit: { marginTop: 23, fontSize: 11, lineHeight: 16, color: travel.faint, textAlign: 'center' },
-  // Yer sayfası (değişmedi)
-  detail: { gap: 13 },
-  media: { gap: 5 },
-  detailArt: { width: '100%', aspectRatio: 1.7, borderRadius: 27, borderCurve: 'continuous', minHeight: 135, maxHeight: 320 },
-  detailActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  detailAction: { flexGrow: 1, flexBasis: '44%', padding: 8, minHeight: 46, flexDirection: 'row', gap: 6,
-    alignItems: 'center', justifyContent: 'center', borderRadius: 23, borderCurve: 'continuous' },
-  detailSelected: { backgroundColor: '#3B226732' },
-  detailActionText: { flexShrink: 1, color: travel.ink, fontSize: 13, fontWeight: '600', textAlign: 'center' },
   pressed: { opacity: 0.65 },
 });

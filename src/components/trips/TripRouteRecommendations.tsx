@@ -1,0 +1,182 @@
+import { Ionicons } from '@react-native-vector-icons/ionicons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useRef, useState } from 'react';
+import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useDiscovery } from '../../context/DiscoveryContext';
+import { placePhotos } from '../../data/placePhotos';
+import { routeExamples } from '../../data/routes';
+import type { RouteExample } from '../../data/routes';
+import { haptics } from '../../services/haptics';
+import { PhotoCredit } from '../PhotoCredit';
+import { Sheet } from '../Sheet';
+import { TravelPanel, travel } from '../TravelUI';
+
+const routesById = new Map(routeExamples.map((route) => [route.id, route]));
+const recommendations = [
+  { id: 'izmir-bodrum', title: 'Ege Kıyı Rotası', photoPlace: 'bafa-park' },
+  { id: 'karadeniz-road', title: 'Karadeniz Keşfi', photoPlace: 'sumela' },
+  { id: 'manisa-loop', title: 'Spil Dağı ve Sardes', photoPlace: 'spil' },
+  { id: 'cappadocia-walk', title: 'Kapadokya Yürüyüşü', photoPlace: 'pasabag' },
+  { id: 'alps-view', title: 'İsviçre Alpleri', photoPlace: 'lauterbrunnen' },
+  { id: 'amalfi-coast', title: 'Amalfi Kıyı Rotası', photoPlace: 'amalfi-cathedral' },
+  { id: 'fjord-drive', title: 'Norveç Fiyortları', photoPlace: 'geirangerfjord' },
+].flatMap(({ id, title, photoPlace }) => {
+  const route = routesById.get(id);
+  return route ? [{ route, title, photo: placePhotos[photoPlace] }] : [];
+});
+
+type Recommendation = (typeof recommendations)[number];
+
+const GUTTER = 18;
+const CARD_WIDTH = 151;
+const CARD_GAP = 10;
+
+function routeStats(route: RouteExample) {
+  const { distance, duration } = route.tollFree;
+  return distance + ' · ' + duration.replace(/^≈\s*/, '');
+}
+
+export function TripRouteRecommendations({ onOpen }: { onOpen: (id: string) => void }) {
+  const { fontScale } = useWindowDimensions();
+  const { savedRouteIds, toggleSavedRoute } = useDiscovery();
+  const [allOpen, setAllOpen] = useState(false);
+  const routeAfterDismiss = useRef<string | null>(null);
+  const height = Math.round(109 * Math.min(Math.max(fontScale, 1), 1.5));
+
+  function openCard(id: string) {
+    haptics.selection();
+    onOpen(id);
+  }
+
+  function closeList() {
+    routeAfterDismiss.current = null;
+    setAllOpen(false);
+  }
+
+  function selectFromList(id: string) {
+    haptics.selection();
+    if (Platform.OS === 'ios') routeAfterDismiss.current = id;
+    setAllOpen(false);
+    if (Platform.OS !== 'ios') onOpen(id);
+  }
+
+  function afterDismiss() {
+    const id = routeAfterDismiss.current;
+    routeAfterDismiss.current = null;
+    if (id) onOpen(id);
+  }
+
+  function toggleSave(id: string) {
+    haptics.light();
+    toggleSavedRoute(id);
+  }
+
+  if (!recommendations.length) return null;
+
+  return (
+    <View style={styles.section}>
+      <View style={styles.header}>
+        <Text accessibilityRole="header" style={styles.heading}>Önerilen Rotalar</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Önerilen rotaların tümünü gör"
+          onPress={() => { haptics.selection(); setAllOpen(true); }} hitSlop={5}
+          style={({ pressed }) => [styles.allButton, pressed && styles.pressed]}>
+          <Text style={styles.allText}>Tümünü Gör</Text>
+          <Ionicons name="chevron-forward" size={17} color={travel.ink} />
+        </Pressable>
+      </View>
+
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.rail} contentContainerStyle={styles.railContent}
+        snapToInterval={CARD_WIDTH + CARD_GAP} decelerationRate="fast">
+        {recommendations.map((item) => <TripRouteCard key={item.route.id} item={item} height={height}
+          saved={savedRouteIds.includes(item.route.id)} onOpen={openCard} onSave={toggleSave} />)}
+      </ScrollView>
+
+      <Sheet title="Önerilen Rotalar" visible={allOpen} appearance="minimal" swipeToClose onClose={closeList} onDismiss={afterDismiss}>
+        {allOpen ? <View style={styles.allList}>
+          {recommendations.map(({ route, title, photo }) => (
+            <TravelPanel key={route.id} style={styles.listCard}>
+              <View style={styles.listRow}>
+                <Pressable accessibilityRole="button" accessibilityLabel={title + ', ' + routeStats(route) + '. Haritada aç'}
+                  onPress={() => selectFromList(route.id)} style={({ pressed }) => [styles.listOpen, pressed && styles.pressed]}>
+                  {photo ? <Image source={photo.source} style={styles.listPhoto} resizeMode="cover" accessible={false} /> : null}
+                  <View style={styles.listCopy}>
+                    <Text style={styles.listTitle}>{title}</Text>
+                    <Text style={styles.listMeta}>{routeStats(route)}</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={16} color={travel.muted} />
+                </Pressable>
+                <SaveRoute title={title} saved={savedRouteIds.includes(route.id)} onPress={() => toggleSave(route.id)} />
+              </View>
+              {photo ? <PhotoCredit photo={photo} showSubject /> : null}
+            </TravelPanel>
+          ))}
+        </View> : null}
+      </Sheet>
+    </View>
+  );
+}
+
+function TripRouteCard({ item, height, saved, onOpen, onSave }: {
+  item: Recommendation; height: number; saved: boolean; onOpen: (id: string) => void; onSave: (id: string) => void;
+}) {
+  const { route, title, photo } = item;
+  return (
+    <View style={[styles.card, { height }]}>
+      <Pressable accessibilityRole="button" accessibilityLabel={title + ', ' + routeStats(route) + '. Haritada aç'}
+        onPress={() => onOpen(route.id)} style={({ pressed }) => [styles.cardPress, pressed && styles.pressed]}>
+        {photo ? <Image source={photo.source} resizeMode="cover" style={styles.cardPhoto} accessible={false} /> : null}
+        <LinearGradient pointerEvents="none" colors={['#18121C00', '#18121C30', '#18121CF0']} locations={[0.19, 0.55, 1]}
+          style={StyleSheet.absoluteFill} />
+        <View style={styles.caption}>
+          <View style={styles.captionTitle}>
+            <Ionicons name="location" size={14} color={travel.inverse} />
+            <Text style={styles.title} numberOfLines={2}>{title}</Text>
+          </View>
+          <Text style={styles.meta} numberOfLines={2}>{routeStats(route)}</Text>
+        </View>
+      </Pressable>
+      <View style={styles.cardSave}><SaveRoute title={title} saved={saved} onPress={() => onSave(route.id)} overPhoto /></View>
+    </View>
+  );
+}
+
+function SaveRoute({ title, saved, onPress, overPhoto }: { title: string; saved: boolean; onPress: () => void; overPhoto?: boolean }) {
+  return <Pressable accessibilityRole="button" accessibilityState={{ selected: saved }}
+    accessibilityLabel={title + (saved ? ' kaydını kaldır' : ' kaydet')} onPress={onPress}
+    style={({ pressed }) => [styles.saveTarget, pressed && styles.pressed]}>
+    <View style={[styles.savePill, overPhoto && styles.saveOverPhoto, saved && styles.saved]}>
+      <Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} color={saved || overPhoto ? travel.inverse : travel.pine} size={17} />
+    </View>
+  </Pressable>;
+}
+
+const styles = StyleSheet.create({
+  section: { gap: 7 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  heading: { flex: 1, color: travel.ink, fontSize: 20, lineHeight: 25, fontWeight: '900', letterSpacing: -0.5 },
+  allButton: { flexDirection: 'row', alignItems: 'center', gap: 2, minHeight: 44, paddingLeft: 6 },
+  allText: { color: travel.muted, fontSize: 13, fontWeight: '600' },
+  rail: { marginHorizontal: -GUTTER },
+  railContent: { paddingHorizontal: GUTTER, paddingBottom: 3, gap: CARD_GAP },
+  card: { width: CARD_WIDTH, borderRadius: 17, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: travel.night },
+  cardPress: { flex: 1, justifyContent: 'flex-end' },
+  cardPhoto: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%' },
+  caption: { paddingHorizontal: 9, paddingBottom: 8, gap: 3 },
+  captionTitle: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  title: { flex: 1, color: travel.inverse, fontSize: 13, lineHeight: 16, fontWeight: '800' },
+  meta: { color: '#FFFFFFE8', fontSize: 11.5, lineHeight: 14, fontWeight: '500' },
+  cardSave: { position: 'absolute', top: 1, right: 1 },
+  saveTarget: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  savePill: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: travel.subtle },
+  saveOverPhoto: { backgroundColor: '#2119359C' },
+  saved: { backgroundColor: travel.pine },
+  allList: { gap: 8 },
+  listCard: { padding: 8, borderRadius: 17, gap: 3 },
+  listRow: { flexDirection: 'row', alignItems: 'center' },
+  listOpen: { flex: 1, minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  listPhoto: { width: 60, height: 46, borderRadius: 10, backgroundColor: travel.subtle },
+  listCopy: { flex: 1, minWidth: 0, gap: 3 },
+  listTitle: { color: travel.ink, fontSize: 14.5, lineHeight: 18, fontWeight: '800' },
+  listMeta: { color: travel.muted, fontSize: 12, lineHeight: 16 },
+  pressed: { opacity: 0.7 },
+});

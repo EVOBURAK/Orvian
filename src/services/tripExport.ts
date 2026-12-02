@@ -19,7 +19,7 @@ export function tripPlanText(trip: Trip, places: ReadonlyMap<string, Place>) {
     ...days,
     ...(trip.notes.trim() ? ['Gezi notları\n' + trip.notes.trim()] : []),
     ...(packed.length ? ['Bavul listesi\n' + packed.join('\n')] : []),
-    'Veyora ile hazırlandı',
+    'Veroya ile hazırlandı',
   ].join('\n\n') + '\n';
 }
 
@@ -40,7 +40,7 @@ export function tripWaypointsGpx(trip: Trip, places: ReadonlyMap<string, Place>)
   if (!items.length) return undefined;
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    '<gpx version="1.1" creator="Veyora" xmlns="http://www.topografix.com/GPX/1/1">',
+    '<gpx version="1.1" creator="Veroya" xmlns="http://www.topografix.com/GPX/1/1">',
     '  <metadata><name>' + xmlText(trip.title) + '</name></metadata>',
     ...items,
     '</gpx>',

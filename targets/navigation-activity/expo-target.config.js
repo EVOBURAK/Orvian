@@ -6,7 +6,7 @@
 module.exports = () => ({
   type: 'widget',
   name: 'VeyoraNavigasyon',
-  displayName: 'Veyora Navigasyon',
+  displayName: 'Veroya Navigasyon',
   deploymentTarget: '16.4',
   frameworks: ['SwiftUI', 'WidgetKit', 'ActivityKit'],
   colors: {

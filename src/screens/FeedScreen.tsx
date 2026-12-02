@@ -1,548 +1,417 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
-import { useNavigation, useScrollToTop } from '@react-navigation/native';
+import { useIsFocused, useNavigation, useScrollToTop } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ComponentProps } from 'react';
-import { ActionSheetIOS, Alert, Animated, Easing, FlatList, Image, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import type { ImageSourcePropType } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, FlatList, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AddDiscoveryModal } from '../components/AddDiscoveryModal';
-import { useReduceMotion } from '../components/motion';
-import { TravelBackdrop, TravelButton, TravelMaterial, TravelPanel, travel } from '../components/TravelUI';
-import { PhotoCredit } from '../components/PhotoCredit';
-import { profileInitials, useDiscovery } from '../context/DiscoveryContext';
+import { DiscoverNotifications } from '../components/DiscoverNotifications';
+import { CommunityFeedCard } from '../components/feed/CommunityFeedCard';
+import type { CommunityFeedPhoto } from '../components/feed/CommunityFeedCard';
+import { FeedCommentsSheet, FeedComposeOptions, FeedGallerySheet, FeedPostOptions } from '../components/feed/FeedSheets';
+import type { FeedComposerMode, FeedPostAction } from '../components/feed/FeedSheets';
+import { FeedStoryRail, FeedStoryViewer } from '../components/feed/FeedStoryRail';
+import type { FeedStory } from '../components/feed/FeedStoryRail';
+import { useVisitCelebration } from '../components/PassportStamp';
+import { PlaceDetailSheet } from '../components/place/PlaceDetailSheet';
+import { TravelBackdrop, TravelButton, TravelIconButton, TravelMaterial, travel } from '../components/TravelUI';
+import { useDiscovery } from '../context/DiscoveryContext';
+import type { FeedComment } from '../context/DiscoveryContext';
+import { editorialFeedPosts, feedStoryHighlights } from '../data/feedEditorial';
+import type { FeedEditorialCategory, FeedEditorialPost } from '../data/feedEditorial';
 import { placePhotos } from '../data/placePhotos';
-import type { PlacePhoto } from '../data/placePhotos';
-import { feedPosts, getPlaceCoordinates, places } from '../data/places';
+import { getPlaceCoordinates, places } from '../data/places';
 import type { FeedPost, Place } from '../data/places';
 import { routeExamples } from '../data/routes';
 import type { RouteExample } from '../data/routes';
+import { normalizeSearch } from '../data/searchCatalog';
+import type { IconName } from '../icons';
 import type { RootTabParamList } from '../navigation/types';
 import { shortDate } from '../services/dates';
 import { haptics } from '../services/haptics';
 
-type Tab = 'forYou' | 'routes' | 'mine' | 'saved';
-const tabs: Array<{ id: Tab; label: string }> = [
-  { id: 'forYou', label: 'Senin için' },
-  { id: 'routes', label: 'Rotalar' },
-  { id: 'mine', label: 'Notlarım' },
-  { id: 'saved', label: 'Kaydedilenler' },
+type Filter = FeedEditorialCategory | 'all' | 'following' | 'mine' | 'saved';
+const filters: ReadonlyArray<{ id: Filter; label: string; icon: IconName }> = [
+  { id: 'all', label: 'Tümü', icon: 'compass-outline' },
+  { id: 'discovery', label: 'Keşif', icon: 'trail-sign-outline' },
+  { id: 'route', label: 'Rota', icon: 'git-network-outline' },
+  { id: 'tips', label: 'İpuçları', icon: 'bulb-outline' },
+  { id: 'experience', label: 'Deneyim', icon: 'book-outline' },
+  { id: 'following', label: 'Takip', icon: 'people-outline' },
+  { id: 'mine', label: 'Notlarım', icon: 'journal-outline' },
+  { id: 'saved', label: 'Kaydedilenler', icon: 'bookmark-outline' },
 ];
 
-type Entry = { post: FeedPost; mine: boolean };
-type Item =
-  | { kind: 'post'; key: string; entry: Entry }
-  | { kind: 'routes'; key: string }
-  | { kind: 'route'; key: string; route: RouteExample }
-  | { kind: 'spots'; key: string }
-  | { kind: 'prompt'; key: string }
-  | { kind: 'empty'; key: string; tab: Tab };
+type Entry = { post: FeedPost; editorial?: FeedEditorialPost; category: FeedEditorialCategory; place?: Place };
+type FeedRow = { key: string; entry: Entry } | { key: string; route: RouteExample };
+type Panel = { kind: 'compose' } | { kind: 'options'; actions: FeedPostAction[] } | { kind: 'comments'; post: FeedPost } | { kind: 'place'; place: Place } |
+  { kind: 'gallery'; post: FeedPost; photos: readonly CommunityFeedPhoto[]; initial: number };
 
-type IconName = ComponentProps<typeof Ionicons>['name'];
+const hour = 60 * 60 * 1000;
+const storyDuration = 24 * hour;
+const noComments: readonly FeedComment[] = [];
+const noActions: readonly FeedPostAction[] = [];
+const rowKey = ({ key }: FeedRow) => key;
+
+function ageLabel(createdAt: number | undefined, now: number) {
+  if (createdAt === undefined || !Number.isFinite(createdAt)) return undefined;
+  const age = Math.max(0, now - createdAt);
+  if (age < 60_000) return 'Az önce';
+  if (age < hour) return Math.floor(age / 60_000) + ' dk önce';
+  if (age < storyDuration) return Math.floor(age / hour) + ' saat önce';
+  return shortDate(new Date(createdAt));
+}
+
+function entryMedia({ post, place, editorial }: Entry): readonly CommunityFeedPhoto[] {
+  if (editorial) return editorial.media;
+  if (post.photoUri) return [{ source: { uri: post.photoUri }, label: post.title || 'Paylaşım fotoğrafı' }];
+  const picture = place && placePhotos[place.id];
+  return picture ? [{ source: picture.source, label: picture.subject ?? place.name, credit: picture }] : [];
+}
 
 export function FeedScreen() {
   const navigation = useNavigation<BottomTabNavigationProp<RootTabParamList>>();
+  const focused = useIsFocused();
   const { bottom, top } = useSafeAreaInsets();
-  const list = useRef<FlatList<Item>>(null);
+  const list = useRef<FlatList<FeedRow>>(null);
   useScrollToTop(list);
+  const celebrateVisit = useVisitCelebration();
+
   const {
-    region, userPlaces, catalogPlaces, userPosts, savedPlaceIds, savedPostIds, toggleSaved, toggleSavedPost,
-    plannedPlaceIds, togglePlanned, addDiscovery, removeFeedPost, profileName, profilePhotoUri,
-    likedPostIds, toggleLike, requestRoutePlan,
+    region, userPlaces, catalogPlaces, userPosts, profileName, profilePhotoUri, savedPlaceIds, savedPostIds, plannedPlaceIds,
+    likedPostIds, followedFeedChannelIds, feedComments, addDiscovery, removeFeedPost, toggleLike, toggleSaved, toggleSavedPost,
+    togglePlanned, toggleFeedChannel, addFeedComment, removeFeedComment, requestRoutePlan, visitedPlaceIds, toggleVisited,
   } = useDiscovery();
-  const [tab, setTab] = useState<Tab>('forYou');
-  const [composing, setComposing] = useState(false);
-  const [story, setStory] = useState<number>();
+  const [filter, setFilter] = useState<Filter>('all');
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState('');
+  const [now, setNow] = useState(Date.now);
+  const [panel, setPanel] = useState<Panel>();
+  const [composer, setComposer] = useState<FeedComposerMode>();
+  const [viewer, setViewer] = useState<{ stories: readonly FeedStory[]; start: number }>();
+  const actionAfterDismiss = useRef<(() => void) | undefined>(undefined);
+
+  useEffect(() => {
+    if (!focused) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, [focused]);
 
   const byId = useMemo(() => new Map([...places, ...catalogPlaces, ...userPlaces].map((place) => [place.id, place])), [catalogPlaces, userPlaces]);
   const saved = useMemo(() => new Set(savedPlaceIds), [savedPlaceIds]);
   const savedPosts = useMemo(() => new Set(savedPostIds), [savedPostIds]);
-  const liked = useMemo(() => new Set(likedPostIds), [likedPostIds]);
+  const followed = useMemo(() => new Set(followedFeedChannelIds), [followedFeedChannelIds]);
   const planned = useMemo(() => new Set(plannedPlaceIds), [plannedPlaceIds]);
-
-  // Hikâyeler: uygulamayla gelen fotoğrafı olan yerler (önce Türkiye).
-  const stories = useMemo(() => Object.entries(placePhotos).flatMap(([id, photo]) => {
-    const place = byId.get(id);
-    return place && photo ? [{ place, photo }] : [];
-  }).sort((a, b) => Number(b.place.country === 'Türkiye') - Number(a.place.country === 'Türkiye')), [byId]);
-  // Saklı köşeler: gönderilerde geçmeyen, fotoğraflı Türkiye yerleri.
-  const spots = useMemo(() => {
-    const inPosts = new Set(feedPosts.map((post) => post.placeId));
-    return stories.filter(({ place }) => !inPosts.has(place.id) && place.country === 'Türkiye').slice(0, 4);
-  }, [stories]);
-
-  const entries: Entry[] = useMemo(() => [
-    ...userPosts.map((post) => ({ post, mine: true })),
-    ...feedPosts.map((post) => ({ post, mine: false })),
-  ], [userPosts]);
-
-  const items: Item[] = useMemo(() => {
-    const post = (entry: Entry): Item => ({ kind: 'post', key: 'p-' + entry.post.id, entry });
-    if (tab === 'routes') {
-      const routed = entries.filter(({ post }) => post.routeId).map(post);
-      return [...routeExamples.map((route): Item => ({ kind: 'route', key: 'r-' + route.id, route })), ...routed];
+  const liked = useMemo(() => new Set(likedPostIds), [likedPostIds]);
+  const commentsByPost = useMemo(() => {
+    const grouped = new Map<string, FeedComment[]>();
+    for (const comment of feedComments) {
+      const group = grouped.get(comment.postId);
+      if (group) group.push(comment);
+      else grouped.set(comment.postId, [comment]);
     }
-    if (tab === 'mine') {
-      const mine = entries.filter((entry) => entry.mine).map(post);
-      return mine.length ? [...mine, { kind: 'prompt', key: 'prompt' }] : [{ kind: 'empty', key: 'empty', tab }];
-    }
-    if (tab === 'saved') {
-      const kept = entries.filter(({ post }) => (post.placeId ? saved.has(post.placeId) : savedPosts.has(post.id))).map(post);
-      return kept.length ? kept : [{ kind: 'empty', key: 'empty', tab }];
-    }
-    // Senin için: gönderiler, araya rota şeridi ve saklı köşeler.
-    const out: Item[] = [];
-    entries.forEach((entry, index) => {
-      out.push(post(entry));
-      if (index === 1) out.push({ kind: 'routes', key: 'routes' });
-      if (index === 3 && spots.length >= 2) out.push({ kind: 'spots', key: 'spots' });
+    return grouped;
+  }, [feedComments]);
+
+  const stories = useMemo<FeedStory[]>(() => {
+    const active = userPosts.flatMap((post): FeedStory[] => {
+      if (!post.isStory || !post.photoUri || !post.createdAt || now - post.createdAt >= storyDuration) return [];
+      const place = post.placeId ? byId.get(post.placeId) : undefined;
+      return [{ id: post.id, label: 'Hikâyen', title: post.title || profileName, source: { uri: post.photoUri },
+        description: post.text, location: post.location, place, post }];
     });
-    if (entries.length <= 1) out.push({ kind: 'routes', key: 'routes' });
-    if (entries.length <= 3 && spots.length >= 2) out.push({ kind: 'spots', key: 'spots' });
-    out.push({ kind: 'prompt', key: 'prompt' });
-    return out;
-  }, [entries, saved, savedPosts, spots.length, tab]);
+    const editorial = feedStoryHighlights.flatMap(({ placeId, label, photo }): FeedStory[] => {
+      const place = byId.get(placeId);
+      return place ? [{ id: placeId, label, title: place.name, source: photo.source, credit: photo, place,
+        location: [place.district, place.region === place.district ? '' : place.region].filter(Boolean).join(' · '),
+        description: place.description }] : [];
+    });
+    return [...active, ...editorial];
+  }, [byId, now, profileName, userPosts]);
 
-  const tabRef = useRef(tab);
-  tabRef.current = tab;
-  const selectTab = useCallback((next: Tab) => {
-    if (next === tabRef.current) return;
+  const entries = useMemo<Entry[]>(() => [
+    ...userPosts.map((post): Entry => ({ post, category: 'experience', place: post.placeId ? byId.get(post.placeId) : undefined })),
+    ...editorialFeedPosts.map((post): Entry => ({ post, editorial: post, category: post.category, place: post.placeId ? byId.get(post.placeId) : undefined })),
+  ], [byId, userPosts]);
+
+  const rows = useMemo<FeedRow[]>(() => {
+    const words = normalizeSearch(query).split(' ').filter(Boolean);
+    const visible = entries.filter(({ post, category, editorial }) => {
+      const kept = post.placeId ? saved.has(post.placeId) : savedPosts.has(post.id);
+      if (post.isStory && filter !== 'mine' && filter !== 'saved') return false;
+      if (filter === 'mine' && editorial) return false;
+      if (filter === 'saved' && !kept) return false;
+      if (filter === 'following' && (!editorial || !followed.has(editorial.channelId))) return false;
+      if (filter !== 'all' && filter !== 'mine' && filter !== 'saved' && filter !== 'following' && filter !== category) return false;
+      if (!words.length) return true;
+      const text = normalizeSearch([post.title, post.text, post.location, post.author, ...post.tags].filter(Boolean).join(' '));
+      return words.every((word) => text.includes(word));
+    });
+    const items: FeedRow[] = visible.map((entry) => ({ key: entry.post.id, entry }));
+    if (filter === 'route') {
+      const covered = new Set(visible.map(({ post }) => post.routeId));
+      for (const route of routeExamples) {
+        if (!covered.has(route.id) && words.every((word) => normalizeSearch(route.title + ' ' + route.region).includes(word))) {
+          items.push({ key: route.id, route });
+        }
+      }
+    }
+    return items;
+  }, [entries, filter, followed, query, saved, savedPosts]);
+
+  const goTop = useCallback(() => list.current?.scrollToOffset({ offset: 0, animated: false }), []);
+  const chooseFilter = useCallback((next: Filter) => {
     haptics.selection();
-    setTab(next);
-    list.current?.scrollToOffset({ offset: 0, animated: false });
-  }, []);
-  const compose = useCallback(() => { haptics.selection(); setComposing(true); }, []);
-  const openPlace = useCallback((place: Place) => navigation.navigate('Harita', { focusPlace: place, focusRequest: Date.now() }), [navigation]);
+    setFilter(next);
+    goTop();
+  }, [goTop]);
+  const openPlace = useCallback((place: Place, focusIn3D = false) => {
+    navigation.navigate('Harita', { focusPlace: place, focusRequest: Date.now(), focusIn3D });
+  }, [navigation]);
   const openRoute = useCallback((id: string) => { haptics.selection(); requestRoutePlan(id); navigation.navigate('Harita'); }, [navigation, requestRoutePlan]);
-  const like = useCallback((post: FeedPost) => { haptics.light(); toggleLike(post.id); }, [toggleLike]);
-  const save = useCallback((post: FeedPost) => {
+  const savePost = useCallback((post: FeedPost) => {
     haptics.light();
-    if (post.placeId) toggleSaved(post.placeId); else toggleSavedPost(post.id);
+    if (post.placeId) toggleSaved(post.placeId);
+    else toggleSavedPost(post.id);
   }, [toggleSaved, toggleSavedPost]);
-  const plan = useCallback((placeId: string) => { haptics.selection(); togglePlanned(placeId); }, [togglePlanned]);
-  const confirmRemove = useCallback((post: FeedPost) => {
-    Alert.alert('Not silinsin mi?', 'Not ve ekli fotoğraf bu cihazdan kaldırılır.', [
+  const closePanel = useCallback(() => {
+    actionAfterDismiss.current = undefined;
+    setPanel(undefined);
+  }, []);
+  const openComposerOptions = useCallback(() => {
+    haptics.selection();
+    setPanel({ kind: 'compose' });
+  }, []);
+  const openStory = useCallback((start: number) => setViewer({ stories, start }), [stories]);
+
+  function runAfterPanel(action: () => void) {
+    if (Platform.OS === 'ios') actionAfterDismiss.current = action;
+    setPanel(undefined);
+    if (Platform.OS !== 'ios') action();
+  }
+
+  function afterOptionsDismiss() {
+    const next = actionAfterDismiss.current;
+    actionAfterDismiss.current = undefined;
+    next?.();
+  }
+
+  function toggleSearch() {
+    haptics.selection();
+    if (searching) setQuery('');
+    else goTop();
+    setSearching(!searching);
+  }
+
+  function confirmDelete(post: FeedPost) {
+    Alert.alert('Paylaşım silinsin mi?', 'Paylaşım ve ekli fotoğraf cihazdan kaldırılır.', [
       { text: 'Vazgeç', style: 'cancel' },
       { text: 'Sil', style: 'destructive', onPress: () => { removeFeedPost(post.id); haptics.success(); } },
     ]);
-  }, [removeFeedPost]);
-
-  const header = useMemo(() => <FeedHeader stories={stories} tab={tab}
-    onStory={setStory} onTab={selectTab} />, [stories, tab, selectTab]);
-
-  const renderItem = useCallback(({ item }: { item: Item }) => renderRow(item), // eslint-disable-line react-hooks/exhaustive-deps
-    [byId, profileName, profilePhotoUri, liked, saved, savedPosts, planned, like, save, plan, openPlace, openRoute, confirmRemove, spots, compose]);
-  function renderRow(item: Item) {
-    switch (item.kind) {
-      case 'post': {
-        const { post, mine } = item.entry;
-        const place = post.placeId ? byId.get(post.placeId) : undefined;
-        return <PostItem post={post} place={place} mine={mine}
-          author={mine ? profileName : post.author} avatarUri={mine ? profilePhotoUri : undefined}
-          liked={liked.has(post.id)} saved={post.placeId ? saved.has(post.placeId) : savedPosts.has(post.id)}
-          planned={Boolean(post.placeId && planned.has(post.placeId))}
-          onLike={like} onSave={save} onPlan={plan} onMap={openPlace} onRoute={openRoute} onDelete={confirmRemove} />;
-      }
-      case 'routes': return <RoutesStrip onOpen={openRoute} />;
-      case 'route': return <RouteCard route={item.route} onOpen={() => openRoute(item.route.id)} />;
-      case 'spots': return <SpotsGrid spots={spots} onOpen={openPlace} />;
-      case 'prompt': return <PromptCard onCompose={compose} />;
-      case 'empty': return <FeedEmpty mine={item.tab === 'mine'} onCompose={compose} />;
-    }
   }
 
-  return <View style={[styles.screen, { paddingTop: top }]}>
-    <TravelBackdrop />
-    <View style={styles.toolbar}>
-      <View style={styles.toolbarContent}>
-        <TravelMaterial radius={30} floating />
-        <Text style={styles.title} accessibilityRole="header">Akış</Text>
-        <ComposeButton onPress={compose} />
-      </View>
-    </View>
-    <FlatList ref={list} data={items} keyExtractor={keyOf} ListHeaderComponent={header}
-      style={styles.list} contentContainerStyle={{ paddingBottom: Math.max(bottom, 8) + 100 }}
-      showsVerticalScrollIndicator={false} initialNumToRender={4} maxToRenderPerBatch={4} windowSize={7}
-      renderItem={renderItem} />
-
-    <AddDiscoveryModal appearance="minimal" visible={composing} region={region} onClose={() => setComposing(false)} onSubmit={(entry) => {
-      addDiscovery(entry);
-      setTab('mine');
-      list.current?.scrollToOffset({ offset: 0, animated: false });
-    }} />
-    {story !== undefined && stories[story] ? <StoryViewer stories={stories} start={story} saved={saved}
-      onClose={() => setStory(undefined)} onSave={(place) => { haptics.light(); toggleSaved(place.id); }}
-      onMap={(place) => { setStory(undefined); openPlace(place); }} /> : null}
-  </View>;
-}
-
-const keyOf = (item: Item) => item.key;
-
-const FeedHeader = memo(function FeedHeader({ stories, tab, onStory, onTab }: {
-  stories: Array<{ place: Place; photo: PlacePhoto }>;
-  tab: Tab;
-  onStory: (index: number) => void;
-  onTab: (tab: Tab) => void;
-}) {
-  return <View style={styles.header}>
-    {stories.length ? <TravelPanel style={styles.storySection}>
-      <Text accessibilityRole="header" style={styles.sectionHeading}>Yer hikâyeleri</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bleed} contentContainerStyle={styles.storyRail}>
-        {stories.map(({ place, photo }, index) => <Pressable key={place.id} accessibilityRole="button"
-          accessibilityLabel={place.name + ' hikâyesi'} onPress={() => { haptics.selection(); onStory(index); }}
-          style={({ pressed }) => [styles.storyItem, pressed && styles.pressed]}>
-          <Image source={photo.source} style={styles.storyThumb} resizeMode="cover" accessible={false} />
-          <Text style={styles.storyLabel} numberOfLines={2}>{place.name}</Text>
-        </Pressable>)}
-      </ScrollView>
-    </TravelPanel> : null}
-
-    <View style={styles.filterPanel}>
-      <TravelMaterial radius={24} />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityRole="tablist"
-        contentContainerStyle={styles.filters}>
-        {tabs.map(({ id, label }) => <Pressable key={id} accessibilityRole="tab" accessibilityState={{ selected: id === tab }} onPress={() => onTab(id)}
-          style={({ pressed }) => [styles.filter, id === tab && styles.filterSelected, pressed && styles.pressed]}>
-          <Text style={[styles.filterLabel, id === tab && styles.filterLabelSelected]}>{label}</Text>
-        </Pressable>)}
-      </ScrollView>
-    </View>
-  </View>;
-});
-
-function ComposeButton({ onPress, label = 'Yeni not' }: { onPress: () => void; label?: string }) {
-  return <TravelButton title={label} icon="add" onPress={onPress} style={styles.compose} />;
-}
-
-const PostItem = memo(function PostItem({ post, place, mine, author, avatarUri, liked, saved, planned, onLike, onSave, onPlan, onMap, onRoute, onDelete }: {
-  post: FeedPost; place?: Place; mine: boolean; author: string; avatarUri?: string; liked: boolean; saved: boolean; planned: boolean;
-  onLike: (post: FeedPost) => void; onSave: (post: FeedPost) => void; onPlan: (placeId: string) => void; onMap: (place: Place) => void;
-  onRoute: (routeId: string) => void; onDelete: (post: FeedPost) => void;
-}) {
-  const point = place && getPlaceCoordinates(place);
-  const placeId = post.placeId;
-  const routeId = post.routeId;
-  return <PostCard post={post} place={place} mine={mine} author={author} avatarUri={avatarUri} liked={liked} saved={saved} planned={planned}
-    onLike={() => onLike(post)} onSave={() => onSave(post)}
-    onPlan={point && placeId ? () => onPlan(placeId) : undefined}
-    onMap={point && place ? () => onMap(place) : undefined}
-    onRoute={routeId ? () => onRoute(routeId) : undefined}
-    onDelete={mine ? () => onDelete(post) : undefined} />;
-});
-
-function PostCard({ post, place, mine, author, avatarUri, liked, saved, planned, onLike, onSave, onPlan, onMap, onRoute, onDelete }: {
-  post: FeedPost; place?: Place; mine: boolean; author: string; avatarUri?: string;
-  liked: boolean; saved: boolean; planned: boolean;
-  onLike: () => void; onSave: () => void; onPlan?: () => void; onMap?: () => void; onRoute?: () => void; onDelete?: () => void;
-}) {
-  const [failedSource, setFailedSource] = useState<ImageSourcePropType | string>();
-  const reduceMotion = useReduceMotion();
-  const credit: PlacePhoto | undefined = !post.photoUri && post.placeId ? placePhotos[post.placeId] : undefined;
-  const photoKey = post.photoUri ?? credit?.source;
-  const source: ImageSourcePropType | undefined = failedSource === photoKey ? undefined : post.photoUri ? { uri: post.photoUri } : credit?.source;
-  const ratio = post.photoAspectRatio && post.photoAspectRatio > 0 ? Math.min(1.7, Math.max(1.2, post.photoAspectRatio)) : 1.48;
-  const title = post.title || place?.name || post.location;
-  const location = post.location && post.location !== title ? post.location : place?.district;
-  const date = typeof post.createdAt === 'number' ? new Date(post.createdAt) : undefined;
-  const when = mine ? (date && Number.isFinite(date.getTime()) ? shortDate(date) : 'Senin notun') : 'Gezgin önerisi';
-
-  const burst = useRef(new Animated.Value(0)).current;
-  const lastTap = useRef(0);
-  function tapPhoto() {
-    const now = Date.now();
-    if (now - lastTap.current < 280) {
-      lastTap.current = 0;
-      if (!liked) onLike(); else haptics.light();
-      if (reduceMotion) return;
-      burst.setValue(0);
-      Animated.sequence([
-        Animated.spring(burst, { toValue: 1, useNativeDriver: true, speed: 16, bounciness: 12 }),
-        Animated.timing(burst, { toValue: 0, duration: 260, delay: 380, useNativeDriver: true }),
-      ]).start();
-    } else lastTap.current = now;
-  }
-
-  async function share() {
+  async function sharePost(post: FeedPost, place?: Place) {
     const point = place && getPlaceCoordinates(place);
-    const link = point ? 'https://maps.apple.com/?ll=' + point.latitude.toFixed(5) + ',' + point.longitude.toFixed(5) + '&q=' + encodeURIComponent(title) : undefined;
-    try { await Share.share({ message: [title, post.text, location, link].filter(Boolean).join('\n\n') }); } catch { /* vazgeçildi */ }
-  }
-  function more() {
-    if (!onDelete) return;
-    if (Platform.OS === 'ios') {
-      ActionSheetIOS.showActionSheetWithOptions({ options: ['Paylaş', 'Notu sil', 'Vazgeç'], destructiveButtonIndex: 1, cancelButtonIndex: 2 },
-        (index) => { if (index === 0) void share(); if (index === 1) onDelete(); });
-    } else {
-      Alert.alert(title, undefined, [{ text: 'Paylaş', onPress: () => { void share(); } }, { text: 'Notu sil', style: 'destructive', onPress: onDelete }, { text: 'Vazgeç', style: 'cancel' }]);
+    const link = point ? 'https://maps.apple.com/?ll=' + point.latitude + ',' + point.longitude : undefined;
+    const message = [post.title, post.text, post.location, link].filter(Boolean).join('\n\n');
+    try {
+      await Share.share({ message: message || (post.photoUri ? 'Veroya’da bir keşif fotoğrafı' : 'Veroya'), url: post.photoUri });
+    } catch {
+      Alert.alert('Paylaşım açılamadı', 'Lütfen tekrar dene.');
     }
   }
 
-  return <TravelPanel style={styles.post}>
-    <View style={styles.postAuthor}>
-      {avatarUri ? <Image source={{ uri: avatarUri }} style={styles.avatar} accessible={false} />
-        : <View style={styles.avatar}><Text style={styles.initials}>{post.initials || profileInitials(author) || '?'}</Text></View>}
-      <View style={styles.flex}>
-        <Text style={styles.author}>{author}</Text>
-        <Text style={styles.meta}>{[when, location].filter(Boolean).join(' · ')}</Text>
+  function showMenu({ post, place, editorial }: Entry, photos: readonly CommunityFeedPhoto[]) {
+    const actions: FeedPostAction[] = [];
+    const routeId = post.routeId;
+    if (place) {
+      actions.push({ label: 'Mekân ayrıntıları', icon: 'location-outline', run: () => setPanel({ kind: 'place', place }) });
+      actions.push({ label: 'Haritada göster', icon: 'map-outline', run: () => openPlace(place) });
+    }
+    if (routeId) actions.push({ label: 'Rotayı aç', icon: 'navigate-outline', run: () => openRoute(routeId) });
+    if (place) actions.push({
+      label: planned.has(place.id) ? 'Duraklardan çıkar' : 'Duraklara ekle',
+      icon: planned.has(place.id) ? 'remove-circle-outline' : 'add-circle-outline',
+      run: () => { haptics.selection(); togglePlanned(place.id); },
+    });
+    if (photos.length) actions.push({ label: 'Fotoğrafları gör', icon: 'images-outline', run: () => setPanel({ kind: 'gallery', post, photos, initial: 0 }) });
+    if (!editorial) actions.push({ label: 'Paylaşımı sil', icon: 'trash-outline', run: () => confirmDelete(post), destructive: true });
+    setPanel({ kind: 'options', actions });
+  }
+
+  function renderRow({ item }: { item: FeedRow }) {
+    if ('route' in item) return <RouteRow route={item.route} onOpen={openRoute} />;
+    const entry = item.entry;
+    const { post, place, editorial } = entry;
+    const photos = entryMedia(entry);
+    const count = commentsByPost.get(post.id)?.length ?? 0;
+    const isLiked = liked.has(post.id);
+    return <CommunityFeedCard
+      author={editorial ? post.author : profileName} initials={editorial ? post.initials : undefined}
+      avatar={editorial ? (photos[1]?.source ?? photos[0]?.source) : profilePhotoUri ? { uri: profilePhotoUri } : undefined}
+      location={post.location} time={editorial ? undefined : ageLabel(post.createdAt, now)}
+      title={post.title} body={post.text} tags={post.tags} photos={photos} photoAspectRatio={post.photoAspectRatio} collage={entry.category !== 'route'}
+      liked={isLiked} likeCount={isLiked ? 1 : undefined} commentCount={count || undefined}
+      saved={post.placeId ? saved.has(post.placeId) : savedPosts.has(post.id)}
+      followed={editorial ? followed.has(editorial.channelId) : undefined}
+      onLike={() => { haptics.light(); toggleLike(post.id); }} onSave={() => savePost(post)}
+      onShare={() => { void sharePost(post, place); }} onComment={() => setPanel({ kind: 'comments', post })}
+      onToggleFollow={editorial ? () => { haptics.selection(); toggleFeedChannel(editorial.channelId); } : undefined}
+      onMore={() => showMenu(entry, photos)}
+      onOpenPlace={place ? () => { haptics.light(); setPanel({ kind: 'place', place }); } : undefined}
+      onPhotoPress={photos.length ? (initial) => setPanel({ kind: 'gallery', post, photos, initial }) : undefined} />;
+  }
+
+  const selected = panel?.kind === 'place' ? panel.place : undefined;
+  return <View style={[styles.screen, { paddingTop: top }]}>
+    <TravelBackdrop topColor="#EEE8FC" />
+    {focused ? <StatusBar style="dark" /> : null}
+    <View style={styles.intro}>
+      <View style={styles.topRow}>
+        <View style={styles.titleColumn}>
+          <Text accessibilityRole="header" style={styles.title}>Akış</Text>
+          <Text style={styles.lead}>Gezginlerin paylaşımları, rotaları ve keşifleri</Text>
+        </View>
+        <View style={styles.topActions}>
+          <TravelIconButton icon={searching ? 'close' : 'search-outline'} label={searching ? 'Aramayı kapat' : 'Akışta ara'} floating onPress={toggleSearch} />
+          <DiscoverNotifications onOpenTrip={(openTripId) => navigation.navigate('Geziler', { openTripId })} />
+        </View>
       </View>
-      {onDelete ? <ActionIcon icon="ellipsis-horizontal" label="Not seçenekleri" onPress={more} /> : null}
+      {searching ? <View style={styles.searchBar}>
+        <TravelMaterial radius={24} />
+        <Ionicons name="search-outline" size={20} color={travel.pine} />
+        <TextInput accessibilityLabel="Akışta ara" placeholder="Yer, paylaşım veya etiket ara" placeholderTextColor={travel.faint}
+          autoFocus value={query} onChangeText={(value) => { setQuery(value); goTop(); }} returnKeyType="search" style={styles.searchInput} />
+        {query ? <TravelIconButton icon="close" label="Arama metnini temizle" onPress={() => { setQuery(''); goTop(); }} /> : null}
+      </View> : null}
     </View>
-
-    {source ? <Pressable accessible={false} onPress={tapPhoto} style={[styles.postPhoto, { aspectRatio: ratio }]}>
-      <Image source={source} style={styles.image} resizeMode="cover" onError={() => setFailedSource(photoKey)} accessible={false} />
-      <Animated.View pointerEvents="none" style={[styles.burst, { opacity: burst, transform: [{ scale: burst.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) }] }]}>
-        <Ionicons name="heart" size={78} color={travel.inverse} />
-      </Animated.View>
-    </Pressable> : null}
-
-    {title || post.text || post.tags.length > 0 || onRoute || (credit && source) ? <View style={styles.postCopy}>
-      {title ? <Text accessibilityRole="header" style={styles.postTitle}>{title}</Text> : null}
-      {post.text ? <Text style={styles.postText}>{post.text}</Text> : null}
-      {post.tags.length ? <View style={styles.tags}>{post.tags.map((tag) => (
-        <Text key={tag} style={styles.tag}>#{tag.toLocaleLowerCase('tr-TR').replace(/\s+/g, '')}</Text>
-      ))}</View> : null}
-      {onRoute ? <Pressable accessibilityRole="button" onPress={onRoute} style={({ pressed }) => [styles.routeLink, pressed && styles.pressed]}>
-        <Ionicons name="navigate-outline" size={16} color={travel.ink} />
-        <Text style={styles.routeLinkText}>Rotayı haritada aç</Text>
-        <Ionicons name="arrow-forward" size={15} color={travel.ink} />
-      </Pressable> : null}
-      {credit && source ? <PhotoCredit photo={credit} /> : null}
-    </View> : null}
-
-    <View style={styles.actions}>
-      <ActionIcon icon={liked ? 'heart' : 'heart-outline'} label={liked ? 'Beğeniyi kaldır' : 'Beğen'} selected={liked} onPress={onLike} />
-      <ActionIcon icon="share-outline" label="Paylaş" onPress={() => { void share(); }} />
-      {onMap ? <ActionIcon icon="map-outline" label="Haritada gör" onPress={onMap} /> : null}
-      {onPlan ? <ActionIcon icon={planned ? 'checkmark-circle' : 'add-circle-outline'}
-        label={planned ? 'Rotadan çıkar' : 'Rotaya ekle'} selected={planned} onPress={onPlan} /> : null}
-      <View style={styles.flex} />
-      <ActionIcon icon={saved ? 'bookmark' : 'bookmark-outline'} label={saved ? 'Kayıttan çıkar' : 'Kaydet'} selected={saved} onPress={onSave} />
-    </View>
-  </TravelPanel>;
-}
-
-function ActionIcon({ icon, label, onPress, selected, inverse }: {
-  icon: IconName; label: string; onPress: () => void; selected?: boolean; inverse?: boolean;
-}) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={label}
-    accessibilityState={selected === undefined ? undefined : { selected }} onPress={onPress}
-    style={({ pressed }) => [styles.action, selected && !inverse && styles.actionSelected, pressed && styles.pressed]}>
-    {inverse ? <TravelMaterial radius={22} dark /> : null}
-    <Ionicons name={icon} size={22} color={inverse ? travel.inverse : travel.ink} />
-  </Pressable>;
-}
-
-function RoutesStrip({ onOpen }: { onOpen: (id: string) => void }) {
-  return <View style={styles.block}>
-    <Text accessibilityRole="header" style={styles.sectionHeading}>Önerilen rotalar</Text>
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} snapToInterval={264} decelerationRate="fast"
-      style={styles.bleed} contentContainerStyle={styles.routeRail}>
-      {routeExamples.map((route) => <RouteCard key={route.id} route={route} compact onOpen={() => onOpen(route.id)} />)}
-    </ScrollView>
+    <FlatList ref={list} data={rows} keyExtractor={rowKey} renderItem={renderRow}
+      initialNumToRender={3} maxToRenderPerBatch={4} windowSize={7} showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
+      contentContainerStyle={[styles.content, { paddingBottom: Math.max(bottom, 8) + 98 }]}
+      ListHeaderComponent={<View style={styles.listHeader}>
+        {!searching ? <FeedStoryRail stories={stories} onAdd={openComposerOptions} onOpen={openStory} /> : null}
+        <FeedFilters selected={filter} onSelect={chooseFilter} />
+      </View>}
+      ListEmptyComponent={<FeedEmpty filter={filter} query={query} onCompose={openComposerOptions} reset={() => chooseFilter('all')} />}
+      ItemSeparatorComponent={FeedSeparator}
+    />
+    <FeedComposeOptions visible={panel?.kind === 'compose'} onClose={closePanel} onChoose={(mode) => runAfterPanel(() => setComposer(mode))}
+      onDismiss={afterOptionsDismiss} />
+    <FeedPostOptions visible={panel?.kind === 'options'} actions={panel?.kind === 'options' ? panel.actions : noActions}
+      onClose={closePanel} onChoose={(action) => runAfterPanel(action.run)} onDismiss={afterOptionsDismiss} />
+    <AddDiscoveryModal key={composer ?? 'closed'} appearance="minimal" mode={composer} visible={Boolean(composer)} region={region}
+      onClose={() => setComposer(undefined)} onSubmit={(input) => {
+        addDiscovery(input);
+        setNow(Date.now());
+        setFilter('all');
+        setQuery('');
+        setSearching(false);
+        goTop();
+      }} />
+    {panel?.kind === 'comments' ? <FeedCommentsSheet key={panel.post.id} heading={panel.post.title || 'Paylaşım'}
+      comments={commentsByPost.get(panel.post.id) ?? noComments} onClose={closePanel}
+      onAdd={(text) => addFeedComment(panel.post.id, text)} onRemove={removeFeedComment} /> : null}
+    {panel?.kind === 'gallery' ? <FeedGallerySheet key={panel.post.id} heading={panel.post.title || 'Fotoğraflar'} photos={panel.photos}
+      initial={panel.initial} onClose={closePanel} /> : null}
+    {selected ? <PlaceDetailSheet place={selected} visible onClose={closePanel} saved={saved.has(selected.id)} planned={planned.has(selected.id)}
+      visited={visitedPlaceIds.includes(selected.id)} onSave={() => toggleSaved(selected.id)}
+      onVisited={() => {
+        if (!visitedPlaceIds.includes(selected.id)) celebrateVisit(selected);
+        toggleVisited(selected.id);
+      }} onPlan={() => togglePlanned(selected.id)}
+      onMap={() => { closePanel(); openPlace(selected); }} onShow3D={() => { closePanel(); openPlace(selected, true); }}
+      onDirections={() => {
+        const point = getPlaceCoordinates(selected);
+        if (!point) return;
+        closePanel();
+        navigation.navigate('Harita', { directionsTo: { name: selected.name, ...point } });
+      }} /> : null}
+    {viewer ? <FeedStoryViewer stories={viewer.stories} start={viewer.start}
+      isSaved={(story) => story.post ? (story.post.placeId ? saved.has(story.post.placeId) : savedPosts.has(story.post.id))
+        : Boolean(story.place && saved.has(story.place.id))}
+      onClose={() => setViewer(undefined)} onSave={(story) => {
+        if (story.post) savePost(story.post);
+        else if (story.place) { haptics.light(); toggleSaved(story.place.id); }
+      }} onMap={(place) => { setViewer(undefined); openPlace(place); }} /> : null}
   </View>;
 }
 
-function RouteCard({ route, compact, onOpen }: { route: RouteExample; compact?: boolean; onOpen: () => void }) {
-  const variant = route.tollFree;
-  return <Pressable accessibilityRole="button" onPress={onOpen}
-    style={({ pressed }) => [styles.routeCard, compact && styles.routeCompact, pressed && styles.pressed]}>
+function FeedFilters({ selected, onSelect }: { selected: Filter; onSelect: (filter: Filter) => void }) {
+  return <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+    style={styles.filterRail} contentContainerStyle={styles.filters} accessibilityRole="tablist">
+    {filters.map(({ id, label, icon }) => {
+      const active = id === selected;
+      return <Pressable key={id} accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={label}
+        onPress={() => onSelect(id)} style={({ pressed }) => [styles.filterTarget, pressed && styles.pressed]}>
+        <View style={[styles.filter, active && styles.filterActive]}>
+          <Ionicons name={icon} size={15} color={active ? travel.inverse : travel.ink} />
+          <Text style={[styles.filterText, active && styles.filterTextActive]}>{label}</Text>
+        </View>
+      </Pressable>;
+    })}
+  </ScrollView>;
+}
+
+function FeedEmpty({ filter, query, reset, onCompose }: { filter: Filter; query: string; reset: () => void; onCompose: () => void }) {
+  const searching = query.trim().length > 0;
+  const title = searching ? 'Sonuç bulunamadı' : filter === 'saved' ? 'Henüz paylaşım kaydetmedin'
+    : filter === 'following' ? 'Henüz bir kanalı takip etmiyorsun' : filter === 'mine' ? 'İlk keşif notunu ekle' : 'Burada henüz paylaşım yok';
+  return <View style={styles.empty}>
+    <TravelMaterial radius={27} />
+    <Ionicons name={searching ? 'search-outline' : filter === 'saved' ? 'bookmark-outline' : 'albums-outline'} size={26} color={travel.pine} />
+    <Text accessibilityRole="header" style={styles.emptyTitle}>{title}</Text>
+    {searching ? <Text style={styles.emptyBody}>Başka bir yer adı veya etiket dene.</Text> :
+      <TravelButton title={filter === 'mine' ? 'Paylaş' : 'Tüm paylaşımlara dön'} secondary
+        icon={filter === 'mine' ? 'add' : 'compass-outline'} onPress={filter === 'mine' ? onCompose : reset} />}
+  </View>;
+}
+
+function RouteRow({ route, onOpen }: { route: RouteExample; onOpen: (id: string) => void }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={route.title + ', haritada aç'} onPress={() => onOpen(route.id)}
+    style={({ pressed }) => [styles.routeRow, pressed && styles.pressed]}>
     <TravelMaterial radius={22} />
-    <View style={styles.routeTop}>
-      <Text style={styles.routePlaces}>{route.origin} → {route.destination}</Text>
-      <Ionicons name="arrow-forward" size={17} color={travel.ink} />
+    <View style={styles.routeIcon}><Ionicons name={route.icon} size={22} color={travel.pine} /></View>
+    <View style={styles.titleColumn}>
+      <Text style={styles.routeTitle}>{route.title}</Text>
+      <Text style={styles.routeDetail}>{route.region + ' · ' + route.tollFree.distance}</Text>
     </View>
-    <Text style={styles.routeTitle}>{route.title}</Text>
-    <Text style={styles.meta}>{variant.distance} · {variant.duration} · {variant.via.length} durak</Text>
+    <Ionicons name="chevron-forward" size={18} color={travel.muted} />
   </Pressable>;
 }
 
-function SpotsGrid({ spots, onOpen }: { spots: Array<{ place: Place; photo: PlacePhoto }>; onOpen: (place: Place) => void }) {
-  if (!spots.length) return null;
-  return <View style={styles.block}>
-    <Text accessibilityRole="header" style={styles.sectionHeading}>Saklı köşeler</Text>
-    <View style={styles.spots}>
-      {spots.map(({ place, photo }) => <View key={place.id} style={styles.spot}>
-        <Pressable accessibilityRole="button" accessibilityLabel={place.name + ', haritada gör'} onPress={() => onOpen(place)}
-          style={({ pressed }) => [styles.spotPress, pressed && styles.pressed]}>
-          <View style={styles.spotImage}><Image source={photo.source} style={StyleSheet.absoluteFill} resizeMode="cover" accessible={false} /></View>
-          <Text style={styles.spotTitle}>{place.name}</Text>
-          {place.district ? <Text style={styles.meta}>{place.district}</Text> : null}
-        </Pressable>
-        <PhotoCredit photo={photo} />
-      </View>)}
-    </View>
-  </View>;
-}
-
-function PromptCard({ onCompose }: { onCompose: () => void }) {
-  return <TravelPanel style={styles.prompt}>
-    <Text style={styles.promptTitle}>Fotoğraf veya kısa not</Text>
-    <ComposeButton onPress={onCompose} label="Not ekle" />
-  </TravelPanel>;
-}
-
-function FeedEmpty({ mine, onCompose }: { mine: boolean; onCompose: () => void }) {
-  return <TravelPanel style={styles.empty}>
-    <Ionicons name={mine ? 'create-outline' : 'bookmark-outline'} size={25} color={travel.muted} />
-    <Text accessibilityRole="header" style={styles.promptTitle}>{mine ? 'Henüz notun yok' : 'Henüz kayıtlı gönderi yok'}</Text>
-    <Text style={styles.emptyText}>{mine ? 'Yolculuğundan bir fotoğraf ya da kısa bir not ekle.' : 'Kaydettiğin gönderiler burada görünür.'}</Text>
-    {mine ? <ComposeButton onPress={onCompose} label="İlk notunu ekle" /> : null}
-  </TravelPanel>;
-}
-
-const STORY_MS = 5200;
-
-function StoryViewer({ stories, start, saved, onClose, onSave, onMap }: {
-  stories: Array<{ place: Place; photo: PlacePhoto }>; start: number; saved: Set<string>;
-  onClose: () => void; onSave: (place: Place) => void; onMap: (place: Place) => void;
-}) {
-  const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
-  const [index, setIndex] = useState(start);
-  const [paused, setPaused] = useState(false);
-  const progress = useRef(new Animated.Value(0)).current;
-  const current = stories[index];
-
-  const next = () => { if (index + 1 < stories.length) setIndex(index + 1); else onClose(); };
-  const previous = () => { if (index > 0) setIndex(index - 1); else progress.setValue(0); };
-
-  useEffect(() => {
-    if (paused) return;
-    progress.setValue(0);
-    const animation = Animated.timing(progress, { toValue: 1, duration: STORY_MS, easing: Easing.linear, useNativeDriver: true });
-    animation.start(({ finished }) => { if (finished) next(); });
-    return () => animation.stop();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [index, paused]);
-
-  if (!current) return null;
-  const { place, photo } = current;
-  const from = Math.max(0, Math.min(index - 5, stories.length - 12));
-  const bars = stories.slice(from, from + 12);
-
-  return <Modal visible animationType="fade" onRequestClose={onClose} statusBarTranslucent>
-    <StatusBar style="light" />
-    <View style={[styles.storyScreen, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 14 }]}>
-      <View style={styles.storyBars} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        {bars.map((_, barIndex) => {
-          const absolute = from + barIndex;
-          return <View key={absolute} style={styles.storyBar}>
-            {absolute < index ? <View style={styles.storyBarFill} />
-              : absolute === index ? <Animated.View style={[styles.storyBarFill, { transformOrigin: 'left', transform: [{ scaleX: progress }] }]} /> : null}
-          </View>;
-        })}
-      </View>
-      <View style={styles.storyTop}>
-        <TravelMaterial radius={25} dark floating />
-        <Text style={styles.storyDist} numberOfLines={1}>{place.district || place.region}</Text>
-        <ActionIcon icon="close" label="Kapat" inverse onPress={onClose} />
-      </View>
-
-      <View style={styles.storyMedia}>
-        <Image source={photo.source} style={styles.image} resizeMode="contain" accessible={false} />
-        <View style={styles.storyTouch}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Önceki" style={{ width: width * 0.35 }}
-            onPress={previous} onLongPress={() => setPaused(true)} onPressOut={() => setPaused(false)} delayLongPress={180} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Sonraki" style={styles.flex}
-            onPress={next} onLongPress={() => setPaused(true)} onPressOut={() => setPaused(false)} delayLongPress={180} />
-        </View>
-      </View>
-
-      <TravelPanel dark style={styles.storyBody}>
-        <Text style={styles.storyCategory}>{place.typeLabel ?? place.category}</Text>
-        <Text accessibilityRole="header" style={styles.storyTitle} numberOfLines={3}>{place.name}</Text>
-        {place.description ? <Text style={styles.storyText} numberOfLines={3}>{place.description}</Text> : null}
-        <View style={styles.storyActions}>
-          <Pressable accessibilityRole="button" onPress={() => onMap(place)} style={({ pressed }) => [styles.storyLink, pressed && styles.pressed]}>
-            <Ionicons name="map-outline" size={18} color={travel.ink} />
-            <Text style={styles.storyLinkText}>Haritada gör</Text>
-          </Pressable>
-          <ActionIcon icon={saved.has(place.id) ? 'bookmark' : 'bookmark-outline'}
-            label={saved.has(place.id) ? 'Kayıttan çıkar' : 'Kaydet'} inverse selected={saved.has(place.id)} onPress={() => onSave(place)} />
-        </View>
-        <PhotoCredit photo={photo} onDark />
-      </TravelPanel>
-    </View>
-  </Modal>;
-}
-
-const gutter = 20;
+function FeedSeparator() { return <View style={styles.separator} />; }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: travel.mint },
-  flex: { flex: 1, minWidth: 0 },
-  pressed: { opacity: 0.68 },
-  toolbar: { paddingHorizontal: gutter, paddingTop: 4, paddingBottom: 3 },
-  toolbarContent: { width: '100%', maxWidth: 680, alignSelf: 'center', flexDirection: 'row', justifyContent: 'space-between',
-    alignItems: 'center', gap: 12, minHeight: 70, borderRadius: 30, paddingHorizontal: 14, paddingVertical: 8 },
-  title: { flexShrink: 1, color: travel.ink, fontSize: 36, lineHeight: 44, fontWeight: '800', letterSpacing: -1.9 },
-  compose: { minHeight: 44, borderRadius: 23, paddingHorizontal: 14 },
-  list: { width: '100%', maxWidth: 680, alignSelf: 'center' },
-  header: { paddingHorizontal: gutter, paddingTop: 12, gap: 10, paddingBottom: 2 },
-  bleed: { marginHorizontal: -gutter, flexGrow: 0 },
-  storySection: { padding: 13, borderRadius: 26, gap: 10, overflow: 'hidden' },
-  sectionHeading: { color: travel.ink, fontSize: 19, lineHeight: 24, fontWeight: '700', letterSpacing: -0.35 },
-  storyRail: { paddingHorizontal: gutter, paddingBottom: 2, gap: 10 },
-  storyItem: { width: 76, minHeight: 44, gap: 5 },
-  storyThumb: { width: 76, height: 73, borderRadius: 17, backgroundColor: travel.subtle },
-  storyLabel: { color: travel.muted, fontSize: 12, lineHeight: 15, fontWeight: '600' },
-  filterPanel: { borderRadius: 24, overflow: 'hidden' },
-  filters: { flexGrow: 1, paddingHorizontal: 4, paddingVertical: 4, gap: 3 },
-  filter: { flexGrow: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 9, borderRadius: 22 },
-  filterSelected: { backgroundColor: '#FFFFFFCF' },
-  filterLabel: { color: travel.muted, fontSize: 13, fontWeight: '600' },
-  filterLabelSelected: { color: travel.ink, fontWeight: '800' },
-  post: { marginHorizontal: gutter, marginTop: 12, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 3, borderRadius: 27 },
-  postAuthor: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 47, paddingBottom: 10 },
-  avatar: { width: 35, height: 35, borderRadius: 18, backgroundColor: '#E3DDED', borderWidth: 1, borderColor: travel.line, alignItems: 'center', justifyContent: 'center' },
-  initials: { color: travel.ink, fontSize: 11, fontWeight: '800' },
-  author: { fontSize: 14, fontWeight: '800', color: travel.ink },
-  meta: { fontSize: 12, lineHeight: 17, color: travel.muted },
-  postPhoto: { overflow: 'hidden', borderRadius: 19, backgroundColor: travel.subtle },
-  image: { width: '100%', height: '100%' },
-  burst: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
-  postCopy: { paddingTop: 12, gap: 5 },
-  postTitle: { color: travel.ink, fontSize: 23, lineHeight: 28, fontWeight: '800', letterSpacing: -0.5 },
-  postText: { color: travel.ink, fontSize: 14.5, lineHeight: 21 },
-  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
-  tag: { color: travel.muted, fontSize: 12, fontWeight: '600' },
-  actions: { minHeight: 49, flexDirection: 'row', alignItems: 'center', marginTop: 4, marginHorizontal: -2 },
-  action: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  actionSelected: { backgroundColor: '#E3DDED' },
-  routeLink: { minHeight: 44, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6 },
-  routeLinkText: { color: travel.ink, fontSize: 13, fontWeight: '700' },
-  block: { paddingHorizontal: gutter, paddingTop: 18, paddingBottom: 4, gap: 10 },
-  routeRail: { paddingHorizontal: gutter, gap: 12 },
-  routeCard: { marginHorizontal: gutter, marginTop: 12, minHeight: 107, gap: 7, padding: 14,
-    borderRadius: 22, overflow: 'hidden' },
-  routeCompact: { width: 252, marginTop: 0, marginHorizontal: 0 },
-  routeTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  routePlaces: { color: travel.muted, fontSize: 12, fontWeight: '600', flexShrink: 1 },
-  routeTitle: { color: travel.ink, fontSize: 16, lineHeight: 22, fontWeight: '800' },
-  spots: { flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', rowGap: 15 },
-  spot: { width: '48.5%', gap: 5 },
-  spotPress: { minHeight: 44, gap: 4 },
-  spotImage: { width: '100%', aspectRatio: 1.28, overflow: 'hidden', borderRadius: 16, backgroundColor: travel.subtle },
-  spotTitle: { color: travel.ink, marginTop: 3, fontSize: 15, lineHeight: 19, fontWeight: '800' },
-  prompt: { marginHorizontal: gutter, marginVertical: 16, minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 8,
-    justifyContent: 'space-between', padding: 11, borderRadius: 22 },
-  promptTitle: { flexShrink: 1, color: travel.ink, fontSize: 17, lineHeight: 22, fontWeight: '800' },
-  empty: { marginHorizontal: gutter, marginTop: 14, paddingHorizontal: gutter, paddingVertical: 32, alignItems: 'center', borderRadius: 27, gap: 9 },
-  emptyText: { color: travel.muted, fontSize: 13.5, textAlign: 'center', lineHeight: 19, marginBottom: 3 },
-  storyScreen: { flex: 1, backgroundColor: travel.ink },
-  storyBars: { flexDirection: 'row', gap: 3, marginHorizontal: 13 },
-  storyBar: { flex: 1, height: 3, borderRadius: 2, backgroundColor: '#747474', overflow: 'hidden' },
-  storyBarFill: { width: '100%', height: 3, backgroundColor: travel.inverse },
-  storyTop: { flexDirection: 'row', marginHorizontal: 12, marginTop: 9, paddingHorizontal: 8, borderRadius: 25, minHeight: 48, alignItems: 'center', gap: 8 },
-  storyDist: { flex: 1, marginLeft: 7, color: travel.inverse, fontSize: 14, fontWeight: '700' },
-  storyMedia: { flex: 1, minHeight: 0, overflow: 'hidden', marginVertical: 10, marginHorizontal: 12, borderRadius: 27, backgroundColor: '#15101E' },
-  storyTouch: { ...StyleSheet.absoluteFill, flexDirection: 'row' },
-  storyBody: { marginHorizontal: 12, padding: 14, borderRadius: 27, gap: 6 },
-  storyCategory: { fontSize: 12, color: '#CBCBCB', fontWeight: '600' },
-  storyTitle: { fontSize: 28, lineHeight: 33, color: travel.inverse, fontWeight: '800', letterSpacing: -0.65 },
-  storyText: { color: '#E0E0E0', fontSize: 14, lineHeight: 20 },
-  storyActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 3 },
-  storyLink: { minHeight: 44, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 6, borderRadius: 22, backgroundColor: travel.inverse },
-  storyLinkText: { color: travel.ink, fontSize: 13, fontWeight: '800' },
+  screen: { flex: 1, backgroundColor: travel.background },
+  intro: { width: '100%', maxWidth: 740, alignSelf: 'center', paddingHorizontal: 19, paddingTop: Platform.OS === 'android' ? 16 : 6, gap: 8 },
+  topRow: { minHeight: 63, flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  topActions: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingTop: 2 },
+  titleColumn: { flex: 1, minWidth: 0, gap: 2 },
+  title: { fontSize: 32, lineHeight: 37, fontWeight: '900', letterSpacing: -1.15, color: travel.ink },
+  lead: { fontSize: 13, lineHeight: 18, color: travel.muted, fontWeight: '500' },
+  searchBar: { flexDirection: 'row', alignItems: 'center', gap: 9, paddingLeft: 13, minHeight: 48, borderRadius: 24, marginBottom: 4 },
+  searchInput: { flex: 1, minWidth: 0, paddingRight: 6, minHeight: 46, fontSize: 16, color: travel.ink },
+  content: { width: '100%', maxWidth: 740, alignSelf: 'center', paddingHorizontal: 11 },
+  listHeader: { paddingTop: 9, paddingBottom: 13, gap: 10 },
+  filterRail: { marginHorizontal: -11 },
+  filters: { paddingHorizontal: 11, gap: 5, alignItems: 'center' },
+  filterTarget: { minHeight: 44, justifyContent: 'center' },
+  filter: { minHeight: 34, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    paddingHorizontal: 8, paddingVertical: 5, gap: 5, borderRadius: 24, borderCurve: 'continuous',
+    backgroundColor: '#FFFFFFD9', borderWidth: 1, borderColor: '#E9E1F6' },
+  filterActive: { backgroundColor: travel.pine, borderColor: travel.pine },
+  filterText: { color: travel.ink, fontSize: 12, fontWeight: '600' },
+  filterTextActive: { color: travel.inverse, fontWeight: '700' },
+  separator: { height: 11 },
+  empty: { minHeight: 145, alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 27, padding: 18 },
+  emptyTitle: { fontSize: 18, fontWeight: '800', color: travel.ink, textAlign: 'center' },
+  emptyBody: { fontSize: 14, color: travel.muted, textAlign: 'center' },
+  routeRow: { minHeight: 66, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 9, borderRadius: 22 },
+  routeIcon: { width: 42, height: 42, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: travel.mint },
+  routeTitle: { fontSize: 15, fontWeight: '800', color: travel.ink },
+  routeDetail: { fontSize: 12, color: travel.muted },
+  pressed: { opacity: 0.7 },
 });

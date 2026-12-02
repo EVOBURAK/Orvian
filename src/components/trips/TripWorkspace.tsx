@@ -147,7 +147,7 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
     try {
       if (!await Sharing.isAvailableAsync()) throw new Error('Bu cihaz dosya paylaşımını desteklemiyor.');
       const id = trip.id.replace(/[^a-zA-Z0-9_-]/g, '-');
-      const file = new File(Paths.cache, 'Veyora-gezi-' + id + '.' + format);
+      const file = new File(Paths.cache, 'Veroya-gezi-' + id + '.' + format);
       file.create({ overwrite: true });
       file.write(content);
       await Sharing.shareAsync(file.uri, {
@@ -276,7 +276,7 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
           {premium ? <>
             <TripActionRow icon="document-text-outline" title="Planı dosya olarak paylaş" divided onPress={() => { void shareFile('txt'); }} />
             <TripActionRow icon="location-outline" title="GPX duraklarını paylaş" onPress={() => { void shareFile('gpx'); }} />
-          </> : <TripActionRow icon="download-outline" title="Veyora Plus ile dosyaya aktar" onPress={onPremium} />}
+          </> : <TripActionRow icon="download-outline" title="Veroya Plus ile dosyaya aktar" onPress={onPremium} />}
         </TravelPanel>
       </View> : null}
 

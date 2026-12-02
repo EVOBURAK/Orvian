@@ -11,12 +11,13 @@ import { Platform } from 'react-native';
  *  - Apple ile Giriş: Apple'ın verdiği sabit kullanıcı kimliği saklanır; şifre yok.
  *  - E-posta: şifre asla düz metin saklanmaz; rastgele tuzla SHA-256 (çok turlu) özeti iOS Anahtar Zinciri /
  *    Android Keystore'da (expo-secure-store) durur.
- * Oturum bilgisi AsyncStorage'da. "Misafir" ile hesapsız devam edilebilir (App Store kuralı: giriş zorunlu değil).
+ * Hesap oturumu AsyncStorage'da tutulur.
  */
 export type Account = { id: string; name: string; email?: string; provider: 'apple' | 'email'; createdAt: string };
 type StoredAccount = Account & { salt?: string; hash?: string };
-type Session = { mode: 'guest' } | { mode: 'account'; accountId: string };
-export type AuthStatus = 'loading' | 'signedOut' | 'guest' | 'signedIn';
+type Session = { mode: 'account'; accountId: string };
+type StoredSession = Session | { mode: 'guest' };
+export type AuthStatus = 'loading' | 'signedOut' | 'signedIn';
 
 const ACCOUNTS_KEY = 'roamly.accounts.v1';
 const SESSION_KEY = 'roamly.auth.session.v1';
@@ -76,7 +77,6 @@ type AuthValue = {
   signUpWithEmail: (input: { name: string; email: string; password: string }) => Promise<Account>;
   signInWithEmail: (email: string, password: string) => Promise<Account>;
   signInWithApple: () => Promise<Account | null>;
-  continueAsGuest: () => Promise<void>;
   signOut: () => Promise<void>;
   /** Hesabı ve şifre özetini bu cihazdan kalıcı olarak siler (App Store: hesap silme zorunlu). */
   deleteAccount: () => Promise<void>;
@@ -96,9 +96,14 @@ export function AuthProvider({ children }: PropsWithChildren) {
       if (active) setAppleAvailable(available);
       try {
         const raw = await AsyncStorage.getItem(SESSION_KEY);
-        const session = raw ? JSON.parse(raw) as Session : null;
-        if (!session) { if (active) setStatus('signedOut'); return; }
-        if (session.mode === 'guest') { if (active) setStatus('guest'); return; }
+        if (!active) return;
+        const session = raw ? JSON.parse(raw) as StoredSession : null;
+        if (session?.mode !== 'account' || typeof session.accountId !== 'string') {
+          // Eski misafir oturumunu kaldır. Gezi, profil ve tanıtım verileri ayrı saklanır.
+          if (session?.mode === 'guest') await AsyncStorage.removeItem(SESSION_KEY);
+          if (active) setStatus('signedOut');
+          return;
+        }
         const found = (await readAccounts()).find((item) => item.id === session.accountId);
         if (!found) { if (active) setStatus('signedOut'); return; }
         // Apple hesabıyla girişin iptal edilip edilmediğini sistemden sor.
@@ -174,12 +179,6 @@ export function AuthProvider({ children }: PropsWithChildren) {
     }
   }, [startSession]);
 
-  const continueAsGuest = useCallback(async () => {
-    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify({ mode: 'guest' } satisfies Session));
-    setAccount(null);
-    setStatus('guest');
-  }, []);
-
   const signOut = useCallback(async () => {
     await AsyncStorage.removeItem(SESSION_KEY);
     setAccount(null);
@@ -194,8 +193,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, [account]);
 
   const value = useMemo<AuthValue>(() => ({
-    status, account, appleAvailable, signUpWithEmail, signInWithEmail, signInWithApple, continueAsGuest, signOut, deleteAccount,
-  }), [status, account, appleAvailable, signUpWithEmail, signInWithEmail, signInWithApple, continueAsGuest, signOut, deleteAccount]);
+    status, account, appleAvailable, signUpWithEmail, signInWithEmail, signInWithApple, signOut, deleteAccount,
+  }), [status, account, appleAvailable, signUpWithEmail, signInWithEmail, signInWithApple, signOut, deleteAccount]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

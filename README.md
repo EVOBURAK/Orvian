@@ -1,10 +1,10 @@
-# Veyora
+# Veroya
 
-Veyora, Expo ve React Native ile hazırlanmış bir keşif ve rota uygulaması prototipi. Dünya genelinde şehir, adres ve yer arar. Haritada müzeleri, tarihî noktaları, manzara duraklarını ve kendi keşif notlarını birlikte gösterir.
+Veroya, Expo ve React Native ile hazırlanmış bir keşif ve rota uygulaması prototipi. Dünya genelinde şehir, adres ve yer arar. Haritada müzeleri, tarihî noktaları, manzara duraklarını ve kendi keşif notlarını birlikte gösterir.
 
-## Veyora Plus
+## Veroya Plus
 
-Profildeki **Veyora Plus** ekranı App Store ve Google Play aboneliklerini RevenueCat üzerinden gösterir. Plus üyeleri bir geziden UTF-8 metin planı ve GPX durak dosyası paylaşabilir. Yol araçlarına **Geziler → Yol araçları** üzerinden erişilir.
+Profildeki **Veroya Plus** ekranı App Store ve Google Play aboneliklerini RevenueCat üzerinden gösterir. Plus üyeleri bir geziden UTF-8 metin planı ve GPX durak dosyası paylaşabilir. Yol araçlarına **Geziler → Yol araçları** üzerinden erişilir.
 
 - RevenueCat projesine uygulamanın mevcut iOS ve Android kimliğini ekle. Mağaza aboneliklerini güncel offering'e ve `veyora_plus` entitlement'ına bağla.
 - `.env.example` içindeki RevenueCat mobil SDK anahtarlarını `.env` dosyasında doldur. Gizlilik ve kullanım koşulları için yayımladığın adresleri de gir.

@@ -44,9 +44,10 @@ type Props = {
   summaryLoading?: boolean;
   nearby?: Place[];
   onOpenNearby?: (place: Place) => void;
+  mapLinks?: 'all' | 'streetView';
 };
 
-export function PlaceInsights({ place, appearance, summary, summaryLoading, nearby = [], onOpenNearby }: Props) {
+export function PlaceInsights({ place, appearance, summary, summaryLoading, nearby = [], onOpenNearby, mapLinks = 'all' }: Props) {
   const minimal = appearance === 'minimal';
   const [expanded, setExpanded] = useState(false);
   const [sun, setSun] = useState<SunTimes | null>(null);
@@ -106,12 +107,12 @@ export function PlaceInsights({ place, appearance, summary, summaryLoading, near
     </View> : null}
 
     {point ? <>
-      <Text style={styles.nearbyLabel}>GOOGLE İLE BAK</Text>
+      {mapLinks === 'all' ? <Text style={styles.nearbyLabel}>GOOGLE İLE BAK</Text> : null}
       <View style={styles.googleRow}>
-        <GoogleLink minimal={minimal} icon="earth" label="Earth’te 3B" onPress={() => openUrl(earthUrl(point))} />
+        {mapLinks === 'all' ? <GoogleLink minimal={minimal} icon="earth" label="Earth’te 3B" onPress={() => openUrl(earthUrl(point))} /> : null}
         <GoogleLink minimal={minimal} icon="walk-outline" label="Street View" onPress={() => openUrl('https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=' + point.latitude + ',' + point.longitude)} />
-        <GoogleLink minimal={minimal} icon="logo-google" label="Haritalar" onPress={() => openUrl('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(place.name) + '%20' + point.latitude + ',' + point.longitude
-          + (details?.googlePlaceId ? '&query_place_id=' + encodeURIComponent(details.googlePlaceId) : ''))} />
+        {mapLinks === 'all' ? <GoogleLink minimal={minimal} icon="logo-google" label="Haritalar" onPress={() => openUrl('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(place.name) + '%20' + point.latitude + ',' + point.longitude
+          + (details?.googlePlaceId ? '&query_place_id=' + encodeURIComponent(details.googlePlaceId) : ''))} /> : null}
       </View>
     </> : null}
     {details?.photoCredit ? <Text style={styles.credit}>{details.photoCredit}</Text> : null}

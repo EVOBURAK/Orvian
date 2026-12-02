@@ -74,8 +74,6 @@ function JsTabs() {
 }
 
 export function TabNavigator() {
-  // iOS'ta da uygulamanın kendi çubuğu (2 Aralık 2026): tasarımdaki ortadaki mor "+ Planla" düğmesi iOS'un kendi
-  // sekme çubuğuna konamıyor. Akış sekmesi çubukta yok ama ekran gezginde duruyor (Keşfet'in sağ üstünden açılır).
   return <JsTabs />;
 }
 

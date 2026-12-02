@@ -1,9 +1,9 @@
 {
   "expo": {
-    "name": "Veyora",
+    "name": "Veroya",
     "slug": "kesif-yolu",
     "version": "1.0.0",
-    "icon": "./assets/brand/veyora-icon.png",
+    "icon": "./assets/brand/veroya-icon.png",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
@@ -21,7 +21,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Veyora, keşif paylaşımlarına eklemek için fotoğraflarına erişir.",
+          "photosPermission": "Veroya, keşif paylaşımlarına eklemek için fotoğraflarına erişir.",
           "cameraPermission": false,
           "microphonePermission": false
         }
@@ -31,14 +31,14 @@
     "ios": {
       "supportsTablet": true,
       "buildNumber": "1",
-      "icon": "./assets/brand/veyora-icon.png",
+      "icon": "./assets/brand/veroya-icon.png",
       "config": {
         "usesNonExemptEncryption": false
       },
       "infoPlist": {
         "CFBundleDevelopmentRegion": "tr",
         "CFBundleAllowMixedLocalizations": true,
-        "NSLocationWhenInUseUsageDescription": "Veyora, haritada konumunu göstermek ve yakındaki yerlere uzaklığı hesaplamak için konumunu kullanır.",
+        "NSLocationWhenInUseUsageDescription": "Veroya, haritada konumunu göstermek ve yakındaki yerlere uzaklığı hesaplamak için konumunu kullanır.",
         "NSSupportsLiveActivities": true
       },
       "usesAppleSignIn": true
@@ -46,8 +46,9 @@
     "android": {
       "edgeToEdgeEnabled": true,
       "adaptiveIcon": {
-        "foregroundImage": "./assets/brand/veyora-adaptive-foreground.png",
-        "backgroundColor": "#161A17"
+        "foregroundImage": "./assets/brand/veroya-adaptive-foreground.png",
+        "monochromeImage": "./assets/brand/veroya-monochrome.png",
+        "backgroundColor": "#F4EAFC"
       },
       "permissions": [
         "ACCESS_COARSE_LOCATION",
@@ -55,9 +56,9 @@
       ]
     },
     "web": {
-      "favicon": "./assets/brand/veyora-favicon.png"
+      "favicon": "./assets/brand/veroya-favicon.png"
     },
-    "backgroundColor": "#E9EAE6",
-    "primaryColor": "#161A17"
+    "backgroundColor": "#F4EAFC",
+    "primaryColor": "#522AA2"
   }
 }

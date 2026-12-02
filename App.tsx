@@ -31,7 +31,7 @@ const theme = {
 
 function Root() {
   const { onboarded } = useDiscovery();
-  const { status } = useAuth();
+  const { status, account } = useAuth();
   // PERFORMANS (1 Aralık 2026): Root bağlamı okuduğu için her bağlam değişiminde (harita taramasının yer kaydı dahil)
   // yeniden çiziliyor. Uygulama ağacı bir kez oluşturulan aynı öğe olarak döndürülür; böylece React gezgini ve bütün
   // sekmeleri yeniden çizmez (eskiden görünmeyen sekmeler de her seferinde baştan çiziliyordu).
@@ -44,7 +44,7 @@ function Root() {
   // 1) Hesap durumu okunurken boş ekran (çok kısa). 2) Giriş yapılmamışsa karşılama/kayıt/giriş.
   // 3) Yeni kullanıcıya tanıtım. 4) Uygulama.
   if (status === 'loading') return <><StatusBar style="dark" /></>;
-  if (status === 'signedOut') return <><StatusBar style="dark" /><AuthFlow /></>;
+  if (status !== 'signedIn' || !account) return <><StatusBar style="dark" /><AuthFlow /></>;
   if (!onboarded) return <><StatusBar style="dark" /><OnboardingScreen /></>;
   return app;
 }

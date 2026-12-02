@@ -52,7 +52,7 @@ export function PremiumPanel() {
     setFeedback('');
     try {
       const active = await store.buy(selected);
-      if (active === true) setFeedback('Veyora Plus etkin.');
+      if (active === true) setFeedback('Veroya Plus etkin.');
       else if (active === false) setFeedback('Mağaza erişimi henüz doğrulamadı. Satın alımları geri yükleyebilirsin.');
     } catch {
       setFeedback('Satın alma tamamlanamadı. Mağaza bağlantını kontrol edip yeniden dene.');
@@ -63,7 +63,7 @@ export function PremiumPanel() {
     setFeedback('');
     try {
       const active = await store.restore();
-      setFeedback(active ? 'Veyora Plus geri yüklendi.' : 'Bu mağaza hesabında etkin Veyora Plus aboneliği bulunamadı.');
+      setFeedback(active ? 'Veroya Plus geri yüklendi.' : 'Bu mağaza hesabında etkin Veroya Plus aboneliği bulunamadı.');
     } catch {
       setFeedback('Satın alımlar geri yüklenemedi. Biraz sonra tekrar dene.');
     }
@@ -71,7 +71,7 @@ export function PremiumPanel() {
 
   return <View style={styles.body}>
     <TravelPanel style={styles.cover}>
-      <Text accessibilityRole="header" style={styles.title}>Veyora Plus</Text>
+      <Text accessibilityRole="header" style={styles.title}>Veroya Plus</Text>
       <Text style={styles.subtitle}>{store.active ? 'Üyeliğin etkin.' : 'Gezi planlarını ve duraklarını yanında taşı.'}</Text>
     </TravelPanel>
     <TravelPanel style={styles.benefits}>

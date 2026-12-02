@@ -53,7 +53,7 @@ export function ProfileShareSheet({ name, photo, bio, design, visits, cityCount,
         return;
       }
       const file = await captureRef(card.current, { format: 'png', result: 'tmpfile' });
-      await Sharing.shareAsync(file, { mimeType: 'image/png', UTI: 'public.png', dialogTitle: 'Veyora pasaportunu paylaş' });
+      await Sharing.shareAsync(file, { mimeType: 'image/png', UTI: 'public.png', dialogTitle: 'Veroya pasaportunu paylaş' });
     } catch {
       setError('Paylaşım görseli hazırlanamadı. Tekrar dene veya metin olarak paylaş.');
     } finally {
@@ -66,11 +66,11 @@ export function ProfileShareSheet({ name, photo, bio, design, visits, cityCount,
     setSharing('text');
     setError('');
     try {
-      const lines = [name + ' · Veyora gezgin pasaportu', visits + ' ziyaret · ' + cityCount + ' şehir'];
+      const lines = [name + ' · Veroya gezgin pasaportu', visits + ' ziyaret · ' + cityCount + ' şehir'];
       if (includeBio && bio) lines.push(bio);
       if (visibleBadges.length) lines.push(visibleBadges.map((badge) => badge.name).join(' · '));
       if (visibleShowcase.length) lines.push(visibleShowcase.map((place) => place.name).join(' · '));
-      await Share.share({ message: lines.join('\n') }, { dialogTitle: 'Veyora profilini paylaş' });
+      await Share.share({ message: lines.join('\n') }, { dialogTitle: 'Veroya profilini paylaş' });
     } catch {
       setError('Paylaşım açılamadı. Tekrar deneyebilirsin.');
     } finally {

@@ -9,7 +9,8 @@ export const onboardingArtwork: Record<'discover' | 'plan' | 'passport' | 'name'
 };
 
 export const homeEntryArtwork: ImageSourcePropType = require('../../assets/experience/home-entry.jpg');
-export const brandSymbol: ImageSourcePropType = require('../../assets/brand/veyora-icon.png');
+export const brandSymbol: ImageSourcePropType = require('../../assets/brand/veroya-symbol.png');
+export const brandWordmark: ImageSourcePropType = require('../../assets/brand/veroya-wordmark.png');
 
 export const passportCoverArtwork: Record<PassportCoverId, ImageSourcePropType> = {
   coast: require('../../assets/experience/cover-coast.jpg'),

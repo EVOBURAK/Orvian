@@ -389,7 +389,7 @@ let cached: { html: string } | undefined;
 export function veyoraMapSource() {
   cached ??= {
     html: '<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">'
-      + '<style>' + maplibreStyle + css + '</style><body class="day"><div id="map" aria-label="Veyora haritası"></div>'
+      + '<style>' + maplibreStyle + css + '</style><body class="day"><div id="map" aria-label="Veroya haritası"></div>'
       + '<script>' + maplibreScript + '</script><script>' + script() + '</script></body></html>',
   };
   return cached;

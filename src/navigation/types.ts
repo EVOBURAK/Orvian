@@ -5,8 +5,8 @@ export type DirectionsTarget = { name: string; latitude: number; longitude: numb
 export type RootTabParamList = {
   'Ana Menü': undefined;
   /** `directionsTo`: uygulamanın kendi haritasında, bulunduğun yerden bu noktaya rota hesaplanır. */
-  Harita: { focusPlace?: Place; focusRequest?: number; directionsTo?: DirectionsTarget } | undefined;
+  Harita: { focusPlace?: Place; focusRequest?: number; focusIn3D?: boolean; directionsTo?: DirectionsTarget; openOffline?: boolean; browseNearby?: boolean } | undefined;
   Geziler: { openTripId?: string } | undefined;
   Akış: undefined;
-  Profil: undefined;
+  Profil: { openArchive?: boolean } | undefined;
 };

@@ -64,7 +64,7 @@ const searchIndex: Array<{ label: string; page: PageId; words: string }> = [
   { label: 'Tüm verileri sil', page: 'data', words: 'sıfırla reset fabrika' },
   { label: 'Sürüm', page: 'about', words: 'versiyon' },
   { label: 'Tanıtımı yeniden göster', page: 'about', words: 'onboarding karşılama' },
-  { label: 'Veyora’yı paylaş', page: 'about', words: 'arkadaş öner davet' },
+  { label: 'Veroya’yı paylaş', page: 'about', words: 'arkadaş öner davet' },
 ];
 
 const sources: Array<{ name: string; detail: string; url: string }> = [
@@ -182,7 +182,7 @@ export function SettingsSheet({ visible, onClose, onEditProfile }: Props) {
   async function exportAll() {
     haptics.selection();
     try {
-      await Share.share({ title: 'Veyora verilerim', message: exportData() });
+      await Share.share({ title: 'Veroya verilerim', message: exportData() });
     } catch {
       Alert.alert('Dışa aktarılamadı', 'Biraz sonra tekrar dene.');
     }
@@ -207,7 +207,7 @@ export function SettingsSheet({ visible, onClose, onEditProfile }: Props) {
 
   // --- Ana sayfa özetleri ---
   const summaries: Record<PageId, string> = {
-    account: auth.account ? (auth.account.provider === 'apple' ? 'Apple ile giriş' : 'E-posta ile giriş') : 'Misafir',
+    account: auth.account ? (auth.account.provider === 'apple' ? 'Apple ile giriş' : 'E-posta ile giriş') : 'Oturum kapalı',
     travel: (modeLabels[routePreferences.mode] ?? routePreferences.mode) + ' · ses ' + navigationVoiceSpeed.replace('.', ',') + '× · '
       + (routePreferences.avoidTolls ? 'ücretli yollar kapalı' : 'ücretli yollar açık'),
     map: (Platform.OS === 'android' || mapProvider === 'google' ? 'Google Maps' : 'Apple Haritalar') + ' · '
@@ -241,19 +241,16 @@ export function SettingsSheet({ visible, onClose, onEditProfile }: Props) {
           <Text style={styles.identitySub} numberOfLines={2}>{profileBio || 'Ad, fotoğraf, tanıtım ve profil rengi'}</Text>
           <Button secondary icon="create-outline" title="Profili düzenle" onPress={editProfile} />
         </TravelPanel>
-        <Group title="Hesap" footer={auth.account ? 'Hesabın yalnızca bu cihazda tutulur. Hesabı silmek kayıtlı yerlerini, gezilerini ve pasaportunu silmez; onlar için “Verilerim ve gizlilik” bölümünü kullan.' : 'Hesap oluşturup Apple ile ya da e-postayla giriş yapabilirsin. Hesap yalnızca bu cihazda tutulur.'}>
-          {auth.account ? <>
-            <Row icon={auth.account.provider === 'apple' ? 'logo-apple' : 'mail'} title={auth.account.name} subtitle={auth.account.email}
-              value={auth.account.provider === 'apple' ? 'Apple' : 'E-posta'} />
-            <Row icon="log-out" title="Çıkış yap" onPress={() => { haptics.light(); onClose(); void auth.signOut(); }} />
-            <Row icon="person-remove" destructive title="Hesabı sil" subtitle="Bu cihazdaki hesap ve şifre bilgisi kalıcı olarak silinir"
-              onPress={() => Alert.alert('Hesabın silinsin mi?', 'Bu işlem geri alınamaz. Hesabın ve şifre bilgin bu cihazdan kalıcı olarak silinir.', [
-                { text: 'Vazgeç', style: 'cancel' },
-                { text: 'Hesabı sil', style: 'destructive', onPress: () => { haptics.warning(); onClose(); void auth.deleteAccount(); } },
-              ])} last />
-          </> : <Row icon="person-add" title="Giriş yap veya hesap oluştur" subtitle="Şu an misafir olarak kullanıyorsun"
-            onPress={() => { onClose(); void auth.signOut(); }} last />}
-        </Group>
+        {auth.account ? <Group title="Hesap" footer="Hesabın yalnızca bu cihazda tutulur. Hesabı silmek kayıtlı yerlerini, gezilerini ve pasaportunu silmez. Onları silmek için “Verilerim ve gizlilik” bölümünü kullan.">
+          <Row icon={auth.account.provider === 'apple' ? 'logo-apple' : 'mail'} title={auth.account.name} subtitle={auth.account.email}
+            value={auth.account.provider === 'apple' ? 'Apple' : 'E-posta'} />
+          <Row icon="log-out" title="Çıkış yap" onPress={() => { haptics.light(); onClose(); void auth.signOut(); }} />
+          <Row icon="person-remove" destructive title="Hesabı sil" subtitle="Bu cihazdaki hesap ve şifre bilgisi kalıcı olarak silinir"
+            onPress={() => Alert.alert('Hesabın silinsin mi?', 'Bu işlem geri alınamaz. Hesabın ve şifre bilgin bu cihazdan kalıcı olarak silinir.', [
+              { text: 'Vazgeç', style: 'cancel' },
+              { text: 'Hesabı sil', style: 'destructive', onPress: () => { haptics.warning(); onClose(); void auth.deleteAccount(); } },
+            ])} last />
+        </Group> : null}
       </>;
       case 'travel': return <>
         <Group title="Varsayılan ulaşım" footer="Yeni rotalar bu tercihlerle başlar. Rota ekranında her seferinde değiştirebilirsin.">
@@ -382,12 +379,12 @@ export function SettingsSheet({ visible, onClose, onEditProfile }: Props) {
           <View style={styles.aboutIcon}>
             <Ionicons name="compass" size={44} color={travel.inverse} />
           </View>
-          <Text style={styles.aboutName}>Veyora</Text>
+          <Text style={styles.aboutName}>Veroya</Text>
           <Text style={styles.identitySub}>Sürüm {version}</Text>
         </View>
         <Group>
-          <Row icon="share-social" title="Veyora’yı paylaş"
-            onPress={() => { Share.share({ message: 'Veyora ile tarihî yerleri, müzeleri ve yol üstü manzaralarını keşfet.' }).catch(() => undefined); }} />
+          <Row icon="share-social" title="Veroya’yı paylaş"
+            onPress={() => { Share.share({ message: 'Veroya ile tarihî yerleri, müzeleri ve yol üstü manzaralarını keşfet.' }).catch(() => undefined); }} />
           <Row icon="sparkles" title="Tanıtımı yeniden göster" onPress={() => { onClose(); restartOnboarding(); }} last />
         </Group>
         <Text style={styles.legal}>{LORDICON_CREDIT} (lordicon.com). Döviz kurları Avrupa Merkez Bankası (Frankfurter). Harita verisi © OpenStreetMap katkıcıları (ODbL). Wikidata verisi CC0. Wikipedia metinleri CC BY-SA. Hava durumu Open-Meteo (CC BY 4.0). Başlık yazısı Zodiak (Indian Type Foundry).</Text>
@@ -417,7 +414,7 @@ export function SettingsSheet({ visible, onClose, onEditProfile }: Props) {
         {avatar(55)}
         <View style={styles.flex}>
           <Text style={styles.profileName}>{profileName || 'Gezgin'}</Text>
-          <Text style={styles.profileMeta}>{auth.account ? (auth.account.email || summaries.account) : 'Misafir hesabı'}</Text>
+          <Text style={styles.profileMeta}>{auth.account?.email || summaries.account}</Text>
         </View>
         <View style={styles.accountArrow}>
           <TravelMaterial radius={19} />

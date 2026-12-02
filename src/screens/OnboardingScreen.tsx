@@ -6,7 +6,7 @@ import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleShee
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { TravelBackdrop, TravelButton, TravelMaterial, TravelPanel, travel } from '../components/TravelUI';
 import { useDiscovery } from '../context/DiscoveryContext';
-import { brandSymbol, onboardingArtwork } from '../data/entryArtwork';
+import { brandWordmark, onboardingArtwork } from '../data/entryArtwork';
 import { haptics } from '../services/haptics';
 
 const slides = [
@@ -53,10 +53,7 @@ export function OnboardingScreen() {
     <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
       <TravelBackdrop />
       <View style={styles.header}>
-        <View style={styles.brandRow}>
-          <Image source={brandSymbol} style={styles.brandIcon} accessible={false} />
-          <Text style={styles.brand}>Veyora</Text>
-        </View>
+        <Image source={brandWordmark} style={styles.brand} accessible accessibilityLabel="Veroya" />
         {!last ? <Pressable accessibilityRole="button" onPress={() => goTo(lastIndex)}
           style={({ pressed }) => [styles.skip, pressed && styles.pressed]}>
           <TravelMaterial radius={22} />
@@ -111,9 +108,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   header: { minHeight: 55, width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: 22, flexDirection: 'row',
     alignItems: 'center', justifyContent: 'space-between' },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  brandIcon: { width: 34, height: 34, borderRadius: 10, resizeMode: 'contain' },
-  brand: { color: travel.ink, fontSize: 23, fontWeight: '800', letterSpacing: -0.6 },
+  brand: { width: 111, height: 41, resizeMode: 'contain' },
   skip: { minHeight: 44, paddingHorizontal: 14, borderRadius: 22, justifyContent: 'center' },
   skipText: { color: travel.ink, fontSize: 14, fontWeight: '700' },
   pressed: { opacity: 0.72 },

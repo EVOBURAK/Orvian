@@ -17,7 +17,7 @@ export function PassportBanner({ cover, compact = false, onArtReady }: {
       {art ? <Image source={art} style={styles.fillImage} resizeMode="cover" accessible={false} onLoadEnd={onArtReady} fadeDuration={0} /> : null}
       <LinearGradient pointerEvents="none" colors={['#101D16E8', '#15251A54', '#11211800']} locations={[0, 0.48, 1]}
         start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={StyleSheet.absoluteFill} />
-      <Text style={[styles.brand, compact && styles.brandCompact]}>Veyora</Text>
+      <Text style={[styles.brand, compact && styles.brandCompact]}>Veroya</Text>
       <Text style={styles.bannerTitle}>Gezgin pasaportu</Text>
     </View>
   );

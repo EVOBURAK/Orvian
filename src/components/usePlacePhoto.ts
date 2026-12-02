@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ImageSourcePropType } from 'react-native';
-import { getBundledPlacePhoto, type PlacePhoto } from '../data/placePhotos';
+import { getBundledNearbyPhoto } from '../data/placeGalleryPhotos';
+import type { PlacePhoto } from '../data/placePhotos';
 import type { Place } from '../data/places';
 import { getPlacePhoto, placePhotoKey } from '../services/placePhotography';
 import { useUserPlacePhotos } from './useUserPlacePhotos';
@@ -8,7 +9,7 @@ import { useUserPlacePhotos } from './useUserPlacePhotos';
 export function usePlacePhoto(place: Place, enabled = true): { source?: ImageSourcePropType; credit?: PlacePhoto } {
   const localPhoto = useUserPlacePhotos(place.id)[0];
   const key = placePhotoKey(place);
-  const bundled = getBundledPlacePhoto(place);
+  const bundled = getBundledNearbyPhoto(place);
   const [found, setFound] = useState<{ key: string; photo: PlacePhoto }>();
   const photo = bundled ?? (found?.key === key ? found.photo : undefined);
   useEffect(() => {

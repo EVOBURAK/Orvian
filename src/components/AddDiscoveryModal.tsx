@@ -18,11 +18,12 @@ type Props = {
   region: string;
   initialPoint?: GeoPoint;
   appearance?: 'minimal';
+  mode?: 'story' | 'post';
   onClose: () => void;
   onSubmit: (discovery: NewDiscovery) => void;
 };
 
-export function AddDiscoveryModal({ visible, region, initialPoint, appearance, onClose, onSubmit }: Props) {
+export function AddDiscoveryModal({ visible, region, initialPoint, appearance, mode = 'post', onClose, onSubmit }: Props) {
   const [name, setName] = useState('');
   const [area, setArea] = useState('');
   const [coordinates, setCoordinates] = useState('');
@@ -34,6 +35,7 @@ export function AddDiscoveryModal({ visible, region, initialPoint, appearance, o
   const [error, setError] = useState('');
   const saving = useRef(false);
   const locationVisible = Boolean(initialPoint) || hasLocation;
+  const story = mode === 'story';
 
   useEffect(() => {
     if (!visible) return;
@@ -60,6 +62,11 @@ export function AddDiscoveryModal({ visible, region, initialPoint, appearance, o
 
   function submit() {
     if (saving.current || picking) return;
+    if (story && !photo) {
+      haptics.warning();
+      setError('Hikâyene bir fotoğraf ekle.');
+      return;
+    }
     const coordinateInput = locationVisible ? coordinates.trim() : '';
     if ((initialPoint || coordinateInput) && !name.trim()) {
       haptics.warning();
@@ -84,6 +91,7 @@ export function AddDiscoveryModal({ visible, region, initialPoint, appearance, o
       onSubmit({
         name, region: locationVisible ? area : '', coordinates: coordinateInput || undefined, description, kind, photoUri,
         photoAspectRatio: photo && photo.height > 0 && photo.width > 0 ? photo.width / photo.height : undefined,
+        isStory: story || undefined,
       });
       setName('');
       setArea('');
@@ -104,7 +112,8 @@ export function AddDiscoveryModal({ visible, region, initialPoint, appearance, o
 
   const minimal = appearance === 'minimal';
   const RemoveButton = minimal ? TravelIconButton : IconButton;
-  return <Sheet title="Yeni keşif notu" visible={visible} onClose={onClose} appearance={appearance} swipeToClose>
+  const submitTitle = story ? 'Hikâyeyi ekle' : initialPoint ? 'Keşfi kaydet' : 'Notu kaydet';
+  return <Sheet title={story ? 'Yeni hikâye' : 'Yeni keşif notu'} visible={visible} onClose={onClose} appearance={appearance} swipeToClose>
     <View style={styles.form}>
       <View style={[styles.media, minimal && styles.glassMedia]}>
         {photo ? <Image source={{ uri: photo.uri }} style={styles.preview} accessibilityLabel="Seçili fotoğraf" /> : null}
@@ -142,9 +151,9 @@ export function AddDiscoveryModal({ visible, region, initialPoint, appearance, o
           <Choice label={item} key={item} selected={kind === item} onPress={() => setKind(item)} />)}</View> : null}
       </View> : null}
       {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
-      {minimal ? <TravelButton icon="checkmark" title={initialPoint ? 'Keşfi kaydet' : 'Notu kaydet'} busy={picking} onPress={submit} />
-        : <ActionButton icon="checkmark" title={initialPoint ? 'Keşfi kaydet' : 'Notu kaydet'} busy={picking} onPress={submit} />}
-      <Text style={styles.privacy}>Not ve fotoğraf bu cihazda saklanır.</Text>
+      {minimal ? <TravelButton icon="checkmark" title={submitTitle} busy={picking} onPress={submit} />
+        : <ActionButton icon="checkmark" title={submitTitle} busy={picking} onPress={submit} />}
+      <Text style={styles.privacy}>{story ? 'Hikâyen bu cihazda saklanır ve hikâye şeridinde 24 saat görünür.' : 'Not ve fotoğraf bu cihazda saklanır.'}</Text>
     </View>
   </Sheet>;
 }

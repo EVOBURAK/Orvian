@@ -4,17 +4,19 @@ import type { IconName } from '../../icons';
 import { haptics } from '../../services/haptics';
 import { TravelMaterial, travel } from '../TravelUI';
 
-export function TripTabs<T extends string>({ values, value, onChange }: {
-  values: readonly T[]; value: T; onChange: (next: T) => void;
+export function TripTabs<T extends string>({ values, value, onChange, icons }: {
+  values: readonly T[]; value: T; onChange: (next: T) => void; icons?: Partial<Record<T, IconName>>;
 }) {
   return (
     <View style={styles.tabs} accessibilityRole="tablist">
       <TravelMaterial radius={25} />
       {values.map((option) => {
         const selected = value === option;
-        return <Pressable key={option} accessibilityRole="tab" accessibilityState={{ selected }}
+        const icon = icons?.[option];
+        return <Pressable key={option} accessibilityRole="tab" accessibilityLabel={option} accessibilityState={{ selected }}
           onPress={() => { haptics.selection(); onChange(option); }}
-          style={({ pressed }) => [styles.tab, selected && styles.activeTab, pressed && styles.pressed]}>
+          style={({ pressed }) => [styles.tab, icon && styles.tabWithIcon, selected && styles.activeTab, pressed && styles.pressed]}>
+          {icon ? <Ionicons name={icon} size={20} color={selected ? travel.pine : travel.ink} /> : null}
           <Text style={[styles.tabText, selected && styles.activeText]}>{option}</Text>
         </Pressable>;
       })}
@@ -38,8 +40,9 @@ const styles = StyleSheet.create({
   tabs: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: 25 },
   tab: { flex: 1, minWidth: 0, minHeight: 44, paddingVertical: 8, paddingHorizontal: 6,
     alignItems: 'center', justifyContent: 'center', borderRadius: 21, borderWidth: 1, borderColor: 'transparent' },
+  tabWithIcon: { flexDirection: 'row', gap: 7 },
   activeTab: { backgroundColor: travel.mint, borderColor: '#FFFFFFCC' },
-  tabText: { color: travel.muted, fontSize: 15, lineHeight: 20, fontWeight: '600', textAlign: 'center' },
+  tabText: { color: travel.muted, fontSize: 15, lineHeight: 20, fontWeight: '600', textAlign: 'center', flexShrink: 1 },
   activeText: { color: travel.ink, fontWeight: '700' },
   row: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
   divided: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: travel.line },

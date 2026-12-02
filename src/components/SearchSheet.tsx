@@ -1,7 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Keyboard, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { Place } from '../data/places';
 import { normalizeSearch } from '../data/searchCatalog';
 import type { IconName } from '../icons';
@@ -156,24 +156,28 @@ function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQ
   }
 
   return (
-    <View style={styles.content}>
+    <View style={[styles.content, minimal && styles.neutralContent]}>
       <View style={[styles.field, minimal && styles.neutralField]}>
-        {minimal ? <TravelMaterial radius={26} /> : null}
-        <Ionicons name="search-outline" size={20} color={minimal ? travel.ink : colors.greenDark} />
+        {minimal ? <TravelMaterial radius={28} floating /> : null}
+        <Ionicons name="search-outline" size={21} color={minimal ? travel.pine : colors.greenDark} />
         <TextInput ref={input} autoFocus autoCorrect={false} selectTextOnFocus={Boolean(initialQuery)}
-          accessibilityLabel={placeholder} placeholder={placeholder} placeholderTextColor={colors.muted}
-          style={styles.input} value={query} onChangeText={change} returnKeyType="search" onSubmitEditing={submit} maxLength={120} />
+          accessibilityLabel={placeholder} placeholder={placeholder} placeholderTextColor={minimal ? travel.faint : colors.muted}
+          style={[styles.input, minimal && styles.neutralInput]} value={query} onChangeText={change} returnKeyType="search" onSubmitEditing={submit} maxLength={120} />
         {query ? <ClearButton icon="close-circle-outline" label="Aramayı temizle" onPress={() => { change(''); input.current?.focus(); }} /> : null}
       </View>
-      {leadingAction}
-      {!term && recent.length ? <SearchGroup title="Son aramalar" action={<Pressable accessibilityRole="button" onPress={() => setRecent([])} hitSlop={8}>
-        <Text style={styles.moreLabel}>Temizle</Text></Pressable>}>
+      {leadingAction ? (minimal ? <View style={styles.leading}>{leadingAction}</View> : leadingAction) : null}
+      {!term && recent.length ? <SearchGroup title="Son aramalar" action={<Pressable accessibilityRole="button"
+        accessibilityLabel="Son aramaları temizle" onPress={() => setRecent([])} hitSlop={8}
+        style={minimal ? styles.clearHistory : undefined}>
+        <Text style={[styles.moreLabel, minimal && styles.neutralLink]}>Temizle</Text></Pressable>}>
         {recent.map((result, index) => <SearchResultRow key={result.id + index} title={result.name} detail={result.subtitle}
           icon="time-outline" divided={index < recent.length - 1} onPress={() => selectLocation(result)} />)}
       </SearchGroup> : null}
       {!term ? emptyContent : null}
-      {coordinate ? <SearchResultRow title={term} detail="Koordinatı kullan" icon="locate-outline" onPress={submit} /> : null}
-      {coordinate === null ? <Text style={ui.muted}>Enlem −90 ile 90, boylam −180 ile 180 arasında olmalı.</Text> : null}
+      {coordinate ? <View style={minimal ? styles.leading : undefined}>
+        <SearchResultRow title={term} detail="Koordinatı kullan" icon="locate-outline" onPress={submit} />
+      </View> : null}
+      {coordinate === null ? <Text style={[ui.muted, minimal && styles.neutralNotice]}>Enlem −90 ile 90, boylam −180 ile 180 arasında olmalı.</Text> : null}
       {localLocations.length ? <SearchGroup title="Şehirler ve bölgeler">
         {localLocations.slice(0, locationsLimit).map((result, index) => (
           <SearchResultRow key={result.id} title={result.name} detail={result.subtitle}
@@ -183,11 +187,14 @@ function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQ
         {localLocations.length > locationsLimit ? <MoreResults title="Daha fazla konum" onPress={() => setLocationsLimit((count) => count + 6)} /> : null}
       </SearchGroup> : null}
       {live.length || liveBusy ? <SearchGroup title="Adresler ve işletmeler"
-        action={liveBusy ? <Text style={ui.muted}>aranıyor…</Text> : undefined}>
+        action={liveBusy ? <View style={styles.loading} accessibilityLiveRegion="polite">
+          {minimal ? <ActivityIndicator size="small" color={travel.pine} /> : null}
+          <Text style={[ui.muted, minimal && styles.neutralMuted]}>Aranıyor…</Text>
+        </View> : undefined}>
         {live.map((result, index) => <SearchResultRow key={result.id} title={result.name} detail={result.subtitle}
           icon={(result.icon ?? 'location-outline') as IconName} divided={index < live.length - 1} onPress={() => selectLocation(result)} />)}
         {live.length ? <Text accessibilityRole="link" onPress={() => { void Linking.openURL('https://www.openstreetmap.org/copyright').catch(() => undefined); }}
-          style={styles.credit}>Adresler: Photon · © OpenStreetMap katkıcıları</Text> : null}
+          style={[styles.credit, minimal && styles.neutralCredit]}>Adresler: Photon · © OpenStreetMap katkıcıları</Text> : null}
       </SearchGroup> : null}
       {localPlaces.length ? <SearchGroup title="Keşif noktaları">
         {localPlaces.slice(0, placesLimit).map((place, index) => (
@@ -198,8 +205,8 @@ function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQ
         {localPlaces.length > placesLimit ? <MoreResults title="Daha fazla yer" onPress={() => setPlacesLimit((count) => count + 8)} /> : null}
       </SearchGroup> : null}
       {ready && coordinate === undefined && !localLocations.length && !localPlaces.length && !live.length && !liveBusy && !searched && !busy && !notice
-        ? <Text style={ui.muted}>Eşleşme yok. Daha geniş bir arama için internette ara.</Text> : null}
-      {notice ? <Text style={ui.muted} accessibilityLiveRegion="polite">{notice}</Text> : null}
+        ? <Text style={[ui.muted, minimal && styles.neutralNotice]}>Eşleşme yok. Daha geniş bir arama için internette ara.</Text> : null}
+      {notice ? <Text style={[ui.muted, minimal && styles.neutralNotice]} accessibilityLiveRegion="polite">{notice}</Text> : null}
       {ready && coordinate === undefined && !searched && !liveBusy ? (
         <OnlineAction secondary title={busy ? 'İnternette aranıyor…' : 'İnternette ara'} icon="globe-outline" busy={busy} onPress={() => { void searchOnline(); }} />
       ) : null}
@@ -207,10 +214,10 @@ function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQ
         {online.map((result, index) => <SearchResultRow key={result.id} title={result.name} detail={result.subtitle}
           icon="location-outline" divided={index < online.length - 1} onPress={() => selectLocation(result)} />)}
         <Text accessibilityRole="link" onPress={() => { void Linking.openURL('https://www.openstreetmap.org/copyright').catch(() => undefined); }}
-          style={styles.credit}>© OpenStreetMap katkıcıları</Text>
+          style={[styles.credit, minimal && styles.neutralCredit]}>© OpenStreetMap katkıcıları</Text>
       </SearchGroup> : null}
       <Text accessibilityRole="link" onPress={() => { void Linking.openURL('https://www.geonames.org/export/').catch(() => undefined); }}
-        style={styles.credit}>Çevrimdışı konum dizini © GeoNames</Text>
+        style={[styles.credit, minimal && styles.neutralCredit]}>Çevrimdışı konum dizini © GeoNames</Text>
     </View>
   );
 }
@@ -218,9 +225,9 @@ function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQ
 function MoreResults({ title, onPress }: { title: string; onPress: () => void }) {
   const minimal = useContext(MinimalSearch);
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.more, pressed && ui.pressed]}>
-      <Text style={[styles.moreLabel, minimal && styles.neutralText]}>{title}</Text>
-      <Ionicons name="chevron-down" size={16} color={minimal ? travel.ink : colors.greenDark} />
+    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.more, minimal && styles.neutralDivider, pressed && ui.pressed]}>
+      <Text style={[styles.moreLabel, minimal && styles.neutralLink]}>{title}</Text>
+      <Ionicons name="chevron-down" size={16} color={minimal ? travel.pine : colors.greenDark} />
     </Pressable>
   );
 }
@@ -229,8 +236,8 @@ export function SearchGroup({ title, children, action }: { title: string; childr
   const minimal = useContext(MinimalSearch);
   return (
     <View style={styles.group}>
-      <View style={styles.groupHead}>
-        <Text accessibilityRole="header" style={styles.groupTitle}>{title}</Text>
+      <View style={[styles.groupHead, minimal && styles.neutralGroupHead]}>
+        <Text accessibilityRole="header" style={[styles.groupTitle, minimal && styles.neutralGroupTitle]}>{title}</Text>
         {action}
       </View>
       <View style={[styles.results, minimal && styles.neutralResults]}>{children}</View>
@@ -244,23 +251,39 @@ export function SearchResultRow({ title, detail, icon, divided, onPress }: {
   const minimal = useContext(MinimalSearch);
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={[title, detail].filter(Boolean).join(', ')} onPress={onPress}
-      style={({ pressed }) => [styles.result, divided && styles.divided, pressed && ui.pressed]}>
-      <View style={[styles.icon, minimal && styles.neutralIcon]}><Ionicons name={icon} size={19} color={minimal ? travel.ink : colors.greenDark} /></View>
+      style={({ pressed }) => [styles.result, minimal && styles.neutralResult, divided && styles.divided, divided && minimal && styles.neutralDivider, pressed && ui.pressed]}>
+      <View style={[styles.icon, minimal && styles.neutralIcon]}><Ionicons name={icon} size={19} color={minimal ? travel.pine : colors.greenDark} /></View>
       <View style={ui.flex}>
-        <Text style={ui.itemTitle}>{title}</Text>
-        {detail ? <Text style={ui.muted} numberOfLines={2}>{detail}</Text> : null}
+        <Text style={[ui.itemTitle, minimal && styles.neutralResultTitle]}>{title}</Text>
+        {detail ? <Text style={[ui.muted, minimal && styles.neutralMuted]} numberOfLines={2}>{detail}</Text> : null}
       </View>
-      <Ionicons name="chevron-forward" size={15} color={colors.muted} />
+      <Ionicons name="chevron-forward" size={15} color={minimal ? travel.faint : colors.muted} />
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   content: { gap: spacing.sm },
-  neutralField: { minHeight: 52, borderRadius: 26, borderCurve: 'continuous', backgroundColor: 'transparent', borderColor: 'transparent' },
-  neutralResults: { borderRadius: 24, borderCurve: 'continuous', borderColor: '#FFFFFFCF', backgroundColor: '#FCFEFCDD' },
-  neutralIcon: { backgroundColor: travel.subtle, borderRadius: 17 },
-  neutralText: { color: travel.ink },
+  neutralContent: { gap: 13 },
+  neutralField: { minHeight: 56, borderRadius: 28, borderCurve: 'continuous', backgroundColor: 'transparent', borderColor: 'transparent',
+    shadowColor: travel.night, shadowOpacity: 0.1, shadowRadius: 9, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
+  neutralInput: { color: travel.ink, paddingVertical: 9 },
+  leading: { borderRadius: 20, borderCurve: 'continuous', backgroundColor: travel.mint, borderWidth: 1, borderColor: '#FFFFFFD9' },
+  neutralGroupHead: { paddingHorizontal: 4 },
+  neutralGroupTitle: { color: travel.ink, fontSize: 16, lineHeight: 21, fontWeight: '800', letterSpacing: -0.25 },
+  neutralResults: { borderRadius: 22, borderCurve: 'continuous', borderColor: '#FFFFFFF0', backgroundColor: '#FFFFFFDB' },
+  neutralResult: { minHeight: 59, gap: 9, paddingHorizontal: 11 },
+  neutralResultTitle: { color: travel.ink, fontSize: 14, lineHeight: 19, fontWeight: '800' },
+  neutralIcon: { backgroundColor: travel.subtle, borderRadius: 13 },
+  neutralDivider: { borderTopColor: travel.line, borderBottomColor: travel.line },
+  neutralMuted: { color: travel.muted, fontSize: 12, lineHeight: 17 },
+  neutralLink: { color: travel.pine, fontWeight: '700' },
+  neutralCredit: { color: travel.faint },
+  neutralNotice: { paddingHorizontal: 11, paddingVertical: 9, borderRadius: 14, color: travel.muted,
+    backgroundColor: travel.subtle, fontSize: 13, lineHeight: 18 },
+  clearHistory: { minHeight: 34, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center',
+    borderRadius: 17, backgroundColor: '#FFFFFFBE' },
+  loading: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   field: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingLeft: spacing.md, paddingRight: 6,
     minHeight: 54, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
   input: { flex: 1, minWidth: 0, minHeight: 48, color: colors.ink, fontSize: 16, paddingVertical: spacing.xs },

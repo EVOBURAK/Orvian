@@ -168,7 +168,7 @@ struct LockScreenNavigation: View {
         Image(systemName: state.arrived ? "flag.checkered" : "mappin.and.ellipse")
         Text(destination).lineLimit(1)
         Spacer(minLength: 0)
-        Text("Veyora").fontWeight(.semibold)
+        Text("Veroya").fontWeight(.semibold)
       }
       .font(.system(size: 13, weight: .medium))
       .foregroundStyle(.white.opacity(0.75))

@@ -10,6 +10,7 @@ import { FIRST_LABEL_LAYER, MAP_LIMITS, turkeyMask, turkeyOutline, turkeyWithin,
  *   RN → harita: window.veyoraMap(komut, veri)
  *     upsert [[id, katman], …] · remove [id, …] · region {lat, lon, deltalar} · camera {center, heading, pitch, zoom, duration}
  *     fit {points, padding, animated} · padding {top, right, bottom, left} · theme 'day'|'night'
+ *     prefetch [[z, x, y], …] (navigasyonda önündeki 5 km'nin karoları; bellekte tutulur, sinyal giderse buradan çizilir)
  *   harita → RN: ready · region {region, heading, pitch, zoom} · drag · click · contextmenu (uzun bas) · press {id}
  *
  * Animasyonlar: işaretler yaylanarak belirir/kaybolur; ana rota çizgisi baştan sona "çizilerek" gelir; kamera
@@ -34,7 +35,59 @@ const artwork = __ART__;
 const markerPerspective = ${vehicleMarkerProjection.perspective};
 const markerLift = ${vehicleMarkerProjection.lift};
 let theme = 'day';
+
+/* ── Karo belleği (2 Aralık 2026) ──
+ * Bütün OpenFreeMap karoları 'vcache://' üzerinden geçer: önce bellekte aranır, yoksa ağdan alınıp saklanır.
+ * Navigasyon önündeki 5 km'nin karolarını 'prefetch' ile önceden indirir; bunlar sabitlenir (silinmez). Pencere ileri
+ * kayınca geride kalanların sabiti kalkar, sıradan karolar gibi en eski olan önce silinir (en çok ~140 karo). */
+const tileMemory = new Map();
+const pinned = new Set();
+let tileBase = null;
+const MEMORY_LIMIT = 140;
+function remember(url, data) {
+  tileMemory.delete(url);
+  tileMemory.set(url, data);
+  if (tileMemory.size <= MEMORY_LIMIT + pinned.size) return;
+  for (const key of tileMemory.keys()) {
+    if (tileMemory.size <= MEMORY_LIMIT + pinned.size) break;
+    if (!pinned.has(key)) tileMemory.delete(key);
+  }
+}
+maplibregl.addProtocol('vcache', async (params, abort) => {
+  const url = params.url.slice('vcache://'.length);
+  const hit = tileMemory.get(url);
+  if (hit) { remember(url, hit); return { data: hit.slice(0) }; }
+  if (!tileBase) { const m = url.match(/^(.*\\/)\\d+\\/\\d+\\/\\d+\\.pbf/); if (m) { tileBase = m[1]; flushPrefetch(); } }
+  const response = await fetch(url, { signal: abort.signal });
+  if (!response.ok) throw new Error('karo ' + response.status);
+  const data = await response.arrayBuffer();
+  remember(url, data);
+  return { data: data.slice(0) };
+});
+let wanted = [];
+let prefetching = false;
+function flushPrefetch() {
+  if (!tileBase || prefetching) return;
+  const next = new Set(wanted.map(([z, x, y]) => tileBase + z + '/' + x + '/' + y + '.pbf'));
+  for (const url of [...pinned]) if (!next.has(url)) pinned.delete(url);
+  const todo = [...next].filter((url) => { pinned.add(url); return !tileMemory.has(url); });
+  if (!todo.length) return;
+  prefetching = true;
+  let done = 0, ok = 0;
+  const worker = async () => {
+    for (let url = todo.shift(); url; url = todo.shift()) {
+      try { const r = await fetch(url); if (r.ok) { remember(url, await r.arrayBuffer()); ok += 1; } } catch (e) { /* sinyal yok: sonra yeniden denenir */ }
+      done += 1;
+    }
+  };
+  Promise.all([worker(), worker(), worker()]).then(() => {
+    prefetching = false;
+    send({ type: 'log', message: 'önündeki yol: ' + ok + '/' + done + ' karo indirildi, bellekte ' + tileMemory.size });
+  });
+}
+
 const map = new maplibregl.Map({
+  transformRequest: (url, kind) => (kind === 'Tile' && url.startsWith('https://tiles.openfreemap.org/') ? { url: 'vcache://' + url } : { url }),
   container: 'map', style: STYLES.day, center: [35, 39], zoom: 5, attributionControl: false,
   // Kamera dünyaya kadar uzaklaşır (yerler yine yalnız Türkiye'de; bkz. MAP_LIMITS).
   maxBounds: ${JSON.stringify(MAP_LIMITS.bounds)}, minZoom: ${MAP_LIMITS.minZoom},
@@ -254,6 +307,7 @@ function zoomOf(data) {
 }
 window.veyoraMap = function (command, data) {
   // (isStyleLoaded karolar yüklenirken de false döner; yalnız ilk 'load' beklenir.)
+  if (command === 'prefetch') { wanted = data || []; flushPrefetch(); return; }
   if (!loaded && command !== 'region' && command !== 'padding') { queue.push([command, data]); return; }
   if (command === 'upsert') data.sort((a, b) => (a[1].order || 0) - (b[1].order || 0)).forEach(([id, layer]) => upsert(id, layer));
   else if (command === 'remove') data.forEach(remove);

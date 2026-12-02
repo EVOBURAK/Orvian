@@ -189,4 +189,8 @@ export const navigationEffects = {
   start: require('../../assets/navigation/effects/start.mp3') as number,
   reroute: require('../../assets/navigation/effects/reroute.mp3') as number,
   arrival: require('../../assets/navigation/effects/arrival.mp3') as number,
+  // Sentezlenmiş hafif ziller (2 Aralık 2026): hız sınırı aşılınca, GPS geri gelince, ileride trafik ışığı varken.
+  speeding: require('../../assets/navigation/effects/speed-chime.wav') as number,
+  gpsBack: require('../../assets/navigation/effects/gps-back.wav') as number,
+  signal: require('../../assets/navigation/effects/signal-tick.wav') as number,
 };

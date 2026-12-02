@@ -64,7 +64,7 @@ export function ManeuverCard({ progress, model, tone, walking, status }: Props) 
           onPress={() => { haptics.selection(); setOpen((value) => !value); }} style={styles.main}>
           <View style={styles.headline}>
             {status?.busy ? <ActivityIndicator color={colors.onDark} size="large" />
-              : <ManeuverGlyph glyph={status ? { kind: 'icon', icon: 'navigate' } : glyph} size={52} color={colors.onDark} ghostColor="rgba(255,255,255,0.3)" />}
+              : <ManeuverGlyph glyph={status ? { kind: 'icon', icon: 'navigate' } : glyph} size={68} color={colors.onDark} ghostColor="rgba(255,255,255,0.3)" />}
             <Text style={[styles.distance, now && styles.distanceNow]} numberOfLines={1} adjustsFontSizeToFit>{title}</Text>
           </View>
           <Text style={styles.instruction} numberOfLines={2}>{street}</Text>
@@ -84,7 +84,7 @@ export function ManeuverCard({ progress, model, tone, walking, status }: Props) 
         <View style={styles.track}><View style={[styles.trackFill, { width: fill * 100 + '%', backgroundColor: colors.onDark }]} /></View>
         {showAfter && after ? <View style={[styles.after, now && styles.afterNow]} accessibilityLabel={'Sonra ' + after.instruction}>
           <Text style={styles.afterLabel}>sonra</Text>
-          <ManeuverGlyph glyph={glyphFor(after)} size={30} color={colors.onDark} ghostColor="transparent" />
+          <ManeuverGlyph glyph={glyphFor(after)} size={34} color={colors.onDark} ghostColor="transparent" />
         </View> : null}
       </View>
     </Rise>
@@ -136,17 +136,18 @@ function LaneGuide({ step }: { step: RouteStep }) {
 export const NAV_BLUE = '#2D6BFF';
 
 const styles = StyleSheet.create({
-  wrap: { alignItems: 'flex-start' },
-  card: { minWidth: 210, maxWidth: 300, borderRadius: 24, overflow: 'hidden', shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 10 },
-  cardOpen: { maxWidth: undefined, alignSelf: 'stretch' },
-  main: { paddingHorizontal: spacing.md, paddingTop: 14, paddingBottom: 10, gap: 4 },
-  headline: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  distance: { flexShrink: 1, fontSize: 42, lineHeight: 48, fontWeight: '700', color: colors.onDark, letterSpacing: -0.8, fontVariant: ['tabular-nums'] },
-  distanceNow: { fontSize: 36, textTransform: 'uppercase', letterSpacing: 0.5 },
-  instruction: { fontSize: 20, lineHeight: 25, fontWeight: '500', color: colors.onDark },
+  // 2 Aralık 2026 (kullanıcı isteği): kart tam genişlik ve büyük; sağdaki düğmeler aşağı indiği için üst serbest.
+  wrap: { alignItems: 'stretch' },
+  card: { alignSelf: 'stretch', borderRadius: 28, overflow: 'hidden', shadowColor: '#000', shadowOpacity: 0.32, shadowRadius: 16, shadowOffset: { width: 0, height: 7 }, elevation: 10 },
+  cardOpen: { alignSelf: 'stretch' },
+  main: { paddingHorizontal: 18, paddingTop: 16, paddingBottom: 12, gap: 6 },
+  headline: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  distance: { flexShrink: 1, fontSize: 56, lineHeight: 62, fontWeight: '800', color: colors.onDark, letterSpacing: -1.2, fontVariant: ['tabular-nums'] },
+  distanceNow: { fontSize: 46, textTransform: 'uppercase', letterSpacing: 0.5 },
+  instruction: { fontSize: 24, lineHeight: 30, fontWeight: '600', color: colors.onDark },
   plateRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: spacing.md, paddingBottom: spacing.xs },
   plate: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 7, borderWidth: 1.5 },
-  plateText: { flexShrink: 1, fontSize: 15, fontWeight: '800' },
+  plateText: { flexShrink: 1, fontSize: 17, fontWeight: '800' },
   plateRoad: { fontSize: 12, fontWeight: '700', opacity: 0.8, flexShrink: 2 },
   exitBadge: { paddingHorizontal: 7, paddingVertical: 4, borderRadius: 6, backgroundColor: '#F2C200' },
   exitText: { fontSize: 13, fontWeight: '900', color: '#111111' },
@@ -168,5 +169,5 @@ const styles = StyleSheet.create({
   // Kartın altına yapışık koyu şerit: "sonra ↱"
   after: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: spacing.md, paddingVertical: 10, backgroundColor: 'rgba(0,0,0,0.2)' },
   afterNow: { backgroundColor: 'rgba(0,0,0,0.16)' },
-  afterLabel: { fontSize: 22, fontWeight: '500', color: colors.onDark },
+  afterLabel: { fontSize: 24, fontWeight: '600', color: colors.onDark },
 });

@@ -45,6 +45,7 @@ import { RouteTowns } from '../components/RouteTowns';
 import { VehicleMarker } from '../components/VehicleMarker';
 import type { VehicleKind } from '../components/VehicleMarker';
 import { townsAlongRoute } from '../services/routeTowns';
+import { aheadBucket, aheadSlice } from '../services/routeAhead';
 import { isInTurkey } from '../data/turkeyBorder';
 import { MapDock, animateDock, dockHeight } from '../components/map/MapDock';
 import type { RouteTown } from '../services/routeTowns';
@@ -406,7 +407,7 @@ export function MapScreen({ navigation, route }: {
   // Alt dok (sekme çubuğu + arama + çipler) ve onun üstündeki kart/panel: dok toplanınca kartlar da aşağı iner.
   const dockBottom = Math.max(insets.bottom - 8, 10);
   const bottomOffset = dockBottom + dockHeight(tabCompact, scope === 'Keşif') + 12;
-  const darkMap = (!openTiles && (mapType === 'hybrid' || mapType === 'satellite')) || (!openTiles && navigating && isNightDriving(new Date(), userPoint ?? regionPoint));
+  const darkMap = (!openTiles && (mapType === 'hybrid' || mapType === 'satellite')) || (!openTiles && navigating);
   // Apple Haritalar: klasik renkli "Standart" stil ("Sade" soluk stili kaldırıldı), uydu ve uydu + yollar.
   const layers = openTiles ? (['veyora', 'standard'] as const) : google ? (['veyora', 'standard', 'hybrid', 'satellite', 'terrain'] as const)
     : (['veyora', 'standard', 'hybrid', 'satellite'] as const);
@@ -594,8 +595,8 @@ export function MapScreen({ navigation, route }: {
   const clusterKey = clusters.map((cluster) => cluster.id + ':' + cluster.count).join('|');
 
   const current = routes[activeIndex];
-  // Gece navigasyonunda Apple haritası koyu temaya geçer (göz yormasın).
-  const nightNavigation = navigating && isNightDriving(new Date(), userPoint ?? current?.coordinates[0] ?? regionPoint);
+  // Navigasyonda harita HER ZAMAN koyu (gri/lacivert gece teması; 2 Aralık 2026, kullanıcı isteği: gündüz de koyu kalsın).
+  const nightNavigation = navigating;
   // Araç navigasyonunda rota Yandex Navigator'daki gibi parlak yeşil (koyu haritada en iyi seçilen renk); planlamada marka moru.
   const routeTone = navigating && routePreferences.mode === 'Araç' ? NAV_ROUTE_GREEN : routePreferences.mode === 'Araç' ? colors.green : routePreferences.mode === 'Bisiklet' ? colors.coral : routePreferences.mode === 'Yaya' ? colors.blue : '#B5522F';
   const routeDash = routePreferences.mode === 'Araç' || routePreferences.mode === 'Bisiklet' ? undefined : routePreferences.mode === 'Yaya' ? [2, 8] : [10, 6];
@@ -1233,6 +1234,9 @@ export function MapScreen({ navigation, route }: {
 
   // ---- Uygulama içi navigasyon
   const navModel = useMemo(() => (current && navigating ? buildNav(current) : null), [current, navigating]);
+  // Önündeki 5 km (sinyal giderse diye): her 1 km'de pencere kayar; harita karoları ve hız sınırları önceden indirilir.
+  const aheadKm = progress ? aheadBucket(progress.along) : 0;
+  const ahead = useMemo(() => (navModel ? aheadSlice(navModel, aheadKm, routeRevision) : undefined), [navModel, aheadKm, routeRevision]);
   // Çizim için sadeleştirilmiş çizgiler (navigasyon hesapları tam geometriyle yapılır): harita hafifler.
   const overviewLines = useMemo(() => new Map(routes.map((item) => [item.id, simplifyForDisplay(item.coordinates)])), [routes]);
   const navLine = useMemo(() => (current && navigating ? simplifyForDisplay(current.coordinates, 3) : null), [current, navigating]);
@@ -1932,7 +1936,7 @@ export function MapScreen({ navigation, route }: {
     <View style={styles.root}>
       {focused ? <StatusBar style={darkMap ? 'light' : 'dark'} /> : null}
       {webMap ? <OpenMapSurface key={veyora ? 'veyora' : 'leaflet'} ref={attachMap} initialRegion={pendingCamera} engine={veyora ? 'veyora' : 'leaflet'}
-        theme={nightNavigation ? 'night' : 'day'}
+        theme={nightNavigation ? 'night' : 'day'} prefetch={veyora && ahead ? ahead : undefined}
         padding={navigating ? { top: insets.top + 200, right: 0, bottom: 150, left: 0 } : { top: headerHeight, right: 0, bottom: Math.max(0, bottomHeight - insets.bottom), left: 0 }}
         onMapReady={onMapReady} onRegionChange={onRegionChange} onPress={() => { revealNav(); if (pin) clearPin(); else if (selected && !fixing) setSelected(null); }}
         onLongPress={onMapLongPress} onDrag={onMapDrag}>{mapContent}</OpenMapSurface> : <MapView
@@ -2002,7 +2006,7 @@ export function MapScreen({ navigation, route }: {
         onDismissFaster={() => sessionRef.current?.dismissFasterRoute()} onZoom={zoomNav} revealRequest={navReveal}
         visited={arrivalPlace ? visitedPlaceIds.includes(arrivalPlace.id) : false}
         onMarkVisited={arrivalPlace ? () => { if (!visitedPlaceIds.includes(arrivalPlace.id)) { celebrateVisit(arrivalPlace); markVisited(arrivalPlace.id); } } : undefined}
-        night={nightNavigation} towns={routeTowns} cameras={routeCameras} signals={routeSignals}
+        night={nightNavigation} towns={routeTowns} cameras={routeCameras} signals={routeSignals} ahead={ahead}
         onExplore={destination.point ? () => {
           const target = destination.point;
           stopNavigation();

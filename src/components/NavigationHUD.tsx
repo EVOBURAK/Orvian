@@ -2,7 +2,7 @@ import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useKeepAwake } from 'expo-keep-awake';
 import { useEffect, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
-import { Animated, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NAVIGATION_EFFECTS_KEY } from '../data/navigationAudio';
 import { useStored } from '../features/storage';
@@ -12,7 +12,7 @@ import type { GeoPoint } from '../services/geocoding';
 import { haptics } from '../services/haptics';
 import type { RoadService, ServiceKind } from '../services/roadServices';
 import type { RouteTown } from '../services/routeTowns';
-import { useSpeedLimit } from '../services/speedLimit';
+import { useRouteSpeedLimits, useSpeedLimit } from '../services/speedLimit';
 import { useDrivingAdvisories } from '../services/useDrivingAdvisories';
 import { useNavigationLiveActivity } from '../services/liveActivity';
 import { useVoiceGuidance } from '../services/voiceGuidance';
@@ -21,7 +21,6 @@ import { Glass } from './Glass';
 import { Rise, useReduceMotion } from './motion';
 import { ArrivalBanner, ArrivalCard } from './navigation/ArrivalCard';
 import { ManeuverCard, NAV_BLUE } from './navigation/ManeuverCard';
-import { RouteAhead } from './navigation/RouteAhead';
 import type { AheadCamera, AheadSignal } from './navigation/RouteAhead';
 import { SpeedCluster } from './navigation/SpeedCluster';
 import { TripSheet } from './navigation/TripSheet';
@@ -29,17 +28,15 @@ import type { VoiceLevel } from './navigation/TripSheet';
 import { animateMotionLayout, useMotionMode } from './navigation/useMotionMode';
 
 /*
- * UYGULAMA İÇİ NAVİGASYON EKRANI (1 Aralık 2026, sıfırdan; parçalar components/navigation/ altında).
+ * UYGULAMA İÇİ NAVİGASYON EKRANI (1 Aralık 2026, sıfırdan; 2 Aralık'ta kullanıcı isteğiyle sadeleşti).
  *
- *   ┌──────────────── Manevra kartı (kavşak çizimi, tabela, şerit, "şimdi") ────────────────┐
- *   │ Sonra: …                                                               [ses]         │
- *   │                                                                        ┃ önündeki    │
- *   │                                                                        ┃ yol şeridi  │
- *   │ [radar]                                                                ┃             │
- *   │ (hız)(sınır)                    [Ortala]                               ┃             │
- *   └────────────── Yolculuk paneli: varış · süre · km · sıradaki şehir · Bitir ───────────┘
+ *   ┌──────────── Manevra kartı (tam genişlik, büyük: kavşak çizimi, mesafe, tabela, şerit) ────────────┐
+ *   │                                                                                   [ses]          │
+ *   │ [ışık/radar]                                                                      [genel bakış]  │
+ *   │ (hız)(sınır)                    [Ortala]                                          [kuzey] [+][−] │
+ *   └──────── Yolculuk paneli (araç hareket edince kaybolur; durunca ya da dokununca geri gelir) ───────┘
  *
- * Yerleşim ölçülür (üst kart ve alt panel yükseklikleri): şerit ve hız kümesi aralarındaki boşluğa oturur.
+ * Sağdaki "önündeki yol" şeridi kaldırıldı; düğmeler sağ alta indi. Harita navigasyonda hep koyu.
  */
 type Props = {
   progress: NavProgress | null;
@@ -92,6 +89,8 @@ type Props = {
   onZoom?: (delta: number) => void;
   /** Haritaya dokunulunca artar: sürüşte gizlenen düğmeler 6 sn görünür. */
   revealRequest?: number;
+  /** Önündeki 5 km (services/routeAhead): hız sınırları bu hat boyunca önceden indirilir. */
+  ahead?: { key: string; line: GeoPoint[] };
 };
 
 /** Yandex Navigator'daki koyu, köşeleri yuvarlak kare harita düğmesi. */
@@ -110,13 +109,11 @@ export function NavigationHUD(props: Props) {
   const { progress, tone, speedMs, rerouting, waitingForGps, services } = props;
   const night = Boolean(props.night);
   const insets = useSafeAreaInsets();
-  const { height: screenHeight } = useWindowDimensions();
   const [panel, setPanelState] = useState<ServiceKind | null>(null);
   const [topHeight, setTopHeight] = useState(220);
   const [bottomHeight, setBottomHeight] = useState(150);
   const setPanel = (kind: ServiceKind | null) => { setPanelState(kind); props.onPanelChange?.(kind); };
   const walking = props.walking ?? false;
-  const mode = props.driving ? 'drive' : walking ? 'walk' : 'bike';
 
   useKeepAwake('roamly-navigation');
 
@@ -126,7 +123,9 @@ export function NavigationHUD(props: Props) {
   const [effects, , effectsLoaded] = useStored(NAVIGATION_EFFECTS_KEY, true);
   const voice: VoiceLevel = !voiceOn ? 'off' : alertsOnly ? 'alerts' : 'full';
   const currentRoad = props.model && progress ? props.model.steps[progress.stepIndex]?.road : undefined;
-  const speedLimit = useSpeedLimit(props.driving && !progress?.arrived, progress && progress.offset < 50 ? progress.snapped : undefined, progress?.bearing, currentRoad);
+  // Önündeki 5 km'nin hız sınırları önceden iner (sinyal giderse sınır bellekten okunur).
+  const corridor = useRouteSpeedLimits(props.driving && !progress?.arrived, props.ahead);
+  const speedLimit = useSpeedLimit(props.driving && !progress?.arrived, progress && progress.offset < 50 ? progress.snapped : undefined, progress?.bearing, currentRoad, corridor);
   const limit = speedLimit ?? props.camera?.maxspeed;
   const kmh = typeof speedMs === 'number' && speedMs >= 0 ? Math.round(speedMs * 3.6) : undefined;
   // Sıradaki trafik ışığı (araç/bisiklet): 600 m kala gösterilir; ardından 1 km içinde kaç ışık daha var.
@@ -145,8 +144,20 @@ export function NavigationHUD(props: Props) {
   const { gpsLost, confirmVoice } = useVoiceGuidance({
     progress, rerouting, enabled: voiceLoaded && alertsLoaded && effectsLoaded && voiceOn, alertsOnly, effects, speedMs,
     walking, driving: props.driving, fixAt: props.fixAt, routeRevision: props.routeRevision, services, advisory, camera: props.camera, signal: nextSignal,
-    fasterRoute: Boolean(props.fasterRoute),
+    fasterRoute: Boolean(props.fasterRoute), limit: props.driving ? limit : undefined,
   });
+  // GPS geri gelince 3,5 sn yeşil bildirim (sesli anons ve zil useVoiceGuidance'ta).
+  const [gpsBack, setGpsBack] = useState(false);
+  const wasLost = useRef(false);
+  useEffect(() => {
+    if (gpsLost) { wasLost.current = true; setGpsBack(false); return undefined; }
+    if (!wasLost.current) return undefined;
+    wasLost.current = false;
+    haptics.success();
+    setGpsBack(true);
+    const timer = setTimeout(() => setGpsBack(false), 3_500);
+    return () => clearTimeout(timer);
+  }, [gpsLost]);
 
   function changeVoice(level: VoiceLevel) {
     const wasOff = !voiceOn;
@@ -199,10 +210,6 @@ export function NavigationHUD(props: Props) {
   }, [stepKey, bump, reduce]);
   const bumpStyle = { transform: [{ translateY: bump.interpolate({ inputRange: [0, 1], outputRange: [-16, 0] }) },
     { scale: bump.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) }] };
-  // Sağ sütun ekranın üstünden başlar (3 kare düğme ≈ 200 pt); önündeki yol şeridi kalan boşluğa oturur.
-  // Sağ altta yakınlaştırma düğmeleri (2 × 56 pt + aralık) şeride yer bırakır.
-  const gap = screenHeight - insets.top - 210 - bottomHeight - (props.onZoom ? 136 : 0);
-  const stripHeight = Math.max(0, Math.min(320, gap - 40));
 
   return <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
     {/* Üst: manevra kartı ya da varış */}
@@ -211,25 +218,19 @@ export function NavigationHUD(props: Props) {
         : <Animated.View style={[styles.origin, bumpStyle]}><ManeuverCard progress={progress} model={props.model} tone={tone} walking={walking} status={status} /></Animated.View>}
     </View>
 
-    {/* Sağ (Yandex düzeni): koyu kare düğmeler — ses, genel bakış, yön/kuzey — ve altında önündeki yol şeridi.
-        Manevra kartı artık dar olduğundan düğmeler ekranın en üstünden başlar. */}
-    {!arrived ? <View pointerEvents="box-none" style={[styles.right, { top: insets.top + spacing.xs }]}>
-      <Animated.View pointerEvents={calm ? 'none' : 'box-none'} style={[styles.buttons, slide]}>
-        <NavButton icon={voice === 'off' ? 'volume-mute' : voice === 'alerts' ? 'warning-outline' : 'volume-high'} dim={voice === 'off'}
-          label={voice === 'off' ? 'Sesi aç' : 'Sesi kapat'} onPress={() => changeVoice(voice === 'off' ? 'full' : 'off')} />
-        <NavButton icon="git-network-outline" label="Rotaya genel bakış" onPress={props.onOverview} />
-        <NavButton icon={props.northUp ? 'compass' : 'navigate-circle-outline'} active={props.northUp}
-          label={props.northUp ? 'Gidiş yönüne çevir' : 'Kuzey yukarı'} onPress={props.onToggleNorthUp} />
-      </Animated.View>
-      {progress && !updating && stripHeight >= 120 ? <RouteAhead along={progress.along} remaining={progress.remainingMeters} mode={mode} model={props.model}
-        stepIndex={progress.stepIndex} cameras={props.cameras ?? noCameras} signals={signals} services={services} towns={props.towns ?? noTowns} tone={tone}
-        height={stripHeight} onService={props.onFocusService} /> : null}
-    </View> : null}
-
-    {/* Sağ alt (Yandex düzeni): yakınlaştır / uzaklaştır */}
-    {!arrived && props.onZoom ? <Animated.View pointerEvents={calm ? 'none' : 'box-none'} style={[styles.zoom, { bottom: bottomHeight + spacing.sm }, slide]}>
-      <NavButton icon="add" label="Yakınlaştır" onPress={() => props.onZoom?.(1)} />
-      <NavButton icon="remove" label="Uzaklaştır" onPress={() => props.onZoom?.(-1)} />
+    {/* Sağ alt: bütün harita düğmeleri tek sütunda, başparmağa yakın — ses, genel bakış, yön/kuzey, ardından + / −.
+        Araç hareket edince sağa çekilir; durunca ya da haritaya dokununca geri gelir. */}
+    {!arrived ? <Animated.View pointerEvents={calm ? 'none' : 'box-none'} style={[styles.right, { bottom: bottomHeight + spacing.sm }, slide]}>
+      <NavButton icon={voice === 'off' ? 'volume-mute' : voice === 'alerts' ? 'warning-outline' : 'volume-high'} dim={voice === 'off'}
+        label={voice === 'off' ? 'Sesi aç' : 'Sesi kapat'} onPress={() => changeVoice(voice === 'off' ? 'full' : 'off')} />
+      <NavButton icon="git-network-outline" label="Rotaya genel bakış" onPress={props.onOverview} />
+      <NavButton icon={props.northUp ? 'compass' : 'navigate-circle-outline'} active={props.northUp}
+        label={props.northUp ? 'Gidiş yönüne çevir' : 'Kuzey yukarı'} onPress={props.onToggleNorthUp} />
+      {props.onZoom ? <View style={styles.zoomPair}>
+        <NavButton icon="add" label="Yakınlaştır" onPress={() => props.onZoom?.(1)} />
+        <View style={styles.zoomDivider} />
+        <NavButton icon="remove" label="Uzaklaştır" onPress={() => props.onZoom?.(-1)} />
+      </View> : null}
     </Animated.View> : null}
 
     {/* Sol alt: radar + hız */}
@@ -239,6 +240,10 @@ export function NavigationHUD(props: Props) {
 
     {/* Alt: bildirimler + panel */}
     <View pointerEvents="box-none" style={[styles.bottom, { paddingBottom: insets.bottom + spacing.xs }]} onLayout={(event) => setBottomHeight(event.nativeEvent.layout.height)}>
+      {gpsBack && !arrived ? <Rise><View style={styles.gpsBack} accessibilityLiveRegion="polite">
+        <Ionicons name="locate" size={17} color={colors.onDark} />
+        <Text style={styles.gpsBackText}>GPS sinyali geri geldi</Text>
+      </View></Rise> : null}
       {!props.following && !arrived ? <Pressable accessibilityRole="button" accessibilityLabel="Konumuma ortala" onPress={props.onRecenter} style={styles.recenter}>
         <Ionicons name="navigate" size={16} color={colors.onDark} /><Text style={styles.recenterText}>Ortala</Text>
       </Pressable> : null}
@@ -273,7 +278,7 @@ export function NavigationHUD(props: Props) {
       </View> : null}
       {arrived ? <ArrivalCard destination={props.destination} tone={tone} night={night} trip={props.trip} visited={props.visited}
         onMarkVisited={props.onMarkVisited} onExplore={props.onExplore} onExit={props.onExit} />
-        : <TripSheet progress={progress} destination={props.destination} tone={tone} night={night} driving={props.driving} trip={props.trip}
+        : calm ? null : <TripSheet progress={progress} destination={props.destination} tone={tone} night={night} driving={props.driving} trip={props.trip}
           towns={props.towns ?? noTowns} services={services} servicesLoading={props.servicesLoading} servicesError={props.servicesError}
           onRetryServices={props.onRetryServices} panel={panel} onPanel={setPanel} onFocusService={props.onFocusService} onAddService={props.onAddService}
           voice={voice} onVoice={changeVoice} northUp={props.northUp} onToggleNorthUp={props.onToggleNorthUp} onShareEta={props.onShareEta}
@@ -288,13 +293,16 @@ const styles = StyleSheet.create({
   onDarkMuted: { color: colors.onDarkMuted },
   top: { position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: spacing.sm },
   right: { position: 'absolute', right: spacing.sm, alignItems: 'center', gap: spacing.sm },
+  zoomPair: { borderRadius: 18, overflow: 'hidden', backgroundColor: '#1E2129F2' },
+  zoomDivider: { height: StyleSheet.hairlineWidth, marginHorizontal: 12, backgroundColor: 'rgba(255,255,255,0.18)' },
+  gpsBack: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, minHeight: 40, borderRadius: radius.pill,
+    backgroundColor: '#17775C', shadowColor: '#000', shadowOpacity: 0.22, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 6 },
+  gpsBackText: { fontSize: 15, fontWeight: '800', color: colors.onDark },
   navButton: { width: 56, height: 56, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: '#1E2129F2',
     shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 6 },
   navButtonActive: { backgroundColor: NAV_BLUE },
   navButtonPressed: { transform: [{ scale: 0.94 }] },
   left: { position: 'absolute', left: spacing.md },
-  zoom: { position: 'absolute', right: spacing.sm, gap: spacing.sm },
-  buttons: { alignItems: 'center', gap: spacing.sm },
   origin: { transformOrigin: 'left top' },
   originBottom: { transformOrigin: 'left bottom' },
   bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: spacing.sm, gap: spacing.xs },

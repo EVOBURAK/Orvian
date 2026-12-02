@@ -83,8 +83,41 @@ export function pickSpeedLimit(elements: OverpassElement[], point: GeoPoint, hea
   return best?.limit;
 }
 
-/** Sürüşte üzerinde bulunulan yolun hız sınırı (km/sa). Her ~300 m'de ya da yol adı değişince yenilenir. */
-export function useSpeedLimit(enabled: boolean, point: GeoPoint | undefined, heading: number | undefined, road: string | undefined) {
+export type SpeedCorridor = { key: string; line: GeoPoint[]; elements: OverpassElement[] };
+
+/**
+ * ÖNÜNDEKİ 5 KM'NİN HIZ SINIRLARI (2 Aralık 2026): rota boyunca tek bir Overpass sorgusu (her 1 km'de pencere kayar).
+ * Sinyal giderse sınır bu bellekten okunur; indirme başarısız olursa eldeki pencere korunur, geride kalan pencere
+ * yenisi gelince bellekten silinir.
+ */
+export function useRouteSpeedLimits(enabled: boolean, slice: { key: string; line: GeoPoint[] } | undefined) {
+  const [corridor, setCorridor] = useState<SpeedCorridor | undefined>(undefined);
+  const key = enabled && slice ? slice.key : undefined;
+  useEffect(() => {
+    if (!enabled) { setCorridor(undefined); return undefined; }
+    if (!slice) return undefined;
+    const controller = new AbortController();
+    // ~120 m'de bir nokta (en çok 70): Overpass "around" çoklu nokta ile hat çevresini sorar.
+    const points: GeoPoint[] = [];
+    for (const point of slice.line) if (!points.length || distanceMeters(points[points.length - 1], point) >= 120) points.push(point);
+    const step = Math.max(1, Math.ceil(points.length / 70));
+    const coords = points.filter((_, index) => index % step === 0 || index === points.length - 1)
+      .map((point) => point.latitude.toFixed(5) + ',' + point.longitude.toFixed(5)).join(',');
+    const around = '(around:35,' + coords + ')';
+    const query = '[out:json][timeout:20];(way' + around + '["highway"]["maxspeed"];way' + around + '["highway"]["maxspeed:forward"];);out tags geom;';
+    const line = slice.line;
+    const sliceKey = slice.key;
+    overpassQuery(query, controller.signal, 20_000, 5_000, { background: true })
+      .then((response) => { if (!controller.signal.aborted) setCorridor({ key: sliceKey, line, elements: response.elements ?? [] }); })
+      .catch(() => undefined);
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, key]);
+  return corridor;
+}
+
+/** Sürüşte üzerinde bulunulan yolun hız sınırı (km/sa). Önce önündeki 5 km'nin belleği, yoksa her ~300 m'de canlı sorgu. */
+export function useSpeedLimit(enabled: boolean, point: GeoPoint | undefined, heading: number | undefined, road: string | undefined, corridor?: SpeedCorridor) {
   const [limit, setLimit] = useState<number | undefined>(undefined);
   const last = useRef<{ point: GeoPoint; road?: string; at: number } | undefined>(undefined);
   const busy = useRef<AbortController | undefined>(undefined);
@@ -92,7 +125,13 @@ export function useSpeedLimit(enabled: boolean, point: GeoPoint | undefined, hea
 
   useEffect(() => {
     if (!enabled) { setLimit(undefined); last.current = undefined; misses.current = 0; busy.current?.abort(); return; }
-    if (!point || busy.current) return;
+    if (!point) return;
+    // İndirilmiş pencerenin içindeysen ağ beklenmez (sinyal yokken de çalışır).
+    if (corridor && corridor.elements.length && nearestSegment(point, corridor.line).gap < 45) {
+      const found = pickSpeedLimit(corridor.elements, point, heading, road);
+      if (found) { misses.current = 0; setLimit(found); last.current = { point, road, at: Date.now() }; return; }
+    }
+    if (busy.current) return;
     const previous = last.current;
     const moved = previous ? distanceMeters(previous.point, point) : Infinity;
     const roadChanged = Boolean(road && previous && previous.road !== road && moved > 60);
@@ -117,7 +156,7 @@ export function useSpeedLimit(enabled: boolean, point: GeoPoint | undefined, hea
       .catch(() => undefined)
       .finally(() => { if (busy.current === controller) busy.current = undefined; });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, point?.latitude, point?.longitude, road]);
+  }, [enabled, point?.latitude, point?.longitude, road, corridor]);
 
   useEffect(() => () => { busy.current?.abort(); }, []);
   return limit;

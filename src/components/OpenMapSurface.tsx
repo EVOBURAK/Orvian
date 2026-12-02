@@ -238,10 +238,12 @@ type OpenMapProps = {
   /** Yalnız veyora: haritanın üst/alt panellerle örtülen kısmı (kamera ve sığdırma buna göre ortalanır). */
   padding?: Padding;
   theme?: MapTheme;
+  /** Yalnız veyora: navigasyonda önündeki 5 km'nin karoları (services/routeAhead); WebView belleğinde tutulur. */
+  prefetch?: { key: string; tiles: Array<[number, number, number]> };
 };
 
 export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onRegionChange,
-  onPress, onLongPress, onDrag, engine = 'leaflet', padding, theme = 'day' }: OpenMapProps) {
+  onPress, onLongPress, onDrag, engine = 'leaflet', padding, theme = 'day', prefetch }: OpenMapProps) {
   const web = useRef<WebView<object>>(null);
   const ready = useRef(false);
   const registry = useRef(new Map<string, { layer: Layer; press?: () => void }>());
@@ -276,6 +278,11 @@ export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onReg
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (engine === 'veyora' && padding) send('padding', padding); }, [engine, paddingKey, send]);
   useEffect(() => { if (engine === 'veyora') send('theme', theme); }, [engine, theme, send]);
+  // Önündeki yol: pencere her kaydığında (1 km) karo listesi gider; harita hazır değilse 'ready'de gönderilir.
+  const prefetchRef = useRef(prefetch);
+  prefetchRef.current = prefetch;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (engine === 'veyora') send('prefetch', prefetch?.tiles ?? []); }, [engine, prefetch?.key, send]);
   useImperativeHandle(ref, () => ({
     animateToRegion: (region) => send('region', region),
     animateCamera: (next, options) => send('camera', { ...next, duration: options?.duration }),
@@ -289,7 +296,7 @@ export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onReg
       case 'ready':
         ready.current = true;
         sent.current.clear();
-        if (engine === 'veyora') { if (padding) send('padding', padding); send('theme', theme); }
+        if (engine === 'veyora') { if (padding) send('padding', padding); send('theme', theme); if (prefetchRef.current) send('prefetch', prefetchRef.current.tiles); }
         onMapReady();
         flush();
         break;

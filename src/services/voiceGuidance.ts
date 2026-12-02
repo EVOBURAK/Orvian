@@ -13,7 +13,7 @@ import type { RoadService, ServiceKind } from './roadServices';
 
 const GPS_TIMEOUT_MS = 15_000;
 const serviceCues = { fuel: 'service-fuel', ev: 'service-ev', rest: 'service-rest' } as const;
-const effectFor = { start: 'start', reroute: 'reroute', arrival: 'arrival', 'arrival-left': 'arrival', 'arrival-right': 'arrival' } as const;
+const effectFor = { start: 'start', reroute: 'reroute', arrival: 'arrival', 'arrival-left': 'arrival', 'arrival-right': 'arrival', 'gps-back': 'gpsBack' } as const;
 const noServices: readonly RoadService[] = [];
 
 function distanceClip(distance: number): DistanceVoiceCue | undefined {
@@ -24,7 +24,7 @@ function distanceClip(distance: number): DistanceVoiceCue | undefined {
   return undefined;
 }
 
-export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = false, effects, speedMs, walking, driving, fixAt, routeRevision, advisory, services = noServices, camera, signal, fasterRoute }: {
+export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = false, effects, speedMs, walking, driving, fixAt, routeRevision, advisory, services = noServices, camera, signal, fasterRoute, limit }: {
   progress: NavProgress | null;
   rerouting: boolean;
   enabled: boolean;
@@ -44,6 +44,8 @@ export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = fa
   signal?: { key: string; distance: number; more: number };
   /** Daha hızlı yol önerisi göründü. */
   fasterRoute?: boolean;
+  /** Bulunulan yolun hız sınırı (km/sa; OSM). Aşılınca hafif bir zil çalar. */
+  limit?: number;
 }) {
   const [voiceSpeed, , voiceSpeedLoaded] = useStored<NavigationVoiceSpeed>(NAVIGATION_VOICE_SPEED_KEY, DEFAULT_NAVIGATION_VOICE_SPEED);
   // Seçili navigasyon sesi (Esin / Orçun): klip nesneleri çizimde, sesler çalmadan önce güncellenir.
@@ -161,13 +163,15 @@ export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = fa
         return;
       }
     }
-    // TRAFİK IŞIĞI: yalnız hızlı yolda (≥ 50 km/sa; şehir içinde her kavşakta konuşmasın), 350 m kala, ışık başına bir kez,
-    // en az 60 sn arayla; hemen yapılacak bir manevra varsa önce o okunur.
-    if (driving && signal && (speedMs ?? 0) >= 13.9 && signal.distance <= 350 && signal.distance >= 80
-      && !announcedSignals.current.has(signal.key) && Date.now() - lastSignalTalk.current > 60_000 && !(progress.next && distance <= directAt * 2)) {
+    // TRAFİK IŞIĞI (2 Aralık 2026, kullanıcı isteği): ileride ışık varsa uyar. Araç hareket hâlindeyken (≥ 15 km/sa)
+    // 300 m kala, ışık başına bir kez; şehir içinde art arda konuşmasın diye en az 30 sn arayla. Önce kısa bir zil, sonra
+    // anons. Hemen yapılacak bir manevra varsa önce o okunur.
+    if (driving && signal && (speedMs ?? 0) >= 4 && signal.distance <= 300 && signal.distance >= 40
+      && !announcedSignals.current.has(signal.key) && Date.now() - lastSignalTalk.current > 30_000 && !(progress.next && distance <= directAt * 2)) {
       const text = signal.more >= 2 ? 'İleride art arda trafik ışıkları.' : 'İleride trafik ışıkları.';
       const clip = signal.more >= 1 ? navigationExtraClips.signals : navigationExtraClips.signal;
-      if (clip ? play([clip]) : speak(text)) { announcedSignals.current.add(signal.key); lastSignalTalk.current = Date.now(); }
+      const tick = effects ? [navigationEffects.signal] : [];
+      if (clip ? play([...tick, clip]) : speak(text)) { announcedSignals.current.add(signal.key); lastSignalTalk.current = Date.now(); }
       return;
     }
     // "Yalnız uyarılar" kademesi: buradan sonrası (dönüşler, düz devam, mola/hizmet önerileri) okunmaz.
@@ -234,6 +238,18 @@ export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = fa
     const clip = navigationExtraClips['faster-route'];
     if (clip ? play([clip], false) : speak('Daha hızlı bir yol bulundu.')) fasterSaid.current = true;
   }, [fasterRoute, enabled, alertsOnly, play, speak]);
+
+  // HIZ SINIRI ZİLİ (2 Aralık 2026): yolun sınırı 3 km/sa'ten fazla, 2 sn boyunca aşılırsa hafif bir zil; aşım sürdükçe
+  // 25 sn'de bir tekrar. Anonsun sözünü kesmez (sırası gelince çalar). Sınır bilinmiyorsa hiç çalmaz.
+  const overSince = useRef<number | null>(null);
+  const lastChime = useRef(0);
+  useEffect(() => {
+    const kmh = (speedMs ?? 0) * 3.6;
+    if (!enabled || !driving || !limit || kmh <= limit + 3) { overSince.current = null; return; }
+    const now = Date.now();
+    if (overSince.current === null) { overSince.current = now; return; }
+    if (now - overSince.current >= 2_000 && now - lastChime.current >= 25_000 && play([navigationEffects.speeding], false)) lastChime.current = now;
+  }, [enabled, driving, limit, speedMs, play]);
 
   return { gpsLost, confirmVoice: () => play([navigationClips['voice-on']], false) };
 }

@@ -1,24 +1,21 @@
-import { Ionicons } from '@react-native-vector-icons/ionicons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
-import { ActivityIndicator, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { AnimatedIcon } from '../components/AnimatedIcon';
+import { Linking, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { EmptyGlass, GlassButton, GlassCapsule, GlassChips, GlassIconButton, GlassSearchField, GlassTile, InsetGroup, LargeTitle, ListRow,
+  PhotoCard, PlaceImage, PlaceListRow, SectionTitle, glass } from '../components/glass/GlassKit';
 import { LocationProbe } from '../components/LocationProbe';
-import { SpringPressable } from '../components/motion';
-import { DiscoverHeader, DiscoverOverview, discoverColors } from '../components/DiscoverHeader';
-import { DiscoverPlaceCard } from '../components/DiscoverPlaceCard';
-import { DiscoverPlaceDetail } from '../components/DiscoverPlaceDetail';
-import { placeImage } from '../components/PlaceInsights';
-import { ActionButton, Screen, StatusCard } from '../components/ScreenKit';
+import { PhotoCredit } from '../components/PhotoCredit';
+import { PlaceInsights, placeImage, usePlaceSummary } from '../components/PlaceInsights';
 import { useVisitCelebration } from '../components/PassportStamp';
+import { Screen } from '../components/ScreenKit';
 import { SearchResultRow, SearchSheet } from '../components/SearchSheet';
 import { Sheet } from '../components/Sheet';
-import { WeatherForecastSheet } from '../components/WeatherCard';
-import { useDiscovery } from '../context/DiscoveryContext';
+import { usePlacePhoto } from '../components/usePlacePhoto';
+import { WeatherForecastSheet, weatherIcon } from '../components/WeatherCard';
+import { profileInitials, useDiscovery } from '../context/DiscoveryContext';
 import { getPlaceCoordinates, getPlacesForRegion } from '../data/places';
 import type { Place } from '../data/places';
 import type { IconName } from '../icons';
@@ -29,12 +26,24 @@ import { haptics } from '../services/haptics';
 import { distanceMeters } from '../services/mapGeometry';
 import { findNearbyPlaces } from '../services/nearbyPlaces';
 import { areaKey, loadCachedPlaces, saveCachedPlaces } from '../services/placeCache';
+import { formatDistance } from '../services/routing';
 import { getCachedWeather, getWeatherReport } from '../services/weather';
 import type { WeatherReport } from '../services/weather';
-import { spacing } from '../theme';
+import { colors } from '../theme';
 
-// Kısmi tarama sonuçlarını sınırlı sıklıkta göster. Liste ve raflarda kayıt ve mesafe
-// kontrolleri, alan değişene kadar yeniden kullanılan Set ve Map üzerinden yapılır.
+/*
+ * KEŞFET — sıfırdan, Apple Liquid Glass diliyle (2 Aralık 2026). Ekranın bütün görünümü components/glass/GlassKit üzerine
+ * yeniden yazıldı; veri mantığı (konum/"Yakınında", hava, akışlı tarama, bugünün önerisi, raflar) korunur.
+ *
+ *  1. Büyük başlık "Keşfet" — üstünde selam ve tarih, sağda cam profil düğmesi.
+ *  2. Cam bağlam kapsülleri: konum (dokununca arama), hava (dokununca haftalık tahmin), konumuma göre.
+ *  3. Cam arama alanı.
+ *  4. Bugünün keşfi: ekran genişliğinde fotoğraf kartı; ad ve açıklama fotoğrafın üstünde şeffaf cam şeritte.
+ *  5. 2 × 2 cam hızlı eylem kutusu (rota planla, haritada keşfet, gezilerim, kaydettiklerim).
+ *  6. Cam kategori çipleri, 7. fotoğraf rafları, 8. iOS gruplu liste.
+ *  Yer sayfası: büyük görsel, "Yol tarifi" belirgin cam düğme + cam kaydet/gittim/harita, rota planı, bilgi.
+ */
+
 type Intent = 'forYou' | 'hidden' | 'museums' | 'views' | 'history' | 'nature' | 'saved';
 const intents: Array<{ id: Intent; label: string; icon: IconName }> = [
   { id: 'forYou', label: 'Senin için', icon: 'sparkles' },
@@ -71,8 +80,6 @@ function matchesIntent(place: Place, intent: Intent, saved: Set<string>) {
 export function DiscoverScreen() {
   const navigation = useNavigation<BottomTabNavigationProp<RootTabParamList>>();
   const focused = useIsFocused();
-  const { width, fontScale } = useWindowDimensions();
-  const stacked = width < 320 || fontScale >= 1.45;
   const {
     region, regionPoint, setRegion, userPlaces, catalogPlaces, registerPlaces, savedPlaceIds, toggleSaved, visitedPlaceIds, toggleVisited,
     plannedPlaceIds, togglePlanned, requestRoutePlan, profileName, profilePhotoUri, addRecentSearch, coordsVersion,
@@ -302,80 +309,102 @@ export function DiscoverScreen() {
   const searchLeading = useMemo(() => <SearchResultRow title="Konumumu kullan" detail="Bulunduğun yerin çevresi" icon="navigate-outline"
     onPress={() => { setSearchOpen(false); locateMe(); }} />, [locateMe]);
 
-  const cardWidth = Math.min(240, width * 0.64);
+  const { width } = useWindowDimensions();
+  const contentWidth = width - glass.gutter * 2;
+  const heroHeight = Math.round(Math.min(520, contentWidth * 1.18));
+  const shelfWidth = Math.round(Math.min(230, width * 0.58));
   const loading = status === 'loading' && !broad;
-  const showHighlights = Boolean(pick) || !broad;
+  const firstName = profileName.trim().split(/\s+/)[0] || 'Gezgin';
+  const today = new Date().toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' });
+  const tip = !sky ? 'Çevrendeki tarihî yerler, müzeler ve saklı köşeler'
+    : indoorDay ? 'Hava kapalı · bugün müzeler ve kapalı mekânlar öne çıktı'
+      : brightDay ? 'Hava açık · manzaralar ve yürüyüşler için güzel bir gün'
+        : sky.kind === 'foggy' ? 'Sisli bir gün · tarihî yerler ve müzeler için ideal'
+          : !sky.isDay ? 'Akşam oldu · yakındaki tarihî yerler ve seyir noktaları' : 'Bugün yakınında neler var';
 
   return <>
     {probing && focused ? <LocationProbe onFix={() => setProbing(false)} /> : null}
-    <Screen title="Keşfet" titleAfter={135} ambient={false} style={styles.screen}
-      refreshControl={<RefreshControl refreshing={pulled && status === 'loading'} tintColor={discoverColors.green}
-        colors={[discoverColors.green]} onRefresh={refresh} />}>
+    <Screen title="Keşfet" titleAfter={70} ambient={false}
+      refreshControl={<RefreshControl refreshing={pulled && status === 'loading'} tintColor={colors.green} colors={[colors.green]} onRefresh={refresh} />}>
       {focused ? <StatusBar style="dark" /> : null}
 
-      <DiscoverHeader locationLabel={locationLabel} nearMe={nearMe} locating={probing && locationStatus === 'locating'}
-        profileName={profileName} profilePhotoUri={profilePhotoUri} onSearch={openSearch} onLocate={locateMe} onProfile={openProfile} />
+      {/* 1. Büyük başlık + profil */}
+      <LargeTitle eyebrow={greeting() + ', ' + firstName + ' · ' + today} title="Keşfet"
+        trailing={<GlassIconButton label="Profil" onPress={openProfile} image={profilePhotoUri ? { uri: profilePhotoUri } : undefined}
+          initials={profilePhotoUri ? undefined : profileInitials(profileName)} />} />
 
-      {showHighlights ? (
-        <View style={[styles.highlights, stacked && styles.stacked]}>
-          <View style={[styles.overviewSlot, (stacked || (!pick && !loading)) && styles.fullWidthSlot]}>
-            <DiscoverOverview count={all.length} loading={loading && !all.length} report={report} showWeather={!broad} onWeather={openWeather} />
-          </View>
-          {pick ? (
-            <View style={[styles.featureSlot, stacked && styles.fullWidthSlot]}>
-              <DiscoverPlaceCard key={pick.id} place={pick} variant="feature" distance={broad ? undefined : distances.get(pick.id)}
-                saved={savedSet.has(pick.id)} visited={visitedSet.has(pick.id)} onOpen={openPlace} onSave={savePlace} />
-            </View>
-          ) : loading ? <View style={[styles.featureSlot, styles.skeletonFeature, stacked && styles.fullWidthSlot]}
-            accessible accessibilityLabel="Öneriler hazırlanıyor" /> : null}
+      {/* 2. Bağlam kapsülleri: konum, hava, konumuma göre */}
+      <View style={styles.context}>
+        <GlassCapsule icon={nearMe ? 'navigate' : 'location'} text={(nearMe ? 'Yakınında · ' : '') + locationLabel} trailingIcon="chevron-down"
+          label={'Konum: ' + locationLabel + '. Değiştir'} onPress={openSearch} style={styles.flexShrink} />
+        {sky ? <GlassCapsule icon={weatherIcon(report)} text={sky.temperature + '°'} label={'Hava ' + sky.temperature + ' derece, ' + sky.label} onPress={openWeather} /> : null}
+        {!nearMe ? <GlassIconButton icon={probing && locationStatus === 'locating' ? 'hourglass-outline' : 'locate'} label="Konumuma göre öner" size={38} color={colors.green} onPress={locateMe} /> : null}
+      </View>
+
+      {/* 3. Arama */}
+      <GlassSearchField placeholder="Yer, şehir, müze ara" onPress={openSearch} />
+
+      {probing && locationStatus === 'unavailable' ? <InsetGroup footer="Ayarlar'dan Veyora için konum iznini açabilir ya da aramadan bir şehir seçebilirsin.">
+        <ListRow icon="location" color="#E5484D" title="Konumuna ulaşılamadı" onPress={() => { setProbing(false); void Linking.openSettings(); }} value="Ayarlar" last />
+      </InsetGroup> : null}
+
+      {/* 4. Bugünün keşfi: büyük fotoğraf kartı, yazı cam şerit üstünde */}
+      <SectionTitle title={indoorDay ? 'Yağmura inat' : brightDay ? 'Işık tam yerinde' : 'Bugün senin için'} subtitle={tip} />
+      {pick ? <PhotoCard key={pick.id} place={pick} width={contentWidth} height={heroHeight} distance={broad ? undefined : distances.get(pick.id)}
+        saved={savedSet.has(pick.id)} visited={visitedSet.has(pick.id)} onOpen={openPlace} onSave={savePlace} large />
+        : loading ? <View style={[styles.skeleton, { height: heroHeight }]} accessible accessibilityLabel="Öneriler hazırlanıyor" />
+          : <EmptyGlass icon="compass-outline" title="Burada henüz öneri yok" body={status === 'error' ? 'Bağlantı koptu; aşağı çekerek yenile.' : 'Aramadan bir şehir seç ya da haritada çevreye bak.'} />}
+
+      {/* 5. Hızlı eylemler: 2 × 2 cam kutu */}
+      <View style={styles.tiles}>
+        <View style={styles.tileRow}>
+          <GlassTile icon="navigate" color={colors.green} title="Rota planla" subtitle="Durakları seç, yola çık" onPress={() => { requestRoutePlan(); navigation.navigate('Harita'); }} />
+          <GlassTile icon="map" color="#3E7CB1" title="Haritada keşfet" subtitle={all.length ? all.length + ' yer çevrende' : 'Çevreni tara'} onPress={() => navigation.navigate('Harita')} />
         </View>
-      ) : null}
+        <View style={styles.tileRow}>
+          <GlassTile icon="airplane" color="#C98A00" title="Gezilerim" subtitle="Günleri planla" onPress={() => navigation.navigate('Geziler')} />
+          <GlassTile icon="bookmark" color="#B4475A" title="Kaydettiklerim" subtitle={savedPlaceIds.length + ' yer'} onPress={() => chooseIntent('saved')} />
+        </View>
+      </View>
 
-      <QuickActions navigation={navigation} requestRoutePlan={requestRoutePlan} stacked={stacked} />
+      {/* 6. Kategoriler */}
+      <SectionTitle title="Keşif noktaları" subtitle={loading ? 'Çevre taranıyor…' : feed.length + ' yer · ' + (broad ? region : locationLabel)} />
+      <GlassChips items={intents} value={intent} onChange={chooseIntent} />
 
-      {probing && locationStatus === 'unavailable' ? <StatusCard icon="location-outline" title="Konumuna ulaşılamadı"
-        detail="Ayarlar’dan Veyora için konum iznini açabilir ya da aramadan bir şehir seçebilirsin."
-        action={<ActionButton title="Ayarları aç" icon="settings-outline" secondary onPress={() => { setProbing(false); void Linking.openSettings(); }} />} /> : null}
-
-      <SectionHead title="Keşif noktaları"
-        trailing={loading ? <ActivityIndicator size="small" color={discoverColors.green} />
-          : intent !== 'forYou' ? <Text style={styles.count}>{feed.length}</Text> : null} />
-      <IntentChips intent={intent} onChange={chooseIntent} />
-
-      {feed.length ? <FeedList places={feed} pageSize={pageSize} broad={broad} stacked={stacked}
-        distances={distances} savedIds={savedSet} visitedIds={visitedSet} onOpen={openPlace} onSave={savePlace} />
-        : loading ? <SkeletonGrid stacked={stacked} /> : <View style={styles.empty}>
-          <AnimatedIcon name="search" size={58} mode="loop" />
-          <Text style={styles.emptyTitle}>{intent === 'saved' ? 'Bu bölgede kaydettiğin yer yok' : 'Bu kategoride yer bulunamadı'}</Text>
-          <Text style={styles.emptyBody}>{status === 'error' ? 'Aşağı çekerek yeniden deneyebilirsin.' : 'Başka bir kategori seç ya da haritada çevreye bak.'}</Text>
-        </View>}
-      {feed.length > pageSize ? <Pressable accessibilityRole="button" onPress={showMore} style={styles.more}>
-        <Text style={styles.moreText}>Daha fazla göster</Text><Ionicons name="chevron-down" size={16} color={discoverColors.green} />
-      </Pressable> : null}
-
+      {/* 7. Raflar (yalnız "Senin için") */}
       {intent === 'forYou' ? <>
-        <Shelf title="Saklı köşeler" places={shelves.hidden} width={cardWidth} distances={distances} savedIds={savedSet} visitedIds={visitedSet}
-          broad={broad} onOpen={openPlace} onSave={savePlace} more="hidden" onMore={chooseIntent} />
-        <Shelf title={indoorDay ? 'Bugün için müzeler' : 'Müzeler ve tarih'} places={shelves.museums} width={cardWidth} distances={distances}
-          savedIds={savedSet} visitedIds={visitedSet} broad={broad} onOpen={openPlace} onSave={savePlace} more="museums" onMore={chooseIntent} />
-        <Shelf title="Manzara ve doğa" places={shelves.outdoors} width={cardWidth} distances={distances} savedIds={savedSet} visitedIds={visitedSet}
-          broad={broad} onOpen={openPlace} onSave={savePlace} more="views" onMore={chooseIntent} />
+        <Shelf title="Saklı köşeler" subtitle="Az bilinen, kalabalıktan uzak" places={shelves.hidden} width={shelfWidth} distances={distances} broad={broad}
+          savedIds={savedSet} visitedIds={visitedSet} onOpen={openPlace} onSave={savePlace} more="hidden" onMore={chooseIntent} />
+        <Shelf title={indoorDay ? 'Bugün için müzeler' : 'Müzeler ve tarih'} subtitle="Kale, saray, cami, ören yeri" places={shelves.museums} width={shelfWidth}
+          distances={distances} broad={broad} savedIds={savedSet} visitedIds={visitedSet} onOpen={openPlace} onSave={savePlace} more="museums" onMore={chooseIntent} />
+        <Shelf title="Manzara ve doğa" subtitle="Şelale, kanyon, göl, seyir noktası" places={shelves.outdoors} width={shelfWidth} distances={distances} broad={broad}
+          savedIds={savedSet} visitedIds={visitedSet} onOpen={openPlace} onSave={savePlace} more="views" onMore={chooseIntent} />
       </> : null}
-      <Text style={styles.credit}>© OpenStreetMap katkıda bulunanlar · Wikidata · Wikipedia · Open-Meteo</Text>
+
+      {/* 8. Liste: iOS gruplu liste */}
+      <SectionTitle title={intent === 'forYou' ? 'Yakınındaki her şey' : intents.find((item) => item.id === intent)!.label}
+        subtitle={nearMe ? 'Konumuna göre, en yakından' : undefined} />
+      {feed.length ? <FeedGroup places={feed} pageSize={pageSize} broad={broad} distances={distances} savedIds={savedSet} visitedIds={visitedSet}
+        onOpen={openPlace} onSave={savePlace} />
+        : loading ? <View style={[styles.skeleton, { height: 220 }]} />
+          : <EmptyGlass icon={intent === 'saved' ? 'bookmark-outline' : 'search'} title={intent === 'saved' ? 'Bu bölgede kaydettiğin yer yok' : 'Bu kategoride yer bulunamadı'}
+            body="Başka bir kategori seç ya da haritada çevreye bak." />}
+      {feed.length > pageSize ? <GlassButton title="Daha fazla göster" icon="chevron-down" secondary onPress={showMore} style={styles.more} /> : null}
+      <Text style={styles.credit}>© OpenStreetMap katkıcıları · Wikidata · Wikipedia · Open-Meteo</Text>
     </Screen>
 
     <Sheet title={selected?.name ?? ''} visible={Boolean(selected)} onClose={closeDetail}>
-      {selected ? <DiscoverPlaceDetail place={selected} distance={distances.get(selected.id)} onDirections={() => directionsTo(selected)} saved={savedSet.has(selected.id)}
-        visited={visitedSet.has(selected.id)} planned={plannedPlaceIds.includes(selected.id)}
+      {selected ? <PlaceSheetBody place={selected} distance={distances.get(selected.id)} saved={savedSet.has(selected.id)} visited={visitedSet.has(selected.id)}
+        planned={plannedPlaceIds.includes(selected.id)}
         nearby={all.filter(({ place, distance }) => place.id !== selected.id && distance < 30_000).slice(0, 6).map(({ place }) => place)}
         onSave={() => toggleSaved(selected.id)} onVisited={() => {
           if (visitedSet.has(selected.id)) haptics.light(); else celebrateVisit(selected);
           toggleVisited(selected.id);
         }}
-        onPlan={() => togglePlanned(selected.id)} onMap={() => showOnMap(selected)} onOpenNearby={setSelected} /> : null}
+        onPlan={() => togglePlanned(selected.id)} onMap={() => showOnMap(selected)} onDirections={() => directionsTo(selected)} onOpenNearby={setSelected} /> : null}
     </Sheet>
 
-    <QuietSearchSheet title="Şehir veya yer ara" visible={searchOpen} region={region} places={searchable} placeholder="Yer, şehir, müze veya adres"
+    <QuietSearchSheet title="Nereyi keşfedelim?" visible={searchOpen} region={region} places={searchable} placeholder="Yer, şehir, müze veya adres"
       savedIds={savedPlaceIds} onSave={savePlace} onClose={closeSearch} onPlace={onSearchPlace} onLocation={onSearchLocation} leadingAction={searchLeading} />
 
     <QuietWeatherSheet location={locationLabel} report={report} loading={Boolean(weather?.loading)} stale={Boolean(weather?.stale)}
@@ -383,142 +412,87 @@ export function DiscoverScreen() {
   </>;
 }
 
-/* ───────────── Parçalar (hepsi memo) ───────────── */
+/* ───────────── Parçalar ───────────── */
 
-// Kapalıyken de ağaçta duran sayfalar: yalnız kendi girdileri değişince çizilir.
 const QuietSearchSheet = memo(SearchSheet);
 const QuietWeatherSheet = memo(WeatherForecastSheet);
 
-/**
- * Hızlı eylemler (waypath listesi): beyaz kart içinde satırlar — sarı dairede ikon, başlık + açıklama, sağda ok dairesi;
- * altında yeşil ana düğme.
- */
-const QuickActions = memo(function QuickActions({ navigation, requestRoutePlan }: {
-  navigation: BottomTabNavigationProp<RootTabParamList>; requestRoutePlan: (id?: string) => void; stacked: boolean;
-}) {
-  return <View style={styles.quick}>
-    <View style={styles.quickCard}>
-      <QuickRow icon="trail-sign-outline" title="Rota planla" detail="Rotanı çiz, yol üstü durakları gör"
-        onPress={() => { requestRoutePlan(); navigation.navigate('Harita'); }} />
-      <QuickRow icon="calendar-outline" title="Gezilerim" detail="Günlere böl, otomatik planla" onPress={() => navigation.navigate('Geziler')} last />
-    </View>
-    <SpringPressable accessibilityRole="button" scaleTo={0.97} onPress={() => { haptics.light(); navigation.navigate('Harita'); }} style={styles.continue}>
-      <Text style={styles.continueText}>Haritada keşfet</Text>
-    </SpringPressable>
-  </View>;
-});
-
-function QuickRow({ icon, title, detail, onPress, last }: { icon: IconName; title: string; detail: string; onPress: () => void; last?: boolean }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={title + ', ' + detail} onPress={() => { haptics.light(); onPress(); }}
-    style={({ pressed }) => [styles.quickRow, !last && styles.quickDivider, pressed && styles.quickPressed]}>
-    <View style={styles.quickIcon}><Ionicons name={icon} size={20} color={discoverColors.ink} /></View>
-    <View style={styles.quickText}>
-      <Text style={styles.quickTitle} numberOfLines={1}>{title}</Text>
-      <Text style={styles.quickDetail} numberOfLines={1}>{detail}</Text>
-    </View>
-    <View style={styles.quickArrow}><Ionicons name="arrow-forward" size={18} color={discoverColors.ink} /></View>
-  </Pressable>;
+function greeting(hour = new Date().getHours()) {
+  if (hour < 5) return 'İyi geceler';
+  if (hour < 12) return 'Günaydın';
+  if (hour < 18) return 'İyi günler';
+  return 'İyi akşamlar';
 }
 
-const IntentChips = memo(function IntentChips({ intent, onChange }: { intent: Intent; onChange: (intent: Intent) => void }) {
-  return <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.intents} style={styles.bleed}>
-    {intents.map((item) => {
-      const active = intent === item.id;
-      return <SpringPressable key={item.id} accessibilityRole="tab" accessibilityState={{ selected: active }} scaleTo={0.94}
-        onPress={() => { haptics.selection(); onChange(item.id); }} style={[styles.intent, active && styles.intentActive]}>
-        <Ionicons name={item.icon} size={15} color={active ? discoverColors.surface : discoverColors.green} />
-        <Text style={[styles.intentText, active && styles.intentTextActive]}>{item.label}</Text>
-      </SpringPressable>;
-    })}
-  </ScrollView>;
-});
-
-function SectionHead({ title, trailing, onMore }: { title: string; trailing?: ReactNode; onMore?: () => void }) {
-  return <View style={styles.sectionHead}>
-    <Text accessibilityRole="header" style={styles.sectionTitle}>{title}</Text>
-    {trailing}
-    {onMore ? <Pressable accessibilityRole="button" accessibilityLabel={title + ', tümü'} onPress={onMore} style={styles.seeAll}>
-      <Text style={styles.seeAllText}>Tümü</Text><Ionicons name="chevron-forward" size={14} color={discoverColors.green} />
-    </Pressable> : null}
-  </View>;
-}
-
-type PlaceCollectionProps = {
-  places: Place[]; broad: boolean; distances: Map<string, number>; savedIds: Set<string>; visitedIds: Set<string>;
-  onOpen: (place: Place) => void; onSave: (place: Place) => void;
-};
-
-const Shelf = memo(function Shelf({ title, places, width, broad, distances, savedIds, visitedIds, onOpen, onSave, more, onMore }: PlaceCollectionProps & {
-  title: string; width: number; more: Intent; onMore: (intent: Intent) => void;
+/** Yatay raf: fotoğraf kartları, yazı cam şerit üstünde. */
+const Shelf = memo(function Shelf({ title, subtitle, places, width, distances, broad, savedIds, visitedIds, onOpen, onSave, more, onMore }: {
+  title: string; subtitle: string; places: Place[]; width: number; distances: Map<string, number>; broad: boolean; savedIds: Set<string>; visitedIds: Set<string>;
+  onOpen: (place: Place) => void; onSave: (place: Place) => void; more: Intent; onMore: (intent: Intent) => void;
 }) {
   if (places.length < 2) return null;
   return <>
-    <SectionHead title={title} onMore={() => onMore(more)} />
+    <SectionTitle title={title} subtitle={subtitle} action="Tümü" onAction={() => onMore(more)} />
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bleed} contentContainerStyle={styles.shelf}
-      snapToInterval={width + spacing.sm} decelerationRate="fast">
-      {places.map((place) => <DiscoverPlaceCard key={place.id} place={place} variant="shelf" width={width}
-        distance={broad ? undefined : distances.get(place.id)} saved={savedIds.has(place.id)} visited={visitedIds.has(place.id)}
-        onOpen={onOpen} onSave={onSave} />)}
+      snapToInterval={width + 12} decelerationRate="fast">
+      {places.map((place) => <PhotoCard key={place.id} place={place} width={width} height={Math.round(width * 1.3)} distance={broad ? undefined : distances.get(place.id)}
+        saved={savedIds.has(place.id)} visited={visitedIds.has(place.id)} onOpen={onOpen} onSave={onSave} />)}
     </ScrollView>
   </>;
 });
 
-const FeedList = memo(function FeedList({ places, pageSize, broad, stacked, distances, savedIds, visitedIds, onOpen, onSave }: PlaceCollectionProps & {
-  pageSize: number; stacked: boolean;
+/** Gruplu liste: yer satırları (sayfalı). */
+const FeedGroup = memo(function FeedGroup({ places, pageSize, broad, distances, savedIds, visitedIds, onOpen, onSave }: {
+  places: Place[]; pageSize: number; broad: boolean; distances: Map<string, number>; savedIds: Set<string>; visitedIds: Set<string>;
+  onOpen: (place: Place) => void; onSave: (place: Place) => void;
 }) {
-  return <View style={styles.grid}>
-    {places.slice(0, pageSize).map((place) => <DiscoverPlaceCard key={place.id} place={place} wide={stacked}
-      distance={broad ? undefined : distances.get(place.id)} saved={savedIds.has(place.id)} visited={visitedIds.has(place.id)}
-      onOpen={onOpen} onSave={onSave} />)}
+  const shown = places.slice(0, pageSize);
+  return <View style={styles.group}>
+    {shown.map((place, index) => <PlaceListRow key={place.id} place={place} distance={broad ? undefined : distances.get(place.id)} saved={savedIds.has(place.id)}
+      visited={visitedIds.has(place.id)} last={index === shown.length - 1} onOpen={onOpen} onSave={onSave} />)}
   </View>;
 });
 
-function SkeletonGrid({ stacked }: { stacked: boolean }) {
-  return <View style={styles.grid} accessible accessibilityLabel="Yakındaki yerler yükleniyor">
-    {[0, 1, 2, 3].map((index) => <View key={index} style={[styles.skeletonTile, stacked && styles.fullWidthSlot]} />)}
+/** Yer sayfası: büyük görsel, tür · ilçe · uzaklık, eylem sırası (yol tarifi + cam düğmeler), rota, bilgi. */
+function PlaceSheetBody({ place, distance, saved, visited, planned, nearby, onSave, onVisited, onPlan, onMap, onDirections, onOpenNearby }: {
+  place: Place; distance?: number; saved: boolean; visited: boolean; planned: boolean; nearby: Place[];
+  onSave: () => void; onVisited: () => void; onPlan: () => void; onMap: () => void; onDirections: () => void; onOpenNearby: (place: Place) => void;
+}) {
+  const summary = usePlaceSummary(place);
+  const { credit } = usePlacePhoto(place);
+  const point = getPlaceCoordinates(place);
+  const meta = [place.typeLabel ?? place.category, place.district, distance !== undefined && Number.isFinite(distance) ? formatDistance(distance) : ''].filter(Boolean).join(' · ');
+  return <View style={styles.sheet}>
+    <PlaceImage place={place} style={styles.sheetPhoto} iconSize={96} />
+    {credit ? <PhotoCredit photo={credit} /> : null}
+    <Text style={styles.sheetMeta}>{meta}</Text>
+    <View style={styles.sheetActions}>
+      {point ? <GlassButton title="Yol tarifi" icon="navigate" onPress={onDirections} style={styles.flex} /> : null}
+      <GlassIconButton icon={saved ? 'bookmark' : 'bookmark-outline'} label={saved ? 'Kayıtlardan çıkar' : 'Kaydet'} size={52} prominent={saved} color={colors.green} onPress={onSave} />
+      <GlassIconButton icon={visited ? 'checkmark-circle' : 'flag-outline'} label={visited ? 'Gittim işaretini kaldır' : 'Gittim'} size={52} prominent={visited} color={colors.green} onPress={onVisited} />
+      <GlassIconButton icon="map-outline" label="Haritada göster" size={52} color={colors.green} onPress={onMap} />
+    </View>
+    <InsetGroup>
+      <ListRow icon={planned ? 'checkmark' : 'git-branch-outline'} color={planned ? colors.green : '#3E7CB1'} title={planned ? 'Rota planında' : 'Rota planına ekle'}
+        subtitle={planned ? 'Haritada rota planında durak olarak görünür' : 'Haritada rota planına durak olarak eklenir'} onPress={onPlan} last />
+    </InsetGroup>
+    <PlaceInsights place={place} summary={summary.value} summaryLoading={summary.loading} nearby={nearby} onOpenNearby={onOpenNearby} />
   </View>;
 }
 
 const styles = StyleSheet.create({
-  screen: { backgroundColor: discoverColors.background },
-  highlights: { flexDirection: 'row', gap: 11, marginTop: 17 },
-  stacked: { flexDirection: 'column' },
-  overviewSlot: { flex: 2, minWidth: 0, minHeight: 204 },
-  featureSlot: { flex: 3, minWidth: 0, minHeight: 204 },
-  fullWidthSlot: { flex: 0, width: '100%' },
-  skeletonFeature: { borderRadius: 22, backgroundColor: '#E7EBE2' },
-  quick: { gap: 10, marginTop: 16 },
-  quickCard: { borderRadius: 26, backgroundColor: discoverColors.surface, paddingHorizontal: 12 },
-  quickRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 68 },
-  quickDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: discoverColors.line },
-  quickPressed: { opacity: 0.7 },
-  quickIcon: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: discoverColors.butter },
-  quickText: { flex: 1, minWidth: 0 },
-  quickTitle: { fontSize: 15.5, fontWeight: '800', color: discoverColors.ink },
-  quickDetail: { fontSize: 12.5, fontWeight: '500', color: discoverColors.muted, marginTop: 1 },
-  quickArrow: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: discoverColors.line },
-  continue: { minHeight: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', backgroundColor: discoverColors.green },
-  continueText: { fontSize: 16, fontWeight: '800', color: discoverColors.surface },
-  sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 22, marginBottom: 10 },
-  sectionTitle: { flex: 1, fontSize: 23, lineHeight: 29, fontWeight: '800', letterSpacing: -0.6, color: discoverColors.ink },
-  seeAll: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 },
-  seeAllText: { fontSize: 13, fontWeight: '700', color: discoverColors.green },
-  count: { fontSize: 14, fontWeight: '700', color: discoverColors.muted },
-  bleed: { marginHorizontal: -(spacing.lg - 4), flexGrow: 0 },
-  intents: { gap: 7, paddingHorizontal: spacing.lg - 4, paddingBottom: 12 },
-  intent: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8,
-    borderRadius: 22, borderWidth: 1, borderColor: discoverColors.line, backgroundColor: discoverColors.surface },
-  intentActive: { backgroundColor: discoverColors.green, borderColor: discoverColors.green },
-  intentText: { fontSize: 12, fontWeight: '700', color: discoverColors.muted },
-  intentTextActive: { color: discoverColors.surface },
-  shelf: { gap: spacing.sm, paddingHorizontal: spacing.lg - 4, paddingBottom: 4 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'stretch', rowGap: 12, justifyContent: 'space-between' },
-  skeletonTile: { width: '48.5%', height: 160, borderRadius: 20, backgroundColor: '#E7EBE2' },
-  empty: { alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 24, borderRadius: 20,
-    backgroundColor: discoverColors.surface, borderWidth: 1, borderColor: discoverColors.line },
-  emptyTitle: { color: discoverColors.ink, fontSize: 15, fontWeight: '700', textAlign: 'center' },
-  emptyBody: { color: discoverColors.muted, fontSize: 13, lineHeight: 18, textAlign: 'center' },
-  more: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, minHeight: 48 },
-  moreText: { fontSize: 14, fontWeight: '700', color: discoverColors.green },
-  credit: { marginTop: 22, fontSize: 11, lineHeight: 16, color: discoverColors.muted, textAlign: 'center' },
+  flex: { flex: 1 },
+  flexShrink: { flexShrink: 1 },
+  bleed: { marginHorizontal: -glass.gutter, flexGrow: 0 },
+  context: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14, marginBottom: 12 },
+  skeleton: { borderRadius: glass.card, backgroundColor: colors.paperDeep },
+  tiles: { gap: 10, marginTop: 14 },
+  tileRow: { flexDirection: 'row', gap: 10 },
+  shelf: { gap: 12, paddingHorizontal: glass.gutter },
+  group: { borderRadius: glass.group, backgroundColor: colors.surface, overflow: 'hidden' },
+  more: { marginTop: 12 },
+  credit: { marginTop: 22, fontSize: 12, color: colors.muted, textAlign: 'center' },
+  sheet: { gap: 14 },
+  sheetPhoto: { width: '100%', aspectRatio: 4 / 3, borderRadius: glass.card },
+  sheetMeta: { fontSize: 15, fontWeight: '600', color: colors.muted },
+  sheetActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
 });

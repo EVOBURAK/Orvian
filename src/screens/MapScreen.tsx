@@ -2107,7 +2107,11 @@ export function MapScreen({ navigation, route }: {
         {overlays.cycling ? <UrlTile urlTemplate={tileLayers.cyclingRoutes.url} maximumZ={17} zIndex={3} tileSize={256} shouldReplaceMapContent={false} /> : null}
         {visiblePaths.map((path) => <Polyline key={path.id} coordinates={path.coordinates} strokeColor={pathStyle[path.kind].color}
           strokeWidth={pathStyle[path.kind].width} lineDashPattern={pathStyle[path.kind].dash} zIndex={path.kind === 'hiking-route' ? 5 : 4} />)}
-        {overlays.lodging && !zoomedOut ? lodging.slice(0, 60).map((place) => {
+        {/* Şehir odağında yalnız ildeki oteller (pansiyon, hostel, kamp gösterilmez). */}
+        {overlays.lodging && !zoomedOut ? (cityFocus ? lodging.filter((place) => {
+          const point = place.typeLabel === 'Otel' ? getPlaceCoordinates(place) : undefined;
+          return Boolean(point && insideProvince(point, cityFocus.plate));
+        }) : lodging).slice(0, 60).map((place) => {
           const point = getPlaceCoordinates(place);
           return point ? <PinMarker key={place.id} place={place} point={point} active={place.id === selected?.id} saved={savedPlaceIds.includes(place.id)}
             visited={false} onPressId={selectLodging} /> : null;

@@ -17,9 +17,10 @@ import { Sheet } from '../Sheet';
 import { TravelButton, TravelMaterial, travel } from '../TravelUI';
 
 /*
- * ŞEHİRDE KONAKLAMA (3 Aralık 2026). Geziler'de seçilen ilin haritadaki odağından açılır:
- *  - Görünen bölgedeki (il sınırı içindeki) otel, pansiyon, apart, hostel… (OpenStreetMap + uygulamadaki otel kataloğu).
- *  - Tür süzgeci, sıralama (önerilen / gezi duraklarına yakın / yıldız), her otelde gezi duraklarına uzaklık.
+ * ŞEHİRDE OTELLER (3 Aralık 2026). Geziler'de seçilen ilin haritadaki odağından açılır:
+ *  - Yalnız oteller (kullanıcı isteği: pansiyon, hostel, apart, kamp listelenmez), il sınırı içinde
+ *    (OpenStreetMap tourism=hotel + uygulamadaki otel kataloğu).
+ *  - Yıldız süzgeci, sıralama (önerilen / gezi duraklarına yakın / yıldız), her otelde gezi duraklarına uzaklık.
  *  - En çok 3 otel seçip yan yana karşılaştırma; her sütunda en iyi değer vurgulanır.
  *  - Fiyat OpenStreetMap'te yok: "Fiyata bak" Booking.com aramasını gezinin tarihleriyle açar.
  */
@@ -36,8 +37,8 @@ type Props = {
   onShow: (place: Place) => void;
 };
 
-type Kind = 'Tümü' | 'Otel' | 'Pansiyon' | 'Apart' | 'Hostel' | 'Diğer';
-const kinds: Kind[] = ['Tümü', 'Otel', 'Pansiyon', 'Apart', 'Hostel', 'Diğer'];
+type Kind = 'Tümü' | '5 yıldız' | '4 yıldız' | '3 yıldız' | '1–2 yıldız' | 'Yıldızsız';
+const kinds: Kind[] = ['Tümü', '5 yıldız', '4 yıldız', '3 yıldız', '1–2 yıldız', 'Yıldızsız'];
 type Sort = 'Önerilen' | 'Yakın' | 'Yıldız';
 const sorts: Sort[] = ['Önerilen', 'Yakın', 'Yıldız'];
 const NEAR_STOP_M = 1_500;
@@ -78,9 +79,13 @@ function describe(place: Place, anchor: GeoPoint, stops: Props['stops']): Stay |
   };
 }
 
+/** Yıldız sınıfı (süzgeç çipleri). */
 function kindOf(stay: Stay): Kind {
-  if (stay.kind === 'Otel' || stay.kind === 'Pansiyon' || stay.kind === 'Apart' || stay.kind === 'Hostel') return stay.kind;
-  return 'Diğer';
+  if (!stay.stars) return 'Yıldızsız';
+  if (stay.stars >= 5) return '5 yıldız';
+  if (stay.stars === 4) return '4 yıldız';
+  if (stay.stars === 3) return '3 yıldız';
+  return '1–2 yıldız';
 }
 
 /** Önerilen sıra: yıldız, gezi duraklarına yakınlık ve bilgisi eksiksiz olan önde. */
@@ -95,7 +100,7 @@ function openLink(url: string) {
 
 export function CityStaysSheet({ visible, onClose, ...props }: Props) {
   // Başlık sabit: Sheet başlık değişince içeriği yeniden kuruyor, seçimler kayboluyordu.
-  return <Sheet appearance="minimal" visible={visible} onClose={onClose} swipeToClose title={props.city.name + ' · Konaklama'}>
+  return <Sheet appearance="minimal" visible={visible} onClose={onClose} swipeToClose title={props.city.name + ' · Oteller'}>
     {visible ? <StaysContent key={props.city.plate + ':' + props.area.latitude.toFixed(2) + ':' + props.area.longitude.toFixed(2)} {...props} /> : null}
   </Sheet>;
 }
@@ -128,7 +133,7 @@ function StaysContent({ city, area, stops, stay, onShow }: Omit<Props, 'visible'
 
   const all = useMemo(() => places.flatMap((place) => {
     const item = describe(place, anchor, stops);
-    return item && insideProvince(item.point, city.plate) ? [item] : [];
+    return item && item.kind === 'Otel' && insideProvince(item.point, city.plate) ? [item] : [];
   }), [places, anchor, stops, city.plate]);
   const counts = useMemo(() => {
     const result = new Map<Kind, number>([['Tümü', all.length]]);
@@ -161,8 +166,8 @@ function StaysContent({ city, area, stops, stay, onShow }: Omit<Props, 'visible'
 
   return <View style={styles.content}>
     <Text style={styles.lead}>
-      {area.latitudeDelta > 0.6 ? city.name + ' genelindeki konaklama yerleri. Bir ilçeye odaklanmak için haritada oraya yaklaşıp yeniden aç.'
-        : 'Haritada görünen bölgedeki konaklama (yalnız ' + city.name + ' sınırları içi). İlin tamamı için haritada uzaklaşıp yeniden aç.'}
+      {area.latitudeDelta > 0.6 ? city.name + ' genelindeki oteller. Bir ilçeye odaklanmak için haritada oraya yaklaşıp yeniden aç.'
+        : 'Haritada görünen bölgedeki oteller (yalnız ' + city.name + ' sınırları içi). İlin tamamı için haritada uzaklaşıp yeniden aç.'}
     </Text>
 
     <View style={styles.chips}>
@@ -187,17 +192,17 @@ function StaysContent({ city, area, stops, stay, onShow }: Omit<Props, 'visible'
 
     {/* Çubuk hep yerinde: ilk seçimde listenin kayıp dokunulan satırın yer değiştirmesi önlenir. */}
     <View style={styles.compareBar}>
-      <Text style={styles.compareText} numberOfLines={2}>{!picked.length ? 'Karşılaştırmak için en çok 3 konaklama seç'
-        : picked.length + ' konaklama seçildi' + (picked.length < 2 ? ' · bir tane daha seç' : '')}</Text>
+      <Text style={styles.compareText} numberOfLines={2}>{!picked.length ? 'Karşılaştırmak için en çok 3 otel seç'
+        : picked.length + ' otel seçildi' + (picked.length < 2 ? ' · bir tane daha seç' : '')}</Text>
       <TravelButton title="Karşılaştır" icon="git-compare-outline" disabled={picked.length < 2} onPress={() => { haptics.light(); onCompare(true); }} />
     </View>
 
-    {status === 'loading' && !all.length ? <View style={styles.state}><ActivityIndicator color={travel.pine} /><Text style={styles.stateText}>Konaklama yerleri aranıyor…</Text></View> : null}
+    {status === 'loading' && !all.length ? <View style={styles.state}><ActivityIndicator color={travel.pine} /><Text style={styles.stateText}>Oteller aranıyor…</Text></View> : null}
     {status === 'error' && !all.length ? <View style={styles.state}>
-      <Text style={styles.stateText}>Konaklama listesine ulaşılamadı.</Text>
+      <Text style={styles.stateText}>Otel listesine ulaşılamadı.</Text>
       <TravelButton title="Tekrar dene" icon="refresh" secondary onPress={() => setRetry((value) => value + 1)} />
     </View> : null}
-    {status === 'ready' && !all.length ? <Text style={styles.stateText}>Bu bölgede kayıtlı konaklama bulunamadı. Haritada şehir merkezine yaklaşıp yeniden dene.</Text> : null}
+    {status === 'ready' && !all.length ? <Text style={styles.stateText}>Bu bölgede kayıtlı otel bulunamadı. Haritada şehir merkezine yaklaşıp yeniden dene.</Text> : null}
 
     <View style={styles.list}>
       {listed.slice(0, limit).map((item, index) => {
@@ -222,7 +227,7 @@ function StaysContent({ city, area, stops, stay, onShow }: Omit<Props, 'visible'
     </View>
     {listed.length > limit ? <TravelButton title={'Daha fazla göster (' + (listed.length - limit) + ')'} secondary onPress={() => setLimit((value) => value + 15)} /> : null}
     {status === 'loading' && all.length ? <Text style={styles.hint}>Liste güncelleniyor…</Text> : null}
-    <Text style={styles.credit}>Konaklama verisi: © OpenStreetMap katkıcıları. Fiyatlar Booking.com'da{dates ? ' gezi tarihlerinle (' + dates + ')' : ''} açılır.</Text>
+    <Text style={styles.credit}>Otel verisi: © OpenStreetMap katkıcıları. Fiyatlar Booking.com'da{dates ? ' gezi tarihlerinle (' + dates + ')' : ''} açılır.</Text>
   </View>;
 }
 
@@ -238,7 +243,6 @@ function CompareView({ items, anchorLabel, dates, onBack, onShow, onPrice, onRem
     rooms: Math.max(...items.map((item) => item.rooms ?? 0)),
   };
   const rows: Array<{ label: string; value: (item: Stay) => string; win?: (item: Stay) => boolean }> = [
-    { label: 'Tür', value: (item) => item.kind },
     { label: 'Yıldız', value: (item) => item.stars ? '★'.repeat(Math.min(5, item.stars)) + (item.superior ? '+' : '') : 'Belirtilmemiş',
       win: (item) => Boolean(item.stars) && item.stars === best.stars },
     { label: 'Uzaklık (' + anchorLabel + ')', value: (item) => formatDistance(item.distance), win: (item) => item.distance === best.distance },

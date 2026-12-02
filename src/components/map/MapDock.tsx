@@ -4,7 +4,7 @@ import { LayoutAnimation, Pressable, StyleSheet, Text, View } from 'react-native
 import { TravelTabItems } from '../../navigation/TravelTabBar';
 import type { RootTabParamList } from '../../navigation/types';
 import { haptics } from '../../services/haptics';
-import { TravelMaterial, travel } from '../TravelUI';
+import { travel } from '../TravelUI';
 
 const fullHeight = 72;
 const compactHeight = 54;
@@ -30,8 +30,8 @@ export const MapDock = memo(function MapDock({ width, compact, badge, onExpand, 
 }) {
   const height = dockHeight(compact);
   return <View pointerEvents="box-none" style={{ width, height }}>
+    {/* Opak (diğer sekmelerdeki çubukla aynı): cam malzeme haritanın üstünde saydam görünüyordu. */}
     <View style={[styles.bar, { width: compact ? compactHeight : width, height, borderRadius: height / 2 }]}>
-      <TravelMaterial floating radius={height / 2} />
       {compact ? <Pressable accessibilityRole="button" accessibilityLabel="Sekme çubuğunu aç"
         accessibilityHint="Harita filtrelerini ve yakındaki yerleri gösterir"
         onPress={() => { haptics.selection(); onExpand(); }} style={({ pressed }) => [styles.expand, pressed && styles.pressed]}>
@@ -49,7 +49,8 @@ export const MapDock = memo(function MapDock({ width, compact, badge, onExpand, 
 });
 
 const styles = StyleSheet.create({
-  bar: { borderCurve: 'continuous', justifyContent: 'center', boxShadow: '0px 8px 24px #25144326' },
+  bar: { borderCurve: 'continuous', justifyContent: 'center', backgroundColor: travel.surface, borderWidth: StyleSheet.hairlineWidth,
+    borderColor: travel.line, boxShadow: '0px 10px 22px #1C103524' },
   full: { paddingHorizontal: 6 },
   expand: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   badge: { position: 'absolute', top: 4, right: 4, minWidth: 16, height: 16, paddingHorizontal: 3, borderRadius: 8,

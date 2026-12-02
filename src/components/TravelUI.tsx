@@ -30,15 +30,26 @@ export function TravelBackdrop({ topColor = travel.mint }: { topColor?: string }
     locations={[0, 0.6, 1]} start={{ x: 0.18, y: 0 }} end={{ x: 0.9, y: 1 }} style={StyleSheet.absoluteFill} />;
 }
 
-export function TravelMaterial({ style, radius = 24, dark = false, clear = false }: {
-  style?: StyleProp<ViewStyle>; radius?: number; dark?: boolean; clear?: boolean;
+/**
+ * Yüzey zemini (2 Aralık 2026, Apple HIG'ye göre düzeltildi).
+ * Apple: "Don't use Liquid Glass in the content layer" (liquid-glass.md › Where the material belongs). Bu yüzden
+ * VARSAYILAN içerik yüzeyidir: opak beyaz (ya da koyu) + ince çizgi; kartlar, satır grupları, paneller bunu kullanır.
+ * Cam yalnız `floating` ile: içeriğin üstünde yüzen kontroller (kaydırınca beliren başlık çubuğu, üst araç çubuğu,
+ * fotoğraf üstündeki düğmeler). "Saydamlığı azalt" açıkken cam da opak olur (Glass/useGlassMode).
+ */
+export function TravelMaterial({ style, radius = 24, dark = false, clear = false, floating = false }: {
+  style?: StyleProp<ViewStyle>; radius?: number; dark?: boolean; clear?: boolean; floating?: boolean;
 }) {
   const mode = useGlassMode();
   const shape = { borderRadius: radius, borderCurve: 'continuous' as const };
+  if (!floating) {
+    return <View pointerEvents="none" importantForAccessibility="no-hide-descendants"
+      style={[StyleSheet.absoluteFill, shape, dark ? styles.solidDark : styles.solid, style]} />;
+  }
   return <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, styles.clip, shape, style]}>
     {mode !== 'solid' ? <Glass pointerEvents="none" radius={radius} dark={dark} clear={clear} style={[StyleSheet.absoluteFill, shape]} />
       : Platform.OS === 'ios' ? <View style={[StyleSheet.absoluteFill, { backgroundColor: dark ? travel.night : travel.surface }]} />
-        : <LinearGradient pointerEvents="none" colors={dark ? ['#42345BF5', '#1B112DFA'] : ['#FFFFFFF7', '#ECF7F1DB']}
+        : <LinearGradient pointerEvents="none" colors={dark ? ['#42345BF5', '#1B112DFA'] : ['#FFFFFFF7', '#F3EEFEDB']}
           start={{ x: 0, y: 0 }} end={{ x: 0.8, y: 1 }} style={StyleSheet.absoluteFill} />}
     {mode !== 'liquid' ? <View style={[StyleSheet.absoluteFill, shape, styles.materialRim, dark && styles.darkRim]} /> : null}
   </View>;
@@ -84,7 +95,7 @@ export function TravelScreen({ children, ref, hero, title, titleAction, titleAft
       </ScrollView>
       {compact && title ? <View style={[styles.bar, { top }]}>
         <View style={styles.barContent}>
-          <TravelMaterial radius={27} />
+          <TravelMaterial radius={27} floating />
           <Text accessibilityRole="header" style={styles.barTitle} numberOfLines={1}>{title}</Text>
           {titleAction}
         </View>
@@ -100,20 +111,23 @@ export function TravelButton({ title, icon, onPress, secondary, busy, disabled, 
   return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled: Boolean(disabled || busy), busy }}
     disabled={disabled || busy} onPress={onPress}
     style={({ pressed }) => [styles.button, secondary && styles.secondary, style, (pressed || disabled) && styles.pressed]}>
-    <TravelMaterial radius={25} dark={!secondary} />
+    {/* Ana düğme dolu mor zemin (Apple: ana eylemi zemini renklendirerek vurgula), ikincil opak beyaz + çizgi. */}
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.buttonFill, secondary ? styles.solid : styles.buttonPrimary]} />
     {busy ? <ActivityIndicator size="small" color={color} /> : icon ? <Ionicons name={icon} size={18} color={color} /> : null}
     <Text style={[styles.buttonText, { color }]}>{title}</Text>
   </Pressable>;
 }
 
-export function TravelIconButton({ icon, label, onPress, selected, size = 44, color = travel.ink, style, dark, clear }: {
+export function TravelIconButton({ icon, label, onPress, selected, size = 44, color = travel.ink, style, dark, clear, floating }: {
   icon: IconName; label: string; onPress: () => void; selected?: boolean; size?: number; color?: string; style?: StyleProp<ViewStyle>;
   dark?: boolean; clear?: boolean;
+  /** İçeriğin üstünde yüzüyorsa (fotoğraf üstü, yüzen çubuk) cam; değilse opak. */
+  floating?: boolean;
 }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={selected === undefined ? undefined : { selected }}
     onPress={onPress} style={({ pressed }) => [styles.iconButton, { width: size, minHeight: size, borderRadius: size / 2 }, (selected || dark) && styles.iconSelected, style,
       pressed && styles.pressed]}>
-    <TravelMaterial radius={size / 2} dark={selected || dark} clear={clear} />
+    <TravelMaterial radius={size / 2} dark={selected || dark} clear={clear} floating={floating} />
     <Ionicons name={icon} size={21} color={selected || dark ? travel.inverse : color} />
   </Pressable>;
 }
@@ -122,6 +136,11 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: travel.background },
   scroll: { flex: 1 },
   clip: { overflow: 'hidden' },
+  // İçerik yüzeyi: opak + ince çizgi (cam değil).
+  solid: { backgroundColor: travel.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: travel.line },
+  solidDark: { backgroundColor: travel.night },
+  buttonFill: { borderRadius: 25, borderCurve: 'continuous' },
+  buttonPrimary: { backgroundColor: travel.pine },
   materialRim: { borderWidth: 1, borderColor: '#FFFFFFBF' },
   darkRim: { borderColor: '#EDE3FF4A' },
   panel: { borderRadius: 30, borderCurve: 'continuous', backgroundColor: '#F6FAF7', borderWidth: 1, borderColor: '#FFFFFFC4',

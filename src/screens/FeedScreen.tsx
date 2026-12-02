@@ -156,7 +156,7 @@ export function FeedScreen() {
     <TravelBackdrop />
     <View style={styles.toolbar}>
       <View style={styles.toolbarContent}>
-        <TravelMaterial radius={30} />
+        <TravelMaterial radius={30} floating />
         <Text style={styles.title} accessibilityRole="header">Akış</Text>
         <ComposeButton onPress={compose} />
       </View>
@@ -434,7 +434,7 @@ function StoryViewer({ stories, start, saved, onClose, onSave, onMap }: {
         })}
       </View>
       <View style={styles.storyTop}>
-        <TravelMaterial radius={25} dark />
+        <TravelMaterial radius={25} dark floating />
         <Text style={styles.storyDist} numberOfLines={1}>{place.district || place.region}</Text>
         <ActionIcon icon="close" label="Kapat" inverse onPress={onClose} />
       </View>

@@ -472,13 +472,13 @@ const FeaturedPlace = memo(function FeaturedPlace({ place, distance, saved, onOp
           <Text style={styles.featureMeta} numberOfLines={1}>{placeMeta(place, distance)}</Text>
         </View>
         <View style={styles.featureArrow}>
-          <TravelMaterial radius={22} dark clear />
+          <TravelMaterial radius={22} dark clear floating />
           <Ionicons name="arrow-forward-outline" size={20} color={travel.inverse} />
         </View>
       </View>
     </Pressable>
     <TravelIconButton icon={saved ? 'bookmark' : 'bookmark-outline'} label={saved ? place.name + ' kaydını kaldır' : place.name + ' kaydet'}
-      selected={saved} onPress={() => onSave(place)} style={styles.featureSave} dark />
+      selected={saved} onPress={() => onSave(place)} style={styles.featureSave} dark floating />
     {credit ? <View style={styles.featureCredit}><PhotoCredit photo={credit} /></View> : null}
   </View>;
 });

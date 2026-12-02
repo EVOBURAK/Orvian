@@ -1,10 +1,10 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { File, Paths } from 'expo-file-system';
+import { LinearGradient } from 'expo-linear-gradient';
 import * as Sharing from 'expo-sharing';
 import { useRef, useState } from 'react';
+import { Alert, Image, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { usePremium } from '../../context/PremiumContext';
-import { tripPlanText, tripWaypointsGpx } from '../../services/tripExport';
-import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useDiscovery } from '../../context/DiscoveryContext';
 import type { Trip } from '../../context/DiscoveryContext';
 import { useUndo } from '../../context/UndoContext';
@@ -15,17 +15,26 @@ import { locationStatus } from '../../services/coordinateRefine';
 import { planDay } from '../../services/dayPlanner';
 import { addDays, parseISODate, shortDate, weekday } from '../../services/dates';
 import { haptics } from '../../services/haptics';
-import { colors, radius, spacing, type } from '../../theme';
-import { DiscoveryRow } from '../DiscoveryRow';
-import { ActionButton, Choice, IconButton, Segmented, StatusCard, ui } from '../ScreenKit';
+import { tripPlanText, tripWaypointsGpx } from '../../services/tripExport';
+import { colors, spacing } from '../../theme';
+import { Glass } from '../Glass';
+import { EmptyGlass, GlassButton, GlassCapsule, GlassChips, GlassIconButton, InsetGroup, ListRow, PlaceImage, glass } from '../glass/GlassKit';
 import { formatTripDates, photoForTrip } from './TripCover';
-import { TripTicket } from './TripTicket';
+
+/*
+ * GEZİ AYRINTISI — sıfırdan, Apple Liquid Glass diliyle (2 Aralık 2026). Görünüm baştan yazıldı; işlevler (gün gün
+ * duraklar, sıralama, otomatik plan + geri al, rotayı aç, bavul, notlar, paylaş/GPX, sil) korundu.
+ *  - Kapak fotoğrafı, cam şeritte ad · yer · tarih · gün/durak/bavul; köşede cam düzenle/paylaş.
+ *  - Cam Plan/Bavul/Notlar çipleri; günler cam kapsül (seçili belirgin, durağı olan günde nokta).
+ *  - Duraklar numaralı zaman çizgisi; boş günde "otomatik planla" belirgin cam.
+ *  - Bavul: büyük sayaç + ilerleme, cam ekleme alanı, işaretli liste, cam öneri kapsülleri.
+ */
 
 const packingSuggestions = ['Kimlik / pasaport', 'Şarj aleti', 'Powerbank', 'Güneş kremi', 'Yürüyüş ayakkabısı', 'Yağmurluk', 'İlaçlar', 'Matara', 'Şapka', 'Kulaklık', 'Adaptör', 'Nakit'];
 const tabs = [
-  { value: 'Plan', label: 'Plan' },
-  { value: 'Bavul', label: 'Bavul' },
-  { value: 'Notlar', label: 'Notlar' },
+  { id: 'Plan', label: 'Plan', icon: 'map-outline' },
+  { id: 'Bavul', label: 'Bavul', icon: 'bag-handle-outline' },
+  { id: 'Notlar', label: 'Notlar', icon: 'create-outline' },
 ] as const;
 
 type Props = {
@@ -46,7 +55,7 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
   const { showUndo } = useUndo();
   const { active: premium } = usePremium();
   const exporting = useRef(false);
-  const [tab, setTab] = useState<typeof tabs[number]['value']>('Plan');
+  const [tab, setTab] = useState<typeof tabs[number]['id']>('Plan');
   const [packingText, setPackingText] = useState('');
   const start = parseISODate(trip.startDate);
   const day = trip.days[dayIndex];
@@ -180,157 +189,209 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
     }
   }
 
+  const photo = photoForTrip(trip);
+  const emptyDays = trip.days.filter((value) => !value.placeIds.length).length;
   return (
     <View style={styles.workspace}>
-      <TripTicket trip={trip} photo={photoForTrip(trip)} />
-      <View style={styles.toolbar}>
-        <View style={ui.flex}>{trip.packing.length ? <Text style={ui.muted}>{packed} / {trip.packing.length} eşya hazır</Text> : null}</View>
-        <IconButton icon="create-outline" label="Geziyi düzenle" onPress={onEdit} />
-        <IconButton icon="share-outline" label="Gezi planını paylaş" onPress={() => { void sharePlan(); }} />
+      {/* Kapak: fotoğraf, cam şeritte ad · yer · tarih; köşede cam düzenle/paylaş */}
+      <View style={styles.cover}>
+        <LinearGradient colors={[trip.color || colors.green, '#161A17']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+        {photo ? <Image source={photo.source} style={StyleSheet.absoluteFill} resizeMode="cover" accessible={false} /> : null}
+        <LinearGradient pointerEvents="none" colors={['#00000040', '#00000000', '#00000059']} locations={[0, 0.4, 1]} style={StyleSheet.absoluteFill} />
+        <View style={styles.coverTop}>
+          <GlassIconButton icon="create-outline" label="Geziyi düzenle" size={40} color={colors.onDark} onPress={onEdit} />
+          <GlassIconButton icon="share-outline" label="Gezi planını paylaş" size={40} color={colors.onDark} onPress={() => { void sharePlan(); }} />
+        </View>
+        <Glass clear dark pointerEvents="none" style={styles.coverCaption}>
+          <Text style={styles.coverMeta} numberOfLines={1}>{(trip.destination + ' · ' + formatTripDates(trip)).toLocaleUpperCase('tr-TR')}</Text>
+          <Text style={styles.coverTitle} numberOfLines={2}>{trip.title}</Text>
+          <Text style={styles.coverSub}>{trip.days.length} gün · {trip.days.reduce((sum, value) => sum + value.placeIds.length, 0)} durak{trip.packing.length ? ' · ' + packed + '/' + trip.packing.length + ' bavul' : ''}</Text>
+        </Glass>
       </View>
-      <Segmented value={tab} onChange={setTab} options={tabs} />
-      {tab === 'Plan' && (premium ? <View style={styles.exportActions}>
-        <ActionButton secondary icon="document-text-outline" title="Planı dosya olarak paylaş" onPress={() => { void shareFile('txt'); }} />
-        <ActionButton secondary icon="location-outline" title="GPX duraklarını paylaş" onPress={() => { void shareFile('gpx'); }} />
-      </View> : <ActionButton secondary icon="sparkles-outline" title="Veyora Plus ile dosyaya aktar" onPress={onPremium} />)}
+
+      <GlassChips items={tabs} value={tab} onChange={setTab} />
 
       {tab === 'Plan' ? <View style={styles.section}>
         {trip.days.length ? <>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.daySelector}>
-            {trip.days.map((_, index) => {
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bleed} contentContainerStyle={styles.days}>
+            {trip.days.map((value, index) => {
               const date = start ? addDays(start, index) : undefined;
               const selected = index === dayIndex;
-              return <Pressable key={index} accessibilityRole="tab" accessibilityState={{ selected }}
-                accessibilityLabel={(index + 1) + '. gün' + (date ? ', ' + shortDate(date) : '')}
-                onPress={() => { haptics.selection(); onDay(index); }}
-                style={[styles.dayChip, selected && styles.selectedDay]}>
-                <Text style={[styles.dayChipLabel, selected && styles.onDark]}>{index + 1}. gün</Text>
-                {date ? <Text style={[ui.muted, selected && styles.onDark]}>{shortDate(date)}</Text> : null}
-              </Pressable>;
+              return <Glass key={index} interactive prominent={selected} tint={selected ? colors.green : undefined} style={styles.day}>
+                <Pressable accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLabel={(index + 1) + '. gün' + (date ? ', ' + shortDate(date) : '') + ', ' + value.placeIds.length + ' durak'}
+                  onPress={() => { haptics.selection(); onDay(index); }} style={styles.dayHit}>
+                  <Text style={[styles.dayLabel, selected && styles.onDark]}>{index + 1}. gün</Text>
+                  <Text style={[styles.dayDate, selected && styles.onDarkMuted]}>{date ? shortDate(date) : value.placeIds.length + ' durak'}</Text>
+                  {value.placeIds.length ? <View style={[styles.dayDot, selected && styles.dayDotOn]} /> : null}
+                </Pressable>
+              </Glass>;
             })}
           </ScrollView>
+
           <View style={styles.dayHead}>
-            <View style={ui.flex}>
+            <View style={styles.flex}>
               <Text accessibilityRole="header" style={styles.heading}>{dayIndex + 1}. gün</Text>
-              {selectedDate ? <Text style={ui.muted}>{weekday(selectedDate)} · {shortDate(selectedDate)}</Text> : null}
+              <Text style={styles.muted}>{selectedDate ? weekday(selectedDate) + ' · ' + shortDate(selectedDate) + ' · ' : ''}{dayPlaces.length} durak</Text>
             </View>
-            {dayPlaces.length ? <Pressable accessibilityRole="button" accessibilityLabel="Bu günün rotasını aç" onPress={openRoute}
-              style={({ pressed }) => [styles.dayRoute, pressed && ui.pressed]}>
-              <Ionicons name="navigate-outline" size={17} color={colors.greenDark} /><Text style={styles.routeText}>Rotayı aç</Text>
-            </Pressable> : null}
+            {dayPlaces.length ? <GlassCapsule icon="navigate" text="Rotayı aç" prominent onPress={openRoute} /> : null}
           </View>
+
           {dayPlaces.length ? <View style={styles.group}>{dayPlaces.map((place, index) =>
-            <View key={place.id} style={[styles.stop, index < dayPlaces.length - 1 && styles.divider]}>
-              <View style={ui.flex}>
-                <DiscoveryRow place={place} saved={savedPlaceIds.includes(place.id)} visited={visitedPlaceIds.includes(place.id)} last
-                  onSave={() => toggleSaved(place.id)} onOpen={() => { if (getPlaceCoordinates(place)) onPlace(place); }} />
+            <View key={place.id} style={styles.stop}>
+              <View style={styles.rail}>
+                <View style={styles.number}><Text style={styles.numberText}>{index + 1}</Text></View>
+                {index < dayPlaces.length - 1 ? <View style={styles.railLine} /> : null}
               </View>
-              {index > 0 ? <Pressable accessibilityRole="button" accessibilityLabel={place.name + ' durağını yukarı taşı'}
-                onPress={() => moveUp(place.id)} style={styles.iconHit}>
-                <Ionicons name="chevron-up" size={17} color={colors.muted} />
-              </Pressable> : null}
-              <Pressable accessibilityRole="button" accessibilityLabel={place.name + ' durağını çıkar'}
-                onPress={() => editDay((current) => ({ ...current, placeIds: current.placeIds.filter((id) => id !== place.id) }))} style={styles.iconHit}>
-                <Ionicons name="close" size={18} color={colors.muted} />
+              <Pressable accessibilityRole="button" accessibilityLabel={place.name + ', haritada aç'} onPress={() => { if (getPlaceCoordinates(place)) onPlace(place); }}
+                style={({ pressed }) => [styles.stopBody, index < dayPlaces.length - 1 && styles.divider, pressed && styles.pressed]}>
+                <PlaceImage place={place} style={styles.stopThumb} iconSize={30} />
+                <View style={styles.flex}>
+                  <Text style={styles.stopTitle} numberOfLines={1}>{place.name}</Text>
+                  <Text style={styles.muted} numberOfLines={1}>{[place.typeLabel ?? place.category, place.district].filter(Boolean).join(' · ')}</Text>
+                </View>
+                {visitedPlaceIds.includes(place.id) ? <Ionicons name="checkmark-circle" size={18} color={colors.green} /> : null}
+                {index > 0 ? <Pressable accessibilityRole="button" accessibilityLabel={place.name + ' durağını yukarı taşı'} hitSlop={6} onPress={() => moveUp(place.id)} style={styles.iconHit}>
+                  <Ionicons name="chevron-up" size={18} color={colors.muted} />
+                </Pressable> : null}
+                <Pressable accessibilityRole="button" accessibilityLabel={place.name + ' durağını çıkar'} hitSlop={6}
+                  onPress={() => editDay((current) => ({ ...current, placeIds: current.placeIds.filter((id) => id !== place.id) }))} style={styles.iconHit}>
+                  <Ionicons name="remove-circle-outline" size={19} color="#E5484D" />
+                </Pressable>
               </Pressable>
-            </View>)}</View> : <>
-              <Text style={ui.muted}>Bu güne henüz durak eklenmedi.</Text>
-              <ActionButton icon="sparkles" title="Bu günü otomatik planla" onPress={() => autoPlan(true)} />
-            </>}
-          <ActionButton secondary icon="add" title="Durak ekle" onPress={onAddPlace} />
-          {trip.days.filter((value) => !value.placeIds.length).length > 1 ? <ActionButton secondary icon="sparkles-outline"
-            title={'Boş ' + trip.days.filter((value) => !value.placeIds.length).length + ' günü otomatik doldur'} onPress={() => autoPlan(false)} /> : null}
-          <Text style={ui.itemTitle}>Gün notu</Text>
-          <TextInput accessibilityLabel={(dayIndex + 1) + '. gün notu'} value={day?.note ?? ''} maxLength={240} multiline
-            placeholder="Bilet saati, mola veya hatırlatmak istediğin bir şey" placeholderTextColor={colors.muted}
-            onChangeText={(note) => editDay((value) => ({ ...value, note }))} style={styles.dayNote} />
-        </> : <StatusCard icon="calendar-outline" title="Geziye gün ekle" action={<ActionButton secondary title="Geziyi düzenle" icon="create-outline" onPress={onEdit} />} />}
+            </View>)}</View>
+            : <EmptyGlass icon="sparkles-outline" title="Bu gün henüz boş" body="Gezinin çevresinden ~7 saatlik, en kısa sırayla dizilmiş bir program çıkarabilirim."
+              action={<GlassButton title="Bu günü otomatik planla" icon="sparkles" onPress={() => autoPlan(true)} style={styles.stretch} />} />}
+
+          <View style={styles.row2}>
+            <GlassButton secondary icon="add" title="Durak ekle" onPress={onAddPlace} style={styles.flex} />
+            {emptyDays > 1 ? <GlassButton secondary icon="sparkles-outline" title={emptyDays + ' boş günü doldur'} onPress={() => autoPlan(false)} style={styles.flex} /> : null}
+          </View>
+
+          <InsetGroup title="Gün notu">
+            <TextInput accessibilityLabel={(dayIndex + 1) + '. gün notu'} value={day?.note ?? ''} maxLength={240} multiline
+              placeholder="Bilet saati, mola veya hatırlatmak istediğin bir şey" placeholderTextColor={colors.muted}
+              onChangeText={(note) => editDay((value) => ({ ...value, note }))} style={styles.note} />
+          </InsetGroup>
+
+          <InsetGroup title="Paylaş ve aktar" footer={premium ? undefined : 'Dosya ve GPX aktarımı Veyora Plus ile.'}>
+            <ListRow icon="share-social" color="#3E7CB1" title="Planı mesajla paylaş" subtitle="Gün gün duraklar" onPress={() => { void sharePlan(); }} />
+            {premium ? <>
+              <ListRow icon="document-text" color="#6B6F69" title="Planı dosya olarak paylaş" onPress={() => { void shareFile('txt'); }} />
+              <ListRow icon="location" color={colors.green} title="GPX duraklarını paylaş" subtitle="Garmin, Komoot, OsmAnd" onPress={() => { void shareFile('gpx'); }} last />
+            </> : <ListRow icon="sparkles" color="#C98A00" title="Veyora Plus ile dosyaya aktar" onPress={onPremium} last />}
+          </InsetGroup>
+        </> : <EmptyGlass icon="calendar-outline" title="Geziye gün ekle" action={<GlassButton secondary title="Geziyi düzenle" icon="create-outline" onPress={onEdit} />} />}
       </View> : null}
 
       {tab === 'Bavul' ? <View style={styles.section}>
-        <Text accessibilityRole="header" style={styles.heading}>Bavul listesi</Text>
-        <Text style={ui.muted}>{packed} / {trip.packing.length} eşya hazır</Text>
-        {trip.packing.length ? <View accessible accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: trip.packing.length, now: packed }}
-          style={styles.track}><View style={[styles.progress, { width: Math.round(progress * 100) + '%' }]} /></View> : null}
-        <View style={styles.packingInput}>
-          <TextInput accessibilityLabel="Eşya adı" value={packingText} onChangeText={setPackingText} placeholder="Eşya ekle"
-            placeholderTextColor={colors.muted} maxLength={60} returnKeyType="done" onSubmitEditing={() => addPacking(packingText)}
-            style={styles.itemInput} />
-          <IconButton icon="add" label="Eşyayı bavula ekle" tone="dark" onPress={() => addPacking(packingText)} />
-        </View>
+        <Glass style={styles.packCard}>
+          <View style={styles.packHead}>
+            <View style={styles.flex}>
+              <Text style={styles.packCount}>{packed}<Text style={styles.packTotal}> / {trip.packing.length}</Text></Text>
+              <Text style={styles.muted}>eşya hazır</Text>
+            </View>
+            <Ionicons name={progress === 1 && trip.packing.length ? 'checkmark-circle' : 'bag-handle-outline'} size={34} color={colors.green} />
+          </View>
+          <View accessible accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: Math.max(1, trip.packing.length), now: packed }} style={styles.track}>
+            <View style={[styles.fill, { width: Math.round(progress * 100) + '%' }]} />
+          </View>
+        </Glass>
+        <Glass style={styles.inputGlass}>
+          <View style={styles.inputRow}>
+            <TextInput accessibilityLabel="Eşya adı" value={packingText} onChangeText={setPackingText} placeholder="Eşya ekle"
+              placeholderTextColor={colors.muted} maxLength={60} returnKeyType="done" onSubmitEditing={() => addPacking(packingText)} style={styles.input} />
+            <GlassIconButton icon="add" label="Eşyayı bavula ekle" size={38} prominent onPress={() => addPacking(packingText)} />
+          </View>
+        </Glass>
         {trip.packing.length ? <View style={styles.group}>{trip.packing.map((item, index) =>
-          <View key={item.id} style={[styles.packingRow, index < trip.packing.length - 1 && styles.divider]}>
+          <View key={item.id} style={[styles.packRow, index < trip.packing.length - 1 && styles.divider]}>
             <Pressable accessibilityRole="checkbox" accessibilityLabel={item.text} accessibilityState={{ checked: item.done }}
-              onPress={() => {
-                haptics.selection();
-                patch((current) => ({ ...current, packing: current.packing.map((entry) => entry.id === item.id ? { ...entry, done: !entry.done } : entry) }));
-              }} style={styles.check}>
-              <Ionicons name={item.done ? 'checkmark-circle' : 'ellipse-outline'} size={21} color={item.done ? colors.green : colors.muted} />
+              onPress={() => { haptics.selection(); patch((current) => ({ ...current, packing: current.packing.map((entry) => entry.id === item.id ? { ...entry, done: !entry.done } : entry) })); }}
+              style={styles.check}>
+              <Ionicons name={item.done ? 'checkmark-circle' : 'ellipse-outline'} size={23} color={item.done ? colors.green : '#C4C4C7'} />
               <Text style={[styles.packText, item.done && styles.checked]}>{item.text}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel={item.text + ' eşyasını çıkar'} onPress={() => removePacking(item.id)} style={styles.iconHit}>
               <Ionicons name="close" size={18} color={colors.muted} />
             </Pressable>
           </View>)}</View> : null}
+        <Text style={styles.suggestTitle}>ÖNERİLER</Text>
         <View style={styles.suggestions}>
           {packingSuggestions.filter((text) => !trip.packing.some((item) => item.text === text)).map((text) => (
-            <Choice key={text} icon="add" label={text} selected={false} onPress={() => addPacking(text)} />
+            <GlassCapsule key={text} icon="add" text={text} onPress={() => addPacking(text)} />
           ))}
         </View>
       </View> : null}
 
       {tab === 'Notlar' ? <View style={styles.section}>
-        <Text accessibilityRole="header" style={styles.heading}>Gezi notları</Text>
-        <TextInput accessibilityLabel="Gezi notları" value={trip.notes} onChangeText={(notes) => patch((current) => ({ ...current, notes }))}
-          multiline maxLength={4000} placeholder="Konaklama, rezervasyon veya hatırlatmalar"
-          placeholderTextColor={colors.muted} style={styles.notes} />
-        <Text style={ui.muted}>Notların bu cihazda otomatik kaydedilir.</Text>
+        <InsetGroup title="Gezi notları" footer="Notların bu cihazda otomatik kaydedilir.">
+          <TextInput accessibilityLabel="Gezi notları" value={trip.notes} onChangeText={(notes) => patch((current) => ({ ...current, notes }))}
+            multiline maxLength={4000} placeholder="Konaklama, rezervasyon veya hatırlatmalar" placeholderTextColor={colors.muted} style={styles.notes} />
+        </InsetGroup>
       </View> : null}
 
-      <Pressable accessibilityRole="button" accessibilityLabel="Geziyi sil" onPress={() => Alert.alert('Gezi silinsin mi?', trip.title, [
-        { text: 'Vazgeç', style: 'cancel' },
-        { text: 'Sil', style: 'destructive', onPress: onDelete },
-      ])} style={({ pressed }) => [styles.delete, pressed && ui.pressed]}>
-        <Ionicons name="trash-outline" size={17} color="#9F3F30" /><Text style={styles.deleteText}>Geziyi sil</Text>
-      </Pressable>
+      <InsetGroup>
+        <ListRow icon="trash" destructive title="Geziyi sil" onPress={() => Alert.alert('Gezi silinsin mi?', trip.title, [
+          { text: 'Vazgeç', style: 'cancel' },
+          { text: 'Sil', style: 'destructive', onPress: onDelete },
+        ])} last />
+      </InsetGroup>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  exportActions: { gap: spacing.xs },
-  workspace: { gap: spacing.md },
-  toolbar: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  section: { gap: spacing.sm },
-  heading: { ...type.title, color: colors.ink },
-  daySelector: { gap: spacing.xs, paddingBottom: spacing.xxs },
-  dayChip: { minWidth: 65, minHeight: 52, paddingHorizontal: spacing.xs, paddingVertical: spacing.xs, alignItems: 'center',
-    justifyContent: 'center', borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, backgroundColor: colors.surface },
-  selectedDay: { backgroundColor: colors.greenDark, borderColor: colors.greenDark },
-  dayChipLabel: { ...type.caption, fontWeight: '700', color: colors.ink },
+  flex: { flex: 1, minWidth: 0 },
+  stretch: { alignSelf: 'stretch', marginTop: 6 },
   onDark: { color: colors.onDark },
-  dayHead: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  dayRoute: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.sm,
-    borderRadius: radius.pill, backgroundColor: colors.mint },
-  routeText: { ...type.caption, color: colors.greenDark, fontWeight: '700' },
-  group: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, backgroundColor: colors.surface },
-  divider: { borderBottomColor: colors.line, borderBottomWidth: StyleSheet.hairlineWidth },
-  stop: { flexDirection: 'row', alignItems: 'center', paddingRight: spacing.xxs },
-  iconHit: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  dayNote: { minHeight: 84, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, borderRadius: radius.md,
-    backgroundColor: colors.surface, textAlignVertical: 'top', color: colors.ink, ...type.body, padding: spacing.sm },
-  track: { height: 6, borderRadius: 3, backgroundColor: colors.paperDeep, overflow: 'hidden' },
-  progress: { height: 6, backgroundColor: colors.green },
-  packingInput: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  itemInput: { minHeight: 48, flex: 1, paddingHorizontal: spacing.sm, borderRadius: radius.md,
-    color: colors.ink, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, fontSize: 16 },
-  packingRow: { flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingHorizontal: spacing.xs },
-  check: { flex: 1, gap: spacing.xs, flexDirection: 'row', alignItems: 'center', minHeight: 48, paddingHorizontal: spacing.xs },
-  packText: { ...type.body, flex: 1, color: colors.ink },
+  onDarkMuted: { color: colors.onDarkMuted },
+  muted: { fontSize: 14, color: colors.muted },
+  pressed: { opacity: 0.7 },
+  bleed: { marginHorizontal: -spacing.md, flexGrow: 0 },
+  workspace: { gap: 16 },
+  cover: { height: 230, borderRadius: glass.card, overflow: 'hidden', justifyContent: 'space-between' },
+  coverTop: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, padding: 12 },
+  coverCaption: { margin: 10, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 12, gap: 2 },
+  coverMeta: { fontSize: 11, fontWeight: '700', letterSpacing: 0.9, color: '#FFFFFFD9' },
+  coverTitle: { fontSize: 24, lineHeight: 28, fontWeight: '800', letterSpacing: -0.6, color: colors.onDark },
+  coverSub: { fontSize: 13, fontWeight: '600', color: '#FFFFFFE6' },
+  section: { gap: 12 },
+  days: { gap: 8, paddingHorizontal: spacing.md, paddingVertical: 2 },
+  day: { minWidth: 72, height: 62, borderRadius: 18 },
+  dayHit: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, gap: 1 },
+  dayLabel: { fontSize: 15, fontWeight: '800', color: colors.ink },
+  dayDate: { fontSize: 12, fontWeight: '600', color: colors.muted },
+  dayDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: colors.green, marginTop: 2 },
+  dayDotOn: { backgroundColor: colors.onDark },
+  dayHead: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 4 },
+  heading: { fontSize: 24, fontWeight: '800', letterSpacing: -0.5, color: colors.ink },
+  group: { borderRadius: glass.group, backgroundColor: colors.surface, overflow: 'hidden' },
+  divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  stop: { flexDirection: 'row' },
+  rail: { width: 44, alignItems: 'center', paddingTop: 22 },
+  number: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.green },
+  numberText: { fontSize: 13, fontWeight: '800', color: colors.onDark },
+  railLine: { flex: 1, width: 2, backgroundColor: colors.green + '4D', marginTop: 4 },
+  stopBody: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingRight: 6 },
+  stopThumb: { width: 48, height: 48, borderRadius: 12 },
+  stopTitle: { fontSize: 16, fontWeight: '600', color: colors.ink },
+  iconHit: { width: 36, height: 40, alignItems: 'center', justifyContent: 'center' },
+  row2: { flexDirection: 'row', gap: 8 },
+  note: { minHeight: 84, padding: 14, fontSize: 16, color: colors.ink, textAlignVertical: 'top' },
+  packCard: { borderRadius: glass.tile, padding: 16, gap: 12 },
+  packHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  packCount: { fontSize: 34, fontWeight: '800', letterSpacing: -1, color: colors.ink, fontVariant: ['tabular-nums'] },
+  packTotal: { fontSize: 20, fontWeight: '700', color: colors.muted },
+  track: { height: 8, borderRadius: 4, backgroundColor: '#00000014', overflow: 'hidden' },
+  fill: { height: 8, borderRadius: 4, backgroundColor: colors.green },
+  inputGlass: { height: 52, borderRadius: 26 },
+  inputRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 18, paddingRight: 7 },
+  input: { flex: 1, fontSize: 17, color: colors.ink, minHeight: 46 },
+  packRow: { flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingLeft: 14 },
+  check: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 50 },
+  packText: { flex: 1, fontSize: 17, color: colors.ink },
   checked: { color: colors.muted, textDecorationLine: 'line-through' },
-  suggestions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
-  notes: { ...type.body, minHeight: 210, backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.md,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, color: colors.ink, textAlignVertical: 'top' },
-  delete: { minHeight: 44, flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: spacing.xs, paddingHorizontal: spacing.xs },
-  deleteText: { ...type.caption, color: '#9F3F30', fontWeight: '700' },
+  suggestTitle: { fontSize: 13, fontWeight: '500', color: colors.muted, marginLeft: 4, letterSpacing: 0.3, marginTop: 4 },
+  suggestions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  notes: { minHeight: 220, padding: 14, fontSize: 16, lineHeight: 22, color: colors.ink, textAlignVertical: 'top' },
 });

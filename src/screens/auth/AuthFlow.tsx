@@ -1,21 +1,22 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import * as AppleAuthentication from 'expo-apple-authentication';
+import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, ComponentRef, ReactNode, Ref } from 'react';
 import {
   ActivityIndicator, Alert, Animated, Image, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text,
-  TextInput, View,
+  TextInput, View, useWindowDimensions,
 } from 'react-native';
 import type { TextInputProps } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Rise, SpringPressable } from '../../components/motion';
+import { Rise, SpringPressable, useReduceMotion } from '../../components/motion';
 import { isValidEmail, passwordStrength, useAuth } from '../../context/AuthContext';
 import { useDiscovery } from '../../context/DiscoveryContext';
 import { haptics } from '../../services/haptics';
 import { spacing } from '../../theme';
-import { TravelBackdrop, TravelButton, TravelMaterial, TravelPanel, travel } from '../../components/TravelUI';
-import { brandSymbol, homeEntryArtwork } from '../../data/entryArtwork';
+import { TravelBackdrop, TravelMaterial, TravelPanel, travel } from '../../components/TravelUI';
+import { brandSymbol } from '../../data/entryArtwork';
 
 type Mode = 'signUp' | 'signIn';
 type Busy = Mode | 'apple' | 'guest';
@@ -25,7 +26,7 @@ export function AuthFlow() {
   const [busy, setBusy] = useState<Busy>();
   const [error, setError] = useState('');
   const pending = useRef(false);
-  const { appleAvailable, signInWithApple, continueAsGuest, signUpWithEmail, signInWithEmail } = useAuth();
+  const { appleAvailable, signInWithApple, signUpWithEmail, signInWithEmail } = useAuth();
   const { updateProfile } = useDiscovery();
 
   async function run(operation: Busy, task: () => Promise<void>) {
@@ -69,50 +70,124 @@ export function AuthFlow() {
   }
   return <Welcome busy={busy} error={error} appleAvailable={appleAvailable}
     onApple={() => { void apple(); }}
-    onEmail={(next) => { if (!pending.current) { haptics.selection(); setError(''); setMode(next); } }}
-    onGuest={() => { void run('guest', continueAsGuest); }} />;
+    onEmail={(next) => { if (!pending.current) { haptics.selection(); setError(''); setMode(next); } }} />;
 }
 
 /* ───────────────────────── Karşılama ───────────────────────── */
 
-function Welcome({ busy, error, appleAvailable, onApple, onEmail, onGuest }: {
-  busy?: Busy; error: string; appleAvailable: boolean; onApple: () => void; onEmail: (mode: Mode) => void; onGuest: () => void;
+/*
+ * KARŞILAMA (2 Aralık 2026, kullanıcının verdiği tasarıma göre).
+ *   [simge] Veyora
+ *   ╭~~~~~~~~~~~~~~~~╮   ← eğik, organik kenarlı fotoğraf; arkasında lavanta hale; 3 sahne yumuşak geçişle
+ *   ━ • •
+ *   Keşfet, planla,
+ *   yola çık.            ← ikinci satır mor
+ *   açıklama
+ *   [   Hesap oluştur  → ]   mor
+ *   [      Giriş yap      ]  beyaz + çizgi
+ *   ── veya hızlıca devam et ──
+ *   [  Apple ile devam et  ] Apple'ın kendi düğmesi
+ *   koşullar · gizlilik
+ * "Atla"/"Göz at" yok (kullanıcı isteği). Google/Facebook düğmesi yok: uygulamada sunucu yok, hesaplar yalnız cihazda;
+ * çalışmayan düğme konmaz. Fotoğraflar Wikimedia Commons (lisans gereği kaynak altta yazılı).
+ */
+const welcomeScenes = [
+  { image: require('../../../assets/places/commons-pasabag.jpg'), place: 'Paşabağları, Kapadokya', credit: 'Rıfat Ağar · CC BY-SA 4.0' },
+  { image: require('../../../assets/places/commons-istanbul.jpg'), place: 'Ayasofya, İstanbul', credit: 'Adli Wahid · CC BY-SA 3.0' },
+  { image: require('../../../assets/places/lake-bafa.jpg'), place: 'Bafa Gölü', credit: 'Robin & Bazylek · CC BY 2.0' },
+];
+const SCENE_MS = 5_000;
+
+function Welcome({ busy, error, appleAvailable, onApple, onEmail }: {
+  busy?: Busy; error: string; appleAvailable: boolean; onApple: () => void; onEmail: (mode: Mode) => void;
 }) {
+  const { width, height } = useWindowDimensions();
+  const reduce = useReduceMotion();
+  const [scene, setScene] = useState(0);
+  const fades = useRef(welcomeScenes.map((_, index) => new Animated.Value(index === 0 ? 1 : 0))).current;
+  // Sahneler kendiliğinden geçer (hareket azaltma açıksa durur; noktalara dokunarak geçilir).
+  useEffect(() => {
+    if (reduce) return undefined;
+    const timer = setTimeout(() => setScene((value) => (value + 1) % welcomeScenes.length), SCENE_MS);
+    return () => clearTimeout(timer);
+  }, [scene, reduce]);
+  useEffect(() => {
+    fades.forEach((fade, index) => {
+      if (reduce) fade.setValue(index === scene ? 1 : 0);
+      else Animated.timing(fade, { toValue: index === scene ? 1 : 0, duration: 700, useNativeDriver: true }).start();
+    });
+  }, [scene, reduce, fades]);
+  const blobWidth = Math.min(width - 28, 500);
+  const blobHeight = Math.round(Math.min(height * 0.33, blobWidth * 0.74));
+  const disabled = Boolean(busy);
+
   return <SafeAreaView style={styles.welcome} edges={['top', 'left', 'right', 'bottom']}>
     <StatusBar style="dark" />
-    <TravelBackdrop />
+    <LinearGradient pointerEvents="none" colors={['#F1EBFD', '#F8F5FE', '#FCFBFF']} locations={[0, 0.5, 1]} style={StyleSheet.absoluteFill} />
     <ScrollView contentContainerStyle={styles.welcomePage} showsVerticalScrollIndicator={false}>
-      <View style={styles.welcomeTop}>
-        <View style={styles.wordmark}>
-          <Image source={brandSymbol} style={styles.brandIcon} accessible={false} />
-          <Text style={styles.wordmarkText}>Veyora</Text>
-        </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="Hesap açmadan göz at"
-          accessibilityState={{ busy: busy === 'guest', disabled: Boolean(busy) }} disabled={Boolean(busy)} onPress={onGuest} style={styles.guestLink}>
-          <TravelMaterial radius={22} />
-          {busy === 'guest' ? <ActivityIndicator size="small" color={travel.ink} />
-            : <><Text style={styles.guestText}>Göz at</Text><Ionicons name="arrow-forward-outline" size={17} color={travel.ink} /></>}
-        </Pressable>
+      <View style={styles.wordmark} accessible accessibilityRole="header" accessibilityLabel="Veyora">
+        <Image source={brandSymbol} style={styles.brandIcon} accessible={false} />
+        <Text style={styles.wordmarkText}>Veyora</Text>
       </View>
 
-      <View style={styles.welcomeHero}>
-        <Image source={homeEntryArtwork} style={styles.heroImage} resizeMode="cover" accessible={false} />
-        <View style={styles.heroCaption}>
-          <TravelMaterial radius={23} dark />
-          <Text accessibilityRole="header" style={styles.welcomeTitle}>Yola çık.</Text>
-          <Text style={styles.welcomeLead}>Yeni yerler bul, rotanı planla ve yolculuklarını kaydet.</Text>
+      {/* Eğik, organik kenarlı fotoğraf + arkasında lavanta hale */}
+      <View style={[styles.blobArea, { height: blobHeight + 24 }]} accessible accessibilityRole="image"
+        accessibilityLabel={welcomeScenes[scene].place}>
+        <View pointerEvents="none" style={[styles.blobGlow, blobShape(blobWidth, blobHeight), { width: blobWidth, height: blobHeight }]} />
+        <View style={[styles.blobShadow, { width: blobWidth, height: blobHeight }]}>
+          <View style={[styles.blob, blobShape(blobWidth, blobHeight), { width: blobWidth, height: blobHeight }]}>
+            {welcomeScenes.map((item, index) => <Animated.Image key={item.place} source={item.image} resizeMode="cover" accessible={false}
+              style={[styles.blobImage, { opacity: fades[index] }]} />)}
+          </View>
         </View>
       </View>
 
-      <TravelPanel style={styles.welcomeActions}>
-        {appleAvailable ? <AppleButton disabled={Boolean(busy)} busy={busy === 'apple'} onPress={onApple} /> : null}
-        <PrimaryButton title="Kayıt ol" icon="arrow-forward" disabled={Boolean(busy)} onPress={() => onEmail('signUp')} />
-        <TravelButton title="Giriş yap" secondary disabled={Boolean(busy)} onPress={() => onEmail('signIn')} />
-        {error ? <ErrorBanner error={error} /> : null}
-        <Text style={styles.welcomeLegal}><LegalLink kind="terms" /> · <LegalLink kind="privacy" /></Text>
-      </TravelPanel>
+      <View style={styles.dots} accessibilityRole="tablist">
+        {welcomeScenes.map((item, index) => <Pressable key={item.place} accessibilityRole="tab" accessibilityLabel={item.place}
+          accessibilityState={{ selected: index === scene }} hitSlop={14} onPress={() => { haptics.selection(); setScene(index); }}
+          style={[styles.dot, index === scene && styles.dotActive]} />)}
+      </View>
+
+      <Text accessibilityRole="header" style={styles.welcomeTitle}>Keşfet, planla,{'\n'}<Text style={styles.welcomeTitleAccent}>yola çık.</Text></Text>
+      <Text style={styles.welcomeLead}>Türkiye’nin saklı köşelerini keşfet, rotanı planla, gittiğin her yeri pasaportuna kaydet.</Text>
+
+      <View style={styles.welcomeActions}>
+        <SpringPressable accessibilityRole="button" accessibilityLabel="Hesap oluştur" accessibilityState={{ disabled }} disabled={disabled} scaleTo={0.97}
+          onPress={() => onEmail('signUp')} style={[styles.createButton, disabled && styles.dimmed]}>
+          <Text style={styles.createText}>Hesap oluştur</Text>
+          <Ionicons name="arrow-forward" size={22} color="#FFFFFF" style={styles.createArrow} />
+        </SpringPressable>
+        <SpringPressable accessibilityRole="button" accessibilityLabel="Giriş yap" accessibilityState={{ disabled }} disabled={disabled} scaleTo={0.97}
+          onPress={() => onEmail('signIn')} style={[styles.signInButton, disabled && styles.dimmed]}>
+          <Text style={styles.signInText}>Giriş yap</Text>
+        </SpringPressable>
+      </View>
+
+      {appleAvailable ? <>
+        <View style={styles.divider}>
+          <View style={styles.rule} /><Text style={styles.dividerText}>veya hızlıca devam et</Text><View style={styles.rule} />
+        </View>
+        <AppleButton disabled={disabled} busy={busy === 'apple'} onPress={onApple} light />
+      </> : null}
+      {error ? <ErrorBanner error={error} /> : null}
+
+      <Text style={styles.welcomeLegal}>
+        Devam ederek <LegalLink kind="terms" label="Kullanım Koşulları" />’nı ve <LegalLink kind="privacy" label="Gizlilik Politikası" />’nı kabul etmiş olursun.
+      </Text>
+      <Text style={styles.photoCredit}>Fotoğraf: {welcomeScenes[scene].place} · {welcomeScenes[scene].credit} · Wikimedia Commons</Text>
     </ScrollView>
   </SafeAreaView>;
+}
+
+/** Organik kenar: dört köşeye farklı yarıçap (en çok kenarın yarısı). */
+function blobShape(width: number, height: number) {
+  const max = Math.min(width, height) / 2;
+  return {
+    borderTopLeftRadius: max * 0.95,
+    borderTopRightRadius: max * 0.55,
+    borderBottomRightRadius: max * 0.9,
+    borderBottomLeftRadius: max * 0.45,
+  };
 }
 
 function EmailScreen({ mode, busy, error, appleAvailable, onMode, onBack, onClearError, onApple, onSubmit }: {
@@ -287,10 +362,11 @@ function ErrorBanner({ error }: { error: string }) {
 
 function AppleButton({ disabled, busy, onPress, light }: { disabled: boolean; busy: boolean; onPress: () => void; light?: boolean }) {
   if (busy) return <View style={[styles.appleBusy, light && styles.appleBusyLight]}><ActivityIndicator color={light ? '#000000' : '#FFFFFF'} /></View>;
+  // Apple'ın kendi düğmesi (Sign in with Apple kuralları). Açık zeminde çerçeveli beyaz.
   return <View pointerEvents={disabled ? 'none' : 'auto'} style={disabled && styles.dimmed}>
     <AppleAuthentication.AppleAuthenticationButton buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
-      buttonStyle={light ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
-      cornerRadius={27} style={styles.apple} onPress={onPress} />
+      buttonStyle={light ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE_OUTLINE : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
+      cornerRadius={28} style={styles.apple} onPress={onPress} />
   </View>;
 }
 
@@ -307,8 +383,8 @@ const legalSummary = {
 } as const;
 
 /** Metin içi koşul / gizlilik bağlantısı: adres tanımlıysa açar, değilse kısa özeti gösterir. */
-function LegalLink({ kind, light }: { kind: 'terms' | 'privacy'; light?: boolean }) {
-  const label = kind === 'terms' ? 'kullanım koşullarını' : 'gizlilik ilkelerini';
+function LegalLink({ kind, light, label: custom }: { kind: 'terms' | 'privacy'; light?: boolean; label?: string }) {
+  const label = custom ?? (kind === 'terms' ? 'kullanım koşullarını' : 'gizlilik ilkelerini');
   const open = () => {
     const url = legalUrls[kind];
     if (url) { void Linking.openURL(url).catch(() => undefined); return; }
@@ -338,22 +414,35 @@ const green = travel.ink;
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   flexShrink: { flexShrink: 1 },
-  welcome: { flex: 1, backgroundColor: travel.mint },
-  welcomePage: { width: '100%', maxWidth: 520, flexGrow: 1, alignSelf: 'center', paddingHorizontal: 20, paddingVertical: 16, gap: 14 },
-  welcomeTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  wordmark: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  brandIcon: { width: 35, height: 35, resizeMode: 'contain', borderRadius: 10 },
-  wordmarkText: { fontSize: 22, fontWeight: '800', color: travel.ink, letterSpacing: -0.7 },
-  guestLink: { minHeight: 44, minWidth: 84, borderRadius: 22, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5, paddingHorizontal: 11 },
-  guestText: { fontSize: 14, color: travel.ink, fontWeight: '700' },
-  welcomeHero: { borderRadius: 30, overflow: 'hidden', minHeight: 282, padding: 12, justifyContent: 'flex-end', backgroundColor: '#24163C' },
-  heroImage: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
-  heroCaption: { borderRadius: 23, padding: 13, gap: 3 },
-  welcomeTitle: { fontSize: 43, lineHeight: 48, letterSpacing: -2.4, fontWeight: '800', color: travel.inverse },
-  welcomeLead: { color: '#E3E8E4', fontSize: 16, lineHeight: 23, maxWidth: 295 },
-  welcomeActions: { borderRadius: 28, padding: 12, gap: 8 },
-  welcomeLegal: { color: travel.muted, fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 3 },
-  legalLink: { color: travel.ink, fontWeight: '700', textDecorationLine: 'underline' },
+  welcome: { flex: 1, backgroundColor: travel.background },
+  welcomePage: { width: '100%', maxWidth: 520, flexGrow: 1, alignSelf: 'center', paddingHorizontal: 24, paddingTop: 20, paddingBottom: 16 },
+  wordmark: { flexDirection: 'row', alignItems: 'center', gap: 12, alignSelf: 'flex-start' },
+  brandIcon: { width: 52, height: 52, resizeMode: 'contain', borderRadius: 14 },
+  wordmarkText: { fontSize: 38, lineHeight: 44, fontWeight: '800', color: travel.ink, letterSpacing: -1.2 },
+  // Fotoğraf alanı: ekran kenarlarına taşar (sayfa boşluğu 24, fotoğraf 14).
+  blobArea: { marginHorizontal: -10, marginTop: 14, alignItems: 'center', justifyContent: 'center' },
+  blobGlow: { position: 'absolute', backgroundColor: '#E6DCFA', transform: [{ rotate: '-11deg' }, { translateX: 6 }, { translateY: -10 }, { scale: 1.04 }] },
+  blobShadow: { transform: [{ rotate: '-4deg' }], shadowColor: '#7B4DE0', shadowOpacity: 0.22, shadowRadius: 26, shadowOffset: { width: 0, height: 14 }, elevation: 8 },
+  blob: { overflow: 'hidden', backgroundColor: '#D9CFEA' },
+  // Fotoğraf eğimi geri alınır (yatay kalsın) ve köşeler boş kalmasın diye büyütülür.
+  blobImage: { ...StyleSheet.absoluteFill, width: '100%', height: '100%', transform: [{ rotate: '4deg' }, { scale: 1.16 }] },
+  dots: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 18, marginBottom: 22 },
+  dot: { width: 9, height: 9, borderRadius: 5, backgroundColor: '#D9CFEA' },
+  dotActive: { width: 30, backgroundColor: travel.pine },
+  welcomeTitle: { fontSize: 40, lineHeight: 46, fontWeight: '800', color: travel.ink, letterSpacing: -1.1 },
+  welcomeTitleAccent: { color: travel.pine },
+  welcomeLead: { color: travel.muted, fontSize: 17, lineHeight: 24, marginTop: 12 },
+  welcomeActions: { gap: 12, marginTop: 28 },
+  createButton: { minHeight: 58, borderRadius: 29, borderCurve: 'continuous', backgroundColor: travel.pine, alignItems: 'center', justifyContent: 'center',
+    shadowColor: '#522AA2', shadowOpacity: 0.28, shadowRadius: 14, shadowOffset: { width: 0, height: 8 }, elevation: 6 },
+  createText: { color: '#FFFFFF', fontSize: 18, fontWeight: '700' },
+  createArrow: { position: 'absolute', right: 24 },
+  signInButton: { minHeight: 58, borderRadius: 29, borderCurve: 'continuous', backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center',
+    borderWidth: 1, borderColor: travel.line, shadowColor: '#1C1035', shadowOpacity: 0.06, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
+  signInText: { color: travel.ink, fontSize: 18, fontWeight: '700' },
+  welcomeLegal: { color: travel.muted, fontSize: 13, lineHeight: 19, textAlign: 'center', marginTop: 24 },
+  legalLink: { color: travel.pine, fontWeight: '700' },
+  photoCredit: { color: travel.faint, fontSize: 11, lineHeight: 15, textAlign: 'center', marginTop: 10 },
   legalLinkLight: { color: '#FFFFFF' },
   primaryGold: { backgroundColor: travel.subtle, shadowColor: '#000000' },
   appleBusyLight: { backgroundColor: '#FFFFFF' },
@@ -368,15 +457,15 @@ const styles = StyleSheet.create({
   trustText: { color: travel.muted, fontSize: 12.5, flexShrink: 1 },
   formFooter: { width: '100%', maxWidth: 520, alignSelf: 'center', paddingHorizontal: spacing.lg, paddingTop: spacing.xs, paddingBottom: spacing.sm, gap: spacing.xs },
   link: { color: travel.ink, fontSize: 15, fontWeight: '700' },
-  divider: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginVertical: 2 },
+  divider: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: 22, marginBottom: 14 },
   rule: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: travel.line },
-  dividerText: { color: travel.muted, fontSize: 12, fontWeight: '600' },
+  dividerText: { color: travel.muted, fontSize: 14, fontWeight: '500' },
   // Butonlar
   primary: { minHeight: 52, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 26, backgroundColor: travel.ink, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
      },
   primaryText: { color: '#FFFFFF', fontSize: 16, flexShrink: 1, textAlign: 'center', fontWeight: '700' },
-  apple: { width: '100%', height: 54 },
-  appleBusy: { height: 54, borderRadius: 27, backgroundColor: '#000000', alignItems: 'center', justifyContent: 'center' },
+  apple: { width: '100%', height: 56 },
+  appleBusy: { height: 56, borderRadius: 28, backgroundColor: '#000000', alignItems: 'center', justifyContent: 'center' },
   dimmed: { opacity: 0.45 },
   // Form
   formScreen: { flex: 1, backgroundColor: travel.mint },

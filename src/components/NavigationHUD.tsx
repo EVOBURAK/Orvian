@@ -21,6 +21,7 @@ import { Glass } from './Glass';
 import { Rise, useReduceMotion } from './motion';
 import { ArrivalBanner, ArrivalCard } from './navigation/ArrivalCard';
 import { ManeuverCard } from './navigation/ManeuverCard';
+import { NavGlass, navSurfaceBackground } from './navigation/NavGlass';
 import { nav, navShadow } from './navigation/navTheme';
 import type { AheadCamera, AheadSignal } from './navigation/RouteAhead';
 import { SpeedCluster } from './navigation/SpeedCluster';
@@ -230,6 +231,7 @@ export function NavigationHUD(props: Props) {
     {!arrived ? <Animated.View pointerEvents={calm ? 'none' : 'box-none'} style={[styles.right, { bottom: bottomHeight + spacing.sm }, slide]}>
       {/* Tek kapsülde gruplu: ses · genel bakış · yön. Ayrı kapsülde yakınlaştırma. */}
       <View style={styles.group}>
+        <NavGlass radius={24} />
         <NavButton icon={voice === 'off' ? 'volume-mute' : voice === 'alerts' ? 'warning' : 'volume-high'} dim={voice === 'off'}
           label={voice === 'off' ? 'Sesi aç' : 'Sesi kapat'} onPress={() => changeVoice(voice === 'off' ? 'full' : 'off')} />
         <View style={styles.groupDivider} />
@@ -239,6 +241,7 @@ export function NavigationHUD(props: Props) {
           label={props.northUp ? 'Gidiş yönüne çevir' : 'Kuzey yukarı'} onPress={props.onToggleNorthUp} />
       </View>
       {props.onZoom ? <View style={styles.group}>
+        <NavGlass radius={24} />
         <NavButton icon="add" label="Yakınlaştır" onPress={() => props.onZoom?.(1)} />
         <View style={styles.groupDivider} />
         <NavButton icon="remove" label="Uzaklaştır" onPress={() => props.onZoom?.(-1)} />
@@ -253,6 +256,7 @@ export function NavigationHUD(props: Props) {
     {/* Alt: bildirimler + panel */}
     <View pointerEvents="box-none" style={[styles.bottom, { paddingBottom: insets.bottom + spacing.xs }]} onLayout={(event) => setBottomHeight(event.nativeEvent.layout.height)}>
       {gpsBack && !arrived ? <Rise><View style={styles.gpsBack} accessibilityLiveRegion="polite">
+        <NavGlass radius={22} />
         <Ionicons name="checkmark-circle" size={18} color={nav.green} />
         <Text style={styles.gpsBackText}>GPS sinyali geri geldi</Text>
       </View></Rise> : null}
@@ -260,6 +264,7 @@ export function NavigationHUD(props: Props) {
         <Ionicons name="location" size={16} color={nav.label} /><Text style={styles.recenterText}>Konumuma dön</Text>
       </Pressable> : null}
       {props.fasterRoute && !arrived ? <Rise><View style={styles.faster} accessibilityLiveRegion="polite">
+        <NavGlass radius={22} />
         <View style={styles.fasterIcon}><Ionicons name="flash" size={18} color={nav.green} /></View>
         <View style={styles.flex}>
           <Text style={styles.fasterTitle}>{formatDuration(props.fasterRoute.savedSeconds)} kazandıran yol</Text>
@@ -273,6 +278,7 @@ export function NavigationHUD(props: Props) {
         </Pressable>
       </View></Rise> : null}
       {advisory && !arrived ? <Rise><View style={styles.advisory} accessibilityLiveRegion="polite">
+        <NavGlass radius={22} />
         <Ionicons name={advisory.cue === 'night' ? 'moon' : 'cafe'} size={20} color={nav.orange} />
         <View style={styles.flex}>
           <Text style={styles.advisoryTitle}>{advisory.title}</Text>
@@ -286,6 +292,7 @@ export function NavigationHUD(props: Props) {
         </Pressable>
       </View></Rise> : null}
       {currentRoad && !arrived && !updating && !waiting ? <View style={styles.roadPill} accessibilityLabel={'Şu an ' + currentRoad}>
+        <NavGlass radius={16} />
         <Text style={styles.roadPillText} numberOfLines={1}>{currentRoad}</Text>
       </View> : null}
       {arrived ? <ArrivalCard destination={props.destination} tone={tone} night={night} trip={props.trip} visited={props.visited} note={props.arrivalNote}
@@ -306,11 +313,11 @@ const styles = StyleSheet.create({
   top: { position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: spacing.sm },
   right: { position: 'absolute', right: spacing.sm, alignItems: 'center', gap: spacing.sm },
   // Apple Haritalar: düğmeler koyu kapsüllerde gruplu, ince ayırıcılı.
-  group: { width: 48, borderRadius: 24, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: nav.surface,
+  group: { width: 48, borderRadius: 24, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: navSurfaceBackground,
     borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, ...navShadow },
   groupDivider: { height: StyleSheet.hairlineWidth, marginHorizontal: 10, backgroundColor: nav.hairline },
   gpsBack: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, minHeight: 44, borderRadius: 22,
-    backgroundColor: nav.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, ...navShadow },
+    backgroundColor: navSurfaceBackground, borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, ...navShadow },
   gpsBackText: { fontSize: 15, fontWeight: '600', color: nav.label },
   navButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   navButtonPressed: { backgroundColor: 'rgba(255,255,255,0.08)' },
@@ -321,7 +328,7 @@ const styles = StyleSheet.create({
   // Haritayı kaydırınca: tek mavi ana eylem.
   recenter: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 18, minHeight: 44, borderRadius: 22, backgroundColor: nav.blue, ...navShadow },
   recenterText: { fontSize: 16, fontWeight: '700', color: nav.label },
-  faster: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm, borderRadius: 22, backgroundColor: nav.surface,
+  faster: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm, borderRadius: 22, backgroundColor: navSurfaceBackground,
     borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, ...navShadow },
   fasterIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: nav.raised },
   fasterTitle: { fontSize: 16, fontWeight: '600', color: nav.label },
@@ -329,14 +336,14 @@ const styles = StyleSheet.create({
   fasterStay: { fontSize: 16, fontWeight: '500', color: nav.secondary, paddingHorizontal: 6 },
   fasterGo: { paddingHorizontal: 18, minHeight: 40, justifyContent: 'center', borderRadius: 20, backgroundColor: nav.green },
   fasterGoText: { fontSize: 16, fontWeight: '600', color: '#062A12' },
-  advisory: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xs, padding: spacing.sm, borderRadius: 22, backgroundColor: nav.surface,
+  advisory: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xs, padding: spacing.sm, borderRadius: 22, backgroundColor: navSurfaceBackground,
     borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, ...navShadow },
   advisoryTitle: { fontSize: 16, fontWeight: '600', color: nav.label },
   advisoryText: { fontSize: 14, color: nav.secondary, marginTop: 2 },
   advisoryAction: { paddingTop: 8, alignSelf: 'flex-start', minHeight: 32 },
   advisoryLink: { color: nav.orange, fontSize: 15, fontWeight: '600' },
   // Şu anki yol: alt kartın üstünde küçük koyu hap.
-  roadPill: { alignSelf: 'center', maxWidth: '80%', paddingHorizontal: 14, paddingVertical: 7, borderRadius: 16, backgroundColor: nav.surface,
+  roadPill: { alignSelf: 'center', maxWidth: '80%', paddingHorizontal: 14, paddingVertical: 7, borderRadius: 16, backgroundColor: navSurfaceBackground,
     borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline },
   roadPillText: { color: nav.label, fontSize: 15, fontWeight: '600' },
 });

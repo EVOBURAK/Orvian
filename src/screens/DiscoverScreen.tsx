@@ -503,6 +503,7 @@ function DiscoverIntro({ city, nearMe, showWeather, report, profileName, profile
   const weatherButton = showWeather ? <Pressable accessibilityRole="button" accessibilityLabel={current
     ? 'Hava durumu, ' + current.temperature + ' derece, ' + current.label : 'Hava durumu'}
     onPress={onWeather} style={({ pressed }) => [styles.pill, styles.weatherPill, pressed && styles.pressed]}>
+    <TravelMaterial floating radius={23} />
     <Ionicons name={weatherIcon(report)} size={17} color={travel.pine} />
     <Text style={styles.weatherValue}>{current ? current.temperature + '°' : 'Hava'}</Text>
     {narrow && current ? <Text style={styles.weatherLabel} numberOfLines={1}>{current.label}</Text> : null}
@@ -512,6 +513,7 @@ function DiscoverIntro({ city, nearMe, showWeather, report, profileName, profile
       <View style={styles.topContext}>
         <Pressable accessibilityRole="button" accessibilityLabel={'Bölgeyi değiştir, ' + city} onPress={onSearch}
           style={({ pressed }) => [styles.pill, styles.locationPill, pressed && styles.pressed]}>
+          <TravelMaterial floating radius={23} />
           <Ionicons name={nearMe ? 'navigate-outline' : 'location-outline'} size={21} color={travel.pine} />
           <Text style={styles.pillText} numberOfLines={1}>{city}</Text>
           <Ionicons name="chevron-down" size={15} color={travel.ink} />
@@ -677,8 +679,9 @@ const styles = StyleSheet.create({
     backgroundColor: travel.pine, borderWidth: 1, borderColor: '#FFFFFF', ...cardShadowSoft },
   avatarImage: { width: '100%', height: '100%' },
   avatarText: { color: travel.inverse, fontSize: 16, fontWeight: '800' },
+  // Üst çubuk hapları Liquid Glass (3 Aralık 2026): yüzen kontrol katmanı, bildirim zili ile aynı malzeme.
   pill: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 23,
-    borderCurve: 'continuous', backgroundColor: '#FFFFFFDA', borderWidth: 1, borderColor: '#FFFFFF', ...cardShadowSoft },
+    borderCurve: 'continuous', boxShadow: '0px 3px 10px #3023441A' },
   locationPill: { flexShrink: 1, minWidth: 68, paddingHorizontal: 10 },
   pillText: { flexShrink: 1, color: travel.ink, fontSize: 14, fontWeight: '800' },
   weatherPill: { alignSelf: 'flex-start', paddingHorizontal: 8, minWidth: 47, gap: 3, marginTop: 0 },

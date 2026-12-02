@@ -2356,7 +2356,7 @@ export function MapScreen({ navigation, route }: {
 
       {layersOpen ? <View accessibilityViewIsModal style={[styles.layersSheet, { bottom: settingsBottom, left: settingsInset, right: settingsInset }]}>
         <TravelMaterial radius={30} floating />
-        <LinearGradient pointerEvents="none" colors={['#FFFFFFEB', '#F1E8FBE8']} style={styles.settingsTint} />
+        <LinearGradient pointerEvents="none" colors={['#FFFFFF8C', '#F1E8FB99']} style={styles.settingsTint} />
         <View style={styles.layersHead}>
           <View style={styles.settingsHeaderIcon}><Ionicons name="options-outline" size={21} color={travel.pine} /></View>
           <Text accessibilityRole="header" style={styles.layersTitle}>Harita ayarları</Text>
@@ -2562,7 +2562,7 @@ export function MapScreen({ navigation, route }: {
           transform: [{ translateY: panelDrag.interpolate({ inputRange: [-80, 0, 600], outputRange: [-24, 0, 600], extrapolate: 'clamp' }) }],
         }]}>
           <TravelMaterial radius={30} floating />
-          <LinearGradient pointerEvents="none" colors={['#FFFFFFB3', '#F1E8FAC9']} locations={[0, 1]} style={StyleSheet.absoluteFill} />
+          <LinearGradient pointerEvents="none" colors={['#FFFFFF66', '#F1E8FA80']} locations={[0, 1]} style={StyleSheet.absoluteFill} />
           <View style={styles.routePanelHeader} {...panelPan.panHandlers}>
             <View pointerEvents="none" style={styles.routeGrabber} />
             <Pressable accessibilityRole="button" accessibilityState={{ expanded: panelOpen }}
@@ -2859,10 +2859,15 @@ const ServiceMarker = memo(function ServiceMarker({ service, added, onPress }: {
 const switchTrack = { true: colors.green, false: '#78788029' } as const;
 const switchOff = '#78788029';
 
+/**
+ * Haritanın üstündeki kartların zemini: Liquid Glass + hafif ton (3 Aralık 2026). Eskiden camın üstüne %80–92 opak
+ * beyaz çekiliyordu, cam hiç görünmüyordu. Ton yazının yoğun haritada okunması için kalır (HIG: metinli yüzeyde
+ * "regular" cam). "Saydamlığı azalt" açıkken TravelMaterial zaten opak.
+ */
 function PlaceCardBackdrop() {
   return <>
     <TravelMaterial floating radius={30} />
-    <LinearGradient pointerEvents="none" colors={['#FFFFFFCC', '#F2EAFCDE']} style={StyleSheet.absoluteFill} />
+    <LinearGradient pointerEvents="none" colors={['#FFFFFF6B', '#F2EAFC85']} style={StyleSheet.absoluteFill} />
   </>;
 }
 
@@ -3297,7 +3302,7 @@ const styles = StyleSheet.create({
   sheetCard: { marginHorizontal: 8, borderRadius: 30, overflow: 'hidden' },
   cardTitle: { fontSize: 17, fontWeight: '700', color: colors.ink },
   cardSub: { fontSize: 14, color: colors.muted, marginTop: 1 },
-  placeCardSurface: { backgroundColor: '#FAF5FFEB', borderWidth: 1, borderColor: '#FFFFFFE8', borderCurve: 'continuous' },
+  placeCardSurface: { borderWidth: 1, borderColor: '#FFFFFF9E', borderCurve: 'continuous' },
   fixBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 13 },
   pinCard: { padding: 14, gap: 13 },
   cityBar: { width: '100%', maxWidth: 660, alignSelf: 'center', marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 10,

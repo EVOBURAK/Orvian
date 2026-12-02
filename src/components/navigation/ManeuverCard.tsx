@@ -7,6 +7,7 @@ import { haptics } from '../../services/haptics';
 import { colors, radius, spacing } from '../../theme';
 import { Rise } from '../motion';
 import { ManeuverGlyph } from './ManeuverGlyph';
+import { NavGlass, navSurfaceBackground } from './NavGlass';
 import { nav, navShadow } from './navTheme';
 import { glyphFor, plateColors, roadClass } from './navFormat';
 
@@ -46,7 +47,7 @@ export function ManeuverCard({ progress, model, tone, walking, status }: Props) 
       if (g.dy > 28) { haptics.selection(); setOpen(true); } else if (g.dy < -28) { haptics.selection(); setOpen(false); }
     },
   }), []);
-  const background = nav.surface;
+  const background = navSurfaceBackground;
   const glyph = glyphFor(next ?? undefined);
   const title = status ? status.title : now ? 'Şimdi' : maneuverDistance(distance);
   const detail = status ? status.detail : next?.instruction ?? 'Varışa kadar devam et.';
@@ -62,6 +63,7 @@ export function ManeuverCard({ progress, model, tone, walking, status }: Props) 
   return <View style={styles.wrap} pointerEvents="box-none">
     <Rise key={'step-' + (progress?.stepIndex ?? -1) + (status ? '-s' : '')}>
       <View style={[styles.card, open && styles.cardOpen, { backgroundColor: background }]} {...(remaining.length ? pan.panHandlers : null)}>
+        <NavGlass radius={28} />
         <Pressable accessibilityRole="button" accessibilityLiveRegion="polite" disabled={!remaining.length}
           accessibilityLabel={title + '. ' + detail + (remaining.length ? '. Kalan dönüşleri göster' : '')}
           onPress={() => { haptics.selection(); setOpen((value) => !value); }} style={styles.main}>
@@ -94,6 +96,7 @@ export function ManeuverCard({ progress, model, tone, walking, status }: Props) 
     </Rise>
     {/* "Sonra": kartın altında ayrı, küçük hap (Apple Haritalar gibi). */}
     {showAfter && after ? <View style={styles.after} accessibilityLabel={'Sonra ' + after.instruction}>
+      <NavGlass radius={20} />
       <Text style={styles.afterLabel}>Sonra</Text>
       <ManeuverGlyph glyph={glyphFor(after)} size={24} color={nav.label} ghostColor="transparent" />
     </View> : null}
@@ -180,6 +183,6 @@ const styles = StyleSheet.create({
   track: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 3, backgroundColor: nav.hairline },
   trackFill: { height: 3, backgroundColor: nav.blue },
   after: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', minHeight: 40, paddingLeft: 14, paddingRight: 12,
-    borderRadius: 20, backgroundColor: nav.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, ...navShadow },
+    borderRadius: 20, backgroundColor: navSurfaceBackground, borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, ...navShadow },
   afterLabel: { fontSize: 17, fontWeight: '600', color: nav.secondary },
 });

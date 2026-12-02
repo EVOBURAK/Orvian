@@ -8,8 +8,10 @@
  * Beyaz yazı mavi üstünde 3,65:1, kırmızı üstünde 3,41:1: bu düğmelerde yazı kalın (Apple: kalın yazıda en az 3:1).
  */
 export const nav = {
-  /** Manevra kartı, alt panel, düğme grubu (hafif saydam: harita arkada sezilir). */
+  /** Manevra kartı, alt panel, düğme grubu: opak (Android, "Saydamlığı azalt"). */
   surface: '#1C1C1EF2',
+  /** iOS'ta koyu Liquid Glass'ın üstündeki ton (NavGlass): beyaz yazı her haritada okunur kalsın. */
+  glassTint: '#1C1C1EB0',
   /** Yüzey içinde yükseltilmiş öğe (adım simgesi, şerit kutusu). */
   raised: '#2C2C2E',
   /** Yüzey kenarı ve ayırıcılar. */

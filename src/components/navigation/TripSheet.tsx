@@ -11,6 +11,7 @@ import type { RouteTown } from '../../services/routeTowns';
 import { colors, radius, spacing } from '../../theme';
 import { Rise, SpringPressable } from '../motion';
 import { clockAfter, distanceParts, durationParts } from './navFormat';
+import { NavGlass, navSurfaceBackground } from './NavGlass';
 import { nav, navShadow } from './navTheme';
 
 /*
@@ -87,6 +88,7 @@ export function TripSheet(props: Props) {
   const distance = progress ? distanceParts(remainingMeters) : { value: '–', unit: 'km' };
 
   return <View style={styles.sheet}>
+    <NavGlass radius={30} />
     <View {...pan.panHandlers}>
       {/* Apple Haritalar alt kartı: tutamak + üç değer (varış · süre · yol). Dokun ya da yukarı çek: seçenekler. */}
       <Pressable accessibilityRole="button" onPress={() => { haptics.selection(); setOpen((value) => !value); }} style={styles.headHit}
@@ -203,7 +205,7 @@ function Stat({ label, value, ink, muted }: { label: string; value: string; ink:
 
 const styles = StyleSheet.create({
   // 2 Aralık 2026 (Apple Haritalar dili): koyu, sakin kart; üç değer ortada; renk yalnız ilerleme (mavi) ve bitir (kırmızı).
-  sheet: { borderRadius: 30, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: nav.surface,
+  sheet: { borderRadius: 30, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: navSurfaceBackground,
     borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, ...navShadow },
   headHit: { paddingHorizontal: spacing.md, paddingBottom: 12, alignItems: 'center' },
   grabber: { width: 36, height: 5, borderRadius: 3, marginTop: 7, marginBottom: 10, backgroundColor: nav.tertiary },

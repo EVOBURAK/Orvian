@@ -2,7 +2,7 @@ import { Ionicons } from '@react-native-vector-icons/ionicons';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { travel } from '../components/TravelUI';
+import { TravelMaterial, travel } from '../components/TravelUI';
 import { useDiscovery } from '../context/DiscoveryContext';
 import { haptics } from '../services/haptics';
 import { useTabBarHidden } from './chrome';
@@ -29,7 +29,10 @@ export function TravelTabBar({ state, navigation }: BottomTabBarProps) {
   }
 
   return <View pointerEvents="box-none" style={[styles.bar, { bottom: Math.max(bottom - 6, 10), left: left + 14, right: right + 14 }]}>
+    {/* Liquid Glass (3 Aralık 2026): sekme çubuğu içeriğin üstünde yüzen işlev katmanı; bütün sekmelerde aynı cam
+        (haritadaki MapDock da). "Saydamlığı azalt" açıkken ve Android'de opak/yarı opak yüzey (TravelMaterial). */}
     <View style={styles.row}>
+      <TravelMaterial floating radius={36} />
       <TravelTabItems current={current} stopCount={plannedPlaceIds.length} onNavigate={go}
         onPlan={() => { requestRoutePlan(); navigation.navigate('Harita'); }} />
     </View>
@@ -70,11 +73,11 @@ export function TravelTabItems({ current, stopCount = 0, onNavigate, onPlan }: {
 const styles = StyleSheet.create({
   bar: { position: 'absolute', alignItems: 'center' },
   row: { width: '100%', maxWidth: 560, padding: 6, minHeight: 72, justifyContent: 'center', borderRadius: 36, borderCurve: 'continuous',
-    backgroundColor: travel.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: travel.line,
-    shadowColor: '#1C1035', shadowOpacity: 0.14, shadowRadius: 22, shadowOffset: { width: 0, height: 10 }, elevation: 12 },
+    boxShadow: '0px 10px 26px #1C10352B' },
   items: { flexDirection: 'row', alignItems: 'center' },
   item: { flex: 1, minWidth: 0, minHeight: 60, gap: 3, paddingHorizontal: 2, borderRadius: 30, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
-  active: { backgroundColor: travel.mint },
+  // Seçili sekme: camın üstünde hafif mor dolgu (opak nane yerine; cam altındaki içeriği tamamen kapatmasın).
+  active: { backgroundColor: '#6B44C924' },
   plan: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: travel.pine,
     shadowColor: '#522AA2', shadowOpacity: 0.35, shadowRadius: 10, shadowOffset: { width: 0, height: 5 }, elevation: 6 },
   label: { color: travel.ink, fontSize: 12, fontWeight: '500', textAlign: 'center' },

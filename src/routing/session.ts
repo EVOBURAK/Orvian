@@ -135,7 +135,12 @@ export class NavigationSession {
       else if (step >= (this.walking ? 3 : 8)) { this.lastTripPoint = fix; travelled += step; }
     }
 
-    const heading = fix.heading !== undefined && fix.heading >= 0 && (fix.speed ?? 0) > 2 ? fix.heading : next.bearing;
+    // Yön: GPS yönü (hareket hâlinde) ama rotadayken yolun yönüyle 60°'den fazla çelişiyorsa yolun yönü. Android
+    // yönü bilmediğinde 0 (kuzey) döndürebiliyor; emülatörde harita sürüş boyunca kuzeye kilitli kalıyor, araç ekranda
+    // aşağı/yana gidiyordu (2 Aralık). Rotadayken yanlış GPS yönü kamerayı çeviremez.
+    const gpsHeading = fix.heading !== undefined && fix.heading >= 0 && (fix.speed ?? 0) > 2 ? fix.heading : undefined;
+    const disagrees = gpsHeading !== undefined && Math.abs(((gpsHeading - next.bearing + 540) % 360) - 180) > 60;
+    const heading = gpsHeading === undefined || (!offRoute && disagrees) ? next.bearing : gpsHeading;
     const progress = { ...next, offRoute };
     this.emit({ progress, offRoute, heading, travelledMeters: travelled, arrived: next.arrived, camera: this.upcomingCamera(next.along) });
     if (next.arrived) { this.cancelTasks(); return this.state; }

@@ -171,6 +171,8 @@ const categoryTone: Record<PlaceCategory, string> = {
 const PIN_TIP = { anchor: { x: 0.5, y: 42 / 46 }, centerOffset: { x: 0, y: -19 } };
 /** Keşif işaretinin ekranda kapladığı kutu (34 pt simge; birkaç pt değmesine izin var). Bundan yakın iki işaret çizilmez. */
 const PIN_BOX = 31;
+/** Yol üstü hizmet işareti 40 px; aralarında birkaç piksel boşluk. */
+const SERVICE_BOX = 42;
 
 const explorePoi: MKPointOfInterestCategoryType[] = ['museum', 'castle', 'fortress', 'landmark', 'nationalMonument', 'nationalPark', 'park', 'beach', 'hiking', 'marina',
   'airport', 'publicTransport', 'campground', 'zoo', 'aquarium', 'theater', 'winery'];
@@ -1259,7 +1261,14 @@ export function MapScreen({ navigation, route }: {
   // Seçili türün bütün rota boyunca listesi (lezzette her 30 km'den en iyi 3'ü).
   const shownServices = useMemo(() => pickHighlights(services, serviceKind, 1000), [services, serviceKind]);
   // Haritada: ekrandaki noktaların hepsi + bütün rotaya yayılmış özet (eskiden yalnız ilk 25 nokta çiziliyordu).
-  const mapServices = useMemo(() => servicesForMap(shownServices, viewport), [shownServices, viewport]);
+  // 2 Aralık: uzak görünümde (rota önizlemesi) akaryakıt işaretleri ekranda üst üste yığılıyordu (yol boyunca
+  // mesafeye göre yayılıyor ama ekran pikseline bakılmıyordu). Ekranda kutusu başkasına binen işaret çizilmez;
+  // rotaya eklenmiş duraklar her zaman kalır.
+  const mapServices = useMemo(() => {
+    const collider = createCollider(viewport, screenWidth, screenHeight, SERVICE_BOX, SERVICE_BOX);
+    for (const stop of serviceStops) collider.add(stop.id, stop.point);
+    return servicesForMap(shownServices, viewport).filter((item) => serviceStops.some((stop) => stop.id === item.id) || collider.tryAdd(item.id, item.point));
+  }, [shownServices, viewport, screenWidth, screenHeight, serviceStops]);
   const [servicesExpanded, setServicesExpanded] = useState(false);
   useEffect(() => { setServicesExpanded(false); }, [serviceKind, currentKey]);
 
@@ -1978,7 +1987,8 @@ export function MapScreen({ navigation, route }: {
             <View style={[styles.stopPin, { backgroundColor: colors.coral }]}><Text style={styles.stopPinText}>{index + 1}</Text></View>
           </Marker>) : null}
         {scope === 'Rota' && points ? <>
-          <Marker coordinate={points.start} title={origin.name} webColor={colors.greenDark} image={routePinImages['route-start']} anchor={{ x: 0.5, y: 0.5 }} tracksViewChanges={false} zIndex={8} />
+          {/* Navigasyonda başlangıç işareti gizli: yeniden rotadan sonra aracın hemen arkasında mor nokta kalıyordu. */}
+          {navigating ? null : <Marker coordinate={points.start} title={origin.name} webColor={colors.greenDark} image={routePinImages['route-start']} anchor={{ x: 0.5, y: 0.5 }} tracksViewChanges={false} zIndex={8} />}
           <Marker coordinate={points.finish} title={destination.name} webGlyph="⚑" webColor={colors.greenDark} image={routePinImages['route-finish']} {...PIN_TIP} tracksViewChanges={false} zIndex={9} />
         </> : null}
         {scope === 'Rota' && current ? [...serviceStops, ...(navigating
@@ -2547,7 +2557,7 @@ export function MapScreen({ navigation, route }: {
       </View> : null}
 
       {searchField ? <SearchSheet key={searchField} title={searchField === 'origin' ? 'Başlangıç noktası' : 'Varış noktası'} visible appearance="minimal"
-        region={region} places={searchablePlaces} placeholder="Adres, mahalle, dükkân, şehir veya koordinat" near={userPoint ?? regionPoint}
+        region={region} places={searchablePlaces} placeholder="Adres, mahalle, dükkân, şehir veya koordinat" near={userPoint ?? regionPoint} turkeyOnly
         initialQuery={searchField === 'origin' && origin.current ? '' : (searchField === 'origin' ? origin.name : destination.name)}
         onClose={() => setSearchField(null)}
         onPlace={(place) => { const point = getPlaceCoordinates(place); if (point) setEndpoint(searchField, { name: place.name, point }); }}
@@ -2556,7 +2566,7 @@ export function MapScreen({ navigation, route }: {
           icon="navigate-outline" onPress={() => setEndpoint('origin', currentEndpoint)} /> : undefined} /> : null}
       <DayPlanSheet visible={dayPlanOpen} start={dayPlanStart} startLabel={userPoint ? 'Bulunduğun yer' : region === 'Türkiye' || region === 'Tüm dünya' ? 'Harita merkezi' : region}
         places={places} visitedIds={visitedPlaceIds} onClose={() => setDayPlanOpen(false)} onStart={startDayPlan} />
-      <SearchSheet title="Haritada ara" visible={placeSearch} appearance="minimal" region={region} places={searchablePlaces} onClose={() => setPlaceSearch(false)}
+      <SearchSheet title="Haritada ara" visible={placeSearch} appearance="minimal" region={region} places={searchablePlaces} onClose={() => setPlaceSearch(false)} turkeyOnly
         near={userPoint ?? (viewport ? { latitude: viewport.latitude, longitude: viewport.longitude } : regionPoint)}
         placeholder="Yer, adres, mahalle, dükkân veya koordinat"
         onPlace={(place) => { setPlaceSearch(false); setScope('Keşif'); setFilter('Tümü'); select(place, { zoom: true }); }}

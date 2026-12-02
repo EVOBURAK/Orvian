@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { provinces } from '../data/provinces';
 import type { GeoPoint } from './geocoding';
 import { distanceMeters } from './mapGeometry';
@@ -62,9 +62,24 @@ export function subscribeLocation(listener: () => void) {
   return () => { listeners.delete(listener); };
 }
 
-export function useCurrentLocation() {
+/**
+ * `paused`: arka plandaki sekme konum değiştikçe yeniden çizilmesin (2 Aralık: navigasyonda araç her 50 m'de bir
+ * konum bildirince Keşfet arka planda ~5 sn'de bir, her seferinde ~100 ms çiziliyordu). Öne gelince bir kez güncellenir.
+ */
+export function useCurrentLocation(paused = false) {
   const [, force] = useState(0);
-  useEffect(() => subscribeLocation(() => force((value) => value + 1)), []);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const missed = useRef(false);
+  useEffect(() => subscribeLocation(() => {
+    if (pausedRef.current) missed.current = true;
+    else force((value) => value + 1);
+  }), []);
+  useEffect(() => {
+    if (paused || !missed.current) return;
+    missed.current = false;
+    force((value) => value + 1);
+  }, [paused]);
   return { location: last, status };
 }
 

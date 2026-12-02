@@ -92,7 +92,9 @@ export async function valhallaRoutes(points: GeoPoint[], mode: RouteMode, tollFr
       const legShape = decodePolyline6(shape);
       return (maneuvers ?? []).map((step): RouteStep => ({
         keepSide: keepSideOf(valhallaManeuverCue(step.type, step.roundabout_exit_count)),
-        instruction: step.instruction, distanceMeters: step.length * 1000, durationSeconds: step.time,
+        // Valhalla'nın Türkçe talimatı bazen küçük harfle başlıyor ("sola dönün").
+        instruction: step.instruction.charAt(0).toLocaleUpperCase('tr-TR') + step.instruction.slice(1),
+        distanceMeters: step.length * 1000, durationSeconds: step.time,
         location: typeof step.begin_shape_index === 'number' ? legShape[step.begin_shape_index] : undefined,
         road: step.street_names?.join(' · ') || undefined,
         cue: valhallaManeuverCue(step.type, step.roundabout_exit_count),

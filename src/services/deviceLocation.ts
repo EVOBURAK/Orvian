@@ -17,14 +17,11 @@ import { Platform } from 'react-native';
  *    açılmıyor, istek hiç sonuçlanmıyordu.
  *  - getLastKnownPositionAsync ("anında" olması gereken adım) ~10 sn sürüp boş dönebiliyordu.
  * Çözüm: Android'de pencere hiç gösterilmez (GPS onsuz çalışır). Tek seferlik konum en az "Yüksek" doğrulukla (GPS)
- * istenir. Sürekli akış istenen doğrulukla başlar; 8 sn'de tek konum gelmezse kendiliğinden GPS'e geçer. Son bilinen
- * konum en çok 1,5 sn beklenir. iOS'ta böyle bir pencere yok: doğrudan çağrılır.
+ * istenir; sürekli akış da öyle. Son bilinen konum en çok 1,5 sn beklenir. iOS'ta böyle bir pencere yok: doğrudan çağrılır.
  */
 const android = Platform.OS === 'android';
-const UPGRADE_AFTER_MS = 8_000;
 const LAST_KNOWN_MS = 1_500;
 
-const quiet = (options: LocationOptions): LocationOptions => android ? { ...options, mayShowUserSettingsDialog: false } : options;
 const gps = (options: LocationOptions): LocationOptions =>
   android ? { ...options, accuracy: Math.max(options.accuracy ?? Accuracy.Balanced, Accuracy.High), mayShowUserSettingsDialog: false } : options;
 
@@ -41,27 +38,12 @@ export function lastKnownPosition(options: LocationLastKnownOptions): Promise<Lo
   ]);
 }
 
-/** Sürekli konum. Android'de istenen doğrulukla başlar; 8 sn'de konum gelmezse GPS'e geçer. */
-export async function watchPosition(options: LocationOptions, callback: LocationCallback, onError?: LocationErrorCallback): Promise<LocationSubscription> {
-  if (!android) return watchPositionAsync(options, callback, onError);
-  let received = false;
-  let removed = false;
-  let upgraded: LocationSubscription | undefined;
-  const first = await watchPositionAsync(quiet(options), (location) => { received = true; callback(location); }, onError);
-  const needsUpgrade = (options.accuracy ?? Accuracy.Balanced) < Accuracy.High;
-  const timer = needsUpgrade ? setTimeout(() => {
-    if (received || removed) return;
-    first.remove();
-    void watchPositionAsync(gps(options), callback, onError).then((subscription) => {
-      if (removed) subscription.remove(); else upgraded = subscription;
-    }).catch(() => undefined);
-  }, UPGRADE_AFTER_MS) : undefined;
-  return {
-    remove() {
-      removed = true;
-      if (timer) clearTimeout(timer);
-      first.remove();
-      upgraded?.remove();
-    },
-  };
+/**
+ * Sürekli konum. Android'de her zaman GPS dahil (pencere yok). Eskiden "Dengeli" başlayıp 8 sn'de konum gelmezse GPS'e
+ * geçiyordu; ama Dengeli akış önbellekten tek bir konum verip sonra hiç güncellenmeyebiliyor (Wi-Fi/baz konumu yoksa):
+ * "konum geldi" sayıldığı için GPS'e hiç geçilmiyor, haritadaki konum 40 km geride kalıyordu (2 Aralık, emülatör ölçümü).
+ * Akış yalnız harita ekranı öndeyken açık; mesafe eşiği (distanceInterval) dururken gereksiz bildirimi zaten keser.
+ */
+export function watchPosition(options: LocationOptions, callback: LocationCallback, onError?: LocationErrorCallback): Promise<LocationSubscription> {
+  return watchPositionAsync(gps(options), callback, onError);
 }

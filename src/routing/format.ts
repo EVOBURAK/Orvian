@@ -1,7 +1,8 @@
 /** Mesafe, süre ve saat biçimleri (Türkçe). */
 
 export function formatDistance(meters: number) {
-  return meters >= 1_000 ? (meters / 1_000).toFixed(meters >= 10_000 ? 0 : 1) + ' km' : Math.round(meters / 10) * 10 + ' m';
+  // Türkçe ondalık virgül: "3,4 km" (yolculuk özetinde "3.4 km" yazıyordu).
+  return meters >= 1_000 ? (meters / 1_000).toFixed(meters >= 10_000 ? 0 : 1).replace('.', ',') + ' km' : Math.round(meters / 10) * 10 + ' m';
 }
 
 export function formatDuration(seconds: number) {

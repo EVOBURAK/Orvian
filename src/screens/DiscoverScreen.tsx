@@ -85,7 +85,7 @@ export function DiscoverScreen() {
   /* ── Konum: "Yakınında" modu ── */
   const broad = region === 'Türkiye' || region === 'Tüm dünya';
   const nearMe = useNearMeMode() && !broad;
-  const { location, status: locationStatus } = useCurrentLocation();
+  const { location, status: locationStatus } = useCurrentLocation(!focused);
   const [probing, setProbing] = useState(false);
   const wantsNearMe = useRef(false);
   const pointKey = regionPoint.latitude.toFixed(2) + ',' + regionPoint.longitude.toFixed(2);

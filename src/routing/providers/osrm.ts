@@ -18,7 +18,13 @@ type OSRMResponse = {
   routes?: Array<{ distance: number; duration: number; geometry?: { coordinates?: number[][] }; legs?: Array<{ steps?: OSRMStep[] }> }>;
 };
 
+/** Talimat cümle başı büyük harfle: "hafif sağa dön." kartta küçük harfle görünüyordu (2 Aralık). */
 function stepInstruction(step: OSRMStep, cue?: NavigationCue) {
+  const text = rawInstruction(step, cue);
+  return text.charAt(0).toLocaleUpperCase('tr-TR') + text.slice(1);
+}
+
+function rawInstruction(step: OSRMStep, cue?: NavigationCue) {
   const action = step.maneuver?.type || 'continue';
   const turnWords: Record<string, string> = {
     left: 'sola dön', slight_left: 'hafif sola dön', sharp_left: 'keskin sola dön',

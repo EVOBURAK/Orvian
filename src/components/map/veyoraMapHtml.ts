@@ -330,8 +330,17 @@ window.veyoraMap = function (command, data) {
     if (!data.points.length) return;
     const b = new maplibregl.LngLatBounds();
     data.points.forEach((p) => b.extend([p.longitude, p.latitude]));
-    map.fitBounds(b, { padding: { top: pad.top || 0, right: pad.right || 0, bottom: pad.bottom || 0, left: pad.left || 0 },
-      animate: data.animated !== false, duration: 800, maxZoom: 16.5, bearing: 0, pitch: 0 });
+    // Haritanın kendi iç boşluğu (üst kart + alt panel, setPadding) fitBounds boşluğuna EKLENİR. İkisi birden ekranı
+    // aşınca MapLibre sığdırmayı sessizce yapmıyordu: rota hesaplanınca kamera yerinde kalıyor, rota ekran dışında
+    // kalıyordu (2 Aralık, yaya rotası, ölçüldü). Uygulamanın gönderdiği boşluk zaten paneli kapsıyor: farkı al.
+    const own = map.getPadding();
+    const extra = (side) => Math.max(14, (pad[side] || 0) - (own[side] || 0));
+    let fit = { top: extra('top'), right: extra('right'), bottom: extra('bottom'), left: extra('left') };
+    const box = map.getContainer();
+    if (own.top + own.bottom + fit.top + fit.bottom > box.clientHeight - 40 || own.left + own.right + fit.left + fit.right > box.clientWidth - 40) {
+      fit = { top: 14, right: 14, bottom: 14, left: 14 };
+    }
+    map.fitBounds(b, { padding: fit, animate: data.animated !== false, duration: 800, maxZoom: 16.5, bearing: 0, pitch: 0 });
   } else if (command === 'theme') {
     if (data === theme) return;
     theme = data;

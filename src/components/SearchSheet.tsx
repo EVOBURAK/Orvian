@@ -36,6 +36,8 @@ type Props = {
   leadingAction?: ReactNode;
   /** Yakındaki adres/işletme sonuçlarını öne çıkarmak için (kullanıcının konumu ya da bölge). */
   near?: GeoPoint;
+  /** Haritadaki arama: yalnız Türkiye'deki şehir ve bölgeler (harita şimdilik yalnız Türkiye). */
+  turkeyOnly?: boolean;
 };
 
 export function SearchSheet({ title, visible, onClose, onDismiss, appearance, ...content }: Props) {
@@ -47,7 +49,7 @@ export function SearchSheet({ title, visible, onClose, onDismiss, appearance, ..
 }
 
 function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQuery = '', region, places, savedIds,
-  onSave, onPlace, onLocation, emptyContent, leadingAction, near }: Omit<Props, 'title' | 'visible' | 'onClose' | 'onDismiss' | 'appearance'>) {
+  onSave, onPlace, onLocation, emptyContent, leadingAction, near, turkeyOnly = false }: Omit<Props, 'title' | 'visible' | 'onClose' | 'onDismiss' | 'appearance'>) {
   // Yazarken adres/işletme/mahalle araması (Photon). Eskiden internet araması yalnızca "Ara"ya basınca ve cihazda
   // hiçbir eşleşme yokken çalışıyordu: kelime bir şehre benzediğinde dükkân/sokak hiç aranmıyordu.
   const minimal = useContext(MinimalSearch);
@@ -72,10 +74,12 @@ function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQ
   const term = query.trim();
   const coordinate = searchCoordinate(term);
   const ready = normalizeSearch(term).length >= 2;
-  const localLocations = useMemo(() => coordinate === undefined ? searchLocations(term, locationsLimit + 1) : [],
-    [coordinate, locationsLimit, term]);
-  const localPlaces = useMemo(() => coordinate === undefined ? searchPlaces(term, index, region, placesLimit + 1) : [],
-    [coordinate, index, placesLimit, region, term]);
+  const localLocations = useMemo(() => coordinate === undefined ? searchLocations(term, locationsLimit + 1, turkeyOnly) : [],
+    [coordinate, locationsLimit, term, turkeyOnly]);
+  const nearKey = near ? near.latitude.toFixed(2) + ',' + near.longitude.toFixed(2) : '';
+  const localPlaces = useMemo(() => coordinate === undefined ? searchPlaces(term, index, region, placesLimit + 1, near) : [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [coordinate, index, placesLimit, region, term, nearKey]);
 
   function change(value: string) {
     request.current?.abort();
@@ -186,6 +190,14 @@ function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQ
         ))}
         {localLocations.length > locationsLimit ? <MoreResults title="Daha fazla konum" onPress={() => setLocationsLimit((count) => count + 6)} /> : null}
       </SearchGroup> : null}
+      {localPlaces.length ? <SearchGroup title="Keşif noktaları">
+        {localPlaces.slice(0, placesLimit).map((place, index) => (
+          <DiscoveryRow key={place.id} place={place} saved={saved.has(place.id)} minimal={minimal}
+            last={index === Math.min(localPlaces.length, placesLimit) - 1} onOpen={() => selectPlace(place)}
+            onSave={onSave ? () => onSave(place) : undefined} />
+        ))}
+        {localPlaces.length > placesLimit ? <MoreResults title="Daha fazla yer" onPress={() => setPlacesLimit((count) => count + 8)} /> : null}
+      </SearchGroup> : null}
       {live.length || liveBusy ? <SearchGroup title="Adresler ve işletmeler"
         action={liveBusy ? <View style={styles.loading} accessibilityLiveRegion="polite">
           {minimal ? <ActivityIndicator size="small" color={travel.pine} /> : null}
@@ -195,14 +207,6 @@ function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQ
           icon={(result.icon ?? 'location-outline') as IconName} divided={index < live.length - 1} onPress={() => selectLocation(result)} />)}
         {live.length ? <Text accessibilityRole="link" onPress={() => { void Linking.openURL('https://www.openstreetmap.org/copyright').catch(() => undefined); }}
           style={[styles.credit, minimal && styles.neutralCredit]}>Adresler: Photon · © OpenStreetMap katkıcıları</Text> : null}
-      </SearchGroup> : null}
-      {localPlaces.length ? <SearchGroup title="Keşif noktaları">
-        {localPlaces.slice(0, placesLimit).map((place, index) => (
-          <DiscoveryRow key={place.id} place={place} saved={saved.has(place.id)} minimal={minimal}
-            last={index === Math.min(localPlaces.length, placesLimit) - 1} onOpen={() => selectPlace(place)}
-            onSave={onSave ? () => onSave(place) : undefined} />
-        ))}
-        {localPlaces.length > placesLimit ? <MoreResults title="Daha fazla yer" onPress={() => setPlacesLimit((count) => count + 8)} /> : null}
       </SearchGroup> : null}
       {ready && coordinate === undefined && !localLocations.length && !localPlaces.length && !live.length && !liveBusy && !searched && !busy && !notice
         ? <Text style={[ui.muted, minimal && styles.neutralNotice]}>Eşleşme yok. Daha geniş bir arama için internette ara.</Text> : null}

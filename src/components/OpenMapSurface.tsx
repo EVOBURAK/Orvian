@@ -319,6 +319,8 @@ export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onReg
       onMessage={handleMessage} applicationNameForUserAgent="Veyora/1.0" originWhitelist={['*']}
       onShouldStartLoadWithRequest={({ url }) => url === 'about:blank'}
       onContentProcessDidTerminate={() => { ready.current = false; web.current?.reload(); }}
+      // Android: WebView çizim süreci çökerse (bellek baskısı) harita boş kalıyordu; iOS'taki gibi yeniden yükle.
+      onRenderProcessGone={() => { ready.current = false; web.current?.reload(); }}
       scrollEnabled={false} bounces={false} overScrollMode="never" setBuiltInZoomControls={false}
       allowsLinkPreview={false} textInteractionEnabled={false} webviewDebuggingEnabled={__DEV__} />
     <OpenMapLayers.Provider value={register}>{children}</OpenMapLayers.Provider>

@@ -1,4 +1,5 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatDistance, formatDuration } from '../../routing';
 import { haptics } from '../../services/haptics';
@@ -32,7 +33,9 @@ export function ArrivalBanner({ destination }: { destination: string }) {
 }
 
 export function ArrivalCard({ tone, night, trip, visited, onMarkVisited, onExplore, onExit }: Props) {
-  const elapsed = Math.max(0, (Date.now() - trip.startedAt) / 1000);
+  // Süre varış anında donar: eskiden her çizimde Date.now() alınıyor, beklerken ortalama hız düşüyordu.
+  const [arrivedAt] = useState(() => Date.now());
+  const elapsed = Math.max(0, (arrivedAt - trip.startedAt) / 1000);
   const ink = night ? colors.onDark : colors.ink;
   const muted = night ? colors.onDarkMuted : colors.muted;
   return <Rise><View style={styles.card}>
@@ -44,10 +47,10 @@ export function ArrivalCard({ tone, night, trip, visited, onMarkVisited, onExplo
       <Stat label="Ort. hız" value={elapsed > 60 ? Math.round((trip.travelledMeters / elapsed) * 3.6) + ' km/sa' : '–'} ink={ink} muted={muted} />
     </View>
     <View style={styles.actions}>
-      {onMarkVisited ? <Pressable accessibilityRole="button" onPress={() => { haptics.selection(); onMarkVisited(); }}
+      {onMarkVisited ? <Pressable accessibilityRole="button" accessibilityLabel={visited ? 'Gittim olarak işaretlendi' : 'Gittim olarak işaretle'} onPress={() => { haptics.selection(); onMarkVisited(); }}
         style={[styles.secondary, { borderColor: visited ? tone : night ? 'rgba(255,255,255,0.25)' : colors.line }]}>
         <Ionicons name={visited ? 'checkmark-circle' : 'flag-outline'} size={18} color={night ? colors.onDark : tone} />
-        <Text style={[styles.secondaryText, { color: night ? colors.onDark : tone }]} numberOfLines={1}>{visited ? 'Gittim' : 'Gittim olarak işaretle'}</Text>
+        <Text style={[styles.secondaryText, { color: night ? colors.onDark : tone }]} numberOfLines={1}>{visited ? 'İşaretlendi' : 'Gittim'}</Text>
       </Pressable> : null}
       {onExplore ? <Pressable accessibilityRole="button" onPress={() => { haptics.selection(); onExplore(); }}
         style={[styles.secondary, { borderColor: night ? 'rgba(255,255,255,0.25)' : colors.line }]}>

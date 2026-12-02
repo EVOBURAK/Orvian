@@ -38,17 +38,26 @@ function playerFor(asset: number) {
   return player;
 }
 
-/** Sık kullanılan kayıtları önceden yükler (navigasyon ekranı açılırken). */
-function warmUp() {
+/**
+ * Sık kullanılan kayıtları önceden yükler (navigasyon ekranı açılırken). Tek tek ve arayla: ~20 oynatıcıyı aynı anda
+ * kurmak JS'i 2,2 sn donduruyordu (2 Aralık, Android ölçümü) ve ilk konum bu sürede işlenemediği için "Konum alınıyor"
+ * kartı asılı kalıyordu. Çalınacak bir kayıt hazır değilse play() onu o an kurar.
+ */
+function warmUp(cancelled: () => boolean) {
   const common: number[] = [
     ...Object.values(navigationEffects),
     ...(['start', 'continue', 'left', 'right', 'slight-left', 'slight-right', 'keep-left', 'keep-right', 'reroute', 'arrival', 'u-turn', 'exit', 'roundabout'] as const)
       .map((key) => (navigationClips as Record<string, number | undefined>)[key]).filter((value): value is number => typeof value === 'number'),
     ...(['distance-500', 'distance-200', 'distance-100', 'distance-50'] as const).map((key) => navigationDetailsClips[key]),
   ];
-  for (const asset of common) {
-    try { playerFor(asset); } catch { /* bu kayıt açılamadı; çalınırken yeniden denenir */ }
-  }
+  let index = 0;
+  const step = () => {
+    if (cancelled() || index >= common.length) return;
+    try { playerFor(common[index]); } catch { /* bu kayıt açılamadı; çalınırken yeniden denenir */ }
+    index += 1;
+    setTimeout(step, 60);
+  };
+  setTimeout(step, 500);
 }
 
 function releaseAll() {
@@ -65,9 +74,11 @@ export function useNavigationAudio(voiceSpeed: NavigationVoiceSpeed) {
   // Oynatıcılar ekran açıkken paylaşılır; son kullanan kapanınca serbest bırakılır.
   useEffect(() => {
     users += 1;
+    let alive = true;
     void ensureSession();
-    warmUp();
+    warmUp(() => !alive);
     return () => {
+      alive = false;
       users -= 1;
       if (users <= 0) { users = 0; releaseAll(); }
     };

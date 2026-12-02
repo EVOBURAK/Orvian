@@ -2,7 +2,7 @@ import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { Lane, NavModel, NavProgress, RouteStep } from '../../routing';
-import { formatDistance, maneuverDistance } from '../../routing';
+import { formatDistance, isArrivalCue, maneuverDistance } from '../../routing';
 import { haptics } from '../../services/haptics';
 import { colors, radius, spacing } from '../../theme';
 import { Rise } from '../motion';
@@ -56,7 +56,9 @@ export function ManeuverCard({ progress, model, tone, walking, status }: Props) 
   const showAfter = Boolean(!status && after && next && distance < (walking ? 250 : 1500));
 
   // Kartın alt satırı Yandex'teki gibi gidilecek yolun adı; yol adı yoksa talimat.
-  const street = status ? status.detail : next?.road || next?.toward || detail;
+  // Varış adımının talimatı geçmiş zamanda ("Varış noktasına ulaştın"); 1,2 km kala kartta böyle yazıyordu (2 Aralık).
+  const arrivalStep = Boolean(next && (isArrivalCue(next.cue) || /ulaştın/i.test(next.instruction)));
+  const street = status ? status.detail : arrivalStep ? 'Varış noktası' : next?.road || next?.toward || detail.replace(/\.$/, '');
   return <View style={styles.wrap} pointerEvents="box-none">
     <Rise key={'step-' + (progress?.stepIndex ?? -1) + (status ? '-s' : '')}>
       <View style={[styles.card, open && styles.cardOpen, { backgroundColor: background }]} {...(remaining.length ? pan.panHandlers : null)}>

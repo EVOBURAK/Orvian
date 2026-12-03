@@ -3,7 +3,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
-import { Alert, Animated, Easing, Image, ImageBackground, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Animated, Easing, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { captureRef } from 'react-native-view-shot';
 import { useReduceMotion } from '../components/motion';
 import { placeImage } from '../components/PlaceInsights';
@@ -253,9 +253,11 @@ export function PostcardTool() {
 
   return <View style={toolStyles.stack}>
     <View ref={card} collapsable={false} style={[styles.postcard, { backgroundColor: frame.paper }]}>
-      {source ? <ImageBackground source={source} style={styles.postcardImage} imageStyle={styles.postcardImageInner}>
-        <View style={styles.stamp}><Text style={styles.stampText}>VEYORA</Text><Text style={styles.stampSub}>{new Date().getFullYear()}</Text></View>
-      </ImageBackground> : <View style={[styles.postcardImage, styles.postcardEmpty]}><Ionicons name="image-outline" size={40} color={frame.accent} /></View>}
+      {/* ImageBackground RN'de kullanımdan kalkıyor (uyarı veriyordu): görünüm + mutlak konumlu resim. */}
+      {source ? <View style={styles.postcardImage}>
+        <Image source={source} style={[StyleSheet.absoluteFill, styles.postcardImageInner]} resizeMode="cover" accessible={false} />
+        <View style={styles.stamp}><Text style={styles.stampText}>VEROYA</Text><Text style={styles.stampSub}>{new Date().getFullYear()}</Text></View>
+      </View> : <View style={[styles.postcardImage, styles.postcardEmpty]}><Ionicons name="image-outline" size={40} color={frame.accent} /></View>}
       <Text style={[styles.greeting, { color: frame.accent }]}>Selamlar</Text>
       <Text style={[styles.postTitle, { color: frame.ink }]} numberOfLines={2}>{title}</Text>
       <Text style={[styles.postFrom, { color: frame.ink }]}>— {profileName}</Text>
@@ -333,7 +335,7 @@ const styles = StyleSheet.create({
   recapName: { fontSize: 15, fontWeight: '600', color: travel.muted },
   postcard: { padding: spacing.md, borderRadius: radius.lg, gap: 4 },
   postcardImage: { width: '100%', aspectRatio: 4 / 3, justifyContent: 'flex-start', alignItems: 'flex-end' },
-  postcardImageInner: { borderRadius: radius.md },
+  postcardImageInner: { borderRadius: radius.md, width: '100%', height: '100%' },
   postcardEmpty: { alignItems: 'center', justifyContent: 'center', borderRadius: radius.md, backgroundColor: '#00000010' },
   stamp: { margin: spacing.sm, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, borderWidth: 2, borderColor: '#FFFFFF', borderStyle: 'dashed', backgroundColor: '#171717A6', alignItems: 'center' },
   stampText: { fontSize: 12, fontWeight: '900', color: '#FFFFFF', letterSpacing: 2 },

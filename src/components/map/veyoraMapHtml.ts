@@ -353,7 +353,12 @@ window.veyoraMap = function (command, data) {
   if (!loaded && command !== 'region' && command !== 'padding') { queue.push([command, data]); return; }
   if (command === 'upsert') data.sort((a, b) => (a[1].order || 0) - (b[1].order || 0)).forEach(([id, layer]) => upsert(id, layer));
   else if (command === 'remove') data.forEach(remove);
-  else if (command === 'padding') { padding = data; map.setPadding(data); }
+  else if (command === 'padding') {
+    // setPadding süren kamera animasyonunu kesiyor (MapLibre jumpTo): panel kapanırken "Türkiye"/"Bölge" ya da yer
+    // seçimi yarıda kalıyor, kamera yerinde duruyordu (3 Aralık 2026, ölçüldü). Hareket sürerken bitince uygulanır.
+    padding = data;
+    if (map.isMoving()) pendingPadding = data; else map.setPadding(data);
+  }
   else if (command === 'region') {
     const x = data.longitudeDelta / 2, y = data.latitudeDelta / 2;
     const bounds = [[data.longitude - x, Math.max(-85, data.latitude - y)], [data.longitude + x, Math.min(85, data.latitude + y)]];
@@ -399,6 +404,13 @@ window.veyoraMap = function (command, data) {
 };
 const queue = [];
 let loaded = false;
+let pendingPadding = null;
+map.on('moveend', () => {
+  if (!pendingPadding) return;
+  const next = pendingPadding;
+  pendingPadding = null;
+  map.setPadding(next);
+});
 map.on('load', () => {
   loaded = true;
   for (const [command, data] of queue.splice(0)) window.veyoraMap(command, data);

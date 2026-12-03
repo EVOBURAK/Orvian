@@ -20,9 +20,17 @@ const interests: ReadonlyArray<{ value: PlanInterest; icon: 'apps-outline' | 'bu
   { value: 'Doğa', icon: 'leaf-outline' },
 ];
 
-/** Şimdiden sonraki ilk çeyrek saat: plan oradan başlar. */
+const DAY_START = 9 * 60;
+const DAY_END = 18 * 60;
+/**
+ * Plan başlangıcı: şimdiden sonraki ilk çeyrek saat; gece ya da sabah erkense 09:00, akşam 18:00'den sonra yarın
+ * 09:00 (dakika 1440'tan büyükse "yarın"). Eskiden gece 03:30'da başlayan, müzelerin kapalı olduğu saatlere düşen
+ * plan çıkıyordu (3 Aralık 2026).
+ */
 function startClock(now = new Date()) {
   const minutes = now.getHours() * 60 + now.getMinutes();
+  if (minutes < DAY_START) return DAY_START;
+  if (minutes >= DAY_END) return 1440 + DAY_START;
   return Math.ceil(minutes / 15) * 15;
 }
 function clock(minutes: number) {
@@ -84,7 +92,7 @@ export function DayPlanSheet({ visible, start, startLabel, places, visitedIds, o
       <View style={styles.summary}>
         <Ionicons name="sparkles" size={16} color={colors.green} />
         <Text style={styles.summaryText}>
-          {plan.stops.length} durak · {plan.totalKm < 10 ? plan.totalKm.toFixed(1) : Math.round(plan.totalKm)} km · {clock(beginsAt)}–{clock(beginsAt + plan.totalMin)}
+          {beginsAt >= 1440 ? 'Yarın · ' : ''}{plan.stops.length} durak · {plan.totalKm < 10 ? plan.totalKm.toFixed(1) : Math.round(plan.totalKm)} km · {clock(beginsAt)}–{clock(beginsAt + plan.totalMin)}
         </Text>
       </View>
       {plan.stops.map((stop, index) => <View key={stop.place.id} style={styles.stop}>

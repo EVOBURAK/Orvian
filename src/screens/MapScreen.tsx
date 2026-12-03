@@ -6,7 +6,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Children, cloneElement, isValidElement, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentRef, ReactElement, ReactNode } from 'react';
 import {
-  ActivityIndicator, Alert, Animated, FlatList, Image, Linking, PanResponder, PermissionsAndroid, Platform, Pressable, ScrollView, Share, StyleSheet, Switch, Text, useWindowDimensions, View,
+  ActivityIndicator, Alert, Animated, BackHandler, FlatList, Image, Linking, PanResponder, PermissionsAndroid, Platform, Pressable, ScrollView, Share, StyleSheet, Switch, Text, useWindowDimensions, View,
 } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -121,7 +121,8 @@ const modes = [
 const travelModes = [
   { mode: 'Araç', label: 'Araç', icon: 'car' },
   { mode: 'Bisiklet', label: 'Bisiklet', icon: 'bicycle' },
-  { mode: 'Yaya', label: 'Yürüyüş', icon: 'walk' },
+  // Planlama panelindeki adla aynı ("Yaya"): aynı mod iki panelde farklı adla geçiyordu.
+  { mode: 'Yaya', label: 'Yaya', icon: 'walk' },
 ] as const;
 
 const mapSettingsTabs = [
@@ -901,6 +902,15 @@ export function MapScreen({ navigation, route }: {
     } else {
       setOrigin(preset ? { name: preset.origin } : currentEndpoint);
       setDestination(preset ? { name: preset.destination } : emptyEndpoint);
+      // Hazır rotanın ara durakları da yüklenir (3 Aralık 2026): eskiden yalnız uçlar alınıyordu; "Manisa · dağ ve
+      // miras döngüsü" Manisa → Manisa (0 km) açılıyordu. Rota da kendiliğinden hesaplanır.
+      const variant = !preset ? undefined : routePreferences.mode === 'Trekking' && preset.trekking ? preset.trekking
+        : routePreferences.avoidTolls || !preset.tollRoad ? preset.tollFree : preset.tollRoad;
+      const presetStops = (variant?.stopIds ?? []).flatMap((id) => { const place = allSeedPlaces.find((item) => item.id === id); return place ? [place] : []; });
+      setPlannedPlaceIds(presetStops.map((place) => place.id));
+      // Hazır rotalar sürüş rotası ("≈ 75 km · 2 sa sürüş"): son seçilen yaya/bisiklet modu taşınmaz (Patika kalır).
+      if (preset && routePreferences.mode !== 'Trekking' && routePreferences.mode !== 'Araç') setRoutePreferences({ mode: 'Araç' });
+      if (preset) setRecalcRequest((value) => value + 1);
     }
     setScope('Rota');
     setSelected(null);
@@ -2071,6 +2081,26 @@ export function MapScreen({ navigation, route }: {
     if (navigating && following) setFollowing(false);
     revealNav();
   }
+
+  // Android geri tuşu (3 Aralık 2026): eskiden açık kart, panel ya da rota ekranı varken doğrudan önceki sekmeye
+  // gidiliyordu (navigasyondayken de). Sıra: katman paneli → raptiye → yer kartı → konum düzeltme → rota ekranı →
+  // şehir odağı; navigasyonda tuş yutulur (yanlışlıkla navigasyondan çıkılmasın, "Rotayı Bitir" ile çıkılır).
+  const backRef = useRef<() => boolean>(() => false);
+  backRef.current = () => {
+    if (navigatingRef.current) return true;
+    if (layersOpen) { setLayersOpen(false); return true; }
+    if (pin) { clearPin(); return true; }
+    if (selected) { setSelected(null); return true; }
+    if (fixing) { setFixing(null); return true; }
+    if (scope === 'Rota') { changeScope('Keşif'); return true; }
+    if (cityFocus) { exitCityFocus(); return true; }
+    return false;
+  };
+  useEffect(() => {
+    if (!focused || Platform.OS !== 'android') return undefined;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => backRef.current());
+    return () => subscription.remove();
+  }, [focused]);
 
   // Şehir odağı: Veroya haritasına il sınırı (navigasyonda kapalı: araç ilden çıkınca kamera sınırda takılmasın).
   const mapFocus = useMemo<MapFocus | null>(() => cityFocus && !navigating

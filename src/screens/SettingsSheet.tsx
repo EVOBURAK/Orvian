@@ -133,7 +133,7 @@ export function SettingsSheet({ visible, onClose, onEditProfile }: Props) {
   const sdkKey = Platform.OS === 'ios' ? Boolean(mapsKeys?.iosEnabled) : Boolean(mapsKeys?.androidEnabled);
   const googleMapActive = Platform.OS === 'android' || (mapProvider === 'google' && sdkKey && !expoGo);
   const mapStatus: { state: Status; value: string; detail: string } = Platform.OS === 'android'
-    ? { state: 'on', value: 'Varsayılan', detail: 'Android’de uygulama içi harita Google Maps.' }
+    ? { state: 'ready', value: 'Katmanlarda', detail: 'Uygulama içi harita varsayılan olarak Veroya (OpenStreetMap). Google katmanı Harita → Katmanlar’dan seçilebilir.' }
     : expoGo ? { state: 'blocked', value: 'Expo Go’da yok', detail: 'Expo Go senin anahtarını taşımaz. Google haritası için uygulamanın kendi derlemesi gerekir; şimdilik Apple Haritalar kullanılıyor.' }
       : !sdkKey ? { state: 'missing', value: 'Anahtar yok', detail: '.env → GOOGLE_MAPS_IOS_API_KEY (Maps SDK for iOS), sonra yeniden derle.' }
         : mapProvider === 'google' ? { state: 'on', value: 'Etkin', detail: 'Harita Google Maps ile çiziliyor.' }
@@ -210,8 +210,8 @@ export function SettingsSheet({ visible, onClose, onEditProfile }: Props) {
     account: auth.account ? (auth.account.provider === 'apple' ? 'Apple ile giriş' : 'E-posta ile giriş') : 'Oturum kapalı',
     travel: (modeLabels[routePreferences.mode] ?? routePreferences.mode) + ' · ses ' + navigationVoiceSpeed.replace('.', ',') + '× · '
       + (routePreferences.avoidTolls ? 'ücretli yollar kapalı' : 'ücretli yollar açık'),
-    map: (Platform.OS === 'android' || mapProvider === 'google' ? 'Google Maps' : 'Apple Haritalar') + ' · '
-      + (googlePlacesEnabled || sdkKey ? 'Google anahtarı var' : 'Google anahtarı yok'),
+    // Uygulama içi harita 1 Aralık'tan beri Veroya; eskiden burada "Google Maps / Apple Haritalar" yazıyordu.
+    map: 'Veroya haritası · ' + (googlePlacesEnabled || sdkKey ? 'Google anahtarı var' : 'Google anahtarı yok'),
     history: (autoCheckIn ? 'Otomatik check-in açık' : 'Otomatik check-in kapalı')
       + (travelPoints.length ? ' · ' + travelPoints.length.toLocaleString('tr-TR') + ' nokta' : ''),
     data: savedPlaceIds.length + ' yer · ' + savedUserRoutes.length + ' rota · ' + trips.length + ' gezi · yalnızca bu cihazda',

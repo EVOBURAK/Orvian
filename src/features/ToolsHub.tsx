@@ -10,37 +10,27 @@ import { lordicons } from '../data/lordicons';
 import type { LordiconKey } from '../data/lordicons';
 import { haptics } from '../services/haptics';
 import { AirQualityTool, GoldenHourTool } from './daylight';
-import { ChallengesTool, PostcardTool, RandomDiscoveryTool, RecapTool, WorldClockTool } from './fun';
+import { RandomDiscoveryTool, WorldClockTool } from './fun';
 import { AudioGuideTool, PhrasebookTool, RegionalFoodTool } from './guide';
-import { BudgetTool, CurrencyTool, SplitTool, UnitsTool } from './money';
-import { JournalTool, PackingTool, WalletTool } from './notes';
+import { UnitsTool } from './money';
 import { EmergencyTool, NearbyEssentialsTool, ShareLocationTool } from './safety';
 
 type ToolProps = { onOpenPlace?: (place: Place) => void; onDirections?: (target: { name: string; latitude: number; longitude: number }) => void };
-type Tool = { id: string; title: string; subtitle: string; icon: LordiconKey; group: 'Keşif' | 'Planlama' | 'Para' | 'Güvenlik' | 'Anı'; component: ComponentType<ToolProps> };
+type Tool = { id: string; title: string; subtitle: string; icon: LordiconKey; group: 'Keşif' | 'Planlama' | 'Güvenlik'; component: ComponentType<ToolProps> };
 
-/** Araçlar: 20 özellik. Her biri kendi dosyasında, verisi cihazda (roamly.tool.*). */
+/** Araçlar: 11 özellik (3 Aralık 2026 sadeleştirme: anı, para ve kopya planlama araçları kaldırıldı). Her biri kendi dosyasında, verisi cihazda (roamly.tool.*). */
 export const tools: Tool[] = [
   { id: 'random', title: 'Bugün nereye?', subtitle: 'Yakında rastgele bir keşif', icon: 'target', group: 'Keşif', component: RandomDiscoveryTool },
   { id: 'audio', title: 'Sesli rehber', subtitle: 'Yakındaki yerleri dinle', icon: 'consultation', group: 'Keşif', component: AudioGuideTool },
   { id: 'food', title: 'Yöresel lezzetler', subtitle: 'İl il ne yenir?', icon: 'tea', group: 'Keşif', component: RegionalFoodTool },
   { id: 'golden', title: 'Altın saat', subtitle: 'Fotoğraf için en güzel ışık', icon: 'clockTime', group: 'Keşif', component: GoldenHourTool },
   { id: 'air', title: 'Hava kalitesi ve UV', subtitle: 'Dışarı çıkmadan önce', icon: 'eye', group: 'Keşif', component: AirQualityTool },
-  { id: 'packing', title: 'Akıllı bavul', subtitle: 'Gezine göre liste', icon: 'basket', group: 'Planlama', component: PackingTool },
-  { id: 'wallet', title: 'Rezervasyon cüzdanı', subtitle: 'Bilet, otel, PNR', icon: 'folder', group: 'Planlama', component: WalletTool },
   { id: 'phrases', title: 'Cep sözlüğü', subtitle: '5 dilde sesli ifadeler', icon: 'chat', group: 'Planlama', component: PhrasebookTool },
   { id: 'clocks', title: 'Dünya saatleri', subtitle: 'Saat farklarını gör', icon: 'clock', group: 'Planlama', component: WorldClockTool },
   { id: 'units', title: 'Birim çevirici', subtitle: 'km, mil, °C, °F…', icon: 'layers', group: 'Planlama', component: UnitsTool },
-  { id: 'currency', title: 'Döviz çevirici', subtitle: 'Güncel kurlar, çevrimdışı son kur', icon: 'savings', group: 'Para', component: CurrencyTool },
-  { id: 'budget', title: 'Gezi bütçesi', subtitle: 'Harcamaları takip et', icon: 'chart', group: 'Para', component: BudgetTool },
-  { id: 'split', title: 'Hesap bölüş', subtitle: 'Bahşiş ve kişi başı', icon: 'arrow', group: 'Para', component: SplitTool },
   { id: 'nearby', title: 'Yakınımda', subtitle: 'Eczane, ATM, tuvalet, su', icon: 'search', group: 'Güvenlik', component: NearbyEssentialsTool },
   { id: 'emergency', title: 'Acil durum', subtitle: '112 ve konumun', icon: 'warning', group: 'Güvenlik', component: EmergencyTool },
   { id: 'share', title: 'Konumumu paylaş', subtitle: 'Tek dokunuşla gönder', icon: 'share', group: 'Güvenlik', component: ShareLocationTool },
-  { id: 'journal', title: 'Seyahat günlüğü', subtitle: 'Notlar, ruh hâli, fotoğraf', icon: 'book', group: 'Anı', component: JournalTool },
-  { id: 'postcard', title: 'Kartpostal', subtitle: 'Paylaşılabilir kart oluştur', icon: 'email', group: 'Anı', component: PostcardTool },
-  { id: 'challenges', title: 'Görevler', subtitle: 'Başarımlar ve rozetler', icon: 'trophy', group: 'Anı', component: ChallengesTool },
-  { id: 'recap', title: 'Gezi yılım', subtitle: 'Yıllık özetin', icon: 'globe', group: 'Anı', component: RecapTool },
 ];
 
 function Tile({ tool, divided, onPress }: { tool: Tool; divided: boolean; onPress: () => void }) {
@@ -55,7 +45,7 @@ function Tile({ tool, divided, onPress }: { tool: Tool; divided: boolean; onPres
   </SpringPressable>;
 }
 
-const groups = ['Keşif', 'Planlama', 'Para', 'Güvenlik', 'Anı'] as const;
+const groups = ['Keşif', 'Planlama', 'Güvenlik'] as const;
 
 export function TravelToolsSheet({ visible, onClose, onOpenPlace, onDirections }: ToolProps & { visible: boolean; onClose: () => void }) {
   const [open, setOpen] = useState<Tool>();

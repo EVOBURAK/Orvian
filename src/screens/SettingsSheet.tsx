@@ -12,7 +12,6 @@ import { EmptyState, Group, Row, Stat } from '../components/ProfileUI';
 import { TravelBackdrop, TravelButton as Button, TravelIconButton as IconButton, TravelMaterial, TravelPanel, travel } from '../components/TravelUI';
 import { SpringPressable, useReduceMotion } from '../components/motion';
 import { profileInitials, useDiscovery } from '../context/DiscoveryContext';
-import { useTimelineImport } from '../context/useTimelineImport';
 import { useAuth } from '../context/AuthContext';
 import { LORDICON_CREDIT } from '../data/lordicons';
 import { DEFAULT_NAVIGATION_VOICE, DEFAULT_NAVIGATION_VOICE_SPEED, NAVIGATION_VOICE_KEY, NAVIGATION_VOICE_NAME, navigationClips, NAVIGATION_EFFECTS_KEY,
@@ -56,7 +55,6 @@ const searchIndex: Array<{ label: string; page: PageId; words: string }> = [
   { label: 'Çevrimdışı Türkiye verisi', page: 'map', words: 'internetsiz offline gömülü wikidata' },
   { label: 'Veri kaynakları ve lisanslar', page: 'map', words: 'openstreetmap wikidata wikipedia photon nominatim kaynak' },
   { label: 'Bölge önbelleğini temizle', page: 'map', words: 'önbellek cache tarama yenile' },
-  { label: 'Google Zaman Çizelgesi’ni içe aktar', page: 'history', words: 'timeline konum geçmişi json' },
   { label: 'Otomatik check-in', page: 'history', words: 'gidildi otomatik pasaport il' },
   { label: 'Konum geçmişini sil', page: 'history', words: 'konum noktaları temizle' },
   { label: 'Verilerimi dışa aktar', page: 'data', words: 'yedek yedekle json paylaş export' },
@@ -100,7 +98,6 @@ export function SettingsSheet({ visible, onClose, onEditProfile }: Props) {
     savedPlaceIds, visitedPlaceIds, savedUserRoutes, trips, userPlaces, recentSearches, clearRecentSearches, restartOnboarding, exportData, resetAllData,
     coordsVersion, travelPoints, autoCheckIn, setAutoCheckIn, clearTravel,
   } = discovery;
-  const timeline = useTimelineImport();
   const auth = useAuth();
   const [failedPhotoUri, setFailedPhotoUri] = useState<string>();
   const [navigationSoundEffects, setNavigationSoundEffects] = useStored(NAVIGATION_EFFECTS_KEY, true);
@@ -344,15 +341,10 @@ export function SettingsSheet({ visible, onClose, onEditProfile }: Props) {
           <Text style={styles.heroValue}>{travelPoints.length.toLocaleString('tr-TR')}</Text>
           <Text style={styles.heroLabel}>konum noktası · {visitedPlaceIds.length} gidilen yer</Text>
         </TravelPanel>
-        <Group title="İçe aktar" footer="Apple Haritalar ziyaret geçmişini başka uygulamalara açmıyor. Google Haritalar Zaman Çizelgesi ise telefonunda tutuluyor ve dosya olarak dışa aktarılabiliyor: o dosyayı seçince gittiğin iller ve yerler otomatik eklenir. Konumların hiçbir sunucuya gönderilmez.">
-          <Row icon="logo-google" title={timeline.busy ? 'Aktarılıyor…' : 'Google Zaman Çizelgesi’ni içe aktar'}
-            subtitle={travelPoints.length ? 'Tekrar aktarınca birleşir' : 'Google Haritalar’dan dışa aktardığın JSON dosyası'}
-            onPress={timeline.busy ? undefined : timeline.start} last />
-        </Group>
         <Group title="Otomatik" footer="Harita açıkken bir yerin yanında yaklaşık 1,5 dakika kalınca o yer “gidildi” olur, bulunduğun il pasaportuna işlenir.">
           <Row icon="location" title="Otomatik check-in" trailing={toggle('Otomatik check-in', autoCheckIn, setAutoCheckIn)} last={!travelPoints.length} />
           {travelPoints.length ? <Row icon="trash" destructive title="Konum geçmişini sil" subtitle="“Gidildi” işaretlerin kalır"
-            onPress={() => Alert.alert('Konum geçmişi silinsin mi?', 'Aktarılan ve kaydedilen konum noktaları bu cihazdan silinir. “Gidildi” işaretlediğin yerler kalır.', [
+            onPress={() => Alert.alert('Konum geçmişi silinsin mi?', 'Kaydedilen konum noktaları bu cihazdan silinir. “Gidildi” işaretlediğin yerler kalır.', [
               { text: 'Vazgeç', style: 'cancel' },
               { text: 'Sil', style: 'destructive', onPress: () => { haptics.light(); clearTravel(); } },
             ])} last /> : null}

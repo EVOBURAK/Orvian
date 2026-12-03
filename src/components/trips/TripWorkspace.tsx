@@ -1,7 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { usePremium } from '../../context/PremiumContext';
 import { useDiscovery } from '../../context/DiscoveryContext';
@@ -17,12 +17,10 @@ import { planDay } from '../../services/dayPlanner';
 import { addDays, countdownLabel, parseISODate, shortDate, weekday } from '../../services/dates';
 import { haptics } from '../../services/haptics';
 import { tripPlanText, tripWaypointsGpx } from '../../services/tripExport';
-import { TravelButton, TravelIconButton, TravelMaterial, TravelPanel, travel } from '../TravelUI';
-import { TripActionRow, TripTabs } from './TripControls';
+import { TravelButton, TravelMaterial, TravelPanel, travel } from '../TravelUI';
+import { TripActionRow } from './TripControls';
 import { formatTripDates, tripStopCount } from './TripCover';
 
-const packingSuggestions = ['Kimlik / pasaport', 'Şarj aleti', 'Powerbank', 'Güneş kremi', 'Yürüyüş ayakkabısı', 'Yağmurluk', 'İlaçlar', 'Matara', 'Şapka', 'Kulaklık', 'Adaptör', 'Nakit'];
-const tabs = ['Plan', 'Bavul', 'Notlar'] as const;
 
 type Props = {
   trip: Trip;
@@ -51,14 +49,10 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
   const { showUndo } = useUndo();
   const { active: premium } = usePremium();
   const exporting = useRef(false);
-  const [tab, setTab] = useState<typeof tabs[number]>('Plan');
-  const [packingText, setPackingText] = useState('');
   const start = parseISODate(trip.startDate);
   const day = trip.days[dayIndex];
   const selectedDate = start ? addDays(start, dayIndex) : undefined;
   const dayPlaces = (day?.placeIds ?? []).flatMap((id) => { const place = all.get(id); return place ? [place] : []; });
-  const packed = trip.packing.filter((item) => item.done).length;
-  const progress = trip.packing.length ? packed / trip.packing.length : 0;
 
   function patch(update: (current: Trip) => Trip) {
     updateTrip(trip.id, update);
@@ -127,25 +121,6 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
     showUndo(chosen.length + ' durak ' + (targets.length > 1 ? targets.length + ' güne' : 'bu güne') + ' eklendi', () => patch((current) => ({ ...current, days: before })));
   }
 
-  function addPacking(text: string) {
-    const clean = text.trim();
-    if (!clean) return;
-    const id = 'p-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-    patch((current) => current.packing.some((item) => item.text.toLocaleLowerCase('tr-TR') === clean.toLocaleLowerCase('tr-TR')) ? current
-      : { ...current, packing: [...current.packing, { id, text: clean, done: false }] });
-    haptics.light();
-    setPackingText('');
-  }
-
-  function removePacking(id: string) {
-    const index = trip.packing.findIndex((item) => item.id === id);
-    const item = trip.packing[index];
-    if (!item) return;
-    patch((current) => ({ ...current, packing: current.packing.filter((entry) => entry.id !== id) }));
-    showUndo('“' + item.text + '” listeden çıkarıldı', () => patch((current) => current.packing.some((entry) => entry.id === id) ? current
-      : { ...current, packing: [...current.packing.slice(0, index), item, ...current.packing.slice(index)] }));
-  }
-
   async function shareFile(format: 'txt' | 'gpx') {
     if (!premium) { onPremium(); return; }
     if (exporting.current) return;
@@ -189,7 +164,6 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
   const city = tripProvince(trip);
   const destination = trip.title !== trip.destination ? trip.destination : undefined;
   const tripStatus = start ? countdownLabel(start, Math.max(1, trip.days.length)) : undefined;
-  const availableSuggestions = packingSuggestions.filter((text) => !trip.packing.some((item) => item.text === text));
 
   return (
     <View style={styles.workspace}>
@@ -217,9 +191,9 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
         <TravelButton icon="bed-outline" title="Konaklama" secondary style={styles.cityButton}
           onPress={() => { haptics.light(); onExploreCity(city.plate, true); }} />
       </View> : null}
-      <TripTabs values={tabs} value={tab} onChange={setTab} />
 
-      {tab === 'Plan' ? <View style={styles.section}>
+      {/* Sadeleştirme (3 Aralık 2026): Bavul ve Notlar sekmeleri kaldırıldı; gezi ekranı yalnız plan. */}
+      <View style={styles.section}>
         {trip.days.length ? <>
           <View style={styles.daySelector}>
             <TravelMaterial />
@@ -296,51 +270,7 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
             <TripActionRow icon="location-outline" title="GPX duraklarını paylaş" onPress={() => { void shareFile('gpx'); }} />
           </> : <TripActionRow icon="download-outline" title="Veroya Plus ile dosyaya aktar" onPress={onPremium} />}
         </TravelPanel>
-      </View> : null}
-
-      {tab === 'Bavul' ? <View style={styles.section}>
-        <TravelPanel style={styles.noteGroup}>
-          <Text accessibilityRole="header" style={styles.heading}>Bavul listesi</Text>
-          <Text style={styles.meta}>{packed} / {trip.packing.length} eşya hazır</Text>
-          {trip.packing.length ? <View accessible accessibilityRole="progressbar"
-            accessibilityValue={{ min: 0, max: trip.packing.length, now: packed }} style={styles.track}>
-            <View style={[styles.fill, { width: Math.round(progress * 100) + '%' }]} />
-          </View> : null}
-        </TravelPanel>
-        <View style={styles.inputRow}>
-          <TextInput accessibilityLabel="Eşya adı" value={packingText} onChangeText={setPackingText} placeholder="Eşya ekle"
-            placeholderTextColor={travel.muted} maxLength={60} returnKeyType="done" onSubmitEditing={() => addPacking(packingText)}
-            style={styles.input} />
-          <TravelIconButton icon="add" label="Eşyayı bavula ekle" onPress={() => addPacking(packingText)} />
-        </View>
-        {trip.packing.length ? <TravelPanel style={styles.actionGroup}>{trip.packing.map((item, index) =>
-          <View key={item.id} style={[styles.packingRow, index < trip.packing.length - 1 && styles.divided]}>
-            <Pressable accessibilityRole="checkbox" accessibilityLabel={item.text} accessibilityState={{ checked: item.done }}
-              onPress={() => { haptics.selection(); patch((current) => ({ ...current, packing: current.packing.map((entry) => entry.id === item.id ? { ...entry, done: !entry.done } : entry) })); }}
-              style={({ pressed }) => [styles.check, pressed && styles.pressed]}>
-              <Ionicons name={item.done ? 'checkmark-circle' : 'ellipse-outline'} size={21} color={item.done ? travel.ink : travel.faint} />
-              <Text style={[styles.packingText, item.done && styles.checked]}>{item.text}</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={item.text + ' eşyasını çıkar'} onPress={() => removePacking(item.id)}
-              style={({ pressed }) => [styles.smallAction, pressed && styles.pressed]}>
-              <Ionicons name="close" size={18} color={travel.ink} />
-            </Pressable>
-          </View>)}</TravelPanel> : null}
-        {availableSuggestions.length ? <View style={styles.section}>
-          <Text style={styles.label}>Öneriler</Text>
-          <View style={styles.suggestions}>{availableSuggestions.map((text) => (
-            <TravelButton key={text} secondary icon="add" title={text} onPress={() => addPacking(text)} />
-          ))}</View>
-        </View> : null}
-      </View> : null}
-
-      {tab === 'Notlar' ? <TravelPanel style={styles.noteGroup}>
-        <Text style={styles.label}>Gezi notları</Text>
-        <TextInput accessibilityLabel="Gezi notları" value={trip.notes} onChangeText={(notes) => patch((current) => ({ ...current, notes }))}
-          multiline maxLength={4000} placeholder="Konaklama, rezervasyon veya hatırlatmalar"
-          placeholderTextColor={travel.muted} style={[styles.note, styles.tripNote]} />
-        <Text style={styles.meta}>Notların bu cihazda otomatik kaydedilir.</Text>
-      </TravelPanel> : null}
+      </View>
 
       <TravelPanel style={styles.actionGroup}>
         <TripActionRow icon="trash-outline" title="Geziyi sil" onPress={() => Alert.alert('Gezi silinsin mi?', trip.title, [
@@ -391,15 +321,4 @@ const styles = StyleSheet.create({
   planAction: { flexGrow: 1 },
   note: { minHeight: 84, padding: 11, color: travel.ink, fontSize: 16, lineHeight: 22, textAlignVertical: 'top',
     borderWidth: 1, borderColor: travel.line, borderRadius: 14, backgroundColor: '#FFFFFFB3' },
-  tripNote: { minHeight: 176 },
-  track: { height: 4, borderRadius: 2, overflow: 'hidden', backgroundColor: travel.line },
-  fill: { height: 4, borderRadius: 2, backgroundColor: travel.ink },
-  inputRow: { flexDirection: 'row', gap: 7, alignItems: 'center' },
-  input: { flex: 1, minWidth: 0, minHeight: 46, paddingHorizontal: 10, color: travel.ink, fontSize: 16,
-    backgroundColor: '#FFFFFFB3', borderWidth: 1, borderColor: travel.line, borderRadius: 16 },
-  packingRow: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 52 },
-  check: { flex: 1, minWidth: 0, minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  packingText: { flex: 1, color: travel.ink, fontSize: 15 },
-  checked: { color: travel.muted, textDecorationLine: 'line-through' },
-  suggestions: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
 });

@@ -13,12 +13,9 @@ export function tripPlanText(trip: Trip, places: ReadonlyMap<string, Place>) {
       ...(day.note.trim() ? [day.note.trim()] : []),
     ].join('\n');
   });
-  const packed = trip.packing.map((item) => (item.done ? '[x] ' : '[ ] ') + item.text);
   return [
     trip.title + '\n' + trip.destination,
     ...days,
-    ...(trip.notes.trim() ? ['Gezi notları\n' + trip.notes.trim()] : []),
-    ...(packed.length ? ['Bavul listesi\n' + packed.join('\n')] : []),
     'Veroya ile hazırlandı',
   ].join('\n\n') + '\n';
 }

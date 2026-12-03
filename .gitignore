@@ -28,3 +28,4 @@ npm-debug.log*
 # Veri seti üretim önbelleği
 scripts/.turkey-places-raw.json
 scripts/.turkey-worship-facts.json
+scripts/.cache/

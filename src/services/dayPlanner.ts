@@ -29,13 +29,15 @@ export function visitMinutes(place: Place) {
   const label = (place.typeLabel ?? place.kind ?? '').toLocaleLowerCase('tr-TR');
   if (/müze/.test(label)) return 75;
   if (/antik kent|ören yeri|açık hava müzesi|arkeolojik/.test(label)) return 90;
-  if (/milli park|doğa koruma/.test(label)) return 120;
-  if (/plaj/.test(label)) return 90;
-  if (/şelale|kanyon|mağara|göl|kaplıca/.test(label)) return 60;
+  if (/milli park|doğa koruma|tabiat parkı/.test(label)) return 120;
+  if (/plaj|yayla|ada$|lagün/.test(label)) return 90;
+  if (/şelale|kanyon|vadi|mağara|göl|kaplıca/.test(label)) return 60;
+  if (/antik tiyatro|mağara kilisesi|nekropol|kaya mezarı/.test(label)) return 40;
+  if (/seyir noktası/.test(label)) return 20;
   if (/saray|kale|hisar|tahkimat|sur|manastır/.test(label)) return 50;
   if (/han|kervansaray|bedesten|hamam|medrese|külliye|konak|yalı|tarihî semt/.test(label)) return 25;
   if (/cami|mescit|kilise|sinagog|tekke|türbe|tapınak/.test(label)) return 20;
-  if (/çeşme|sebil|anıt|saat kulesi|kule|mezar|kapı/.test(label)) return 10;
+  if (/çeşme|sebil|anıt|saat kulesi|kule|mezar|kapı|kümbet|ayazma|su terazisi|şadırvan|yel değirmeni|höyük|şehitlik/.test(label)) return 10;
   if (place.category === 'Manzara') return 30;
   return 30;
 }

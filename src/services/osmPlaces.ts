@@ -1,4 +1,5 @@
 import type { Place, PlaceCategory, PlaceDetails, PlaceKind } from '../data/places';
+import { provinceNameAt } from '../data/provinceLocation';
 import type { GeoPoint } from './geocoding';
 import { requestJson } from './request';
 import { createTileLayer, tileBoxString } from './tileCache';
@@ -202,11 +203,13 @@ function coordinateLabel(point: GeoPoint) {
     + Math.abs(point.longitude).toFixed(6) + '° ' + longitudeDirection;
 }
 
-export function makePlace(element: OverpassElement, region: string): Place | undefined {
+export function makePlace(element: OverpassElement, scanRegion: string): Place | undefined {
   const tags = element.tags ?? {};
   const name = tags['name:tr'] || tags.name || tags['name:en'];
   const point = element.center ?? (element.lat !== undefined && element.lon !== undefined ? { lat: element.lat, lon: element.lon } : undefined);
   if (!name || !point) return undefined;
+  // İl, taranan bölgeden değil yerin kendi konumundan (data/provinceLocation).
+  const region = provinceNameAt({ latitude: point.lat, longitude: point.lon }, scanRegion);
 
   // Anma plaketi, sınır taşı gibi gezilecek yer olmayan tarihî kayıtları ele.
   if (tags.historic && !tags['ref:kulturvarliklari'] && /^(memorial|boundary_stone|milestone|wayside_cross|wayside_shrine|marker|district|yes|building|house|tomb|grave)$/.test(tags.historic)

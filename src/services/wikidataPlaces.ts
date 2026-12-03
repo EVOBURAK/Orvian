@@ -1,4 +1,5 @@
 import type { Place, PlaceCategory, PlaceKind } from '../data/places';
+import { provinceNameAt } from '../data/provinceLocation';
 import type { IconName } from '../icons';
 import { requestJson } from './request';
 import { createTileLayer } from './tileCache';
@@ -78,6 +79,9 @@ function parsePoint(wkt: string) {
 export type WikidataRecord = {
   qid: string; name: string; lat: number; lon: number; type: string; sitelinks: number;
   article?: string; desc?: string; image?: string; unesco?: boolean; snapped?: boolean;
+  /** İl ve ilçe adı (gömülü veri setinden; yoksa il konumdan bulunur). */
+  province?: string;
+  district?: string;
 };
 
 async function fetchWikidataTile(box: TileBox): Promise<WikidataRecord[]> {
@@ -138,12 +142,14 @@ const wikidataTiles = createTileLayer<WikidataRecord>({
 export function toPlace(record: WikidataRecord, regionName: string, typeInfo?: TypeInfo): Place {
   const info = typeInfo ?? types[record.type];
   const lesserKnown = record.sitelinks <= 2;
+  // İl, taranan bölgeden değil yerin kendi konumundan (data/provinceLocation).
+  const region = record.province ?? provinceNameAt({ latitude: record.lat, longitude: record.lon }, regionName);
   return {
     id: 'wd-' + record.qid,
     name: record.name,
-    district: regionName,
-    region: regionName,
-    regionKeys: [regionName],
+    district: record.district ?? region,
+    region,
+    regionKeys: [region],
     country: '',
     category: info.category,
     kind: lesserKnown && info.kind === 'Bilinen tarihî yer' ? 'Keşif adayı' : info.kind,

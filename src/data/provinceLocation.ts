@@ -55,3 +55,18 @@ export function insideProvince(point: GeoPoint, plate: number) {
   if (point.longitude < west || point.longitude > east || point.latitude < south || point.latitude > north) return false;
   return shape.polygons.some(([outer, ...holes]) => insideRing(point, outer) && !holes.some((hole) => insideRing(point, hole)));
 }
+
+/**
+ * Noktanın gerçek ili (3 Aralık 2026). Yerlere eskiden haritada o an TARANAN bölgenin adı il olarak yazılıyordu:
+ * Manisa'dan bakınca İzmir Saat Kulesi "Manisa" oluyor, gezi otomatik planı Manisa gezisine İzmir'deki yerleri
+ * koyuyordu. İl sınırı dışındaysa (deniz, yurt dışı) yedek ad döner.
+ */
+export function provinceNameAt(point: GeoPoint, fallback: string) {
+  const plate = provincePlateAt(point);
+  return plate ? provinceNames()[plate] ?? fallback : fallback;
+}
+let names: Record<number, string> | undefined;
+function provinceNames() {
+  if (!names) names = Object.fromEntries((require('./provinces') as typeof import('./provinces')).provinces.map((item) => [item.plate, item.name]));
+  return names;
+}

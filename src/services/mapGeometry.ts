@@ -205,7 +205,11 @@ export function stopsAlongRoute(points: GeoPoint[], candidates: Place[], exclude
     }
     best = Math.sqrt(best);
     if (best > 2000) return [];
-    const priority = (place.category === 'Manzara' ? 0 : 1) + (place.lesserKnown ? 0 : 0.5) + best / 4000;
+    // Öncelik (3 Aralık 2026, veri seti v2): manzara/doğa önce, ama bilinirlik de sayılır. Eskiden yalnız kategori ve
+    // yakınlık vardı; v2'deki yüzlerce küçük seyir noktası/plaj rota önerilerini tanınmamış yerlerle doldururdu.
+    const scenic = place.category === 'Manzara' || /^(Şelale|Kanyon|Vadi|Mağara|Göl|Milli park|Tabiat parkı|Yayla|Lagün)$/.test(place.typeLabel ?? '') ? 0 : 0.6;
+    const fame = Math.min(1, Math.log2(1 + (place.details?.sitelinks ?? 0)) / 6) + (place.details?.unesco ? 1 : 0);
+    const priority = scenic - fame * 1.2 + (place.lesserKnown ? 0.15 : 0) + best / 4000;
     return [{ place, distance: best, at, priority }];
   });
   const unique = [...new Map(scored.map((item) => [item.place.id, item])).values()];

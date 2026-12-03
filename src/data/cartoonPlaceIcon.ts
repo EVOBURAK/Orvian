@@ -3,6 +3,15 @@ import type { Place } from './places';
 
 /** Yalnız yer TÜRÜNE bakılan eşlemeler: adda geçince yanıltır ("Çeşme Kalesi" bir çeşme değil, Çeşme ilçesindeki kale). */
 const typeIcons: readonly [RegExp, CartoonIconName][] = [
+  // 3 Aralık 2026 veri seti v2'nin yeni türleri.
+  [/^seyir noktası$/, 'viewpoint'],
+  [/^(yayla|tabiat parkı)$/, 'picnic'],
+  [/^ada$/, 'ferry'],
+  [/^(vadi|kanyon)$/, 'trail'],
+  [/^lagün$/, 'lake'],
+  [/^(kaya mezarı|nekropol|höyük)$/, 'ruins'],
+  [/^(kümbet|anıt mezar|şehitlik|ayazma|su terazisi|yel değirmeni|şadırvan)$/, 'monument'],
+  [/^(tahkimat|hisar|kent surları)$/, 'castle'],
   [/^(kervansaray|han|bedesten)$/, 'bazaar'],
   [/^(hamam|sarnıç)$/, 'thermal'],
   [/^(saat kulesi|türbe|sebil|tarihî çeşme)$/, 'monument'],

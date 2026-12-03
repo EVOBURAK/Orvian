@@ -98,17 +98,32 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
     const targets = trip.days.flatMap((value, index) => (onlyToday ? index === dayIndex : !value.placeIds.length) ? [index] : []);
     if (!targets.length) return;
     const used = new Set(trip.days.flatMap((value) => value.placeIds));
-    const pool = [...all.values(), ...offlinePlacesIn({ ...start, latitudeDelta: 0.9, longitudeDelta: 1.15 }, trip.destination, 3000)];
+    // Gezinin ili biliniyorsa yalnız o ildeki yerler (3 Aralık 2026: kutu komşu ile taşıyordu, Manisa gezisine İzmir'deki
+    // Smyrna ve İzmir Saat Kulesi giriyordu). Gömülü veri setinde her yerin gerçek ili var.
+    const tripCity = tripProvince(trip);
+    const pool = [...all.values(), ...offlinePlacesIn({ ...start, latitudeDelta: 0.9, longitudeDelta: 1.15 }, trip.destination, 3000)]
+      .filter((place) => {
+        if (!tripCity) return true;
+        const point = getPlaceCoordinates(place);
+        return point ? provincePlateAt(point) === tripCity.plate : place.region === tripCity.name;
+      });
+    // Aynı yer farklı kaynaklardan farklı kimlikle gelebilir (Wikidata "Manisa Müzesi" + OSM müzesi): adı geçen yer
+    // ikinci kez seçilmez.
+    const nameKey = (place: Place) => place.name.toLocaleLowerCase('tr-TR').replace(/[^a-zçğıöşü0-9]/g, '');
+    const usedNames = new Set([...used].map((id) => all.get(id)).filter((place): place is Place => !!place).map(nameKey));
     const visited = new Set(visitedPlaceIds);
     const plans = new Map<number, string[]>();
     const chosen: Place[] = [];
     for (const index of targets) {
-      const plan = planDay(start, pool.filter((place) => !used.has(place.id)), {
+      const plan = planDay(start, pool.filter((place) => !used.has(place.id) && !usedNames.has(nameKey(place))), {
         hours: 7, mode: 'Araç', interest: 'Karışık', visited, maxStops: 6,
         approximate: (place) => locationStatus(place) === 'approximate',
       });
-      plan.stops.forEach(({ place }) => { used.add(place.id); chosen.push(place); });
-      plans.set(index, [...(trip.days[index]?.placeIds ?? []), ...plan.stops.map(({ place }) => place.id)]);
+      const dayNames = new Set<string>();
+      // Aynı gün içinde de bir ad bir kez (havuzda aynı yerin iki kaydı olabilir).
+      const stops = plan.stops.filter(({ place }) => { const key = nameKey(place); if (dayNames.has(key)) return false; dayNames.add(key); return true; });
+      stops.forEach(({ place }) => { used.add(place.id); usedNames.add(nameKey(place)); chosen.push(place); });
+      plans.set(index, [...(trip.days[index]?.placeIds ?? []), ...stops.map(({ place }) => place.id)]);
     }
     if (!chosen.length) {
       Alert.alert('Plan çıkmadı', 'Bu bölgede gezilecek yer bulunamadı. Haritada bölgeyi gezip yerleri yükledikten sonra tekrar dene.');

@@ -1,4 +1,5 @@
 import type { Place } from './places';
+import { provinces } from './provinces';
 import { toPlace, types as liveTypes } from '../services/wikidataPlaces';
 import type { TypeInfo, WikidataRecord } from '../services/wikidataPlaces';
 import { nearSettlementCenter } from '../services/coordinateRefine';
@@ -12,12 +13,17 @@ import { nearSettlementCenter } from '../services/coordinateRefine';
  * önce bu setten ANINDA düşer; canlı kaynaklar (OSM, Wikidata) üstüne ekler, konum düzeltmeleri uygulanır.
  * Kimlikler canlı Wikidata ile aynıdır ("wd-Q…"): aynı yer iki kez görünmez.
  *
- * Satır biçimi: [qid sayı, ad, enlem×1e5, boylam×1e5, tür sırası, site bağlantısı, bayraklar, Commons dosyası?]
- * bayraklar: 1 = Türkçe Vikipedi maddesi var, 2 = UNESCO Dünya Mirası, 4 = konum yerleşim merkezinden (yaklaşık)
+ * Biçim v2 (3 Aralık 2026, scripts/build-turkey-places.mjs; ayrıntı turkeyPlaces.md):
+ * [kimlik, ad, enlem×1e5, boylam×1e5, tür sırası, site bağlantısı, bayraklar, il plakası, ilçe sırası, Commons dosyası?, açıklama?]
+ * kimlik: sayı = Wikidata Q numarası, metin = OpenStreetMap ("n123" düğüm, "w123" yol, "r123" ilişki).
+ * bayraklar: 1 Türkçe Vikipedi · 2 UNESCO · 4 konum yaklaşık · 8/16/32 ibadet yeri tarihî değeri · 64 konum OSM'den
+ * düzeltildi · 128 kaynak OSM. İl ve ilçe satırda: yerin ili artık haritada taranan bölgeden değil kendisinden gelir.
  */
 
-type Row = [number, string, number, number, number, number, number, string?];
-type Dataset = { v: number; source: string; types: string[]; rows: Row[] };
+type Row = [number | string, string, number, number, number, number, number, number, number, string?, string?];
+type Dataset = { v: number; source: string; types: string[]; districts: string[]; rows: Row[] };
+const provinceNames = new Map(provinces.map((item) => [item.plate, item.name]));
+const osmKinds: Record<string, string> = { n: 'node', w: 'way', r: 'relation' };
 
 const extraTypes: Record<string, TypeInfo> = {
   Q32815: { category: 'Mimari miras', kind: 'Bilinen tarihî yer', icon: 'moon-outline', label: 'Cami' },
@@ -59,13 +65,30 @@ const extraTypes: Record<string, TypeInfo> = {
   Q483453: { category: 'Mimari miras', kind: 'Keşif adayı', icon: 'water-outline', label: 'Tarihî çeşme' },
   Q2914485: { category: 'Mimari miras', kind: 'Keşif adayı', icon: 'water-outline', label: 'Sebil' },
   Q35112127: { category: 'Mimari miras', kind: 'Keşif adayı', icon: 'business-outline', label: 'Tarihî bina' },
+  // Veri seti v2 (3 Aralık 2026): alt sınıflar ve OpenStreetMap doğa katmanı.
+  Q64732764: { category: 'Mimari miras', kind: 'Bilinen tarihî yer', icon: 'business-outline', label: 'Mağara kilisesi' },
+  Q2860319: { category: 'Tarih', kind: 'Bilinen tarihî yer', icon: 'business-outline', label: 'Antik tiyatro' },
+  Q200141: { category: 'Tarih', kind: 'Keşif adayı', icon: 'business-outline', label: 'Nekropol' },
+  Q1521433: { category: 'Mimari miras', kind: 'Keşif adayı', icon: 'flower-outline', label: 'Kümbet' },
+  Q1404229: { category: 'Tarih', kind: 'Keşif adayı', icon: 'business-outline', label: 'Kaya mezarı' },
+  Q755017: { category: 'Tarih', kind: 'Keşif adayı', icon: 'triangle-outline', label: 'Höyük' },
+  Q1241568: { category: 'Tarih', kind: 'Keşif adayı', icon: 'flag-outline', label: 'Şehitlik' },
+  Q1371047: { category: 'Mimari miras', kind: 'Keşif adayı', icon: 'water-outline', label: 'Ayazma' },
+  Q119168232: { category: 'Mimari miras', kind: 'Keşif adayı', icon: 'water-outline', label: 'Su terazisi' },
+  Q38720: { category: 'Mimari miras', kind: 'Keşif adayı', icon: 'sync-outline', label: 'Yel değirmeni' },
+  Q108060572: { category: 'Doğa', kind: 'Keşif adayı', icon: 'leaf-outline', label: 'Tabiat parkı' },
+  Q39816: { category: 'Doğa', kind: 'Keşif adayı', icon: 'trail-sign-outline', label: 'Vadi' },
+  Q187223: { category: 'Manzara', kind: 'Gizli seyir noktası', icon: 'water-outline', label: 'Lagün' },
+  Q8050526: { category: 'Doğa', kind: 'Keşif adayı', icon: 'leaf-outline', label: 'Yayla' },
+  Q23442: { category: 'Manzara', kind: 'Keşif adayı', icon: 'boat-outline', label: 'Ada' },
+  'osm:viewpoint': { category: 'Manzara', kind: 'Gizli seyir noktası', icon: 'eye-outline', label: 'Seyir noktası' },
 };
 
 const worshipTypes = new Set(['Q32815', 'Q1454820', 'Q1238457', 'Q16970', 'Q2031836', 'Q34627', 'Q833913']);
 
 let dataset: Dataset | null = null;
 let grid: Map<string, number[]> | null = null;
-const built = new Map<number, Place>();
+const built = new Map<number | string, Place>();
 const CELL = 0.1;
 
 function load() {
@@ -82,17 +105,26 @@ function load() {
   return { data: dataset, cells: grid! };
 }
 
-function placeFor(row: Row, typeId: string, regionName: string): Place | undefined {
+function placeFor(row: Row, typeId: string, districts: string[], regionName: string): Place | undefined {
   const cached = built.get(row[0]);
   if (cached) return cached;
   const info = liveTypes[typeId] ?? extraTypes[typeId];
   if (!info) return undefined;
+  const province = provinceNames.get(row[7]) ?? regionName;
+  const district = row[8] >= 0 ? districts[row[8]] : undefined;
+  const image = row[9] ? 'https://commons.wikimedia.org/wiki/Special:FilePath/' + encodeURIComponent(row[9]) : undefined;
+  if (typeof row[0] === 'string') {
+    const place = osmPlace(row, info, province, district, image);
+    built.set(row[0], place);
+    return place;
+  }
   const record: WikidataRecord = {
     qid: 'Q' + row[0], name: row[1], lat: row[2] / 1e5, lon: row[3] / 1e5, type: typeId, sitelinks: row[5],
     unesco: (row[6] & 2) === 2 || undefined, snapped: (row[6] & 4) === 4 || undefined,
-    image: row[7] ? 'https://commons.wikimedia.org/wiki/Special:FilePath/' + encodeURIComponent(row[7]) : undefined,
+    image, desc: row[10] || undefined, province, district,
   };
   let place = toPlace(record, regionName, info);
+  if (district) place = { ...place, regionKeys: [province, district] };
   // İbadet yerinin tarihî değeri (scripts/build-turkey-places.mjs): 8 belgeli, 16 çıkarım, 32 modern, hiçbiri = yalnız tanınmış.
   // Tarihî olanlar öne çıkar ("Tarihî cami"); diğerleri haritada en düşük önceliğe iner (önemsiz camiler yer kaplamasın).
   if (worshipTypes.has(typeId)) {
@@ -110,6 +142,35 @@ function placeFor(row: Row, typeId: string, regionName: string): Place | undefin
     if (oldest !== undefined) built.delete(oldest);
   }
   return place;
+}
+
+/** OpenStreetMap kaynaklı gömülü satır (seyir noktası, plaj, şelale, yayla…). Kimlik canlı OSM ile aynı biçimde. */
+function osmPlace(row: Row, info: TypeInfo, province: string, district: string | undefined, image: string | undefined): Place {
+  const id = String(row[0]);
+  const element = (osmKinds[id[0]] ?? 'node') + '/' + id.slice(1);
+  const lat = row[2] / 1e5;
+  const lon = row[3] / 1e5;
+  return {
+    id: 'osm-' + element.replace('/', '-'),
+    name: row[1],
+    district: district ?? province,
+    region: province,
+    regionKeys: district ? [province, district] : [province],
+    country: '',
+    category: info.category,
+    kind: info.kind,
+    description: row[10] ? row[10].charAt(0).toLocaleUpperCase('tr-TR') + row[10].slice(1) : info.label + '.',
+    duration: '',
+    coordinateLabel: lat.toFixed(5) + ', ' + lon.toFixed(5),
+    verificationLabel: 'OpenStreetMap · ' + info.label,
+    sourceUrl: 'https://www.openstreetmap.org/' + element,
+    icon: info.icon,
+    color: info.category === 'Manzara' ? '#D2573F' : '#0E6B66',
+    mapX: 0.5, mapY: 0.5, worldX: 0.5, worldY: 0.5,
+    lesserKnown: row[5] === 0,
+    typeLabel: info.label,
+    imageUrl: image ? image + '?width=640' : undefined,
+  };
 }
 
 /** Alandaki gömülü yerler (merkeze yakından uzağa, en fazla `limit`). Ağ gerektirmez, birkaç milisaniyede biter. */
@@ -148,7 +209,7 @@ export function offlinePlacesIn(
   hits.sort((a, b) => a.gap - b.gap);
   const places: Place[] = [];
   for (const { row } of hits) {
-    const place = placeFor(row, data.types[row[4]], regionName);
+    const place = placeFor(row, data.types[row[4]], data.districts ?? [], regionName);
     if (place) places.push(place);
     if (places.length >= limit) break;
   }

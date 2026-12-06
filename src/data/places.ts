@@ -76,7 +76,8 @@ export function parsePlaceCoordinates(label: string): PlaceCoordinates | undefin
 
   let latitude = Number(values[0]);
   let longitude = Number(values[1]);
-  const directions = label.toLocaleUpperCase('en-US');
+  // Yön harfleri (N/S/E/W) ASCII: yerel ayarsız toUpperCase aynı sonucu verir ve çok daha hızlıdır.
+  const directions = label.toUpperCase();
   if (/\bS\b/.test(directions)) latitude = -Math.abs(latitude);
   if (/\bN\b/.test(directions)) latitude = Math.abs(latitude);
   if (/\bW\b/.test(directions)) longitude = -Math.abs(longitude);

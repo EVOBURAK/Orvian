@@ -156,8 +156,24 @@ export function locationStatus(place: Place): 'exact' | 'refined' | 'approximate
 }
 
 const generic = /\b(antik|kenti|kent|harabeleri|harabesi|ören|yeri|müzesi|muzesi|museum|kalesi|castle|camii|cami|mosque|milli|millî|parkı|parki|park|national|şelalesi|selalesi|waterfall|gölü|golu|lake|köprüsü|koprusu|bridge|otel|hotel|the|of)\b/g;
+// Ad parçaları önbelleği: aynı adlar her karo/kaynak birleştirmesinde tekrar tekrar çözülüyordu (toLocaleLowerCase
+// Hermes'te pahalı). 6 Aralık 2026 profili: harita açılışında 22 sn'nin ~7,5 sn'si buradaydı. Sonuçlar salt okunur.
+const tokenCache = new Map<string, { all: Set<string>; core: Set<string> }>();
 function tokens(value: string) {
-  const plain = value.toLocaleLowerCase('tr-TR')
+  const cached = tokenCache.get(value);
+  if (cached) return cached;
+  if (tokenCache.size >= 20_000) tokenCache.clear();
+  const result = computeTokens(value);
+  tokenCache.set(value, result);
+  return result;
+}
+/** toLocaleLowerCase('tr-TR') ile aynı sonuç (I → ı, İ → i). Android'de yerel ayarlı dönüşüm her çağrıda Java'ya gidiyor,
+ *  binlerce adda saniyeler sürüyordu (6 Aralık 2026 profili). */
+function lowerTr(value: string) {
+  return value.replace(/I/g, 'ı').replace(/İ/g, 'i').toLowerCase();
+}
+function computeTokens(value: string) {
+  const plain = lowerTr(value)
     .replace(/[çğıöşüâîû]/g, (ch) => ({ ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u', â: 'a', î: 'i', û: 'u' } as Record<string, string>)[ch] ?? ch)
     .normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]+/g, ' ');
   const all = plain.split(/\s+/).filter((word) => word.length > 1);
@@ -445,8 +461,15 @@ async function refineNow(places: Place[], signal?: AbortSignal): Promise<number>
 }
 
 /** Adın ayırt edici çekirdeği: "Aigai Antik Kenti" ve "Aigai" aynı anahtarı verir. */
+const nameKeys = new Map<string, string>();
 export function placeNameKey(name: string) {
-  return [...tokens(name).core].sort().join(' ');
+  let key = nameKeys.get(name);
+  if (key === undefined) {
+    if (nameKeys.size >= 20_000) nameKeys.clear();
+    key = [...tokens(name).core].sort().join(' ');
+    nameKeys.set(name, key);
+  }
+  return key;
 }
 
 /**

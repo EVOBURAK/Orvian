@@ -73,8 +73,16 @@ async function wikipediaNearby(area: Area, region: string, signal?: AbortSignal)
   return places;
 }
 
+const normalized = new Map<string, string>();
 function normalize(name: string) {
-  return name.toLocaleLowerCase('tr-TR').replace(/[^a-z0-9çğıöşüâîû]+/g, '');
+  let key = normalized.get(name);
+  if (key === undefined) {
+    if (normalized.size >= 20_000) normalized.clear();
+    // toLocaleLowerCase('tr-TR') ile aynı (I → ı, İ → i), ama Android'de Java'ya gitmeden.
+    key = name.replace(/I/g, 'ı').replace(/İ/g, 'i').toLowerCase().replace(/[^a-z0-9çğıöşüâîû]+/g, '');
+    normalized.set(name, key);
+  }
+  return key;
 }
 
 // Birleştirme ızgarası: 0,005° (~550 m) hücreler. 400 m içindeki ikiz, en fazla komşu hücrede olabilir.

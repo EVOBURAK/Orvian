@@ -103,8 +103,34 @@ async function acquireEndpoint(exclude: Set<string>, signal: AbortSignal | undef
     // Sunucuların hepsi az önce hata verdiyse (çöktü / "kapasite dolu") sıra bekleyip onları daha da yorma:
     // hemen vazgeç; harita gömülü veri ve diğer kaynaklarla devam eder, karo dinlenme süresi sonunda yeniden denenir.
     if (allCooling(exclude)) throw new Error('OpenStreetMap sunucuları şu an yanıt vermiyor.');
-    await new Promise<void>((resolve) => setTimeout(resolve, 150));
+    await waitForEndpoint(exclude, signal);
   }
+}
+
+// Boş sunucu bekleyenler: eskiden her bekleyen 150 ms'de bir yoklama yapıyordu. Onlarca karo sıradayken bu JS iş
+// parçacığını saniyelerce meşgul ediyordu (6 Aralık 2026 profili: harita açılışında 22 sn'nin 10,5 sn'si). Şimdi bir
+// istek bitince ya da dinlenme süresi dolunca uyandırılırlar.
+const endpointWaiters = new Set<() => void>();
+function releaseEndpoint(h: { inFlight: number }) {
+  h.inFlight = Math.max(0, h.inFlight - 1);
+  for (const wake of [...endpointWaiters]) wake();
+}
+function waitForEndpoint(exclude: Set<string>, signal: AbortSignal | undefined) {
+  const now = Date.now();
+  // Dinlenmesi en erken biten sunucu: o anda da bir kez bak (istek bitmese bile).
+  const cooling = endpoints.filter((url) => !exclude.has(url)).map((url) => health.get(url)!.coolUntil).filter((until) => until > now);
+  const delay = Math.min(5_000, Math.max(100, cooling.length ? Math.min(...cooling) - now : 5_000));
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      endpointWaiters.delete(done);
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, delay);
+    endpointWaiters.add(done);
+    signal?.addEventListener('abort', done);
+  });
 }
 
 async function runOn(url: string, query: string, signal: AbortSignal, timeoutMs: number) {
@@ -136,7 +162,7 @@ async function runOn(url: string, query: string, signal: AbortSignal, timeoutMs:
     }
     throw error;
   } finally {
-    h.inFlight = Math.max(0, h.inFlight - 1);
+    releaseEndpoint(h);
   }
 }
 
@@ -175,9 +201,11 @@ export function overpassQuery(query: string, signal?: AbortSignal, timeoutMs = 2
       running += 1;
       const controller = new AbortController();
       controllers.push(controller);
+      let acquired = false;
       acquireEndpoint(tried, controller.signal, limit).then((url) => {
+        acquired = true;
         tried.add(url);
-        if (finished) { health.get(url)!.inFlight = Math.max(0, health.get(url)!.inFlight - 1); return; }
+        if (finished) { releaseEndpoint(health.get(url)!); return; }
         return runOn(url, query, controller.signal, timeoutMs).then((body) => finish(null, body));
       }).catch((error: unknown) => {
         if (finished || controller.signal.aborted) return;
@@ -185,6 +213,10 @@ export function overpassQuery(query: string, signal?: AbortSignal, timeoutMs = 2
       }).finally(() => {
         running -= 1;
         if (finished) return;
+        // Sunucu bile alınamadıysa (hepsi dinlenmede): yeniden denemek aynı hatayı hemen verir. Eskiden burada
+        // `tried` büyümediği için launch() kendini beklemeden sonsuz kez çağırıyor, zaman aşımına (~20 sn) kadar JS iş
+        // parçacığını kilitliyordu: harita dokunuşları gelmiyor, "Yol tarifi" donuyordu (6 Aralık 2026, profille ölçüldü).
+        if (!acquired) { if (running === 0) finish(lastError); return; }
         // Başarısız oldu: denenmemiş sunucu varsa orada dene, yoksa (başka deneme sürmüyorsa) hata.
         if (tried.size < endpoints.length) launch();
         else if (running === 0) finish(lastError);

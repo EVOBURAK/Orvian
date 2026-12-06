@@ -159,7 +159,7 @@ function osmPlace(row: Row, info: TypeInfo, province: string, district: string |
     country: '',
     category: info.category,
     kind: info.kind,
-    description: row[10] ? row[10].charAt(0).toLocaleUpperCase('tr-TR') + row[10].slice(1) : info.label + '.',
+    description: row[10] ? capitalizeTr(row[10]) : info.label + '.',
     duration: '',
     coordinateLabel: lat.toFixed(5) + ', ' + lon.toFixed(5),
     verificationLabel: 'OpenStreetMap · ' + info.label,
@@ -174,6 +174,13 @@ function osmPlace(row: Row, info: TypeInfo, province: string, district: string |
 }
 
 /** Alandaki gömülü yerler (merkeze yakından uzağa, en fazla `limit`). Ağ gerektirmez, birkaç milisaniyede biter. */
+/** İlk harfi Türkçe kurala göre büyütür. toLocaleUpperCase('tr-TR') Hermes'te pahalı; binlerce kayıt dönüştürülürken
+ *  harita açılışında saniyeler sürüyordu (6 Aralık 2026 profili). */
+function capitalizeTr(text: string) {
+  const first = text.charAt(0);
+  return (first === 'i' ? 'İ' : first === 'ı' ? 'I' : first.toUpperCase()) + text.slice(1);
+}
+
 export function offlinePlacesIn(
   area: { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number },
   regionName: string,

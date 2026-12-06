@@ -49,9 +49,22 @@ const specificIcons: readonly [RegExp, CartoonIconName][] = [
   [/bisiklet|cycling/, 'cycling'],
 ];
 
+// Simge her işaret çiziminde soruluyor; yer nesnesi değişmedikçe sonuç aynı (Android'de toLocaleLowerCase pahalı).
+const iconCache = new WeakMap<Place, CartoonIconName>();
 export function cartoonPlaceIcon(place: Place): CartoonIconName {
-  const type = place.typeLabel?.toLocaleLowerCase('tr-TR') ?? '';
-  const name = place.name.toLocaleLowerCase('tr-TR');
+  let icon = iconCache.get(place);
+  if (!icon) { icon = pickIcon(place); iconCache.set(place, icon); }
+  return icon;
+}
+
+/** toLocaleLowerCase('tr-TR') ile aynı sonuç (I → ı, İ → i). */
+function lowerTr(value: string) {
+  return value.replace(/I/g, 'ı').replace(/İ/g, 'i').toLowerCase();
+}
+
+function pickIcon(place: Place): CartoonIconName {
+  const type = place.typeLabel ? lowerTr(place.typeLabel) : '';
+  const name = lowerTr(place.name);
   if (/müze|museum/.test(type) || /müzesi|museum/.test(name)) return 'museum';
   const byType = typeIcons.find(([pattern]) => pattern.test(type))?.[1];
   if (byType) return byType;

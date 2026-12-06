@@ -360,10 +360,7 @@ window.veyoraMap = function (command, data) {
     if (map.isMoving()) pendingPadding = data; else map.setPadding(data);
   }
   else if (command === 'region') {
-    const x = data.longitudeDelta / 2, y = data.latitudeDelta / 2;
-    const bounds = [[data.longitude - x, Math.max(-85, data.latitude - y)], [data.longitude + x, Math.min(85, data.latitude + y)]];
-    map.fitBounds(bounds, { animate: !initial, duration: 700, maxZoom: 18, padding: 0, bearing: map.getBearing(), pitch: map.getPitch() });
-    initial = false;
+    applyRegion(data);
   } else if (command === 'camera') {
     const options = { duration: Number.isFinite(data.duration) ? data.duration : 650, easing: (t) => t * (2 - t) };
     if (data.center) options.center = [data.center.longitude, data.center.latitude];
@@ -404,6 +401,27 @@ window.veyoraMap = function (command, data) {
 };
 const queue = [];
 let loaded = false;
+// Bölgeye git. Sayfanın henüz boyutu yokken (WebView ilk yerleşimi) fitBounds sessizce hiçbir şey yapmıyordu: harita
+// Türkiye görünümünde kalıyor, uygulama ise istenen bölgede sanıp orayı tarıyordu (6 Aralık 2026). Boyut gelince uygulanır.
+// Kamera hiç kıpırdamadıysa (aynı yer ya da sığdırılamadı) gerçek görünüm yine de bildirilir: iki taraf aynı yeri bilir.
+let pendingRegion = null;
+function applyRegion(data) {
+  const box = map.getContainer();
+  if (!box.clientWidth || !box.clientHeight) { pendingRegion = data; return; }
+  const x = data.longitudeDelta / 2, y = data.latitudeDelta / 2;
+  const bounds = [[data.longitude - x, Math.max(-85, data.latitude - y)], [data.longitude + x, Math.min(85, data.latitude + y)]];
+  const before = map.getCenter(), zoom = map.getZoom();
+  map.fitBounds(bounds, { animate: !initial && data.animated !== false, duration: 700, maxZoom: 18, padding: 0, bearing: map.getBearing(), pitch: map.getPitch() });
+  initial = false;
+  const after = map.getCenter();
+  if (!map.isMoving() && after.lng === before.lng && after.lat === before.lat && map.getZoom() === zoom) region();
+}
+map.on('resize', () => {
+  if (!pendingRegion) return;
+  const next = pendingRegion;
+  pendingRegion = null;
+  applyRegion(next);
+});
 let pendingPadding = null;
 map.on('moveend', () => {
   if (!pendingPadding) return;

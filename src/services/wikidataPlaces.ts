@@ -139,6 +139,13 @@ const wikidataTiles = createTileLayer<WikidataRecord>({
   fetchTile: fetchWikidataTile,
 });
 
+/** İlk harfi Türkçe kurala göre büyütür. toLocaleUpperCase('tr-TR') Hermes'te pahalı; binlerce kayıt dönüştürülürken
+ *  harita açılışında saniyeler sürüyordu (6 Aralık 2026 profili). */
+function capitalizeTr(text: string) {
+  const first = text.charAt(0);
+  return (first === 'i' ? 'İ' : first === 'ı' ? 'I' : first.toUpperCase()) + text.slice(1);
+}
+
 export function toPlace(record: WikidataRecord, regionName: string, typeInfo?: TypeInfo): Place {
   const info = typeInfo ?? types[record.type];
   const lesserKnown = record.sitelinks <= 2;
@@ -153,7 +160,7 @@ export function toPlace(record: WikidataRecord, regionName: string, typeInfo?: T
     country: '',
     category: info.category,
     kind: lesserKnown && info.kind === 'Bilinen tarihî yer' ? 'Keşif adayı' : info.kind,
-    description: record.desc ? record.desc.charAt(0).toLocaleUpperCase('tr-TR') + record.desc.slice(1) + '.' : info.label + '.',
+    description: record.desc ? capitalizeTr(record.desc) + '.' : info.label + '.',
     duration: '',
     coordinateLabel: record.lat.toFixed(5) + ', ' + record.lon.toFixed(5),
     verificationLabel: 'Wikidata · ' + info.label + (lesserKnown ? ' · az bilinen' : '') + (record.snapped ? ' · konum yerleşim merkezinden, yaklaşık' : ''),

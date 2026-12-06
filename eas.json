@@ -1,0 +1,35 @@
+{
+  "cli": {
+    "version": ">= 16.0.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "altstore": {
+      "distribution": "internal",
+      "channel": "field-test",
+      "environment": "preview",
+      "ios": {
+        "simulator": false,
+        "buildConfiguration": "Release",
+        "withoutCredentials": true,
+        "config": "altstore-unsigned.yml",
+        "applicationArchivePath": "ios/build/Veroya-AltStore.ipa"
+      }
+    },
+    "production": {
+      "channel": "production",
+      "environment": "production",
+      "autoIncrement": true,
+      "ios": {
+        "buildConfiguration": "Release"
+      }
+    }
+  },
+  "submit": {
+    "production": {
+      "ios": {
+        "ascAppId": "6843623811"
+      }
+    }
+  }
+}

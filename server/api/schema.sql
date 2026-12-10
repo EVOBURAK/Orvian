@@ -1,0 +1,142 @@
+-- Orvian ortak sunucu veritabanı (Cloudflare D1 / SQLite). Kurulum: README.md.
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  token_hash TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  handle TEXT NOT NULL UNIQUE,
+  search TEXT NOT NULL,          -- ad + kullanıcı adı, Türkçe harfler sadeleştirilmiş (arama için)
+  avatar TEXT,                   -- media kimliği
+  bio TEXT,
+  created_at INTEGER NOT NULL,
+  seen_at INTEGER
+);
+
+-- İki yönlü arkadaşlık: a < b (sözlük sırası). status: pending | accepted
+CREATE TABLE IF NOT EXISTS friendships (
+  a TEXT NOT NULL, b TEXT NOT NULL, status TEXT NOT NULL, requested_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY (a, b)
+);
+CREATE INDEX IF NOT EXISTS friendships_b ON friendships(b);
+
+-- Özel arkadaş mesajları. Her mesaj bir arkadaş çiftine ait ve hesaptan biri silinince otomatik temizlenir.
+CREATE TABLE IF NOT EXISTS direct_messages (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  id TEXT NOT NULL UNIQUE,
+  a TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  b TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  sender TEXT NOT NULL,
+  client_id TEXT NOT NULL,
+  body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 1000),
+  created_at INTEGER NOT NULL,
+  CHECK (a < b AND sender IN (a, b)),
+  UNIQUE (sender, client_id)
+);
+CREATE INDEX IF NOT EXISTS direct_messages_conversation ON direct_messages(a, b, seq DESC);
+CREATE INDEX IF NOT EXISTS direct_messages_recipient ON direct_messages(b);
+
+-- JPEG ekleri yalnız bağlı özel mesaj üzerinden okunur. Base64 D1'in 2 MB satır sınırının altında kalır.
+CREATE TABLE IF NOT EXISTS direct_message_photos (
+  message_id TEXT PRIMARY KEY NOT NULL REFERENCES direct_messages(id) ON DELETE CASCADE,
+  width INTEGER NOT NULL CHECK (width BETWEEN 1 AND 8192),
+  height INTEGER NOT NULL CHECK (height BETWEEN 1 AND 8192),
+  has_caption INTEGER NOT NULL CHECK (has_caption IN (0, 1)),
+  content_hash TEXT NOT NULL,
+  data_base64 TEXT NOT NULL CHECK (length(data_base64) BETWEEN 1 AND 1200000),
+  CHECK (width * height <= 32000000)
+);
+
+CREATE TABLE IF NOT EXISTS posts (
+  id TEXT PRIMARY KEY,
+  author TEXT NOT NULL,
+  title TEXT, text TEXT, location TEXT, kind TEXT, tags TEXT,
+  lat REAL, lon REAL,
+  media TEXT, aspect REAL,
+  visibility TEXT NOT NULL DEFAULT 'public',   -- public | friends
+  story INTEGER NOT NULL DEFAULT 0,
+  flags INTEGER NOT NULL DEFAULT 0,             -- 3 şikâyette gizlenir
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS posts_time ON posts(created_at DESC);
+CREATE INDEX IF NOT EXISTS posts_author ON posts(author, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS likes (post TEXT NOT NULL, user TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (post, user));
+CREATE TABLE IF NOT EXISTS comments (id TEXT PRIMARY KEY, post TEXT NOT NULL, author TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS comments_post ON comments(post, created_at);
+
+-- Fotoğraflar: D1 satırı en çok 2 MB, bu yüzden 1,5 MB'lık parçalar halinde.
+CREATE TABLE IF NOT EXISTS media (id TEXT PRIMARY KEY, owner TEXT NOT NULL, type TEXT NOT NULL, size INTEGER NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS media_parts (id TEXT NOT NULL, part INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (id, part));
+
+CREATE TABLE IF NOT EXISTS blocks (user TEXT NOT NULL, blocked TEXT NOT NULL, PRIMARY KEY (user, blocked));
+CREATE TABLE IF NOT EXISTS flags (target TEXT NOT NULL, reporter TEXT NOT NULL, reason TEXT, created_at INTEGER NOT NULL, PRIMARY KEY (target, reporter));
+
+CREATE TABLE IF NOT EXISTS road_reports (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, heading INTEGER,
+  at INTEGER NOT NULL, expires_at INTEGER NOT NULL, yes INTEGER NOT NULL DEFAULT 0, no INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS road_reports_geo ON road_reports(lat, lon);
+CREATE INDEX IF NOT EXISTS road_reports_expiry ON road_reports(expires_at);
+
+-- Kötüye kullanım sınırı: anahtar = işlem + tuzlu IP/kullanıcı özeti + zaman dilimi.
+CREATE TABLE IF NOT EXISTS rate (key TEXT PRIMARY KEY, count INTEGER NOT NULL, until INTEGER NOT NULL);
+
+-- Kullanıcıların yerlere eklediği fotoğraflar (8 Aralık 2026). place = uygulamadaki yer kimliği (wd-Q…, osm-node-…).
+CREATE TABLE IF NOT EXISTS place_photos (
+  id TEXT PRIMARY KEY, place TEXT NOT NULL, owner TEXT NOT NULL, media TEXT NOT NULL, name TEXT, lat REAL, lon REAL,
+  flags INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS place_photos_place ON place_photos(place, created_at DESC);
+CREATE INDEX IF NOT EXISTS place_photos_owner ON place_photos(owner);
+
+-- Wikimedia fotoğraf çözümleme önbelleği: key = istemci anahtarının SHA-256 özeti, data = JSON ya da NULL (bulunamadı).
+CREATE TABLE IF NOT EXISTS photo_cache (key TEXT PRIMARY KEY, data TEXT, expires INTEGER NOT NULL);
+
+-- Bildirim sorguları için
+CREATE INDEX IF NOT EXISTS likes_post ON likes(post, created_at DESC);
+
+-- Push bildirimleri (8 Aralık 2026): Expo push anahtarları. Bir cihaz bir hesaba bağlıdır; hesap silinince silinir.
+-- Expo "DeviceNotRegistered" dönerse anahtar kendiliğinden düşer.
+CREATE TABLE IF NOT EXISTS push_tokens (
+  token TEXT PRIMARY KEY,        -- ExponentPushToken[…]
+  user TEXT NOT NULL,
+  platform TEXT,                 -- ios | android
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  mute TEXT                      -- kapatılan bildirim türleri (virgüllü): friend_post, milestone, digest
+);
+-- Var olan veritabanında bir kez: ALTER TABLE push_tokens ADD COLUMN mute TEXT;
+CREATE INDEX IF NOT EXISTS push_tokens_user ON push_tokens(user);
+
+-- Google ile giriş (8 Aralık 2026): sağlayıcı kimliği → profil. Saklanan yalnız Google `sub`; e-posta/ad tutulmaz.
+CREATE TABLE IF NOT EXISTS identities (
+  provider TEXT NOT NULL,        -- google
+  subject TEXT NOT NULL,         -- Google hesap kimliği (sub)
+  user TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (provider, subject)
+);
+CREATE INDEX IF NOT EXISTS identities_user ON identities(user);
+
+-- Ek cihaz anahtarları (aynı Google hesabıyla başka cihazdan giriş). users.token_hash ilk anahtar olarak kalır.
+CREATE TABLE IF NOT EXISTS tokens (hash TEXT PRIMARY KEY, user TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS tokens_user ON tokens(user);
+
+-- E-posta + şifre (9 Aralık 2026): şifre sunucuda PBKDF2-SHA256 (100.000 tur) + rastgele tuz. Bir profile bir e-posta.
+CREATE TABLE IF NOT EXISTS email_logins (
+  email TEXT PRIMARY KEY,        -- küçük harfe çevrilmiş
+  user TEXT NOT NULL UNIQUE,
+  hash TEXT NOT NULL,
+  salt TEXT NOT NULL,
+  verified INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+-- Tek kullanımlık kodlar (doğrulama / şifre sıfırlama): yalnız tuzlu özet, 15 dk, en çok 5 deneme.
+CREATE TABLE IF NOT EXISTS email_codes (
+  email TEXT NOT NULL, purpose TEXT NOT NULL, hash TEXT NOT NULL, user TEXT, expires INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (email, purpose)
+);
+
+-- Bulut yedeği (9 Aralık 2026): uygulama verisi gzip'li JSON parçaları + yedeklenen yerel fotoğraflar.
+CREATE TABLE IF NOT EXISTS backups (user TEXT PRIMARY KEY, size INTEGER NOT NULL, updated_at INTEGER NOT NULL, device TEXT);
+CREATE TABLE IF NOT EXISTS backup_parts (user TEXT NOT NULL, part INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (user, part));
+CREATE TABLE IF NOT EXISTS backup_photos (user TEXT NOT NULL, name TEXT NOT NULL, media TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (user, name));

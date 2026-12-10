@@ -1,31 +1,61 @@
 import type { GeoPoint } from '../services/geocoding';
+import { flatPoints, requireCore } from '../core/native';
 
 type Vertex = [longitude: number, latitude: number];
 type Polygon = Vertex[][];
 type Boundary = [plate: number, bounds: [west: number, south: number, east: number, north: number], polygons: Polygon[]];
 
-function insideRing({ latitude, longitude }: GeoPoint, ring: Vertex[]) {
-  let inside = false;
-  for (let i = 0, previous = ring.length - 1; i < ring.length; previous = i++) {
-    const [x, y] = ring[i];
-    const [lastX, lastY] = ring[previous];
-    if ((y > latitude) !== (lastY > latitude) && longitude < ((lastX - x) * (latitude - y)) / (lastY - y) + x) {
-      inside = !inside;
+/*
+ * İl sınırı testleri Rust çekirdeğinde (core/orvian-core/src/provinces.rs, aynı ışın testi). Sınırlar ilk kullanımda
+ * bir kez yüklenir: [il sayısı, (plaka, kutu×4, poligon sayısı, (halka sayısı, (nokta sayısı, boylam, enlem…)…)…)…].
+ */
+let coreLoaded = false;
+function core() {
+  const native = requireCore();
+  if (!coreLoaded) {
+    const boundaries = require('./provinceBoundaries.json') as Boundary[];
+    let size = 1;
+    for (const [, , polygons] of boundaries) {
+      size += 6;
+      for (const rings of polygons) { size += 1; for (const ring of rings) size += 1 + ring.length * 2; }
     }
+    const data = new Float64Array(size);
+    let at = 0;
+    data[at++] = boundaries.length;
+    for (const [plate, bounds, polygons] of boundaries) {
+      data[at++] = plate;
+      data.set(bounds, at); at += 4;
+      data[at++] = polygons.length;
+      for (const rings of polygons) {
+        data[at++] = rings.length;
+        for (const ring of rings) {
+          data[at++] = ring.length;
+          for (const [x, y] of ring) { data[at++] = x; data[at++] = y; }
+        }
+      }
+    }
+    if (native.provincesLoad(data) !== boundaries.length) throw new Error('Orvian çekirdeği: il sınırları yüklenemedi');
+    coreLoaded = true;
   }
-  return inside;
+  return native;
 }
+const single = new Float64Array(2);
+const plateOut = new Uint32Array(1);
+const insideOut = new Uint8Array(1);
 
 /** Simplified ADM1 geometry from geoBoundaries/OpenStreetMap, bundled for offline badge matching. */
 export function provincePlateAt(point: GeoPoint) {
-  const { latitude, longitude } = point;
-  if (latitude < 35.8 || latitude > 42.2 || longitude < 25.5 || longitude > 45.1) return undefined;
-  const boundaries = require('./provinceBoundaries.json') as Boundary[];
-  for (const [plate, [west, south, east, north], polygons] of boundaries) {
-    if (longitude < west || longitude > east || latitude < south || latitude > north) continue;
-    if (polygons.some(([outer, ...holes]) => insideRing(point, outer) && !holes.some((hole) => insideRing(point, hole)))) return plate;
-  }
-  return undefined;
+  single[0] = point.latitude;
+  single[1] = point.longitude;
+  if (core().provincePlates(single, plateOut) !== 0) throw new Error('Orvian çekirdeği: il testi başarısız');
+  return plateOut[0] || undefined;
+}
+
+/** Noktaların illeri (tek çağrı); il dışı 0. */
+export function provincePlatesOf(points: readonly GeoPoint[]): Uint32Array {
+  const out = new Uint32Array(points.length);
+  if (points.length && core().provincePlates(flatPoints(points), out) !== 0) throw new Error('Orvian çekirdeği: il testi başarısız');
+  return out;
 }
 
 export type ProvinceShape = {
@@ -49,11 +79,11 @@ export function provinceShape(plate: number): ProvinceShape | undefined {
 
 /** Nokta bu ilin sınırları içinde mi? */
 export function insideProvince(point: GeoPoint, plate: number) {
-  const shape = provinceShape(plate);
-  if (!shape) return false;
-  const [west, south, east, north] = shape.bounds;
-  if (point.longitude < west || point.longitude > east || point.latitude < south || point.latitude > north) return false;
-  return shape.polygons.some(([outer, ...holes]) => insideRing(point, outer) && !holes.some((hole) => insideRing(point, hole)));
+  if (!Number.isInteger(plate) || plate <= 0) return false;
+  single[0] = point.latitude;
+  single[1] = point.longitude;
+  if (core().insideProvince(plate, single, insideOut) !== 0) throw new Error('Orvian çekirdeği: il testi başarısız');
+  return insideOut[0] === 1;
 }
 
 /**

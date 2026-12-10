@@ -3,6 +3,7 @@ import { Image } from 'react-native';
 import type { Place } from '../data/places';
 import { offlinePlacesIn } from '../data/turkeyPlaces';
 import { openStreetMapTileCount, prefetchOpenStreetMapArea } from './osmPlaces';
+import { flushTileWrites } from './tileCache';
 import { prefetchWikidataArea, wikidataTileCount } from './wikidataPlaces';
 
 /*
@@ -87,6 +88,7 @@ export async function downloadArea(name: string, area: OfflineArea['area'], opti
     }
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
+  await flushTileWrites();
   if (signal?.aborted) throw new Error('İndirme durduruldu.');
 
   const entry: OfflineArea = {

@@ -1,14 +1,19 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import { useIsFocused } from '@react-navigation/native';
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { useDiscovery } from '../context/DiscoveryContext';
+import { useSocial } from '../context/SocialContext';
+import type { RootTabParamList } from '../navigation/types';
+import type { RemoteNotification } from '../services/social/notifications';
 import type { Trip } from '../context/DiscoveryContext';
 import { addDays, parseISODate, shortDate, todayISO, toISODate } from '../services/dates';
 import { haptics } from '../services/haptics';
 import { Sheet } from './Sheet';
+import { NotificationList } from './social/NotificationCenter';
 import { TravelIconButton, TravelMaterial, travel } from './TravelUI';
 
 const storedReadPrefix = 'roamly.notifications.read.v1:';
@@ -51,8 +56,18 @@ function decodeRead(raw: string | null) {
   return new Set<string>();
 }
 
-export function DiscoverNotifications({ onOpenTrip }: { onOpenTrip: (tripId: string) => void }) {
+/**
+ * Keşfet, Akış ve Profil'deki sosyal bildirimler ve gezi hatırlatmaları.
+ * Sosyal bildirimler sayfa kapanınca görüldü sayılır.
+ */
+export function DiscoverNotifications({ onOpenTrip, badgeColor = travel.pine, appearance = 'minimal' }: {
+  onOpenTrip: (tripId: string) => void; badgeColor?: string; appearance?: 'minimal' | 'paper';
+}) {
   const { trips } = useDiscovery();
+  const social = useSocial();
+  const navigation = useNavigation<BottomTabNavigationProp<RootTabParamList>>();
+  /** iOS: sayfa kapanınca açılacak gönderi (null: yok, '': Akış'ın kendisi). */
+  const feedAfterDismiss = useRef<string | null>(null);
   const { account } = useAuth();
   const focused = useIsFocused();
   const key = account ? storedReadPrefix + encodeURIComponent(account.id) : undefined;
@@ -65,6 +80,9 @@ export function DiscoverNotifications({ onOpenTrip }: { onOpenTrip: (tripId: str
   const readIds = read?.key === key ? read?.ids : undefined;
   const loading = Boolean(key && !readIds);
   const unread = reminders.filter((reminder) => readIds && !readIds.has(reminder.id));
+  const socialUnread = social.enabled ? social.unread : 0;
+  const hasSocial = social.enabled && social.status === 'ready' && social.notifications.length > 0;
+  const unreadCount = unread.length + socialUnread;
 
   useEffect(() => {
     const tomorrow = addDays(new Date(), 1);
@@ -107,7 +125,19 @@ export function DiscoverNotifications({ onOpenTrip }: { onOpenTrip: (tripId: str
 
   function close() {
     tripAfterDismiss.current = null;
+    feedAfterDismiss.current = null;
     setOpen(false);
+    if (social.enabled) social.closeNotifications();
+  }
+
+  function openSocial(item: RemoteNotification) {
+    if (item.type !== 'like' && item.type !== 'comment') return;
+    haptics.selection();
+    setOpen(false);
+    if (social.enabled) social.closeNotifications();
+    const postId = item.post?.id ?? '';
+    if (Platform.OS === 'ios') feedAfterDismiss.current = postId;
+    else openFeed(postId);
   }
 
   function openTrip(id: string, tripId: string) {
@@ -118,28 +148,44 @@ export function DiscoverNotifications({ onOpenTrip }: { onOpenTrip: (tripId: str
     if (Platform.OS !== 'ios') onOpenTrip(tripId);
   }
 
+  function openFeed(postId: string) {
+    navigation.navigate('Akış', postId ? { openPost: { id: postId, request: Date.now() } } : undefined);
+  }
+
   function afterDismiss() {
     const tripId = tripAfterDismiss.current;
     tripAfterDismiss.current = null;
     if (tripId) onOpenTrip(tripId);
+    const postId = feedAfterDismiss.current;
+    if (postId !== null) { feedAfterDismiss.current = null; openFeed(postId); }
+  }
+
+  const bellLabel = unreadCount ? 'Bildirimler, ' + unreadCount + ' okunmamış' : 'Bildirimler';
+  function openInbox() {
+    haptics.selection();
+    setToday(todayISO());
+    setOpen(true);
+    if (social.enabled) { social.dismissFresh(); void social.refreshNotifications(); }
   }
 
   return <>
     <View style={styles.bell}>
-      <TravelIconButton floating icon="notifications-outline" color={travel.ink}
-        label={unread.length ? 'Bildirimler, ' + unread.length + ' okunmamış' : 'Bildirimler'}
-        onPress={() => { haptics.selection(); setToday(todayISO()); setOpen(true); }} />
-      {unread.length ? <View pointerEvents="none" accessible={false} style={styles.badge} /> : null}
+      {appearance === 'paper' ? <Pressable accessibilityRole="button" accessibilityLabel={bellLabel} onPress={openInbox}
+        style={({ pressed }) => [styles.paperBell, pressed && styles.pressed]}>
+        <Ionicons name="notifications-outline" size={20} color="#211638" />
+      </Pressable> : <TravelIconButton floating icon="notifications-outline" color={travel.ink} label={bellLabel} onPress={openInbox} />}
+      {unreadCount ? <View pointerEvents="none" accessible={false} style={[styles.badge, { backgroundColor: badgeColor }]} /> : null}
     </View>
 
-    <Sheet title="Bildirimler" visible={open} onClose={close} onDismiss={afterDismiss} appearance="minimal" swipeToClose>
+    <Sheet title="Bildirimler" visible={open} onClose={close} onDismiss={afterDismiss} appearance={appearance} swipeToClose>
       {open ? <View style={styles.body}>
+        {social.enabled ? <NotificationList embedded onOpen={openSocial} /> : null}
         {loading ? <ActivityIndicator style={styles.loading} size="small" color={travel.pine} accessibilityLabel="Bildirimler yükleniyor" />
-          : !reminders.length ? <View style={styles.empty}>
+          : !reminders.length ? hasSocial ? null : <View style={styles.empty}>
             <TravelMaterial radius={24} />
             <View style={styles.emptyIcon}><Ionicons name="notifications-outline" size={23} color={travel.pine} /></View>
             <Text accessibilityRole="header" style={styles.emptyTitle}>Henüz bildirim yok</Text>
-            <Text style={styles.emptyDetail}>Önümüzdeki 7 gün içinde başlayacak gezilerin burada görünür.</Text>
+            <Text style={styles.emptyDetail}>Arkadaşlık istekleri, beğeniler, yorumlar ve 7 gün içinde başlayacak gezilerin burada görünür.</Text>
           </View> : <>
             <View style={styles.listHead}>
               <Text accessibilityRole="header" style={styles.listTitle}>Gezi hatırlatmaları</Text>
@@ -175,8 +221,10 @@ export function DiscoverNotifications({ onOpenTrip }: { onOpenTrip: (tripId: str
 
 const styles = StyleSheet.create({
   bell: { width: 44, minHeight: 44 },
+  paperBell: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F3EBFA',
+    borderWidth: StyleSheet.hairlineWidth, borderColor: '#E7DDF0' },
   badge: { position: 'absolute', top: 6, right: 6, width: 11, height: 11, borderRadius: 6,
-    backgroundColor: travel.pine, borderWidth: 1.5, borderColor: travel.surface },
+    borderWidth: 1.5, borderColor: travel.surface },
   body: { gap: 10 },
   loading: { marginVertical: 28 },
   empty: { alignItems: 'center', gap: 7, padding: 24 },

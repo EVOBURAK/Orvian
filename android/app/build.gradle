@@ -180,3 +180,8 @@ dependencies {
         implementation jscFlavor
     }
 }
+
+// Push bildirimleri (FCM): Firebase konsolundan indirilen google-services.json bu klasöre (android/app) konunca etkinleşir.
+if (file('google-services.json').exists()) {
+  apply plugin: 'com.google.gms.google-services'
+}

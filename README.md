@@ -205,10 +205,16 @@ Booking.com Demand API erişimi olan kurulumlarda uygulama seçilen konaklama i�
 
 ## Hesap: kayıt ve giriş
 `src/context/AuthContext.tsx`, `src/screens/auth/AuthFlow.tsx`
-- Karşılama → Apple ile Giriş / e-postayla kayıt / giriş; istenirse hesapsız devam.
-- Hesaplar yalnızca cihazda: e-posta şifreleri düz metin saklanmaz; rastgele tuzla çok turlu SHA-256 özeti `expo-secure-store` (iOS Anahtar Zinciri / Android Keystore) içinde. Apple hesabı iptal edilirse açılışta oturum kapanır.
-- Ayarlar › Hesap: çıkış yap, hesabı sil (App Store kuralı). Sunucu olmadığı için şifre sıfırlama yok; ekranda açıklanır.
-- Akış: hesap → (yeni kullanıcıya) tanıtım → uygulama.
+- Karşılamadan e-posta, Apple veya yapılandırılmışsa Google ile giriş yapılır. Yeni hesaplar tanıtımdan geçer.
+- Gezi verileri ve Veroya oturumu cihazda kalır. E-posta şifresinin tuzlu özeti `expo-secure-store` içinde tutulur. Ayarlar'dan oturum kapatılabilir ve yerel hesap kaydı silinebilir.
+- Apple ile giriş için iOS paketinin imzasında Sign in with Apple yetkisi gerekir. Ücretsiz AltStore saha paketi için EAS `preview` ortamında `EXPO_PUBLIC_VEROYA_DISABLE_NATIVE_APPLE_SIGN_IN=true` kullanılabilir.
+
+### Google ile giriş (iOS ve Android, yeni native derleme)
+
+`@react-native-google-signin/google-signin` (ücretsiz Original modül) · `src/services/googleSignIn.ts`. Expo Go'da çalışmaz.
+1. Google Cloud Console → Google Auth Platform: markalama (uygulama adı, destek e-postası, gizlilik politikası adresi) ve kitle (test modunda test kullanıcıları).
+2. Clients: **Web application** (adı serbest; `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`), **iOS** (paket `dev.evocorp.orvian`; `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`), **Android** (paket `com.roamly.discovery` + imza SHA-1'i; EAS kimlik bilgilerinden ve Play App Signing'den ayrı ayrı).
+3. İki kimliği EAS `production` ortamına ekle, sunucuya `GOOGLE_CLIENT_IDS` sırrını ver (`server/api/README.md`), sonra yeni derleme al.
 
 ## Araçlar (20 özellik)
 `src/features/` — Keşfet'te 5 araç + "Tüm araçlar"; verileri cihazda (`roamly.tool.*`), Ayarlar › Tüm verileri sıfırla ile silinir.

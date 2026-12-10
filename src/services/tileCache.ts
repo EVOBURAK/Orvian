@@ -22,6 +22,17 @@ export type TileBox = { south: number; west: number; north: number; east: number
 type Stored<T> = { savedAt: number; items: T[] };
 type Waiter<T> = { resolve: (items: T[]) => void; reject: (error: unknown) => void };
 type Pending<T> = { key: string; box: TileBox; priority: number; background: boolean; waiters: Set<Waiter<T>> };
+const memoryTilesPerLayer = 48;
+const writeBatchDelay = 160;
+const layerCaches = new Set<{ flush: () => Promise<void>; trimMemory: () => void }>();
+
+export async function flushTileWrites() {
+  await Promise.all(Array.from(layerCaches, (layer) => layer.flush()));
+}
+
+export function trimTileMemory() {
+  for (const layer of layerCaches) layer.trimMemory();
+}
 
 export type TileLayerOptions<T> = {
   /** Depolama ad alanı; biçim değişince sürümü artır (ör. "osm-detail-v1"). */
@@ -53,7 +64,7 @@ function abortable<R>(task: Promise<R>, signal?: AbortSignal): Promise<R> {
   if (signal.aborted) return Promise.reject(new AbortedError());
   return new Promise<R>((resolve, reject) => {
     const onAbort = () => reject(new AbortedError());
-    signal.addEventListener('abort', onAbort);
+    signal.addEventListener('abort', onAbort, { once: true });
     task.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
   });
 }
@@ -64,12 +75,17 @@ export function tileBoxString(box: TileBox) {
 
 export function createTileLayer<T>(options: TileLayerOptions<T>) {
   const memory = new Map<string, Stored<T>>();
+  const reads = new Map<string, Promise<Stored<T> | undefined>>();
+  const queuedReads = new Map<string, (entry: Stored<T> | undefined) => void>();
   const inflight = new Map<string, Promise<T[]>>();
   const failedUntil = new Map<string, number>();
   const queue = new Map<string, Pending<T>>();
+  const dirty = new Map<string, Stored<T>>();
+  const pendingWrites = new Map<string, Stored<T>>();
   let active = 0;
   let index: string[] | null = null;
-  let writes: Promise<unknown> = Promise.resolve();
+  let writes: Promise<void> = Promise.resolve();
+  let writeTimer: ReturnType<typeof setTimeout> | undefined;
   const storageKey = (key: string) => 'roamly.tile.' + options.id + ':' + key;
   const indexKey = 'roamly.tile.' + options.id + '.index';
 
@@ -97,27 +113,50 @@ export function createTileLayer<T>(options: TileLayerOptions<T>) {
     return tiles.sort((a, b) => a.distance - b.distance).slice(0, maxTiles);
   }
 
-  async function readStored(key: string): Promise<Stored<T> | undefined> {
-    const hit = memory.get(key);
-    if (hit) return Date.now() - hit.savedAt > options.maxAgeMs ? undefined : hit;
+  function parseStored(raw: string | null | undefined): Stored<T> | undefined {
+    if (!raw) return undefined;
     try {
-      const raw = await AsyncStorage.getItem(storageKey(key));
-      if (!raw) return undefined;
       const parsed = JSON.parse(raw) as Partial<Stored<T>>;
       if (typeof parsed.savedAt !== 'number' || !Array.isArray(parsed.items) || Date.now() - parsed.savedAt > options.maxAgeMs) return undefined;
-      const entry = { savedAt: parsed.savedAt, items: parsed.items };
-      remember(key, entry);
-      return entry;
+      return { savedAt: parsed.savedAt, items: parsed.items };
     } catch {
       return undefined;
     }
   }
 
+  async function readBatch() {
+    const batch = [...queuedReads.entries()];
+    queuedReads.clear();
+    const rows = new Map(await AsyncStorage.multiGet(batch.map(([key]) => storageKey(key))).catch(() => []));
+    for (const [key, resolve] of batch) {
+      const entry = memory.get(key) ?? pendingWrites.get(key) ?? parseStored(rows.get(storageKey(key)));
+      if (entry) remember(key, entry);
+      reads.delete(key);
+      resolve(entry);
+    }
+  }
+
+  async function readStored(key: string): Promise<Stored<T> | undefined> {
+    const hit = memory.get(key) ?? pendingWrites.get(key);
+    if (hit) {
+      if (Date.now() - hit.savedAt > options.maxAgeMs) { memory.delete(key); return undefined; }
+      remember(key, hit);
+      return hit;
+    }
+    const pending = reads.get(key);
+    if (pending) return pending;
+    const schedule = queuedReads.size === 0;
+    const task = new Promise<Stored<T> | undefined>((resolve) => queuedReads.set(key, resolve));
+    reads.set(key, task);
+    if (schedule) void Promise.resolve().then(readBatch);
+    return task;
+  }
+
   function remember(key: string, entry: Stored<T>) {
     memory.delete(key);
     memory.set(key, entry);
-    // Bellekte de sınırsız büyümesin.
-    while (memory.size > options.maxStored) {
+    // Disk kotası daha büyük, bellekte yalnızca gezilen son alan tutulur.
+    while (memory.size > Math.min(options.maxStored, memoryTilesPerLayer)) {
       const oldest = memory.keys().next().value;
       if (oldest === undefined) break;
       memory.delete(oldest);
@@ -126,27 +165,52 @@ export function createTileLayer<T>(options: TileLayerOptions<T>) {
 
   function persist(key: string, entry: Stored<T>) {
     remember(key, entry);
+    dirty.delete(key);
+    dirty.set(key, entry);
+    pendingWrites.set(key, entry);
+    writeTimer ??= setTimeout(() => { void flushWrites(); }, writeBatchDelay);
+  }
+
+  function flushWrites() {
+    clearTimeout(writeTimer);
+    writeTimer = undefined;
+    if (!dirty.size) return writes;
+    const batch = new Map(dirty);
+    dirty.clear();
     writes = writes.then(async () => {
       if (!index) {
         const raw = await AsyncStorage.getItem(indexKey).catch(() => null);
-        index = raw ? (JSON.parse(raw) as string[]).filter((item) => typeof item === 'string') : [];
+        try {
+          const stored: unknown = raw ? JSON.parse(raw) : [];
+          index = Array.isArray(stored) ? [...new Set(stored.filter((item): item is string => typeof item === 'string'))] : [];
+        } catch { index = []; }
       }
-      index = [key, ...index.filter((item) => item !== key)];
-      const removed = index.splice(options.maxStored);
-      await AsyncStorage.multiSet([[storageKey(key), JSON.stringify(entry)], [indexKey, JSON.stringify(index)]]);
+      const next = [...Array.from(batch.keys()).reverse(), ...index.filter((key) => !batch.has(key))].slice(0, options.maxStored);
+      const kept = new Set(next);
+      const removed = index.filter((key) => !kept.has(key));
+      const values: [string, string][] = [[indexKey, JSON.stringify(next)]];
+      for (const [key, entry] of batch) {
+        if (kept.has(key)) values.push([storageKey(key), JSON.stringify(entry)]);
+      }
+      await AsyncStorage.multiSet(values);
+      index = next;
       if (removed.length) await AsyncStorage.multiRemove(removed.map(storageKey));
-    }).catch(() => undefined);
+    }).catch(() => { index = null; }).finally(() => {
+      for (const [key, entry] of batch) if (pendingWrites.get(key) === entry) pendingWrites.delete(key);
+    });
+    return writes;
   }
+  layerCaches.add({ flush: flushWrites, trimMemory: () => memory.clear() });
 
   function pump() {
     while (active < options.concurrency) {
       let best: Pending<T> | undefined;
-      for (const pending of Array.from(queue.values())) {
+      let bestRank = Infinity;
+      for (const pending of queue.values()) {
         // Bekleyeni kalmayan (harita başka yere gitti) ve arka plan yenilemesi olmayan karo sıradan düşer.
         if (!pending.waiters.size && !pending.background) { queue.delete(pending.key); continue; }
         const rank = (pending.waiters.size ? 0 : 1e6) + pending.priority;
-        const bestRank = best ? (best.waiters.size ? 0 : 1e6) + best.priority : Infinity;
-        if (rank < bestRank) best = pending;
+        if (rank < bestRank) { best = pending; bestRank = rank; }
       }
       if (!best) return;
       queue.delete(best.key);
@@ -187,16 +251,16 @@ export function createTileLayer<T>(options: TileLayerOptions<T>) {
     }
     const target = pending;
     return new Promise<T[]>((resolve, reject) => {
-      const waiter: Waiter<T> = { resolve, reject };
+      const onAbort = () => {
+        target.waiters.delete(waiter);
+        reject(new AbortedError());
+      };
+      const waiter: Waiter<T> = {
+        resolve: (items) => { signal?.removeEventListener('abort', onAbort); resolve(items); },
+        reject: (error) => { signal?.removeEventListener('abort', onAbort); reject(error); },
+      };
       target.waiters.add(waiter);
-      if (signal) {
-        const onAbort = () => {
-          // Başlamamışsa sıradan çık; başlamışsa sorgu sürer ve sonucu önbelleğe girer.
-          target.waiters.delete(waiter);
-          reject(new AbortedError());
-        };
-        if (signal.aborted) onAbort(); else signal.addEventListener('abort', onAbort);
-      }
+      if (signal?.aborted) onAbort(); else signal?.addEventListener('abort', onAbort, { once: true });
       pump();
     });
   }
@@ -215,6 +279,8 @@ export function createTileLayer<T>(options: TileLayerOptions<T>) {
   async function load(area: TileArea, params: { signal?: AbortSignal; maxTiles?: number; onTile?: (items: T[]) => void } = {}): Promise<TileLoadResult<T>> {
     const { signal, onTile } = params;
     if (signal?.aborted) throw new AbortedError();
+    const now = Date.now();
+    for (const [key, until] of failedUntil) if (until <= now) failedUntil.delete(key);
     const tiles = tilesFor(area, params.maxTiles ?? 25);
     const collected: T[] = [];
     let failed = 0;

@@ -3,6 +3,8 @@ import { resolve } from 'node:path';
 
 const source = resolve(process.argv[2] ?? '.expo/geonames');
 const destination = new URL('../src/data/geonames-index.json', import.meta.url);
+const cityDestination = new URL('../src/data/geonames-cities.json', import.meta.url);
+const turkeyCityDestination = new URL('../src/data/geonames-turkey-cities.json', import.meta.url);
 const rows = (name) => readFileSync(resolve(source, name), 'utf8').split(/\r?\n/)
   .filter((line) => line && !line.startsWith('#')).map((line) => line.split('\t'));
 const keyOf = (value) => value.normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/g, '')
@@ -79,5 +81,7 @@ const countries = rows('countryInfo.txt').flatMap(([code, , , , english, capital
   return [[code, localizedCountries.of(code) ?? english, english, point[1], Number(point[4]), Number(point[5]), countryAliases[code] ?? []]];
 });
 
-writeFileSync(destination, JSON.stringify({ cities, countries, heritage }) + '\n');
+writeFileSync(destination, JSON.stringify({ countries, heritage }) + '\n');
+writeFileSync(cityDestination, JSON.stringify(cities) + '\n');
+writeFileSync(turkeyCityDestination, JSON.stringify(cities.filter((row) => row[3] === 'TR')) + '\n');
 process.stdout.write(locations.size + ' şehir/ilçe, ' + countries.length + ' ülke, ' + heritage.length + ' tarihî nokta.\n');

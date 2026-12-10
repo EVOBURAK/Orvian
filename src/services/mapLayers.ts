@@ -7,6 +7,7 @@ import type { IconName } from '../icons';
 import type { GeoPoint } from './geocoding';
 import { compactElement, overpassQuery, queryEuropeanOverpass, selectWithCoordinates } from './osmPlaces';
 import type { OverpassElement } from './osmPlaces';
+import { distanceMeters } from './mapGeometry';
 import { createTileLayer, tileBoxString } from './tileCache';
 
 type Area = { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number };
@@ -225,6 +226,38 @@ function lodgingPlace(element: OverpassElement, regionName: string): Place | und
   };
 }
 
+/** Bilgisi zengin olan kazanır (yıldız, web sitesi, telefon). */
+function lodgingRichness(place: Place) {
+  const details = place.details ?? {};
+  return (details.stars ? 4 : 0) + (details.website ? 2 : 0) + (details.phone ? 1 : 0) + (place.id.startsWith('stay-') ? 0.5 : 0);
+}
+
+/**
+ * Aynı otelin kopyaları tek (10 Aralık 2026, ölçüldü): OSM'de çok otel hem nokta hem bina olarak işaretli, hazır katalog
+ * da aynı oteli bir kez daha getiriyordu. Sultanahmet'te 665 kaydın 25 adı iki kez geliyor, işaretler üst üste biniyordu.
+ * Aynı ad (Türkçe katlanmış) 300 m içindeyse tek kayıt.
+ */
+export function dedupeLodging(list: Place[]) {
+  const byName = new Map<string, Array<{ place: Place; index: number }>>();
+  const out: Place[] = [];
+  for (const place of list) {
+    const key = normalizeSearch(place.name);
+    const point = getPlaceCoordinates(place);
+    const same = point ? byName.get(key)?.find((other) => {
+      const otherPoint = getPlaceCoordinates(other.place);
+      return Boolean(otherPoint && distanceMeters(point, otherPoint) < 300);
+    }) : undefined;
+    if (same) {
+      if (lodgingRichness(place) > lodgingRichness(same.place)) { out[same.index] = place; same.place = place; }
+      continue;
+    }
+    const entry = { place, index: out.length };
+    out.push(place);
+    byName.set(key, [...(byName.get(key) ?? []), entry]);
+  }
+  return out;
+}
+
 /**
  * Şehir konaklama listesi (3 Aralık 2026): bölgenin tamamı TEK sorguyla Avrupa/Türkiye Overpass sunucusuna
  * (ovp.dresel.systems; Manisa merkezi 0,7 sn). Karo karo yükleme yanıt vermeyen sunuculara da dağıtıldığı için
@@ -241,7 +274,7 @@ export async function getAreaLodging(area: Area, regionName: string, signal?: Ab
     if (body && !(body.remark && /runtime error|timed out|out of memory/i.test(body.remark))) {
       const live = (body.elements ?? []).flatMap((element) => { const place = lodgingPlace(element, regionName); return place ? [place] : []; });
       const liveNames = new Set(live.map((place) => normalizeSearch(place.name)));
-      return [...live, ...offline.filter((place) => !liveNames.has(normalizeSearch(place.name)))];
+      return dedupeLodging([...live, ...offline.filter((place) => !liveNames.has(normalizeSearch(place.name)))]);
     }
   } catch (error) {
     if (signal?.aborted) throw error;
@@ -261,7 +294,7 @@ export async function getLodging(area: Area, regionName: string, signal?: AbortS
   const combined = () => {
     const live = Array.from(found.values()).filter(inView);
     const liveNames = new Set(live.map((place) => normalizeSearch(place.name)));
-    return [...live, ...offline.filter((place) => !liveNames.has(normalizeSearch(place.name)))];
+    return dedupeLodging([...live, ...offline.filter((place) => !liveNames.has(normalizeSearch(place.name)))]);
   };
   const add = (elements: OverpassElement[]) => {
     for (const element of elements) {

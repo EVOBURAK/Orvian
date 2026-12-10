@@ -71,6 +71,7 @@ function pickIcon(place: Place): CartoonIconName {
   const specific = specificIcons.find(([pattern]) => pattern.test(type) || pattern.test(name))?.[1];
   if (specific) return specific;
   if (place.category === 'Konaklama') return 'hotel';
+  if (place.category === 'Lezzet') return 'food';
   if (place.category === 'Tarih' || place.category === 'Mimari miras') return 'temple';
   if (place.category === 'Manzara') return 'viewpoint';
   if (place.category === 'Yürüyüş') return 'trail';

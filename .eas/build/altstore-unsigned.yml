@@ -1,0 +1,80 @@
+build:
+  name: Unsigned iPhone IPA for AltStore
+  steps:
+    - eas/checkout
+    - eas/install_node_modules
+    - eas/resolve_build_config
+    - eas/prebuild
+    - eas/configure_eas_update
+    - run:
+        name: Install CocoaPods
+        command: cd ios && pod install
+    - run:
+        name: Compile and package the iPhone app and WidgetKit extension
+        command: |
+          set -euo pipefail
+          WORKSPACE="$(find ios -maxdepth 1 -type d -name '*.xcworkspace' -print -quit)"
+          if [ -z "$WORKSPACE" ]; then
+            echo "Expo prebuild did not create an Xcode workspace."
+            exit 1
+          fi
+          SCHEME="$(basename "$WORKSPACE" .xcworkspace)"
+          # EAS Update fingerprints this managed project before iOS is generated.
+          export EXPO_UPDATES_WORKFLOW_OVERRIDE=managed
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath ios/build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY= \
+            build
+
+          APP_PATH="$(find ios/build/Build/Products/Release-iphoneos -maxdepth 1 -type d -name '*.app' -print -quit)"
+          if [ -z "$APP_PATH" ]; then
+            echo "Xcode did not produce an iPhone app bundle."
+            exit 1
+          fi
+
+          UPDATES_PLIST="$APP_PATH/Expo.plist"
+          UPDATE_CHANNEL="$(/usr/libexec/PlistBuddy -c 'Print :EXUpdatesRequestHeaders:expo-channel-name' "$UPDATES_PLIST")"
+          UPDATE_URL="$(/usr/libexec/PlistBuddy -c 'Print :EXUpdatesURL' "$UPDATES_PLIST")"
+          RUNTIME_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :EXUpdatesRuntimeVersion' "$UPDATES_PLIST")"
+          if [ "$RUNTIME_VERSION" = file:fingerprint ]; then
+            RUNTIME_VERSION="$(cat "$APP_PATH/EXUpdates.bundle/fingerprint")"
+          fi
+          if [ "$UPDATE_CHANNEL" != field-test ] || [ -z "$UPDATE_URL" ] || [ -z "$RUNTIME_VERSION" ]; then
+            echo "Expo.plist is missing the field-test channel, update URL, or runtime version."
+            exit 1
+          fi
+          echo "Verified update channel $UPDATE_CHANNEL and runtime $RUNTIME_VERSION."
+          BACKGROUND_MODES="$(/usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$APP_PATH/Info.plist")"
+          LIVE_ACTIVITIES="$(/usr/libexec/PlistBuddy -c 'Print :NSSupportsLiveActivities' "$APP_PATH/Info.plist")"
+          if ! grep -qx '[[:space:]]*location[[:space:]]*' <<< "$BACKGROUND_MODES" || [ "$LIVE_ACTIVITIES" != true ]; then
+            echo "Info.plist is missing background location or Live Activity support."
+            exit 1
+          fi
+
+          WIDGET_FOUND=false
+          for EXTENSION in "$APP_PATH"/PlugIns/*.appex; do
+            if [ ! -f "$EXTENSION/Info.plist" ]; then
+              continue
+            fi
+            EXTENSION_POINT="$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$EXTENSION/Info.plist")"
+            if [ "$EXTENSION_POINT" = com.apple.widgetkit-extension ]; then
+              WIDGET_FOUND=true
+              break
+            fi
+          done
+          if [ "$WIDGET_FOUND" = false ]; then
+            echo "The app bundle does not embed the WidgetKit extension."
+            exit 1
+          fi
+
+          mkdir -p ios/build/altstore/Payload
+          /usr/bin/ditto "$APP_PATH" "ios/build/altstore/Payload/$(basename "$APP_PATH")"
+          /usr/bin/ditto -ck --keepParent ios/build/altstore/Payload ios/build/Veroya-AltStore.ipa
+    - eas/find_and_upload_build_artifacts

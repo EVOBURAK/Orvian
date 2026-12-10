@@ -8,6 +8,7 @@ import { overpassQuery, selectWithCoordinates } from './osmPlaces';
 import type { OverpassElement } from './osmPlaces';
 import { searchCatalog } from '../data/searchCatalog';
 import { requestJson } from './request';
+import { collapseTwinMask, nameTokens } from '../core';
 
 /**
  * Konum düzeltme. İki tür hatalı konum düzeltilir:
@@ -24,7 +25,9 @@ import { requestJson } from './request';
 const STORAGE_KEY = 'roamly.coordinate-refine.v3';
 const MAX_AGE = 60 * 24 * 60 * 60 * 1000;
 const NEAR_RADIUS = 2_500;
-const FAR_RADIUS = 14_000;
+// Yerleşime yapışık kayıtlarda aranacak en uzak mesafe. 14 km'ydi: aynı adlı başka ilçedeki yapıya taşıyabiliyordu
+// ("Yeni Cami", "Ulu Cami"). Gömülü veri seti artık OSM ile doğrulandığı için (verify-place-locations) 6 km yeter.
+const FAR_RADIUS = 6_000;
 
 type Entry = { at: number; point?: GeoPoint; approx?: boolean; manual?: boolean };
 type Stored = Record<string, Entry>;
@@ -80,7 +83,9 @@ const CELL = 0.05;
 function grid() {
   if (settlementGrid) return settlementGrid;
   settlementGrid = new Map();
-  for (const row of searchCatalog.cities) {
+  // Yalnız Türkiye'deki yerleşimler (1.913 kayıt, 130 KB). Dünya dizini (36 bin kayıt, 2,7 MB) harita ilk açılırken
+  // yükleniyor ve ızgaraya diziliyordu; uygulama yalnız Türkiye'yi gösterdiği için gerek yok.
+  for (const row of searchCatalog.turkeyCities) {
     const point = { latitude: row[5], longitude: row[6] };
     const key = Math.floor(point.latitude / CELL) + ':' + Math.floor(point.longitude / CELL);
     const list = settlementGrid.get(key);
@@ -111,9 +116,14 @@ export function isOutdoorPlace(place: Place) {
     || outdoorLabel.test(place.typeLabel ?? '') || outdoorName.test(place.name);
 }
 
-/** Kaynağı kesin konum veren (OpenStreetMap, Google, kullanıcının kendi işareti) yerler. */
+/**
+ * Kaynağı kesin konum veren (OpenStreetMap, Google, kullanıcının kendi işareti) yerler ve gömülü veri setinde
+ * konumu OSM ile doğrulanmış olanlar (scripts/verify-place-locations.mjs). Bunlar çalışırken yeniden "düzeltilmez":
+ * Photon aramasıyla aynı adlı başka bir yapıya (Türkiye'de yüzlerce "Yeni Cami" var) taşınma riski yok.
+ */
 function trusted(place: Place) {
-  return place.id.startsWith('osm-') || place.id.startsWith('g-') || Boolean(place.author);
+  return place.id.startsWith('osm-') || place.id.startsWith('g-') || Boolean(place.author)
+    || /OpenStreetMap ile doğrulandı/.test(place.verificationLabel ?? '');
 }
 
 /** Kaynağın kendisinin "yerleşim merkezi" dediği ya da şehir merkezine yapışık görünen konum. */
@@ -155,30 +165,18 @@ export function locationStatus(place: Place): 'exact' | 'refined' | 'approximate
   return isApproximate(place) || (point && settlementSnapped(place, point)) ? 'approximate' : 'unchecked';
 }
 
-const generic = /\b(antik|kenti|kent|harabeleri|harabesi|ören|yeri|müzesi|muzesi|museum|kalesi|castle|camii|cami|mosque|milli|millî|parkı|parki|park|national|şelalesi|selalesi|waterfall|gölü|golu|lake|köprüsü|koprusu|bridge|otel|hotel|the|of)\b/g;
-// Ad parçaları önbelleği: aynı adlar her karo/kaynak birleştirmesinde tekrar tekrar çözülüyordu (toLocaleLowerCase
-// Hermes'te pahalı). 6 Aralık 2026 profili: harita açılışında 22 sn'nin ~7,5 sn'si buradaydı. Sonuçlar salt okunur.
+// Ad kelimeleri Rust'ta (core/orvian-core names.rs; 10 Aralık 2026'ya kadar burada JS'teydi, sonuçlar birebir aynı):
+// küçük harf (I → ı, İ → i), Türkçe harfler Latin karşılığına, aksanlar atılır; `core` tür kelimeleri (kalesi, müzesi,
+// antik, park…) çıkarılmış hâlidir. Aynı adlar her karo/kaynak birleştirmesinde yeniden soruluyordu: sonuçlar önbellekte.
 const tokenCache = new Map<string, { all: Set<string>; core: Set<string> }>();
 function tokens(value: string) {
   const cached = tokenCache.get(value);
   if (cached) return cached;
   if (tokenCache.size >= 20_000) tokenCache.clear();
-  const result = computeTokens(value);
+  const words = nameTokens(value);
+  const result = { all: new Set(words.all), core: new Set(words.core) };
   tokenCache.set(value, result);
   return result;
-}
-/** toLocaleLowerCase('tr-TR') ile aynı sonuç (I → ı, İ → i). Android'de yerel ayarlı dönüşüm her çağrıda Java'ya gidiyor,
- *  binlerce adda saniyeler sürüyordu (6 Aralık 2026 profili). */
-function lowerTr(value: string) {
-  return value.replace(/I/g, 'ı').replace(/İ/g, 'i').toLowerCase();
-}
-function computeTokens(value: string) {
-  const plain = lowerTr(value)
-    .replace(/[çğıöşüâîû]/g, (ch) => ({ ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u', â: 'a', î: 'i', û: 'u' } as Record<string, string>)[ch] ?? ch)
-    .normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]+/g, ' ');
-  const all = plain.split(/\s+/).filter((word) => word.length > 1);
-  const core = plain.replace(generic, ' ').split(/\s+/).filter((word) => word.length > 1);
-  return { all: new Set(all), core: new Set(core.length ? core : all) };
 }
 
 /** Ad içindeki tür kelimeleri: "Bodrum Kalesi" yalnızca bir kaleyle eşleşsin, "Bodrum Belediyesi" ile değil. */
@@ -300,6 +298,7 @@ async function refineBatch(targets: Target[], signal?: AbortSignal) {
   const now = Date.now();
   for (const target of targets) {
     const { place, point } = target;
+    if (stored[place.id]?.manual) continue;
     let best: { point: GeoPoint; score: number; distance: number } | undefined;
     // Kimlik eşleşmesi: aynı varlık — ad/tür kontrolü gerekmez (yalnızca 80 km akıl sınırı).
     if (target.qid) {
@@ -404,6 +403,7 @@ async function refineWithPhoton(target: Target) {
     }
     if (best) break;
   }
+  if (stored[place.id]?.manual) return 0;
   const moved = best && best.distance > 20 ? best.point : undefined;
   stored[place.id] = { at: Date.now(), point: moved, approx: !best && (target.snapped || target.approx) ? true : undefined };
   if (moved) coordinateOverrides.set(place.id, moved);
@@ -427,13 +427,32 @@ export function refinePlaces(places: Place[], signal?: AbortSignal): Promise<num
   return run;
 }
 
+/** Rota, arka plandaki doğrulama kuyruğunu bekleyip gecikmesin. */
+export async function waitForRouteCoordinate(place: Place, fallback: GeoPoint, signal: AbortSignal): Promise<GeoPoint> {
+  if (!signal.aborted && !stored[place.id]) {
+    await new Promise<void>((done) => {
+      const timer = setTimeout(finish, 650);
+      function finish() {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', finish);
+        done();
+      }
+      signal.addEventListener('abort', finish, { once: true });
+      void refinePlaces([place], signal).then(finish, finish);
+    });
+  }
+  return getPlaceCoordinates(place) ?? fallback;
+}
+
 async function refineNow(places: Place[], signal?: AbortSignal): Promise<number> {
   await loadCoordinateRefinements();
+  if (signal?.aborted) return 0;
   // Önce en şüpheliler: yerleşime yapışmışlar, sonra yaklaşıklar, sonra diğer kırsal yerler.
   const targets = places.flatMap((place) => { const target = targetOf(place); return target ? [target] : []; })
     .sort((a, b) => Number(b.snapped) - Number(a.snapped) || Number(b.approx) - Number(a.approx)).slice(0, 36);
   if (!targets.length) return 0;
   let changed = 0;
+  let completed = false;
   if (!ownOverpass) {
     // Yalnız gerçekten şüpheli olanlar (Wikidata kimliği olan ama konumu sağlam görünen yerler Photon'a sorulmaz).
     const suspicious = targets.filter((target) => target.snapped || target.approx).slice(0, 8);
@@ -441,22 +460,23 @@ async function refineNow(places: Place[], signal?: AbortSignal): Promise<number>
       if (signal?.aborted) break;
       try {
         changed += await refineWithPhoton(target);
+        completed = true;
       } catch {
         break; // ağ/hız sınırı: kalanlar sonra denenir
       }
     }
-    if (suspicious.length) { save(); notify(); }
+    if (completed) { save(); notify(); }
     return changed;
   }
   for (let index = 0; index < targets.length && !signal?.aborted; index += 12) {
     try {
       changed += await refineBatch(targets.slice(index, index + 12), signal);
+      completed = true;
     } catch {
       if (signal?.aborted) break;
     }
   }
-  save();
-  notify();
+  if (completed) { save(); notify(); }
   return changed;
 }
 
@@ -478,30 +498,22 @@ export function placeNameKey(name: string) {
  * yerleşim merkezine yapışmıştır). Aynı ad ama 15 km'den uzak: farklı yer sayılır.
  */
 export function collapseTwins(places: Place[]) {
-  const buckets = new Map<string, Place[]>();
-  for (const place of places) {
-    const key = placeNameKey(place.name);
-    if (key.length < 5) continue;
-    const list = buckets.get(key);
-    if (list) list.push(place); else buckets.set(key, [place]);
-  }
-  const drop = new Set<string>();
-  // Aynı Wikidata kimliği: mesafeden bağımsız aynı yer. Kesin konumlu (OSM) kayıt varsa diğerleri atılır.
-  const trustedIds = new Set(places.flatMap((place) => { const qid = trusted(place) ? wikidataId(place) : undefined; return qid ? [qid] : []; }));
-  for (const place of places) {
-    const qid = trusted(place) ? undefined : wikidataId(place);
-    if (qid && trustedIds.has(qid)) drop.add(place.id);
-  }
-  buckets.forEach((list) => {
-    if (list.length < 2) return;
-    const anchors = list.flatMap((place) => { const point = trusted(place) ? getPlaceCoordinates(place) : undefined; return point ? [point] : []; });
-    if (!anchors.length) return;
-    for (const place of list) {
-      if (trusted(place)) continue;
-      const point = getPlaceCoordinates(place);
-      if (point && anchors.some((anchor) => distanceMeters(anchor, point) <= 15_000)) drop.add(place.id);
-    }
+  if (places.length < 2) return places;
+  // Wikidata kimlikleri sayıya çevrilir (aynı kimlik aynı sayı); karar Rust'ta (twins.rs collapse_twins).
+  const ids = new Map<string, number>();
+  const trustedFlags = new Uint8Array(places.length);
+  const qids = new Uint32Array(places.length);
+  places.forEach((place, index) => {
+    trustedFlags[index] = trusted(place) ? 1 : 0;
+    const qid = wikidataId(place);
+    if (!qid) return;
+    let id = ids.get(qid);
+    if (id === undefined) { id = ids.size + 1; ids.set(qid, id); }
+    qids[index] = id;
   });
+  const mask = collapseTwinMask(places.map((place) => place.name), places.map(getPlaceCoordinates), trustedFlags, qids);
+  const drop = new Set<string>();
+  mask.forEach((value, index) => { if (value) drop.add(places[index].id); });
   return drop.size ? places.filter((place) => !drop.has(place.id)) : places;
 }
 

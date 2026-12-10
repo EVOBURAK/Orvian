@@ -1,188 +1,213 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import { useMemo, useState } from 'react';
-import { ActivityIndicator, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import type { Lane, NavModel, NavProgress, RouteStep } from '../../routing';
+import { memo, useMemo, useState } from 'react';
+import { ActivityIndicator, FlatList, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import type { NavModel, NavProgress, RouteStep } from '../../routing';
 import { formatDistance, isArrivalCue, maneuverDistance } from '../../routing';
 import { haptics } from '../../services/haptics';
-import { colors, radius, spacing } from '../../theme';
-import { Rise } from '../motion';
 import { ManeuverGlyph } from './ManeuverGlyph';
-import { NavGlass, navSurfaceBackground } from './NavGlass';
-import { nav, navShadow } from './navTheme';
-import { glyphFor, plateColors, roadClass } from './navFormat';
+import { navDay, navNight, navShadow, useNavigationPalette } from './navTheme';
+import type { NavPalette } from './navTheme';
+import { glyphFor, roadClass } from './navFormat';
 
-/*
- * MANEVRA KARTI (1 Aralık 2026; Yandex Navigator düzeni).
- *  - Sol üstte dar, parlak mavi kart: dönüş oku + büyük mesafe yan yana, altında gidilecek yolun adı. Harita
- *    ekranın büyük kısmında görünür kalır. Kalan dönüşler açılınca kart tam genişliğe yayılır.
- *  - Bir sonraki manevra yakındaysa kartın altına yapışık koyu mavi "sonra ↱" şeridi.
- * Önceki düzenden kalanlar:
- *  - Solda kavşağın kendisi çizilir (ManeuverGlyph), sağda büyük mesafe + talimat.
- *  - Yol adı ve tabela yönü Türkiye levhası gibi: otoyol yeşil, devlet yolu mavi, sokak beyaz; çıkış numarası sarı.
- *  - Yaklaşma çubuğu kartın altında dolar; manevraya çok az kalınca kart "ŞİMDİ" durumuna geçer (balkabağı).
- *  - Kartı aşağı çek / dokun: kalan bütün dönüşler; yukarı kaydır: kapanır.
- */
 type Props = {
   progress: NavProgress | null;
   model?: NavModel | null;
-  tone: string;
   walking: boolean;
-  /** Konum bekleniyor / GPS zayıf / rota yenileniyor gibi durum başlığı (varsa manevra yerine gösterilir). */
+  compact?: boolean;
   status?: { title: string; detail: string; busy: boolean };
 };
+const noSteps: RouteStep[] = [];
+const immediateTurn = (distance: number, walking: boolean) => distance <= (walking ? 10 : 25);
 
-export function ManeuverCard({ progress, model, tone, walking, status }: Props) {
+function visibleKey({ progress, walking, status }: Props) {
+  if (status) return [status.title, status.detail, status.busy].join('|');
+  if (!progress) return '-';
+  const distance = progress.next ? progress.toManeuver : progress.remainingMeters;
+  const approach = walking ? 120 : 700;
+  return [progress.stepIndex, progress.next && immediateTurn(distance, walking) ? 'now' : maneuverDistance(distance), progress.next
+    ? Math.round(Math.max(0, Math.min(1, 1 - distance / approach)) * 40) : 0,
+  distance < (walking ? 200 : 1500), distance < (walking ? 250 : 1500), Math.round(progress.along / 50)].join('|');
+}
+
+export const ManeuverCard = memo(ManeuverCardView, (a, b) => a.model === b.model && a.walking === b.walking && a.compact === b.compact
+  && a.progress?.next === b.progress?.next && a.progress?.after === b.progress?.after && visibleKey(a) === visibleKey(b));
+
+function ManeuverCardView({ progress, model, walking, compact, status }: Props) {
+  const nav = useNavigationPalette();
+  const styles = cardStyles(nav);
   const [open, setOpen] = useState(false);
   const next = progress?.next;
+  const after = progress?.after;
   const distance = progress ? (next ? progress.toManeuver : progress.remainingMeters) : 0;
   const approach = walking ? 120 : 700;
-  const nowAt = walking ? 25 : 120;
-  const now = Boolean(!status && next && distance <= nowAt);
+  const now = Boolean(!status && next && immediateTurn(distance, walking));
   const fill = !status && next ? Math.max(0, Math.min(1, 1 - distance / approach)) : 0;
-  const remaining = useMemo(() => (model && progress ? model.steps.map((step, index) => ({ step, index, at: (model.stepStarts[index] ?? 0) - progress.along }))
-    .filter(({ index }) => index > progress.stepIndex) : []), [model, progress]);
+  const nextIndex = progress ? progress.stepIndex + 1 : model?.steps.length ?? 0;
+  const hasRemaining = Boolean(!status && model && nextIndex < model.steps.length);
+  const remaining = useMemo(() => open && hasRemaining && model ? model.steps.slice(nextIndex) : noSteps, [model, nextIndex, hasRemaining, open]);
   const pan = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 14 && Math.abs(g.dy) > Math.abs(g.dx) * 1.4,
     onPanResponderRelease: (_, g) => {
       if (g.dy > 28) { haptics.selection(); setOpen(true); } else if (g.dy < -28) { haptics.selection(); setOpen(false); }
     },
   }), []);
-  const background = navSurfaceBackground;
-  const glyph = glyphFor(next ?? undefined);
-  const title = status ? status.title : now ? 'Şimdi' : maneuverDistance(distance);
-  const detail = status ? status.detail : next?.instruction ?? 'Varışa kadar devam et.';
-  const plateText = next?.road;
-  const plate = plateColors[roadClass((next?.road ?? '') + ' ' + (next?.toward ?? ''))];
-  const after = progress?.after;
-  const showAfter = Boolean(!status && after && next && distance < (walking ? 250 : 1500));
 
-  // Kartın alt satırı Yandex'teki gibi gidilecek yolun adı; yol adı yoksa talimat.
-  // Varış adımının talimatı geçmiş zamanda ("Varış noktasına ulaştın"); 1,2 km kala kartta böyle yazıyordu (2 Aralık).
-  const arrivalStep = Boolean(next && (isArrivalCue(next.cue) || /ulaştın/i.test(next.instruction)));
-  const street = status ? status.detail : arrivalStep ? 'Varış noktası' : next?.road || next?.toward || detail.replace(/\.$/, '');
+  const showAfter = Boolean(!compact && !open && !status && next && after && distance < (walking ? 250 : 1500));
+  const isArrival = Boolean(next && (isArrivalCue(next.cue) || /ulaştın/i.test(next.instruction)));
+  const glyph = glyphFor(next);
+  const measure = maneuverDistance(distance);
+  const [quantity, unit] = measure.split(' ');
+  const heading = status?.title ?? (!progress ? 'Konum bekleniyor' : now ? 'Şimdi' : measure);
+  const instruction = next?.instruction.replace(/\.$/, '') || (isArrival ? 'Varış noktası' : 'Varışa kadar devam et');
+  const street = !status && next?.road && !instruction.toLocaleLowerCase('tr-TR').includes(next.road.toLocaleLowerCase('tr-TR')) ? next.road : undefined;
+  const direction = status?.detail ?? (!progress ? 'Rota hazırlanıyor' : instruction);
+  const titleIsMeasure = Boolean(!status && progress && !now);
+  const sign = !status && next?.toward && next.toward !== street ? next.toward : undefined;
+  const signClass = roadClass((next?.road ?? '') + ' ' + (next?.toward ?? ''));
+  const signTint = signClass === 'motorway' ? { backgroundColor: nav.greenWash, color: nav.green }
+    : { backgroundColor: nav.blueWash, color: signClass === 'highway' ? nav.blue : nav.secondary };
   return <View style={styles.wrap} pointerEvents="box-none">
-    <Rise key={'step-' + (progress?.stepIndex ?? -1) + (status ? '-s' : '')}>
-      <View style={[styles.card, open && styles.cardOpen, { backgroundColor: background }]} {...(remaining.length ? pan.panHandlers : null)}>
-        <NavGlass radius={28} />
-        <Pressable accessibilityRole="button" accessibilityLiveRegion="polite" disabled={!remaining.length}
-          accessibilityLabel={title + '. ' + detail + (remaining.length ? '. Kalan dönüşleri göster' : '')}
-          onPress={() => { haptics.selection(); setOpen((value) => !value); }} style={styles.main}>
-          {/* Apple Haritalar düzeni: solda iri ok, sağda mesafe ve gidilecek yolun adı. */}
-          <View style={styles.headline}>
-            <View style={styles.glyphBox}>
-              {status?.busy ? <ActivityIndicator color={nav.label} size="large" />
-                : <ManeuverGlyph glyph={status ? { kind: 'icon', icon: 'navigate' } : glyph} size={60} color={nav.label} ghostColor={nav.tertiary} />}
-            </View>
-            <View style={styles.flex}>
-              <Text style={[styles.distance, now && styles.distanceNow]} numberOfLines={1} adjustsFontSizeToFit>{title}</Text>
-              <Text style={styles.instruction} numberOfLines={2}>{street}</Text>
-            </View>
+    <View style={styles.card}>
+      <View {...(hasRemaining ? pan.panHandlers : null)}>
+        <Pressable accessibilityRole={hasRemaining ? 'button' : 'header'}
+          accessibilityLiveRegion={status ? 'polite' : 'none'} accessibilityState={hasRemaining ? { expanded: open } : undefined}
+          accessibilityLabel={[heading, direction, street].filter(Boolean).join('. ')}
+          accessibilityHint={hasRemaining ? open ? 'Kalan dönüşleri kapat' : 'Kalan dönüşleri göster' : undefined}
+          onPress={hasRemaining ? () => { haptics.selection(); setOpen((value) => !value); } : undefined}
+          style={({ pressed }) => [styles.main, compact && styles.mainCompact, pressed && styles.pressed]}>
+          <View style={[styles.glyphBox, compact && styles.glyphCompact, now && styles.glyphBoxNow]}>
+            {status?.busy ? <ActivityIndicator color={nav.blue} size="small" />
+              : <ManeuverGlyph glyph={status || !progress ? { kind: 'icon', icon: 'navigate' } : glyph}
+                  size={compact ? 43 : 55} color={now ? nav.onBlue : nav.blue} ghostColor={now ? 'transparent' : nav.branch} />}
           </View>
+          <View style={styles.flex}>
+            {titleIsMeasure ? <Text style={[styles.distance, compact && styles.distanceCompact]} numberOfLines={1} adjustsFontSizeToFit>
+              {quantity}<Text style={styles.unit}>{' ' + unit}</Text>
+            </Text> : <Text style={now ? styles.now : styles.status} numberOfLines={2} adjustsFontSizeToFit>{heading}</Text>}
+            <Text style={styles.instruction} numberOfLines={2}>{direction}</Text>
+            {street ? <Text style={styles.streetName} numberOfLines={1}>{street}</Text> : null}
+          </View>
+          {hasRemaining ? <View style={styles.expand} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <Ionicons name={open ? 'chevron-up' : 'chevron-down'} color={nav.secondary} size={17} />
+          </View> : null}
         </Pressable>
-        {!status && (plateText || next?.toward) ? <View style={styles.plateRow}>
-          {next?.exit ? <View style={styles.exitBadge}><Text style={styles.exitText}>{next.exit}</Text></View> : null}
-          <View style={[styles.plate, { backgroundColor: plate.background, borderColor: plate.border }]}>
-            {next?.toward ? <Ionicons name="arrow-up" size={13} color={plate.text} style={{ transform: [{ rotate: (glyph.kind === 'turn' ? Math.max(-90, Math.min(90, glyph.angle)) : 0) + 'deg' }] }} /> : null}
-            <Text style={[styles.plateText, { color: plate.text }]} numberOfLines={1}>{next?.toward ?? plateText}</Text>
-            {next?.toward && plateText ? <Text style={[styles.plateRoad, { color: plate.text }]} numberOfLines={1}>{plateText}</Text> : null}
-          </View>
-        </View> : null}
-        {!status && next && distance < (walking ? 200 : 1500) ? <LaneGuide step={next} /> : null}
-        {open && remaining.length ? <ScrollView style={styles.steps} showsVerticalScrollIndicator={false} nestedScrollEnabled>
-          {remaining.map(({ step, index, at }) => <StepRow key={index} step={step} distance={formatDistance(Math.max(0, at))} tone={tone} />)}
-        </ScrollView> : null}
-        {fill > 0 ? <View style={styles.track}><View style={[styles.trackFill, { width: fill * 100 + '%' }]} /></View> : null}
       </View>
-    </Rise>
-    {/* "Sonra": kartın altında ayrı, küçük hap (Apple Haritalar gibi). */}
-    {showAfter && after ? <View style={styles.after} accessibilityLabel={'Sonra ' + after.instruction}>
-      <NavGlass radius={20} />
+      {!status && (next?.exit || sign) ? <View style={styles.plateRow}>
+        {next?.exit ? <View style={styles.exitBadge} accessible accessibilityLabel={next.exit + '. çıkış'}>
+          <Text style={styles.exitText} numberOfLines={1}>Çıkış {next.exit}</Text>
+        </View> : null}
+      {sign ? <View style={[styles.plate, { backgroundColor: signTint.backgroundColor }]}>
+          <Ionicons name="arrow-up-right-box-outline" size={14} color={signTint.color} accessible={false} />
+          <Text style={[styles.plateText, { color: signTint.color }]} numberOfLines={1}>{sign}</Text>
+        </View> : null}
+      </View> : null}
+      {!status && next && distance < (walking ? 200 : 1500) ? <LaneGuide step={next} /> : null}
+      {remaining.length ? <FlatList data={remaining} style={[styles.steps, compact && styles.stepsCompact]} showsVerticalScrollIndicator={false} nestedScrollEnabled
+        initialNumToRender={5} maxToRenderPerBatch={6} windowSize={3} keyExtractor={(_, index) => String(nextIndex + index)}
+        renderItem={({ item, index }) => <StepRow step={item} distance={formatDistance(Math.max(0,
+          (model?.stepStarts[nextIndex + index] ?? 0) - (progress?.along ?? 0)))} />} /> : null}
+      {fill > 0 ? <View style={styles.track} pointerEvents="none"><View style={[styles.trackFill, { width: fill * 100 + '%' }]} /></View> : null}
+    </View>
+    {showAfter && after ? <View style={styles.after} accessible accessibilityLabel={'Sonra ' + after.instruction}>
+      <ManeuverGlyph glyph={glyphFor(after)} size={24} color={nav.blue} ghostColor="transparent" />
       <Text style={styles.afterLabel}>Sonra</Text>
-      <ManeuverGlyph glyph={glyphFor(after)} size={24} color={nav.label} ghostColor="transparent" />
+      <Text style={styles.afterRoad} numberOfLines={1}>{after.road || after.toward || after.instruction.replace(/\.$/, '')}</Text>
     </View> : null}
   </View>;
 }
 
-function StepRow({ step, distance, tone }: { step: RouteStep; distance: string; tone: string }) {
+const StepRow = memo(function StepRow({ step, distance }: { step: RouteStep; distance: string }) {
+  const nav = useNavigationPalette();
+  const styles = cardStyles(nav);
   return <View style={styles.stepRow}>
-    <View style={styles.stepGlyph}>
-      <ManeuverGlyph glyph={glyphFor(step)} size={26} color={colors.onDark} ghostColor="transparent" />
-    </View>
+    <View style={styles.stepGlyph}><ManeuverGlyph glyph={glyphFor(step)} size={28} color={nav.blue} ghostColor="transparent" /></View>
     <View style={styles.flex}>
       <Text style={styles.stepTitle} numberOfLines={2}>{step.instruction}</Text>
-      {step.road || step.toward ? <Text style={styles.stepRoad} numberOfLines={1}>{[step.road, step.toward ? step.toward + ' yönü' : ''].filter(Boolean).join(' · ')}</Text> : null}
+      {step.road || step.toward ? <Text style={styles.stepRoad} numberOfLines={1}>
+        {[step.road, step.toward ? step.toward + ' yönü' : ''].filter(Boolean).join(' · ')}
+      </Text> : null}
     </View>
     <Text style={styles.stepDistance}>{distance}</Text>
   </View>;
-}
+});
 
 const laneAngles: Record<string, number> = {
   straight: 0, 'slight left': -40, left: -90, 'sharp left': -135, 'slight right': 40, right: 90, 'sharp right': 135,
   uturn: -180, 'merge to left': -25, 'merge to right': 25, none: 0,
 };
 
-/** Şerit rehberi: OSM turn:lanes varsa şerit okları; yoksa (Türkiye'de çoğu yer) "sağ/sol şeritte kal". */
-function LaneGuide({ step }: { step: RouteStep }) {
+const LaneGuide = memo(function LaneGuide({ step }: { step: RouteStep }) {
+  const nav = useNavigationPalette();
+  const styles = cardStyles(nav);
   if (step.lanes?.length) {
-    return <View style={styles.lanes} accessible accessibilityLabel={'Şeritler: ' + step.lanes.map((lane: Lane, index: number) => (index + 1) + '. şerit ' + (lane.valid ? 'uygun' : 'değil')).join(', ')}>
-      {step.lanes.map((lane: Lane, index: number) => <View key={index} style={[styles.lane, lane.valid && styles.laneValid]}>
-        <Ionicons name="arrow-up" size={20} color={lane.valid ? colors.onDark : 'rgba(255,255,255,0.35)'}
-          style={{ transform: [{ rotate: (laneAngles[lane.indications[0]] ?? 0) + 'deg' }] }} />
-      </View>)}
+    const label = 'Şeritler: ' + step.lanes.map((lane, index) => (index + 1) + '. şerit ' + (lane.valid ? 'uygun' : 'değil')).join(', ');
+    return <View style={styles.laneRow} accessible accessibilityLabel={label}>
+      {step.lanes.map((lane, index) => {
+        const indication = lane.indications.find((value) => value !== 'none');
+        const color = lane.valid ? nav.blue : nav.tertiary;
+        return <View key={index} style={[styles.lane, lane.valid && styles.laneValid]}>
+          {indication === 'uturn' ? <ManeuverGlyph glyph={{ kind: 'icon', icon: 'return-down-back' }} size={21} color={color} ghostColor="transparent" />
+            : <ManeuverGlyph glyph={{ kind: 'turn', angle: indication ? laneAngles[indication] ?? 0 : 0 }} size={21} color={color} ghostColor="transparent" />}
+        </View>;
+      })}
     </View>;
   }
   if (!step.keepSide) return null;
   const left = step.keepSide === 'left';
-  return <View style={styles.keep} accessible accessibilityLabel={left ? 'Sol şeritte kal' : 'Sağ şeritte kal'}>
-    {[0, 1, 2].map((index) => {
-      const valid = left ? index === 0 : index === 2;
-      return <View key={index} style={[styles.keepLane, valid && styles.laneValid]}>
-        <Ionicons name="arrow-up" size={16} color={valid ? colors.onDark : 'rgba(255,255,255,0.3)'} style={valid ? { transform: [{ rotate: (left ? -30 : 30) + 'deg' }] } : undefined} />
-      </View>;
-    })}
-    <Text style={styles.keepText}>{left ? 'Sol şeritte kal' : 'Sağ şeritte kal'}</Text>
+  const label = left ? 'Sol şeritte kal' : 'Sağ şeritte kal';
+  return <View style={styles.laneRow} accessible accessibilityLabel={label}>
+    <View style={[styles.lane, styles.laneValid]}>
+      <ManeuverGlyph glyph={{ kind: 'turn', angle: left ? -28 : 28 }} size={21} color={nav.blue} ghostColor="transparent" />
+    </View>
+    <Text style={styles.keepText}>{label}</Text>
   </View>;
-}
-
-/** Navigasyonun vurgu mavisi (iOS systemBlue; bkz. navTheme). Dışarıdan kullananlar için korunur. */
-export const NAV_BLUE = nav.blue;
-
-const styles = StyleSheet.create({
-  // 2 Aralık 2026 (kullanıcı isteği): kart tam genişlik ve büyük; sağdaki düğmeler aşağı indiği için üst serbest.
-  // 2 Aralık 2026 (Apple Haritalar dili): koyu, sakin kart; ince kenar; tek renk yazı. Hiyerarşi boyut ve kalınlıkla.
-  wrap: { alignItems: 'stretch', gap: 6 },
-  card: { alignSelf: 'stretch', borderRadius: 28, borderCurve: 'continuous', overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, ...navShadow },
-  cardOpen: { alignSelf: 'stretch' },
-  main: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 14 },
-  headline: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  glyphBox: { width: 64, height: 64, alignItems: 'center', justifyContent: 'center' },
-  distance: { fontSize: 40, lineHeight: 46, fontWeight: '700', color: nav.label, letterSpacing: -0.6, fontVariant: ['tabular-nums'] },
-  distanceNow: { color: nav.blue },
-  instruction: { fontSize: 22, lineHeight: 27, fontWeight: '600', color: nav.label },
-  plateRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: spacing.md, paddingBottom: spacing.xs },
-  plate: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 7, borderWidth: 1.5 },
-  plateText: { flexShrink: 1, fontSize: 17, fontWeight: '800' },
-  plateRoad: { fontSize: 12, fontWeight: '700', opacity: 0.8, flexShrink: 2 },
-  exitBadge: { paddingHorizontal: 7, paddingVertical: 4, borderRadius: 6, backgroundColor: '#F2C200' },
-  exitText: { fontSize: 13, fontWeight: '900', color: '#111111' },
-  // Şeritler: uygun şerit beyaz ok + açık zemin, diğerleri soluk (renk değil parlaklık anlatır).
-  lanes: { flexDirection: 'row', alignSelf: 'center', gap: 4, marginBottom: 10, padding: 4, borderRadius: 12, backgroundColor: nav.raised },
-  lane: { width: 36, height: 38, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  laneValid: { backgroundColor: 'rgba(255,255,255,0.18)' },
-  keep: { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', gap: 4, marginBottom: 10, padding: 4, paddingRight: 12, borderRadius: 12, backgroundColor: nav.raised },
-  keepLane: { width: 28, height: 32, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
-  keepText: { marginLeft: 6, fontSize: 15, fontWeight: '600', color: nav.label },
-  steps: { maxHeight: 300, marginHorizontal: spacing.md, marginTop: 4 },
-  stepRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.16)' },
-  stepGlyph: { width: 38, height: 38, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: nav.raised },
-  flex: { flex: 1, minWidth: 0 },
-  stepTitle: { fontSize: 16, fontWeight: '600', color: nav.label },
-  stepRoad: { fontSize: 13, color: nav.secondary, marginTop: 1 },
-  stepDistance: { fontSize: 16, fontWeight: '600', color: nav.label, fontVariant: ['tabular-nums'] },
-  // Yaklaşma çubuğu: kartın alt kenarında ince mavi çizgi (yalnız manevraya yaklaşırken).
-  track: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 3, backgroundColor: nav.hairline },
-  trackFill: { height: 3, backgroundColor: nav.blue },
-  after: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', minHeight: 40, paddingLeft: 14, paddingRight: 12,
-    borderRadius: 20, backgroundColor: navSurfaceBackground, borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, ...navShadow },
-  afterLabel: { fontSize: 17, fontWeight: '600', color: nav.secondary },
 });
+
+function makeStyles(nav: NavPalette) { return StyleSheet.create({
+  wrap: { alignItems: 'stretch', gap: 7 },
+  card: { borderRadius: 25, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: nav.surface,
+    borderWidth: 1, borderColor: nav.hairline, ...navShadow },
+  main: { minHeight: 87, flexDirection: 'row', alignItems: 'center', gap: 13, padding: 11 },
+  mainCompact: { minHeight: 72, gap: 9, padding: 8 },
+  pressed: { backgroundColor: nav.pressed },
+  glyphBox: { width: 68, height: 68, borderRadius: 19, borderCurve: 'continuous', backgroundColor: nav.blueWash,
+    alignItems: 'center', justifyContent: 'center' },
+  glyphBoxNow: { backgroundColor: nav.blue },
+  glyphCompact: { width: 53, height: 53, borderRadius: 14 },
+  distance: { fontSize: 38, fontWeight: '900', color: nav.label, letterSpacing: -1.1, fontVariant: ['tabular-nums'], includeFontPadding: false },
+  distanceCompact: { fontSize: 30 },
+  unit: { fontSize: 20, fontWeight: '700', color: nav.secondary, letterSpacing: -0.25 },
+  now: { color: nav.blue, fontSize: 29, letterSpacing: -0.7, fontWeight: '900', includeFontPadding: false },
+  status: { color: nav.label, fontSize: 21, fontWeight: '800', includeFontPadding: false },
+  instruction: { color: nav.label, fontSize: 17, fontWeight: '700', marginTop: 1, includeFontPadding: false },
+  streetName: { color: nav.secondary, fontSize: 14, fontWeight: '600', marginTop: 3, includeFontPadding: false },
+  expand: { width: 28, height: 28, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: nav.raised },
+  plateRow: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 11, paddingBottom: 8 },
+  plate: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 7 },
+  plateText: { flexShrink: 1, fontSize: 13, fontWeight: '700' },
+  exitBadge: { paddingHorizontal: 7, paddingVertical: 3, borderRadius: 7, backgroundColor: nav.orangeWash },
+  exitText: { fontSize: 13, fontWeight: '800', color: nav.orange },
+  laneRow: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 4, marginHorizontal: 11, marginBottom: 8,
+    padding: 3, borderRadius: 11, backgroundColor: nav.raised },
+  lane: { flexShrink: 1, width: 33, height: 31, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  laneValid: { backgroundColor: nav.surface, borderWidth: 1, borderColor: nav.blue },
+  keepText: { flexShrink: 1, marginHorizontal: 6, fontSize: 14, fontWeight: '700', color: nav.blue },
+  steps: { maxHeight: 210, marginHorizontal: 11, marginBottom: 4 },
+  stepsCompact: { maxHeight: 119 },
+  stepRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline },
+  stepGlyph: { width: 39, height: 39, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: nav.blueWash },
+  flex: { flex: 1, minWidth: 0 },
+  stepTitle: { fontSize: 15, fontWeight: '700', color: nav.label },
+  stepRoad: { fontSize: 13, color: nav.secondary, marginTop: 1 },
+  stepDistance: { fontSize: 14, fontWeight: '700', color: nav.secondary, fontVariant: ['tabular-nums'] },
+  track: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 3, backgroundColor: nav.blueWash },
+  trackFill: { height: 3, backgroundColor: nav.blue },
+  after: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', maxWidth: '87%', minHeight: 37,
+    paddingHorizontal: 9, borderRadius: 13, overflow: 'hidden', backgroundColor: nav.surface, borderWidth: 1, borderColor: nav.hairline },
+  afterLabel: { fontSize: 13, fontWeight: '800', color: nav.blue },
+  afterRoad: { flexShrink: 1, fontSize: 13, fontWeight: '700', color: nav.label },
+}); }
+
+const dayStyles = makeStyles(navDay);
+const nightStyles = makeStyles(navNight);
+const cardStyles = (nav: NavPalette) => nav === navNight ? nightStyles : dayStyles;

@@ -59,7 +59,7 @@ export function FeedPostCard({ post, place, mine, featured, author, avatarUri, a
         await Sharing.shareAsync(post.photoUri, { dialogTitle: 'Keşif fotoğrafını paylaş' });
         return;
       }
-      await Share.share({ message: [title, post.text, shownLocation, link].filter(Boolean).join('\n\n') || 'Veroya keşif notu' });
+      await Share.share({ message: [title, post.text, shownLocation, link].filter(Boolean).join('\n\n') || 'Orvian keşif notu' });
     } catch {
       Alert.alert('Paylaşım açılamadı', 'Tekrar deneyebilirsin.');
     }

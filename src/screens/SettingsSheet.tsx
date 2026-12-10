@@ -1,57 +1,69 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import Constants, { ExecutionEnvironment } from 'expo-constants';
-import { LinearGradient } from 'expo-linear-gradient';
+import Constants from 'expo-constants';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { PropsWithChildren, ReactNode } from 'react';
 import {
   Alert, Animated, Easing, Image, Keyboard, Linking, Modal, PanResponder, Platform, Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View,
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { EmptyState, Group, Row, Stat } from '../components/ProfileUI';
-import { TravelBackdrop, TravelButton as Button, TravelIconButton as IconButton, TravelMaterial, TravelPanel, travel } from '../components/TravelUI';
-import { SpringPressable, useReduceMotion } from '../components/motion';
+import { useReduceMotion } from '../components/motion';
 import { profileInitials, useDiscovery } from '../context/DiscoveryContext';
 import { useAuth } from '../context/AuthContext';
+import type { Account } from '../context/AuthContext';
+import { useSocial } from '../context/SocialContext';
+import { BackupSettings } from '../components/account/BackupSettings';
+import { openSystemNotificationSettings } from '../services/pushNotifications';
+import { loadNotificationTopics, notificationTopics, onNotificationTopics, setNotificationTopic, topicEnabled, type NotificationTopic } from '../services/smartNotifications';
 import { LORDICON_CREDIT } from '../data/lordicons';
-import { DEFAULT_NAVIGATION_VOICE, DEFAULT_NAVIGATION_VOICE_SPEED, NAVIGATION_VOICE_KEY, NAVIGATION_VOICE_NAME, navigationClips, NAVIGATION_EFFECTS_KEY,
-  NAVIGATION_VOICE_SPEED_KEY, navigationEffects, navigationExtraClips, navigationVoices, setNavigationVoice } from '../data/navigationAudio';
-import type { NavigationVoiceId } from '../data/navigationAudio';
+import { DEFAULT_NAVIGATION_VOICE_SPEED, NAVIGATION_VOICE_NAME, navigationClips, NAVIGATION_EFFECTS_KEY,
+  NAVIGATION_VOICE_SPEED_KEY, navigationEffects, navigationExtraClips } from '../data/navigationAudio';
 import type { NavigationVoiceSpeed } from '../data/navigationAudio';
 import { offlineDatasetSize } from '../data/turkeyPlaces';
 import { clearToolData, useStored } from '../features/storage';
 import { useNavigationAudio } from '../services/navigationAudio';
 import { places as seedPlaces } from '../data/places';
+import { coreEngine } from '../core';
+import { LegalSheet } from '../components/LegalSheet';
+import type { LegalKind } from '../data/legal';
 import type { IconName } from '../icons';
 import { haptics } from '../services/haptics';
 import { openTripMapEnabled } from '../services/openTripMap';
-import { googlePlacesEnabled } from '../services/googlePlaces';
 import { clearPlaceCache } from '../services/placeCache';
-import { systemFont } from '../theme';
+import { driveTotals, monthStart, useDriveLog } from '../services/driveLog';
+import { formatDistance, formatDuration } from '../routing';
+import { displayFont, systemFont } from '../theme';
 
 type Props = { visible: boolean; onClose: () => void; onEditProfile: () => void };
 type PageId = 'account' | 'travel' | 'map' | 'history' | 'data' | 'about';
 
 const pages: Record<PageId, { title: string; icon: IconName }> = {
-  account: { title: 'Hesap ve profil', icon: 'person' },
-  travel: { title: 'Rota ve navigasyon', icon: 'navigate' },
-  map: { title: 'Harita ve Google', icon: 'map' },
-  history: { title: 'Gezi geçmişi', icon: 'footsteps' },
-  data: { title: 'Verilerim ve gizlilik', icon: 'lock-closed' },
-  about: { title: 'Hakkında', icon: 'information' },
+  account: { title: 'Hesap ve profil', icon: 'person-outline' },
+  travel: { title: 'Rota ve navigasyon', icon: 'navigate-outline' },
+  map: { title: 'Harita', icon: 'map-outline' },
+  history: { title: 'Gezi geçmişi', icon: 'footsteps-outline' },
+  data: { title: 'Verilerim ve gizlilik', icon: 'lock-closed-outline' },
+  about: { title: 'Hakkında', icon: 'information-circle-outline' },
+};
+
+const settingsColors = {
+  paper: '#FCF8FE', panel: '#FFFDFE', inset: '#F7F0FC', pressed: '#EEE5F8', line: '#E7DBEF',
+  ink: '#211638', muted: '#655C73', icon: '#6B5780', accentWash: '#EEE5F9',
+  accent: '#5F3DCB', inactive: '#DCCFE8', danger: '#9A392D', white: '#FFFFFF',
 };
 
 const searchIndex: Array<{ label: string; page: PageId; words: string }> = [
   { label: 'Profili düzenle', page: 'account', words: 'ad isim fotoğraf tanıtım renk biyografi' },
-  { label: 'Giriş yap veya çıkış yap', page: 'account', words: 'hesap apple e-posta oturum' },
+  { label: 'Çıkış yap', page: 'account', words: 'giriş hesap apple google e-posta oturum' },
   { label: 'Hesabı sil', page: 'account', words: 'hesap kaldır' },
+  { label: 'Yedekleme', page: 'account', words: 'yedek bulut geri yükle yeni telefon e-posta doğrula' },
+  { label: 'Telefon bildirimleri', page: 'account', words: 'bildirim push uyarı arkadaş beğeni yorum varış kilit ekranı' },
   { label: 'Varsayılan ulaşım', page: 'travel', words: 'araç araba bisiklet yaya yürüyüş patika trekking mod' },
-  { label: 'Yol üstü durak öner', page: 'travel', words: 'manzara seyir şelale kale müze öneri' },
   { label: 'Ücretli yollardan kaçın', page: 'travel', words: 'otoyol köprü gişe hgs' },
   { label: 'Navigasyon sesi', page: 'travel', words: 'anons hız sesli yönlendirme ' + NAVIGATION_VOICE_NAME },
   { label: 'Ses efektleri', page: 'travel', words: 'çan efekt varış' },
-  { label: 'Yol tarifi uygulaması', page: 'map', words: 'apple haritalar google maps navigasyon aç' },
-  { label: 'Google Maps API anahtarı', page: 'map', words: 'api key anahtar google cloud places sdk' },
+  { label: 'Sürüş günlüğü', page: 'travel', words: 'yolculuk kayıt sürüş hareket km mesafe' },
+  { label: 'Google Earth · Street View', page: 'map', words: 'google haritalar maps navigasyon yol tarifi sokak 3b' },
   { label: 'Çevrimdışı Türkiye verisi', page: 'map', words: 'internetsiz offline gömülü wikidata' },
   { label: 'Veri kaynakları ve lisanslar', page: 'map', words: 'openstreetmap wikidata wikipedia photon nominatim kaynak' },
   { label: 'Bölge önbelleğini temizle', page: 'map', words: 'önbellek cache tarama yenile' },
@@ -61,32 +73,36 @@ const searchIndex: Array<{ label: string; page: PageId; words: string }> = [
   { label: 'Arama geçmişini temizle', page: 'data', words: 'son aramalar' },
   { label: 'Tüm verileri sil', page: 'data', words: 'sıfırla reset fabrika' },
   { label: 'Sürüm', page: 'about', words: 'versiyon' },
+  { label: 'Hesap çekirdeği', page: 'about', words: 'rust motor hız performans' },
   { label: 'Tanıtımı yeniden göster', page: 'about', words: 'onboarding karşılama' },
-  { label: 'Veroya’yı paylaş', page: 'about', words: 'arkadaş öner davet' },
+  { label: 'Orvian’ı paylaş', page: 'about', words: 'arkadaş öner davet' },
 ];
 
 const sources: Array<{ name: string; detail: string; url: string }> = [
   { name: 'OpenStreetMap', detail: 'Tarihî yerler, müzeler, seyir noktaları, açılış saatleri', url: 'https://www.openstreetmap.org/copyright' },
   { name: 'Wikidata', detail: 'Müze, ören yeri, kale, şelale; UNESCO bilgisi ve fotoğraflar', url: 'https://www.wikidata.org/wiki/Wikidata:Licensing' },
   { name: 'Wikipedia', detail: 'Yer özetleri ve yakın çevre makaleleri', url: 'https://www.wikipedia.org/' },
+  { name: 'OpenFreeMap', detail: 'Orvian haritasının vektör karoları (OpenMapTiles şeması)', url: 'https://openfreemap.org/' },
+  { name: 'Mapterhorn', detail: 'Dağlar için yükseklik verisi (3B arazi ve gölge)', url: 'https://mapterhorn.com/' },
   { name: 'Photon · Nominatim', detail: 'Adres, işletme ve konum araması', url: 'https://photon.komoot.io/' },
   { name: 'OSRM · Valhalla', detail: 'Araç, yaya ve patika rotaları', url: 'https://routing.openstreetmap.de/about.html' },
   { name: 'Open-Meteo', detail: 'Hava durumu, haftalık tahmin, gün doğumu ve batımı', url: 'https://open-meteo.com/' },
   { name: 'Wikimedia Commons', detail: 'Fotoğraflar ve dosya lisansları', url: 'https://commons.wikimedia.org/wiki/Commons:Licensing' },
-  { name: 'Freesound · hollandm', detail: 'Başlangıç ve rota yenileme için ahşap blok kaydı · CC0', url: 'https://freesound.org/people/hollandm/sounds/692828/' },
-  { name: 'Freesound · Sadiquecat', detail: 'Varış için çan kaydı · CC0', url: 'https://freesound.org/people/Sadiquecat/sounds/791487/' },
+  { name: 'Kenney · Interface Sounds', detail: 'Navigasyon ses efektleri · CC0', url: 'https://kenney.nl/assets/interface-sounds' },
 ];
 
-const GOOGLE_CONSOLE = 'https://console.cloud.google.com/google/maps-apis/credentials';
-const BUNDLE_ID = 'com.roamly.discovery';
 const modeLabels: Record<string, string> = { Araç: 'Araç', Bisiklet: 'Bisiklet', Yaya: 'Yaya', Trekking: 'Patika' };
+const accountMethods = {
+  apple: { label: 'Apple', icon: 'logo-apple' },
+  email: { label: 'E-posta', icon: 'mail' },
+  google: { label: 'Google', icon: 'logo-google' },
+} satisfies Record<Account['provider'], { label: string; icon: IconName }>;
 
 /** Aramada Türkçe karakter ve büyük/küçük harf farkını yok say. */
 function fold(text: string) {
   return text.toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').normalize('NFD').replace(/[̀-ͯ]/g, '');
 }
 
-type Status = 'on' | 'ready' | 'missing' | 'blocked';
 
 export function SettingsSheet({ visible, onClose, onEditProfile }: Props) {
   const { bottom } = useSafeAreaInsets();
@@ -94,20 +110,21 @@ export function SettingsSheet({ visible, onClose, onEditProfile }: Props) {
   const reduce = useReduceMotion();
   const discovery = useDiscovery();
   const {
-    profileName, profileBio, profilePhotoUri, routePreferences, setRoutePreferences, mapProvider, setMapProvider,
+    profileName, profileBio, profilePhotoUri, routePreferences, setRoutePreferences,
     savedPlaceIds, visitedPlaceIds, savedUserRoutes, trips, userPlaces, recentSearches, clearRecentSearches, restartOnboarding, exportData, resetAllData,
     coordsVersion, travelPoints, autoCheckIn, setAutoCheckIn, clearTravel,
   } = discovery;
   const auth = useAuth();
+  const social = useSocial();
+  const driveLog = useDriveLog();
+  const accountMethod = auth.account ? accountMethods[auth.account.provider] : undefined;
   const [failedPhotoUri, setFailedPhotoUri] = useState<string>();
   const [navigationSoundEffects, setNavigationSoundEffects] = useStored(NAVIGATION_EFFECTS_KEY, true);
   const [navigationVoiceSpeed, setNavigationVoiceSpeed] = useStored<NavigationVoiceSpeed>(NAVIGATION_VOICE_SPEED_KEY, DEFAULT_NAVIGATION_VOICE_SPEED);
-  const [navigationVoice, setNavigationVoiceStored] = useStored<NavigationVoiceId>(NAVIGATION_VOICE_KEY, DEFAULT_NAVIGATION_VOICE);
-  setNavigationVoice(navigationVoice);
-  const { play: playPreview, stop: stopPreview } = useNavigationAudio(navigationVoiceSpeed);
+  const { play: playPreview, stop: stopPreview } = useNavigationAudio(navigationVoiceSpeed, { enabled: visible });
   const [query, setQuery] = useState('');
   const [page, setPage] = useState<PageId | null>(null);
-  const [guideOpen, setGuideOpen] = useState(false);
+  const [legal, setLegal] = useState<LegalKind | null>(null);
   const editAfterDismiss = useRef(false);
   const progress = useRef(new Animated.Value(0)).current;
   const pageSheet = Platform.OS === 'ios';
@@ -120,25 +137,9 @@ export function SettingsSheet({ visible, onClose, onEditProfile }: Props) {
     stopPreview();
     setPage(null);
     setQuery('');
-    setGuideOpen(false);
     progress.setValue(0);
   }, [visible, stopPreview, progress]);
 
-  // --- Google durumu: bu cihazda gerçekte ne çalışıyor? ---
-  const expoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
-  const mapsKeys = Constants.expoConfig?.extra?.googleMaps as { iosEnabled?: boolean; androidEnabled?: boolean } | undefined;
-  const sdkKey = Platform.OS === 'ios' ? Boolean(mapsKeys?.iosEnabled) : Boolean(mapsKeys?.androidEnabled);
-  const googleMapActive = Platform.OS === 'android' || (mapProvider === 'google' && sdkKey && !expoGo);
-  const mapStatus: { state: Status; value: string; detail: string } = Platform.OS === 'android'
-    ? { state: 'ready', value: 'Katmanlarda', detail: 'Uygulama içi harita varsayılan olarak Veroya (OpenStreetMap). Google katmanı Harita → Katmanlar’dan seçilebilir.' }
-    : expoGo ? { state: 'blocked', value: 'Expo Go’da yok', detail: 'Expo Go senin anahtarını taşımaz. Google haritası için uygulamanın kendi derlemesi gerekir; şimdilik Apple Haritalar kullanılıyor.' }
-      : !sdkKey ? { state: 'missing', value: 'Anahtar yok', detail: '.env → GOOGLE_MAPS_IOS_API_KEY (Maps SDK for iOS), sonra yeniden derle.' }
-        : mapProvider === 'google' ? { state: 'on', value: 'Etkin', detail: 'Harita Google Maps ile çiziliyor.' }
-          : { state: 'ready', value: 'Hazır', detail: 'Yukarıdan Google Maps’i seçersen harita Google ile çizilir.' };
-  const placesStatus: { state: Status; value: string; detail: string } = !googlePlacesEnabled
-    ? { state: 'missing', value: 'Anahtar yok', detail: '.env → EXPO_PUBLIC_GOOGLE_PLACES_KEY (Places API (New)). Puan, yorum sayısı, fotoğraf ve açılış saatleri ekler.' }
-    : googleMapActive ? { state: 'on', value: 'Etkin', detail: 'Google puanları ve fotoğrafları haritaya ekleniyor.' }
-      : { state: 'ready', value: 'Bekliyor', detail: 'Google şartları gereği Google yerleri yalnızca Google haritasının üstünde gösterilebilir.' };
   const offlineCount = useMemo(() => (page === 'map' ? offlineDatasetSize() : 0), [page]);
   const curated = seedPlaces;
   const verified = curated.filter((place) => /doğrulandı/.test(place.verificationLabel)).length;
@@ -150,14 +151,13 @@ export function SettingsSheet({ visible, onClose, onEditProfile }: Props) {
   }
   function open(next: PageId) {
     Keyboard.dismiss();
-    haptics.selection();
     setPage(next);
     progress.setValue(0);
     animateTo(1);
   }
   function back() {
     haptics.light();
-    animateTo(0, () => { setPage(null); setGuideOpen(false); });
+    animateTo(0, () => setPage(null));
   }
   const backRef = useRef(back);
   backRef.current = back;
@@ -179,7 +179,7 @@ export function SettingsSheet({ visible, onClose, onEditProfile }: Props) {
   async function exportAll() {
     haptics.selection();
     try {
-      await Share.share({ title: 'Veroya verilerim', message: exportData() });
+      await Share.share({ title: 'Orvian verilerim', message: exportData() });
     } catch {
       Alert.alert('Dışa aktarılamadı', 'Biraz sonra tekrar dene.');
     }
@@ -204,18 +204,22 @@ export function SettingsSheet({ visible, onClose, onEditProfile }: Props) {
 
   // --- Ana sayfa özetleri ---
   const summaries: Record<PageId, string> = {
-    account: auth.account ? (auth.account.provider === 'apple' ? 'Apple ile giriş' : 'E-posta ile giriş') : 'Oturum kapalı',
+    account: accountMethod ? accountMethod.label + ' ile giriş yapıldı' : 'Oturum kapalı',
     travel: (modeLabels[routePreferences.mode] ?? routePreferences.mode) + ' · ses ' + navigationVoiceSpeed.replace('.', ',') + '× · '
       + (routePreferences.avoidTolls ? 'ücretli yollar kapalı' : 'ücretli yollar açık'),
-    // Uygulama içi harita 1 Aralık'tan beri Veroya; eskiden burada "Google Maps / Apple Haritalar" yazıyordu.
-    map: 'Veroya haritası · ' + (googlePlacesEnabled || sdkKey ? 'Google anahtarı var' : 'Google anahtarı yok'),
+    // Uygulama içi harita 1 Aralık'tan beri Orvian; eskiden burada "Google Maps / Apple Haritalar" yazıyordu.
+    map: 'Orvian haritası · 3B arazi',
     history: (autoCheckIn ? 'Otomatik check-in açık' : 'Otomatik check-in kapalı')
       + (travelPoints.length ? ' · ' + travelPoints.length.toLocaleString('tr-TR') + ' nokta' : ''),
     data: savedPlaceIds.length + ' yer · ' + savedUserRoutes.length + ' rota · ' + trips.length + ' gezi · yalnızca bu cihazda',
     about: 'Sürüm ' + version,
   };
   const folded = fold(query.trim());
-  const results = folded ? searchIndex.filter((item) => fold(item.label + ' ' + item.words + ' ' + pages[item.page].title).includes(folded)) : [];
+  const queryWords = folded ? folded.split(/\s+/) : [];
+  const results = queryWords.length ? searchIndex.filter((item) => {
+    const terms = fold(item.label + ' ' + item.words + ' ' + pages[item.page].title);
+    return queryWords.every((word) => terms.includes(word));
+  }) : [];
 
   const avatar = (size: number) => <View style={[styles.avatar, { width: size, height: size, borderRadius: size / 2 }]} accessible={false}>
     {profilePhotoUri && profilePhotoUri !== failedPhotoUri
@@ -225,28 +229,84 @@ export function SettingsSheet({ visible, onClose, onEditProfile }: Props) {
 
   const toggle = (label: string, value: boolean, onChange: (value: boolean) => void) =>
     <Switch accessibilityLabel={label} value={value} onValueChange={(next) => { haptics.selection(); onChange(next); }}
-      trackColor={{ true: travel.pine, false: travel.mint }} ios_backgroundColor={travel.mint} thumbColor={Platform.OS === 'android' ? '#FFFFFF' : undefined} />;
-  const check = (checked: boolean) => checked ? <Ionicons name="checkmark" size={20} color={travel.ink} /> : <View />;
+      trackColor={{ true: settingsColors.accent, false: settingsColors.inactive }} ios_backgroundColor={settingsColors.inactive} thumbColor={Platform.OS === 'android' ? settingsColors.white : undefined} />;
+
+  // --- Bildirimler (push): izin bağlamında istenir; buradan açılıp kapatılır.
+  const pushOn = social.push.preference === 'on' && social.push.permission === 'granted';
+  const showPush = social.enabled && social.push.available;
+  const pushSubtitle = social.push.permission === 'denied' ? 'Telefon ayarlarında kapalı'
+    : pushOn ? (social.push.registered ? 'Arkadaşlık, beğeni, yorum ve varış' : 'Açık · cihaz kaydı bekleniyor')
+      : 'Uygulama kapalıyken de haber al';
+  function setPush(next: boolean) {
+    if (!next) { void social.disablePush(); return; }
+    void social.enablePush().then((result) => {
+      if (result === 'denied') {
+        Alert.alert('Bildirim izni kapalı', 'Bildirimleri açmak için telefonun Ayarlar › Orvian › Bildirimler bölümünden izin ver.', [
+          { text: 'Vazgeç', style: 'cancel' },
+          { text: 'Ayarlar’ı aç', onPress: openSystemNotificationSettings },
+        ]);
+      }
+    });
+  }
+  // Bildirim türleri (kişisel + sunucu): tek tek kapatılabilir.
+  const [topicState, setTopicState] = useState<Partial<Record<NotificationTopic, boolean>>>({});
+  useEffect(() => {
+    void loadNotificationTopics().then(setTopicState);
+    return onNotificationTopics(setTopicState);
+  }, []);
+  const topicIcons: Record<NotificationTopic, IconName> = {
+    friend_post: 'people-outline', milestone: 'heart-outline', digest: 'moon-outline', daily: 'sunny-outline',
+    weekend: 'calendar-outline', trips: 'briefcase-outline', planned: 'bookmark-outline', comeback: 'compass-outline',
+  };
+  const pushRow = (last?: boolean) => <Row icon="notifications-outline" title="Telefon bildirimleri" subtitle={pushSubtitle}
+    onPress={social.push.permission === 'denied' ? openSystemNotificationSettings : undefined}
+    trailing={social.push.permission === 'denied' ? undefined : toggle('Telefon bildirimleri', pushOn, setPush)} last={last} />;
 
   // --- Alt sayfalar ---
   function renderPage(id: PageId): ReactNode {
     switch (id) {
       case 'account': return <>
-        <TravelPanel style={styles.identity}>
-          {avatar(66)}
-          <Text style={styles.identityName} numberOfLines={1}>{profileName || 'Gezgin'}</Text>
-          <Text style={styles.identitySub} numberOfLines={2}>{profileBio || 'Ad, fotoğraf, tanıtım ve profil rengi'}</Text>
-          <Button secondary icon="create-outline" title="Profili düzenle" onPress={editProfile} />
-        </TravelPanel>
-        {auth.account ? <Group title="Hesap" footer="Hesabın yalnızca bu cihazda tutulur. Hesabı silmek kayıtlı yerlerini, gezilerini ve pasaportunu silmez. Onları silmek için “Verilerim ve gizlilik” bölümünü kullan.">
-          <Row icon={auth.account.provider === 'apple' ? 'logo-apple' : 'mail'} title={auth.account.name} subtitle={auth.account.email}
-            value={auth.account.provider === 'apple' ? 'Apple' : 'E-posta'} />
+        <View style={[styles.panel, styles.identity]}>
+          <View style={styles.identityTop}>
+            {avatar(58)}
+            <View style={styles.flex}>
+              <Text style={styles.identityName}>{profileName || 'Gezgin'}</Text>
+              {profileBio ? <Text style={styles.identitySub} numberOfLines={3}>{profileBio}</Text> : null}
+            </View>
+          </View>
+          <Pressable accessibilityRole="button" onPress={editProfile}
+            style={({ pressed }) => [styles.editButton, pressed && styles.pressed]}>
+            <Ionicons name="create-outline" size={18} color={settingsColors.icon} />
+            <Text style={styles.editLabel}>Profili düzenle</Text>
+          </Pressable>
+        </View>
+        {auth.account && accountMethod ? <Group title="Hesap" footer="Kayıtlı yerlerini, gezilerini ve pasaportunu bu telefondan silmek için “Verilerim ve gizlilik” bölümünü kullan.">
+          <Row icon={accountMethod.icon} title={auth.account.name} subtitle={auth.account.email} value={accountMethod.label} />
           <Row icon="log-out" title="Çıkış yap" onPress={() => { haptics.light(); onClose(); void auth.signOut(); }} />
-          <Row icon="person-remove" destructive title="Hesabı sil" subtitle="Bu cihazdaki hesap ve şifre bilgisi kalıcı olarak silinir"
-            onPress={() => Alert.alert('Hesabın silinsin mi?', 'Bu işlem geri alınamaz. Hesabın ve şifre bilgin bu cihazdan kalıcı olarak silinir.', [
+          <Row icon="person-remove" destructive title="Hesabı sil"
+            subtitle={social.me ? 'Hesabın, topluluk profilin, paylaşımların ve yorumların kalıcı olarak silinir' : 'Bu cihazdaki hesap ve şifre bilgisi kalıcı olarak silinir'}
+            onPress={() => Alert.alert('Hesabın silinsin mi?', social.me
+              ? 'Bu işlem geri alınamaz. Hesabın bu cihazdan; topluluk profilin, paylaşımların, yorumların ve arkadaşlıkların sunucudan kalıcı olarak silinir.'
+              : 'Bu işlem geri alınamaz. Hesabın ve şifre bilgin bu cihazdan kalıcı olarak silinir.', [
               { text: 'Vazgeç', style: 'cancel' },
-              { text: 'Hesabı sil', style: 'destructive', onPress: () => { haptics.warning(); onClose(); void auth.deleteAccount(); } },
+              { text: 'Hesabı sil', style: 'destructive', onPress: () => {
+                haptics.warning();
+                onClose();
+                // Önce sunucudaki profil (anahtar hesaba bağlı; yerel hesap silinince erişim kalmaz).
+                void social.deleteRemote().finally(() => { void auth.deleteAccount(); });
+              } },
             ])} last />
+        </Group> : null}
+        <BackupSettings />
+        {showPush ? <Group title="Bildirimler" footer="Arkadaşlık isteği ve kabulü, gönderine gelen beğeni ve yorumlar telefonuna bildirim olarak gelir; navigasyon arka plandayken varışta da haber verilir. Sunucuya yalnızca bu cihazın bildirim anahtarı gider.">
+          {pushRow(!pushOn)}
+          {pushOn ? <Row icon="paper-plane-outline" title="Deneme bildirimi gönder" subtitle="Birkaç saniye içinde bu cihaza gelir"
+            onPress={() => { haptics.light(); void social.testPush().then((message) => Alert.alert('Bildirimler', message)); }} last /> : null}
+        </Group> : null}
+        {showPush && pushOn ? <Group title="Neler gelsin?" footer="Keşif ve hatırlatmalar senin verinle telefonunda hazırlanır: konumun, gezilerin ve planların hiçbir yere gönderilmez.">
+          {notificationTopics.map((topic, index) => <Row key={topic.id} icon={topicIcons[topic.id]} title={topic.title} subtitle={topic.subtitle}
+            trailing={toggle(topic.title, topicEnabled(topicState, topic.id), (next) => setNotificationTopic(topic.id, next))}
+            last={index === notificationTopics.length - 1} />)}
         </Group> : null}
       </>;
       case 'travel': return <>
@@ -259,70 +319,31 @@ export function SettingsSheet({ visible, onClose, onEditProfile }: Props) {
               { value: 'Trekking', label: 'Patika', icon: 'trail-sign' },
             ] as const} />
           </View>
-          <Row icon="eye" title="Yol üstü durak öner" subtitle="Seyir noktası, şelale, kale ve müze"
-            trailing={toggle('Yol üstü durak öner', routePreferences.scenic, (scenic) => setRoutePreferences({ scenic }))} />
           <Row icon="card" title="Ücretli yollardan kaçın" subtitle="Otoyol ve köprü gişeleri · yalnızca araç rotalarında"
             trailing={toggle('Ücretli yollardan kaçın', routePreferences.avoidTolls, (avoidTolls) => setRoutePreferences({ avoidTolls }))} last />
         </Group>
 
-        <Text style={styles.sectionTitle}>Navigasyon sesi</Text>
-        <View style={styles.voiceRow}>
-          {navigationVoices.map((voice) => {
-            const active = navigationVoice === voice.id;
-            return <SpringPressable key={voice.id} accessibilityRole="radio" accessibilityState={{ checked: active }} accessibilityLabel={voice.name + ', ' + voice.detail}
-              scaleTo={0.96} onPress={() => {
-                haptics.selection();
-                setNavigationVoiceStored(voice.id);
-                setNavigationVoice(voice.id);
-                playPreview(voice.id === 'orcun' && navigationExtraClips.camera ? [navigationClips.start, navigationExtraClips.camera] : [navigationClips.start]);
-              }} style={[styles.voiceCard, active && styles.voiceCardOn]}>
-              <TravelMaterial radius={22} />
-              <View style={[styles.voiceIcon, active && styles.voiceIconOn]}>
-                <Ionicons name={voice.id === 'orcun' ? 'sparkles' : 'mic'} size={20} color={travel.ink} />
-              </View>
-              <Text style={styles.voiceName}>{voice.name}</Text>
-              <Text style={styles.voiceDetail}>{voice.detail}</Text>
-              {active ? <View style={styles.voiceCheck}><Ionicons name="checkmark" size={13} color={travel.inverse} /></View> : null}
-            </SpringPressable>;
-          })}
-        </View>
-        <Group footer="Esin gerçek bir seslendirme; Orçun yapay zekâ ile (ElevenLabs) üretildi ve radar, trafik ışığı, hız uyarılarını da kendi sesiyle okur.">
+        <Group title="Navigasyon sesi" footer="Orçun yapay zekâ ile (ElevenLabs) üretildi. Manevraları, radar, trafik ışığı ve hız uyarılarını okur.">
           <View style={styles.segmentWrap}>
             <SegmentTrack value={navigationVoiceSpeed} onChange={setNavigationVoiceSpeed} options={[
               { value: '0.8', label: 'Sakin · 0,8×', icon: 'speedometer' },
               { value: '0.7', label: 'Daha yavaş · 0,7×', icon: 'hourglass' },
             ] as const} />
           </View>
-          <Row icon="play" title={(navigationVoices.find((voice) => voice.id === navigationVoice)?.name ?? NAVIGATION_VOICE_NAME) + ' · Türkçe'}
-            subtitle="Seçili hızda örnek anonsu dinle" onPress={() => playPreview([navigationClips.start, navigationClips['roundabout-2']])} />
+          <Row icon="play" title={NAVIGATION_VOICE_NAME + ' · Türkçe'}
+            subtitle="Seçili hızda örnek anonsu dinle" onPress={() => playPreview([navigationClips.start, navigationClips['roundabout-2'], ...(navigationExtraClips.camera ? [navigationExtraClips.camera] : [])])} />
           <Row icon="musical-notes" title="Ses efektleri" subtitle="Başlangıç, rota yenileme ve varış"
             trailing={toggle('Ses efektleri', navigationSoundEffects, (next) => { setNavigationSoundEffects(next); if (next) playPreview([navigationEffects.start]); else stopPreview(); })} last />
         </Group>
+
+        <DriveHistory log={driveLog} />
       </>;
       case 'map': return <>
-        <Group title="Yol tarifi uygulaması" footer={Platform.OS === 'ios' ? 'Navigasyonu dışarıda başlatınca bu uygulama açılır. Google Maps seçiliyken (ve kendi derlemende anahtar varken) uygulama içi harita da Google ile çizilir.' : 'Android’de yol tarifleri Google Maps’te açılır.'}>
-          {Platform.OS === 'ios' ? <>
-            <Row icon="map" title="Apple Haritalar" checked={mapProvider === 'apple'} onPress={() => setMapProvider('apple')} trailing={check(mapProvider === 'apple')} />
-            <Row icon="logo-google" title="Google Maps" checked={mapProvider === 'google'} onPress={() => setMapProvider('google')} trailing={check(mapProvider === 'google')} last />
-          </> : <Row icon="logo-google" title="Google Maps" value="Varsayılan" last />}
+        <Group title="Görünüm" footer="Orvian haritası OpenStreetMap verisini kullanır. 3B arazi ve gölge, Mapterhorn yükseklik verisiyle çizilir.">
+          <Row icon="map" title="Orvian haritası" subtitle="OpenFreeMap · OpenStreetMap · 3B arazi" value="Etkin" last />
         </Group>
 
-        <Group title="Google bu cihazda">
-          <Row icon="map" title="Uygulama içi Google haritası" subtitle={mapStatus.detail} trailing={<StatusPill status={mapStatus} />} />
-          <Row icon="star" title="Google yerleri · puan, fotoğraf" subtitle={placesStatus.detail} trailing={<StatusPill status={placesStatus} />} />
-          <Row icon="key" title="Google API anahtarı nasıl alınır?" subtitle="5 adım · yaklaşık 10 dakika"
-            onPress={() => setGuideOpen((value) => !value)} trailing={<Ionicons name={guideOpen ? 'chevron-up' : 'chevron-down'} size={16} color={travel.faint} />} last={!guideOpen} />
-          {guideOpen ? <View style={styles.guide}>
-            <GuideStep n={1} title="Projeyi aç" text="console.cloud.google.com’da Google hesabınla gir, yeni bir proje oluştur ve faturalandırmayı (kart) bağla. Harita SDK’sı ücretsiz; Places her ay belli bir sayıya kadar ücretsiz." />
-            <GuideStep n={2} title="API’leri etkinleştir" text={'“Maps SDK for iOS” (Android için “Maps SDK for Android”). Puan ve fotoğraf istiyorsan ayrıca “Places API (New)”.'} />
-            <GuideStep n={3} title="Anahtarı oluştur" text="Keys & Credentials → Create credentials → API key." />
-            <GuideStep n={4} title="Kısıtla" text={'Harita anahtarı: Application restrictions → iOS apps → ' + BUNDLE_ID + '. Places anahtarı: API restrictions → yalnızca Places API (New), Quotas’tan günlük sınır koy.'} />
-            <GuideStep n={5} title="Projeye yaz" text={'Proje klasöründeki .env dosyasına GOOGLE_MAPS_IOS_API_KEY= ve EXPO_PUBLIC_GOOGLE_PLACES_KEY= satırlarını ekle. Harita anahtarı uygulamanın içine derlenir: iPhone’da Expo Go ile değil, kendi derlemenle çalışır.'} last />
-            <Button icon="open-outline" title="Google Cloud’u aç" onPress={() => openUrl(GOOGLE_CONSOLE)} />
-          </View> : null}
-        </Group>
-
-        <Group title="Harita verisi" footer={'Google olmadan da harita dolu: yerler OpenStreetMap, Wikidata ve Wikipedia’dan canlı gelir; sunucular yanıt vermezse gömülü Türkiye verisi devreye girer. Seçki yerlerinden ' + verified + '/' + curated.length + ' tanesinin konumu Wikidata ile doğrulandı.'}>
+        <Group title="Harita verisi" footer={'Bağlantı kesilirse gömülü Türkiye verisi kullanılır. Seçkideki ' + curated.length + ' yerin ' + verified + ' tanesinin konumu Wikidata ile doğrulandı.'}>
           <Row icon="cloud-offline" title="Çevrimdışı Türkiye verisi" subtitle="İnternetsiz · Wikidata (CC0) · ören yeri, kale, müze, cami, şelale…"
             value={offlineCount ? offlineCount.toLocaleString('tr-TR') + ' yer' : '—'} />
           <Row icon="key" title="OpenTripMap" subtitle="İsteğe bağlı · popülerlik puanı" value={openTripMapEnabled ? 'Etkin' : 'Anahtar yok'} />
@@ -333,14 +354,14 @@ export function SettingsSheet({ visible, onClose, onEditProfile }: Props) {
 
         <Group title="Kaynaklar">
           {sources.map((source, index) => <Row key={source.name} icon="server" title={source.name} subtitle={source.detail}
-            onPress={() => openUrl(source.url)} trailing={<Ionicons name="open-outline" size={15} color={travel.faint} />} last={index === sources.length - 1} />)}
+            onPress={() => openUrl(source.url)} trailing={<Ionicons name="open-outline" size={16} color={settingsColors.icon} />} last={index === sources.length - 1} />)}
         </Group>
       </>;
       case 'history': return <>
-        <TravelPanel style={styles.historyHero}>
+        <View style={[styles.panel, styles.historyHero]}>
           <Text style={styles.heroValue}>{travelPoints.length.toLocaleString('tr-TR')}</Text>
           <Text style={styles.heroLabel}>konum noktası · {visitedPlaceIds.length} gidilen yer</Text>
-        </TravelPanel>
+        </View>
         <Group title="Otomatik" footer="Harita açıkken bir yerin yanında yaklaşık 1,5 dakika kalınca o yer “gidildi” olur, bulunduğun il pasaportuna işlenir.">
           <Row icon="location" title="Otomatik check-in" trailing={toggle('Otomatik check-in', autoCheckIn, setAutoCheckIn)} last={!travelPoints.length} />
           {travelPoints.length ? <Row icon="trash" destructive title="Konum geçmişini sil" subtitle="“Gidildi” işaretlerin kalır"
@@ -351,13 +372,16 @@ export function SettingsSheet({ visible, onClose, onEditProfile }: Props) {
         </Group>
       </>;
       case 'data': return <>
-        <TravelPanel style={styles.statRow}>
-          <Stat value={savedPlaceIds.length} label="Kayıt" />
-          <Stat value={visitedPlaceIds.length} label="Gidilen" />
-          <Stat value={savedUserRoutes.length} label="Rota" />
-          <Stat value={trips.length} label="Gezi" />
-        </TravelPanel>
-        <Group title="Bu cihazda" footer={'Bütün kayıtların (' + userPlaces.length + ' keşif notu dahil) yalnızca bu cihazda tutulur; hiçbir sunucuya gönderilmez.'}>
+        <View style={[styles.panel, styles.statRow]}>
+          {([
+            [savedPlaceIds.length, 'Kayıt'], [visitedPlaceIds.length, 'Gidilen'],
+            [savedUserRoutes.length, 'Rota'], [trips.length, 'Gezi'],
+          ] as const).map(([value, label]) => <View key={label} style={styles.stat}>
+            <Text style={styles.statValue}>{value.toLocaleString('tr-TR')}</Text>
+            <Text style={styles.statLabel}>{label}</Text>
+          </View>)}
+        </View>
+        <Group title="Bu cihazda" footer={'Bu bölüm cihazdaki kayıtları (' + userPlaces.length + ' keşif notu dahil) dışa aktarır veya temizler.'}>
           <Row icon="share" title="Verilerimi dışa aktar" subtitle="JSON olarak paylaş veya Dosyalar’a kaydet" onPress={exportAll} />
           <Row icon="time" title="Arama geçmişini temizle" value={recentSearches.length ? recentSearches.length + ' kayıt' : 'Boş'}
             onPress={recentSearches.length ? clearRecentSearches : undefined} last />
@@ -369,14 +393,20 @@ export function SettingsSheet({ visible, onClose, onEditProfile }: Props) {
       case 'about': return <>
         <View style={styles.aboutMark}>
           <View style={styles.aboutIcon}>
-            <Ionicons name="compass" size={44} color={travel.inverse} />
+            <Ionicons name="compass-outline" size={34} color={settingsColors.icon} />
           </View>
-          <Text style={styles.aboutName}>Veroya</Text>
+          <Text style={styles.aboutName}>Orvian</Text>
           <Text style={styles.identitySub}>Sürüm {version}</Text>
         </View>
         <Group>
-          <Row icon="share-social" title="Veroya’yı paylaş"
-            onPress={() => { Share.share({ message: 'Veroya ile tarihî yerleri, müzeleri ve yol üstü manzaralarını keşfet.' }).catch(() => undefined); }} />
+          {/* Hesaplar yalnız Rust çekirdeğinde (9 Aralık 2026'dan beri JS yedeği yok). */}
+          <Row icon="hardware-chip-outline" title="Hesap çekirdeği"
+            subtitle="Rust · harita, rota, navigasyon ve işaret hesapları"
+            value={coreEngine === 'rust' ? 'Rust' : 'Yok'} />
+          <Row icon="document-text-outline" title="Kullanım Koşulları" onPress={() => setLegal('terms')} />
+          <Row icon="shield-checkmark-outline" title="Gizlilik Politikası" onPress={() => setLegal('privacy')} />
+          <Row icon="share-social" title="Orvian’ı paylaş"
+            onPress={() => { Share.share({ message: 'Orvian ile tarihî yerleri, müzeleri ve yol üstü manzaralarını keşfet.' }).catch(() => undefined); }} />
           <Row icon="sparkles" title="Tanıtımı yeniden göster" onPress={() => { onClose(); restartOnboarding(); }} last />
         </Group>
         <Text style={styles.legal}>{LORDICON_CREDIT} (lordicon.com). Döviz kurları Avrupa Merkez Bankası (Frankfurter). Harita verisi © OpenStreetMap katkıcıları (ODbL). Wikidata verisi CC0. Wikipedia metinleri CC BY-SA. Hava durumu Open-Meteo (CC BY 4.0). Başlık yazısı Zodiak (Indian Type Foundry).</Text>
@@ -384,52 +414,41 @@ export function SettingsSheet({ visible, onClose, onEditProfile }: Props) {
     }
   }
 
-  const main = <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={[styles.content, { paddingBottom: Math.max(bottom, 16) + 26 }]}>
+  const main = <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode={pageSheet ? 'interactive' : 'on-drag'}
+    automaticallyAdjustKeyboardInsets={pageSheet} contentContainerStyle={[styles.content, { paddingBottom: Math.max(bottom, 16) + 26 }]}>
     <View style={styles.search}>
-      <TravelMaterial radius={24} />
-      <Ionicons name="search-outline" size={19} color={travel.muted} />
-      <TextInput value={query} onChangeText={setQuery} placeholder="Ayarlarda ara" placeholderTextColor={travel.muted} style={styles.searchInput}
-        returnKeyType="search" autoCorrect={false} accessibilityLabel="Ayarlarda ara" clearButtonMode="never" />
-      {query ? <Pressable accessibilityRole="button" accessibilityLabel="Aramayı temizle" style={styles.clearSearch} onPress={() => setQuery('')}>
-        <Ionicons name="close-circle-outline" size={19} color={travel.muted} />
+      <Ionicons name="search-outline" size={20} color={settingsColors.icon} accessible={false} />
+      <TextInput value={query} onChangeText={setQuery} placeholder="Ayarlarda ara" placeholderTextColor={settingsColors.muted} style={styles.searchInput}
+        returnKeyType="search" autoCorrect={false} autoCapitalize="none" accessibilityLabel="Ayarlarda ara" clearButtonMode="never" />
+      {query ? <Pressable accessibilityRole="button" accessibilityLabel="Aramayı temizle"
+        style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]} onPress={() => setQuery('')}>
+        <Ionicons name="close-circle" size={19} color={settingsColors.muted} />
       </Pressable> : null}
     </View>
 
-    {folded ? (results.length ? <Group title={results.length + ' sonuç'}>
-      {results.map((item, index) => <Row key={item.label} icon={pages[item.page].icon} title={item.label}
-        subtitle={pages[item.page].title} onPress={() => open(item.page)} last={index === results.length - 1} />)}
-    </Group> : <EmptyState icon="search-outline" title="Ayar bulunamadı" body={'“' + query.trim() + '” için sonuç yok.'} />) : <>
-      <SpringPressable accessibilityRole="button" accessibilityLabel={'Hesap ve profil, ' + (profileName || 'Gezgin')}
-        onPress={() => open('account')} hitSlop={0} scaleTo={0.98} style={styles.profileCard}>
-        <LinearGradient pointerEvents="none" colors={['#EFF5FA', '#E5E0EE']} start={{ x: 0.1, y: 0 }} end={{ x: 0.94, y: 1 }}
-          style={StyleSheet.absoluteFill} />
-        {avatar(55)}
+    {folded ? (results.length ? <Group title="Arama sonuçları">
+      {results.map((item, index) => <Row key={item.label} icon={pages[item.page].icon} title={item.label} subtitle={pages[item.page].title}
+        onPress={() => open(item.page)} last={index === results.length - 1} />)}
+    </Group> : <View accessibilityLiveRegion="polite" style={[styles.panel, styles.empty]}>
+      <Ionicons name="search-outline" size={25} color={settingsColors.icon} accessible={false} />
+      <Text accessibilityRole="header" style={styles.rowTitle}>Ayar bulunamadı</Text>
+      <Text style={[styles.rowDetail, styles.centerText]}>“{query.trim()}” için sonuç yok.</Text>
+    </View>) : <>
+      <Pressable accessibilityRole="button" accessibilityLabel={[pages.account.title, profileName || 'Gezgin', summaries.account].join(', ')}
+        onPress={() => { haptics.selection(); open('account'); }} style={({ pressed }) => [styles.panel, styles.profileCard, pressed && styles.pressed]}>
+        {avatar(52)}
         <View style={styles.flex}>
-          <Text style={styles.profileName}>{profileName || 'Gezgin'}</Text>
-          <Text style={styles.profileMeta}>{auth.account?.email || summaries.account}</Text>
+          <Text style={styles.profileName}>{pages.account.title}</Text>
+          <Text style={styles.rowDetail}>{profileName || 'Gezgin'}</Text>
         </View>
-        <View style={styles.accountArrow}>
-          <TravelMaterial radius={19} />
-          <Ionicons name="chevron-forward" size={17} color={travel.ink} />
-        </View>
-      </SpringPressable>
-
-      <Group title="Hızlı ayarlar">
-        <Row icon="location-outline" title="Otomatik check-in" trailing={toggle('Otomatik check-in', autoCheckIn, setAutoCheckIn)} />
-        <Row icon="musical-notes-outline" title="Ses efektleri" trailing={toggle('Ses efektleri', navigationSoundEffects, (next) => {
-          setNavigationSoundEffects(next);
-          if (!next) stopPreview();
-        })} />
-        <Row icon="eye-outline" title="Yol üstü durak öner" trailing={toggle('Yol üstü durak öner', routePreferences.scenic,
-          (scenic) => setRoutePreferences({ scenic }))} />
-        <Row icon="card-outline" title="Ücretli yollardan kaçın" trailing={toggle('Ücretli yollardan kaçın', routePreferences.avoidTolls,
-          (avoidTolls) => setRoutePreferences({ avoidTolls }))} last />
-      </Group>
+        <Ionicons name="chevron-forward" size={17} color={settingsColors.icon} accessible={false} />
+      </Pressable>
 
       <Group title="Yolculuk">
         {(['travel', 'map', 'history'] as const).map((id, index) => <Row key={id} icon={pages[id].icon} title={pages[id].title}
           subtitle={summaries[id]} onPress={() => open(id)} last={index === 2} />)}
       </Group>
+
       <Group title="Uygulama">
         {(['data', 'about'] as const).map((id, index) => <Row key={id} icon={pages[id].icon} title={pages[id].title}
           subtitle={summaries[id]} onPress={() => open(id)} last={index === 1} />)}
@@ -439,40 +458,69 @@ export function SettingsSheet({ visible, onClose, onEditProfile }: Props) {
 
   return <Modal visible={visible} animationType="slide" presentationStyle={pageSheet ? 'pageSheet' : 'fullScreen'}
     onDismiss={pageSheet ? finishDismissal : undefined} onRequestClose={() => (Platform.OS === 'android' && page ? back() : onClose())}>
-    <View style={styles.root}>
-      <Animated.View style={[styles.layer, { transform: [{ translateX: mainX }] }]}
+    <View accessibilityViewIsModal style={styles.root}>
+      <Animated.View pointerEvents={page ? 'none' : 'auto'} style={[styles.layer, { transform: [{ translateX: mainX }] }]}
         importantForAccessibility={page ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={Boolean(page)}>
-        <TravelBackdrop />
         <Header title="Ayarlar" onDone={onClose} />
         {main}
-        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#000', opacity: dim }]} />
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: settingsColors.ink, opacity: dim }]} />
       </Animated.View>
 
       {page ? <Animated.View {...edgeSwipe.panHandlers} style={[styles.layer, styles.detail, { transform: [{ translateX: detailX }] }]}>
-        <TravelBackdrop />
         <Header title={pages[page].title} onBack={back} onDone={onClose} />
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { paddingBottom: Math.max(bottom, 16) + 26 }]}>
+        <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
+          contentContainerStyle={[styles.content, { paddingBottom: Math.max(bottom, 16) + 26 }]}>
           {renderPage(page)}
         </ScrollView>
       </Animated.View> : null}
     </View>
+    <LegalSheet kind={legal} onClose={() => setLegal(null)} />
   </Modal>;
 }
 
 /* ---------- Parçalar ---------- */
 
+function Group({ title, footer, children }: PropsWithChildren<{ title?: string; footer?: string }>) {
+  return <View style={styles.group}>
+    {title ? <Text accessibilityRole="header" style={styles.groupTitle}>{title}</Text> : null}
+    <View style={[styles.panel, styles.rows]}>{children}</View>
+    {footer ? <Text style={styles.footer}>{footer}</Text> : null}
+  </View>;
+}
+
+function Row({ icon, title, subtitle, value, onPress, last, trailing, destructive }: {
+  icon: IconName; title: string; subtitle?: string; value?: string; onPress?: () => void; last?: boolean; trailing?: ReactNode; destructive?: boolean;
+}) {
+  const content = <>
+    <Ionicons name={icon} size={21} color={destructive ? settingsColors.danger : settingsColors.icon} accessible={false} />
+    <View style={styles.rowCopy}>
+      <Text style={[styles.rowTitle, destructive && styles.dangerText]}>{title}</Text>
+      {subtitle ? <Text style={styles.rowDetail}>{subtitle}</Text> : null}
+    </View>
+    {value ? <Text style={styles.rowValue}>{value}</Text> : null}
+    {trailing === undefined && onPress ? <Ionicons name="chevron-forward" size={16} color={settingsColors.icon} accessible={false} /> : trailing}
+  </>;
+  const rowStyle = [styles.row, !last && styles.divider];
+  return onPress ? <Pressable accessibilityRole="button" accessibilityLabel={[title, subtitle, value].filter(Boolean).join(', ')}
+    onPress={() => { haptics.selection(); onPress(); }} style={({ pressed }) => [...rowStyle, pressed && styles.pressed]}>{content}</Pressable>
+    : <View style={rowStyle}>{content}</View>;
+}
+
 function Header({ title, onBack, onDone }: { title: string; onBack?: () => void; onDone: () => void }) {
   const { top } = useSafeAreaInsets();
-  return <View style={[styles.header, { paddingTop: Platform.OS === 'ios' ? 14 : top + 10 }]}>
-    {onBack ? <Pressable accessibilityRole="button" accessibilityLabel="Ayarlar’a dön" onPress={onBack} style={styles.back}>
-      <TravelMaterial radius={22} />
-      <Ionicons name="chevron-back" size={17} color={travel.ink} />
-      <Text style={styles.backText}>Ayarlar</Text>
-    </Pressable> : null}
+  return <View style={[styles.header, { paddingTop: Platform.OS === 'ios' ? 16 : top + 12 }]}>
     <View style={styles.titleRow}>
-      <Text accessibilityRole="header" style={[styles.title, onBack && styles.titleSmall]}>{title}</Text>
-      <IconButton icon="close" label="Ayarları kapat" onPress={onDone} />
+      {onBack ? <Pressable accessibilityRole="button" accessibilityLabel="Ayarlara geri dön" onPress={onBack}
+        style={({ pressed }) => [styles.back, pressed && styles.pressed]}>
+        <Ionicons name="chevron-back" size={18} color={settingsColors.icon} />
+        <Text style={styles.backText}>Ayarlar</Text>
+      </Pressable> : <Text accessibilityRole="header" style={styles.title}>{title}</Text>}
+      <Pressable accessibilityRole="button" accessibilityLabel="Ayarları kapat" onPress={onDone}
+        style={({ pressed }) => [styles.iconButton, styles.closeButton, pressed && styles.pressed]}>
+        <Ionicons name="close" size={22} color={settingsColors.ink} />
+      </Pressable>
     </View>
+    {onBack ? <Text accessibilityRole="header" style={styles.detailTitle}>{title}</Text> : null}
   </View>;
 }
 
@@ -482,105 +530,95 @@ function SegmentTrack<T extends string>({ value, onChange, options }: { value: T
       const active = option.value === value;
       return <Pressable key={option.value} accessibilityRole="radio" accessibilityState={{ checked: active }} accessibilityLabel={option.label}
         onPress={() => { if (active) return; haptics.selection(); onChange(option.value); }} style={[styles.segmentItem, active && styles.segmentItemOn]}>
-        {active ? <TravelMaterial radius={14} /> : null}
-        <Ionicons name={option.icon} size={17} color={active ? travel.ink : travel.muted} />
+        <Ionicons name={option.icon} size={18} color={active ? settingsColors.accent : settingsColors.muted} accessible={false} />
         <Text style={[styles.segmentText, active && styles.segmentTextOn]}>{option.label}</Text>
       </Pressable>;
     })}
   </View>;
 }
 
-const statusIcons: Record<Status, IconName> = {
-  on: 'checkmark-circle-outline', ready: 'ellipse-outline', missing: 'remove-circle-outline', blocked: 'alert-circle-outline',
-};
-
-function StatusPill({ status }: { status: { state: Status; value: string } }) {
-  return <View style={styles.statusPill}>
-    <Ionicons name={statusIcons[status.state]} size={14} color={travel.muted} />
-    <Text style={styles.statusText}>{status.value}</Text>
-  </View>;
-}
-
-function GuideStep({ n, title, text, last }: { n: number; title: string; text: string; last?: boolean }) {
-  return <View style={styles.step}>
-    <View style={styles.stepRail}>
-      <View style={styles.stepDot}><Text style={styles.stepNumber}>{n}</Text></View>
-      {last ? null : <View style={styles.stepLine} />}
-    </View>
-    <View style={[styles.flex, styles.stepBody]}>
-      <Text style={styles.stepTitle}>{title}</Text>
-      <Text selectable style={styles.stepText}>{text}</Text>
-    </View>
-  </View>;
-}
-
 const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
-  root: { flex: 1, backgroundColor: travel.background, overflow: 'hidden' },
-  layer: { ...StyleSheet.absoluteFill, backgroundColor: travel.background },
-  detail: { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: '#D2CCDC' },
-  header: { width: '100%', maxWidth: 740, alignSelf: 'center', paddingHorizontal: 20, paddingBottom: 10, gap: 3 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  title: { flex: 1, fontSize: 35, lineHeight: 42, fontWeight: '800', letterSpacing: -1.1, color: travel.ink },
-  titleSmall: { fontSize: 27, lineHeight: 33, letterSpacing: -0.5 },
-  back: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 4, paddingHorizontal: 11,
-    borderRadius: 22, overflow: 'hidden', borderWidth: 1, borderColor: '#FFFFFFD9', backgroundColor: '#FFFFFF80' },
-  backText: { fontSize: 14, fontWeight: '700', color: travel.ink },
-  content: { paddingHorizontal: 20, paddingTop: 5, gap: 13, width: '100%', maxWidth: 740, alignSelf: 'center' },
-  profileCard: { flexDirection: 'row', alignItems: 'center', borderRadius: 27, borderWidth: 1, overflow: 'hidden',
-    borderColor: '#FFFFFFEE', backgroundColor: '#E8F1EA', padding: 13, gap: 11 },
-  accountArrow: { width: 38, height: 38, borderRadius: 19, overflow: 'hidden', borderWidth: 1,
-    borderColor: '#FFFFFFD9', alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF80' },
-  avatar: { overflow: 'hidden', alignItems: 'center', justifyContent: 'center', borderWidth: 2,
-    borderColor: '#FFFFFFD9', backgroundColor: '#E5E0EE' },
+  root: { flex: 1, backgroundColor: settingsColors.paper, overflow: 'hidden' },
+  layer: { ...StyleSheet.absoluteFill, backgroundColor: settingsColors.paper },
+  detail: { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: settingsColors.line },
+  header: { width: '100%', maxWidth: 680, alignSelf: 'center', paddingHorizontal: 22, paddingBottom: 17, gap: 10 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  title: { flex: 1, fontFamily: displayFont, fontSize: 39, letterSpacing: -1.15, color: settingsColors.ink },
+  detailTitle: { fontFamily: displayFont, fontSize: 31, letterSpacing: -0.55, color: settingsColors.ink },
+  back: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 5, paddingRight: 12, borderRadius: 12 },
+  backText: { flexShrink: 1, fontSize: 15, fontWeight: '600', color: settingsColors.icon },
+  iconButton: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  closeButton: { backgroundColor: settingsColors.inset, borderWidth: StyleSheet.hairlineWidth, borderColor: settingsColors.line },
+  content: { paddingHorizontal: 22, paddingTop: 2, gap: 22, width: '100%', maxWidth: 680, alignSelf: 'center' },
+  panel: { backgroundColor: settingsColors.panel, borderWidth: 1, borderColor: settingsColors.line, borderRadius: 18, borderCurve: 'continuous' },
+  profileCard: { flexDirection: 'row', alignItems: 'center', minHeight: 83, padding: 14, gap: 13 },
+  avatar: { overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: settingsColors.accentWash },
   avatarImage: { width: '100%', height: '100%' },
-  profileName: { fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.35, color: travel.ink },
-  profileMeta: { color: travel.muted, fontSize: 13, lineHeight: 18 },
-  initials: { fontWeight: '800', color: travel.ink },
-  search: { minHeight: 50, borderRadius: 24, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 14,
-    overflow: 'hidden', backgroundColor: '#FFFFFF80', borderWidth: 1, borderColor: '#FFFFFFD9' },
-  searchInput: { flex: 1, minHeight: 46, fontSize: 16, color: travel.ink, fontFamily: systemFont },
-  clearSearch: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  identity: { alignItems: 'center', gap: 9, padding: 16, borderRadius: 27 },
-  identityName: { fontSize: 23, lineHeight: 28, fontWeight: '800', letterSpacing: -0.4, color: travel.ink },
-  identitySub: { fontSize: 14, lineHeight: 19, color: travel.muted, textAlign: 'center' },
-  sectionTitle: { fontSize: 15, fontWeight: '800', color: travel.ink },
-  voiceRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  voiceCard: { flexGrow: 1, flexBasis: '46%', minHeight: 103, padding: 11, gap: 4, borderRadius: 22, overflow: 'hidden',
-    backgroundColor: '#FFFFFF80', borderWidth: 1, borderColor: '#FFFFFFD9' },
-  voiceCardOn: { backgroundColor: '#E4DEEE', borderColor: '#A697BF' },
-  voiceIcon: { alignSelf: 'flex-start', marginBottom: 2, width: 32, height: 32, borderRadius: 12,
-    alignItems: 'center', justifyContent: 'center', backgroundColor: '#E7F1ED' },
-  voiceIconOn: { backgroundColor: '#D6CDE4' },
-  voiceName: { fontSize: 17, fontWeight: '800', color: travel.ink },
-  voiceDetail: { fontSize: 12, lineHeight: 17, color: travel.muted },
-  voiceCheck: { position: 'absolute', top: 8, right: 8, width: 24, height: 24, borderRadius: 12,
-    backgroundColor: travel.ink, alignItems: 'center', justifyContent: 'center' },
-  segmentWrap: { padding: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: travel.line },
-  segment: { flexDirection: 'row', flexWrap: 'wrap', padding: 4, gap: 4, borderRadius: 17, backgroundColor: '#E6F0EC' },
-  segmentItem: { flexGrow: 1, flexBasis: 57, minHeight: 46, overflow: 'hidden', borderRadius: 14, alignItems: 'center',
-    justifyContent: 'center', gap: 2, paddingHorizontal: 3, paddingVertical: 5 },
-  segmentItemOn: { backgroundColor: '#FFFFFFB2', borderWidth: 1, borderColor: '#FFFFFFE0' },
-  segmentText: { fontSize: 12, fontWeight: '600', textAlign: 'center', color: travel.muted },
-  segmentTextOn: { color: travel.ink, fontWeight: '800' },
-  statusPill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 7, paddingVertical: 4, borderRadius: 12,
-    maxWidth: 112, backgroundColor: '#E5F1EB' },
-  statusText: { flexShrink: 1, fontSize: 12, fontWeight: '700', color: travel.ink },
-  guide: { padding: 13, gap: 4, backgroundColor: travel.subtle },
-  step: { flexDirection: 'row', gap: 10 },
-  stepRail: { alignItems: 'center', width: 26 },
-  stepDot: { width: 24, height: 24, borderRadius: 12, backgroundColor: travel.ink, alignItems: 'center', justifyContent: 'center' },
-  stepNumber: { color: travel.inverse, fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] },
-  stepLine: { flex: 1, width: 1, backgroundColor: travel.line, marginVertical: 3 },
-  stepBody: { paddingBottom: 10 },
-  stepTitle: { color: travel.ink, fontSize: 15, fontWeight: '700' },
-  stepText: { color: travel.muted, fontSize: 13, lineHeight: 19, marginTop: 2 },
-  historyHero: { alignItems: 'center', padding: 16, borderRadius: 24 },
-  heroValue: { fontSize: 35, lineHeight: 42, fontWeight: '800', letterSpacing: -0.8, color: travel.ink, fontVariant: ['tabular-nums'] },
-  heroLabel: { fontSize: 14, color: travel.muted, textAlign: 'center' },
-  statRow: { flexDirection: 'row', borderRadius: 22 },
-  aboutMark: { alignItems: 'center', gap: 5, paddingVertical: 10 },
-  aboutIcon: { width: 62, height: 62, borderRadius: 22, backgroundColor: travel.ink, alignItems: 'center', justifyContent: 'center', marginBottom: 3 },
-  aboutName: { fontSize: 27, lineHeight: 32, fontWeight: '800', letterSpacing: -0.55, color: travel.ink },
-  legal: { fontSize: 11, lineHeight: 16, color: travel.muted },
+  profileName: { color: settingsColors.ink, fontSize: 17, fontWeight: '700', marginBottom: 2 },
+  initials: { fontWeight: '700', color: settingsColors.icon },
+  search: { minHeight: 52, borderRadius: 15, borderCurve: 'continuous', flexDirection: 'row', alignItems: 'center', gap: 10,
+    paddingLeft: 14, backgroundColor: settingsColors.inset, borderWidth: 1, borderColor: settingsColors.line },
+  searchInput: { flex: 1, minWidth: 0, minHeight: 48, fontSize: 16, color: settingsColors.ink, fontFamily: systemFont },
+  group: { gap: 8 },
+  groupTitle: { paddingHorizontal: 2, color: settingsColors.icon, fontSize: 15, fontWeight: '700' },
+  rows: { overflow: 'hidden' },
+  row: { minHeight: 55, paddingHorizontal: 14, paddingVertical: 12, gap: 12, flexDirection: 'row', alignItems: 'center' },
+  rowCopy: { flex: 1, minWidth: 0, gap: 3 },
+  divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: settingsColors.line },
+  pressed: { backgroundColor: settingsColors.pressed },
+  rowTitle: { color: settingsColors.ink, fontSize: 16, fontWeight: '600' },
+  rowDetail: { color: settingsColors.muted, fontSize: 13 },
+  rowValue: { maxWidth: '36%', textAlign: 'right', color: settingsColors.icon, fontSize: 13, fontWeight: '600' },
+  dangerText: { color: settingsColors.danger },
+  footer: { color: settingsColors.muted, fontSize: 13, lineHeight: 19, paddingHorizontal: 2 },
+  empty: { alignItems: 'center', gap: 8, padding: 22 },
+  centerText: { textAlign: 'center' },
+  identity: { padding: 14, gap: 14 },
+  identityTop: { flexDirection: 'row', alignItems: 'center', gap: 13 },
+  identityName: { fontFamily: displayFont, fontSize: 24, color: settingsColors.ink },
+  identitySub: { marginTop: 3, fontSize: 14, color: settingsColors.muted },
+  editButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', alignSelf: 'flex-start', minHeight: 44,
+    paddingHorizontal: 12, paddingVertical: 8, gap: 8, borderRadius: 11, borderWidth: 1, borderColor: settingsColors.line },
+  editLabel: { flexShrink: 1, color: settingsColors.icon, fontSize: 15, fontWeight: '700' },
+  segmentWrap: { padding: 9, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: settingsColors.line },
+  segment: { flexDirection: 'row', flexWrap: 'wrap', padding: 3, gap: 4, borderRadius: 13, backgroundColor: settingsColors.inset },
+  segmentItem: { flexGrow: 1, flexBasis: 56, minHeight: 46, borderRadius: 10, alignItems: 'center', justifyContent: 'center', gap: 4,
+    paddingHorizontal: 5, paddingVertical: 6, borderWidth: 1, borderColor: 'transparent' },
+  segmentItemOn: { backgroundColor: settingsColors.panel, borderColor: settingsColors.line },
+  segmentText: { fontSize: 13, fontWeight: '600', textAlign: 'center', color: settingsColors.muted },
+  segmentTextOn: { color: settingsColors.ink, fontWeight: '700' },
+  historyHero: { alignItems: 'flex-start', padding: 17, gap: 4 },
+  heroValue: { fontFamily: displayFont, fontSize: 35, letterSpacing: -0.8, color: settingsColors.ink },
+  heroLabel: { fontSize: 14, color: settingsColors.muted },
+  statRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, padding: 12 },
+  stat: { flexGrow: 1, flexBasis: '22%', alignItems: 'center', gap: 3, paddingVertical: 4 },
+  statValue: { color: settingsColors.ink, fontSize: 21, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  statLabel: { color: settingsColors.muted, fontSize: 13, textAlign: 'center' },
+  aboutMark: { alignItems: 'center', gap: 4, paddingVertical: 10 },
+  aboutIcon: { width: 60, height: 60, borderRadius: 19, backgroundColor: settingsColors.accentWash, alignItems: 'center', justifyContent: 'center', marginBottom: 3 },
+  aboutName: { fontFamily: displayFont, fontSize: 28, letterSpacing: -0.55, color: settingsColors.ink },
+  legal: { fontSize: 12, lineHeight: 18, color: settingsColors.muted },
 });
+
+/** Sürüş günlüğü: bu ay ve toplam özet, son 8 yolculuk; tek tek ya da toptan silinebilir (yalnız cihazda). */
+function DriveHistory({ log }: { log: ReturnType<typeof useDriveLog> }) {
+  const { drives, remove, clear } = log;
+  const month = driveTotals(drives, monthStart());
+  const all = driveTotals(drives);
+  const date = (time: number) => new Date(time).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' }) + ' '
+    + new Date(time).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+  const shown = drives.slice(0, 8);
+  return <>
+    <Group title="Sürüş günlüğü" footer="Tamamlanan yolculuklar bu cihazda kalır. Bir kayda dokunarak silebilirsin.">
+      <Row icon="calendar" title="Bu ay" value={month.count ? month.count + ' yolculuk · ' + formatDistance(month.meters) : 'Henüz yok'} last={!all.count} />
+      {all.count ? <Row icon="stats-chart" title="Toplam" value={formatDistance(all.meters) + ' · ' + formatDuration(all.seconds)} last={!shown.length} /> : null}
+      {shown.map((drive) => <Row key={drive.id} icon={drive.mode === 'Yaya' || drive.mode === 'Trekking' ? 'walk' : drive.mode === 'Bisiklet' ? 'bicycle' : 'car'}
+        title={drive.to} subtitle={date(drive.startedAt) + ' · ' + formatDuration((drive.endedAt - drive.startedAt) / 1000)} value={formatDistance(drive.meters)}
+        trailing={null} onPress={() => Alert.alert(drive.to, 'Bu yolculuk günlükten silinsin mi?', [
+          { text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: () => remove(drive.id) }])} />)}
+      {all.count ? <Row icon="trash" title="Günlüğü temizle" destructive onPress={() => Alert.alert('Sürüş günlüğü silinsin mi?', all.count + ' yolculuk kaydı silinir. Geri alınamaz.', [
+        { text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: clear }])} last /> : null}
+    </Group>
+  </>;
+}

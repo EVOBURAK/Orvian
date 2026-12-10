@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { PropsWithChildren } from 'react';
-import { View } from 'react-native';
+import { AppState } from 'react-native';
 import { parsePlaceCoordinates, places as seedPlaces } from '../data/places';
 import type { FeedPost, Place, PlaceKind } from '../data/places';
 import type { TravelMode } from '../data/routes';
@@ -10,12 +10,12 @@ import type { PassportStyle } from '../data/passportStyle';
 import { normalizeProfileInterests } from '../data/profileInterests';
 import type { ProfileInterest } from '../data/profileInterests';
 import type { GeoPoint } from '../services/geocoding';
-import { deletePhoto } from '../services/localPhotos';
+import { deletePhoto, relinkPhotoUris } from '../services/localPhotos';
 import { clearUserPlacePhotos, removeUserPlaceGallery } from '../services/placePhotoCollection';
 import { applyCoordinateFixes, fetchCoordinateFixes, loadStoredFixes } from '../services/coordinateFix';
-import { clearPlaceCache, onPlaceCacheCleared, pruneMapRegionCache } from '../services/placeCache';
+import { clearPlaceCache, pruneMapRegionCache } from '../services/placeCache';
 import type { TravelPoint } from '../services/timelineImport';
-import { colors } from '../theme';
+import { createDiscoveryWriter } from './discoveryPersistence';
 
 export type SavedRoute = {
   id: string;
@@ -66,7 +66,8 @@ export type NewDiscovery = {
 
 export type FeedComment = { id: string; postId: string; author: string; text: string; createdAt: number };
 
-type RouteRequest = { version: number; presetId?: string; saved?: SavedRoute };
+type TripDayRouteStop = { place: Place; point: GeoPoint };
+type RouteRequest = { version: number; presetId?: string; saved?: SavedRoute; tripDay?: readonly TripDayRouteStop[] };
 
 type PersistedState = {
   region: string;
@@ -118,9 +119,11 @@ type DiscoveryContextValue = Omit<PersistedState, 'catalogPlaces'> & {
   coordsVersion: number;
   requestRoutePlan: (id?: string) => void;
   requestSavedRoutePlan: (route: SavedRoute) => void;
+  requestTripDayRoute: (stops: readonly TripDayRouteStop[]) => void;
   setRoutePreferences: (next: Partial<RoutePreferences>) => void;
   registerPlaces: (items: Place[]) => void;
-  addDiscovery: (input: NewDiscovery) => void;
+  /** Yeni paylaşım; cihazdaki gönderinin kimliğini döndürür (Akış sunucu kopyasını buna bağlar). */
+  addDiscovery: (input: NewDiscovery) => string;
   removeDiscovery: (placeId: string) => void;
   removeFeedPost: (postId: string) => void;
   toggleSavedPost: (postId: string) => void;
@@ -143,7 +146,7 @@ type DiscoveryContextValue = Omit<PersistedState, 'catalogPlaces'> & {
   /** Yeri gidildi olarak ekler (zaten varsa dokunmaz). */
   markVisited: (id: string) => void;
   setAutoCheckIn: (value: boolean) => void;
-  /** Cihazdaki tüm Veroya verisini JSON olarak verir. */
+  /** Cihazdaki tüm Orvian verisini JSON olarak verir. */
   exportData: () => string;
   /** Tüm kayıtları siler ve başlangıç durumuna döner. */
   resetAllData: () => void;
@@ -154,7 +157,47 @@ type DiscoveryContextValue = Omit<PersistedState, 'catalogPlaces'> & {
 };
 
 const DiscoveryContext = createContext<DiscoveryContextValue | null>(null);
-const STORAGE_KEY = 'roamly.discovery.v1';
+const DiscoveryStartupContext = createContext<{ hydrated: boolean; onboarded: boolean }>({ hydrated: false, onboarded: false });
+const PlannedStopCountContext = createContext(0);
+/*
+ * HESABA ÖZEL VERİ (11 Aralık 2026). Eskiden bütün veri tek anahtardaydı: aynı telefonda başka hesap açılınca
+ * önceki hesabın gezileri, ziyaretleri ve profiliyle devam ediyordu. Artık her hesap kendi anahtarında; eski ortak
+ * kayıt, bu telefonda giriş yapan İLK hesaba bir kez aktarılır (sahibi `LEGACY_OWNER_KEY`'de), diğer hesaplar boş başlar.
+ */
+export const LEGACY_DISCOVERY_KEY = 'roamly.discovery.v1';
+const LEGACY_OWNER_KEY = 'roamly.discovery.owner.v1';
+export const discoveryStorageKey = (accountId: string) => LEGACY_DISCOVERY_KEY + ':' + accountId;
+
+/** Hesabın kaydı; yoksa ve eski ortak kayıt henüz kimseye aktarılmadıysa ona aktarılır. */
+async function readAccountState(accountId: string) {
+  const key = discoveryStorageKey(accountId);
+  const own = await AsyncStorage.getItem(key);
+  if (own) return own;
+  const owner = await AsyncStorage.getItem(LEGACY_OWNER_KEY);
+  if (owner) return null;
+  const legacy = await AsyncStorage.getItem(LEGACY_DISCOVERY_KEY);
+  if (legacy) await AsyncStorage.setItem(key, legacy);
+  await AsyncStorage.setItem(LEGACY_OWNER_KEY, accountId);
+  return legacy;
+}
+const STARTUP_MAINTENANCE_MS = 1_500;
+
+type StoredFields = Map<string, { value: unknown; json: string | undefined }>;
+
+function serializeDiscovery(state: PersistedState, stored: StoredFields) {
+  const fields: string[] = [];
+  for (const [key, value] of Object.entries(state)) {
+    let field = stored.get(key);
+    if (!field || !Object.is(field.value, value)) {
+      const serialized = JSON.stringify(value);
+      field = { value, json: serialized === undefined ? undefined : JSON.stringify(key) + ':' + serialized };
+      stored.set(key, field);
+    }
+    if (field.json !== undefined) fields.push(field.json);
+  }
+  // Değişmeyen gezi, katalog ve pasaport verileri tekrar kodlanmaz. Depolama biçimi aynı JSON nesnesidir.
+  return '{' + fields.join(',') + '}';
+}
 const defaults: PersistedState = {
   region: 'Manisa',
   regionPoint: { latitude: 38.62, longitude: 27.43 },
@@ -226,93 +269,150 @@ function toggle(items: string[], id: string) {
   return items.includes(id) ? items.filter((item) => item !== id) : [...items, id];
 }
 
+function sameItems<T>(first: readonly T[], second: readonly T[]) {
+  return first.length === second.length && first.every((item, index) => item === second[index]);
+}
+
 export function profileInitials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join('').toLocaleUpperCase('tr-TR');
 }
 
-export function DiscoveryProvider({ children }: PropsWithChildren) {
+/** `accountId` yoksa (oturum açılmadı) veri okunmaz ve yazılmaz. Hesap değişince sağlayıcı `key` ile yeniden kurulur. */
+export function DiscoveryProvider({ children, accountId }: PropsWithChildren<{ accountId?: string }>) {
   const [state, setState] = useState(defaults);
+  const [storedFields] = useState<StoredFields>(() => new Map());
+  const [writer] = useState(() => createDiscoveryWriter((snapshot: PersistedState) =>
+    accountId ? AsyncStorage.setItem(discoveryStorageKey(accountId), serializeDiscovery(snapshot, storedFields)) : Promise.resolve()));
+  const lastQueuedState = useRef(defaults);
+  const canPersist = useRef(false);
+  const writeImmediately = useRef(false);
   const [catalog, setCatalog] = useState<Place[]>([]);
   // Kataloğun anlık kopyası: registerPlaces ile aynı anda çağrılan updateTrip/toggleSaved yeni yeri hemen görsün.
   // (Eskiden retainPlaces render anındaki eski `catalog`u okuyordu; aynı anda kaydedilen yer kalıcı kataloğa girmiyor,
   // uygulama yeniden açılınca gezide/kayıtlılarda boş görünüyordu.)
-  const catalogRef = useRef<Place[]>([]);
+  const catalogRef = useRef(new Map<string, Place>());
   const catalogTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastCatalogPublish = useRef(0);
   useEffect(() => () => { if (catalogTimer.current) clearTimeout(catalogTimer.current); }, []);
-  const [cachedCatalog, setCachedCatalog] = useState<Place[]>([]);
   const [hydrated, setHydrated] = useState(false);
   const [routeRequest, setRouteRequest] = useState<RouteRequest>({ version: 0 });
 
   const [coordsVersion, setCoordsVersion] = useState(0);
 
   useEffect(() => {
-    let cancelled = false;
-    const unsubscribe = onPlaceCacheCleared(() => { cancelled = true; setCachedCatalog([]); });
     // Eskiden açılışta bütün bölge önbelleği (24 bölge × 1.500 yere kadar) okunup bağlama konuyordu: telefonda 4–6 sn
     // JS donması. Kayıtlı/planlı/gidilen yerler zaten durumla kalıcı saklanıyor (retainPlaces); bu okuma kaldırıldı,
     // haritanın eski bölge kayıtları bir kez temizlenir.
-    void pruneMapRegionCache();
-    return () => { cancelled = true; unsubscribe(); };
-  }, []);
+    if (!hydrated) return undefined;
+    const timer = setTimeout(() => { void pruneMapRegionCache(); }, STARTUP_MAINTENANCE_MS);
+    return () => clearTimeout(timer);
+  }, [hydrated]);
 
   // Seçki yerlerinin koordinatları: önce cihazdaki doğrulanmış konumlar, gerekirse Wikidata'dan arka planda yenileme.
   useEffect(() => {
     const controller = new AbortController();
-    (async () => {
-      const stored = await loadStoredFixes();
-      if (applyCoordinateFixes(stored.fixes)) setCoordsVersion((value) => value + 1);
-      if (stored.fresh) return;
-      const fixes = await fetchCoordinateFixes(stored.fixes, controller.signal);
-      if (!controller.signal.aborted && applyCoordinateFixes(fixes)) setCoordsVersion((value) => value + 1);
-    })().catch(() => undefined);
-    return () => controller.abort();
-  }, []);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    function update(fixes: Awaited<ReturnType<typeof loadStoredFixes>>['fixes']) {
+      if (controller.signal.aborted || !applyCoordinateFixes(fixes)) return;
+      storedFields.delete('catalogPlaces');
+      storedFields.delete('savedUserRoutes');
+      setCoordsVersion((value) => value + 1);
+    }
+    void loadStoredFixes().then((stored) => {
+      if (controller.signal.aborted) return;
+      update(stored.fixes);
+      if (!stored.fresh) timer = setTimeout(() => {
+        void fetchCoordinateFixes(stored.fixes, controller.signal).then(update).catch(() => undefined);
+      }, STARTUP_MAINTENANCE_MS);
+    });
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [storedFields]);
 
   useEffect(() => {
     let cancelled = false;
-    AsyncStorage.getItem(STORAGE_KEY).then((raw) => {
-      if (!raw || cancelled) return;
-      const saved = JSON.parse(raw) as Partial<PersistedState> | null;
+    // Okuma başarısız olursa boş başlangıç durumunu eski kayıtların üstüne yazma.
+    if (!accountId) { setHydrated(true); return undefined; }
+    void readAccountState(accountId).catch(() => cancelled ? null : readAccountState(accountId)).then((raw) => {
+      if (cancelled) return;
+      canPersist.current = true;
+      if (!raw) return;
+      const saved = JSON.parse(relinkPhotoUris(raw)) as Partial<PersistedState> | null;
       if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return;
-      setState(sanitize(saved));
+      const restored = sanitize(saved);
+      lastQueuedState.current = restored;
+      setState(restored);
+      if (restored.memberSince !== saved.memberSince) writer.enqueue(restored);
     }).catch(() => undefined).finally(() => {
       if (!cancelled) setHydrated(true);
     });
     return () => { cancelled = true; };
-  }, []);
+  }, [writer, accountId]);
 
-  const catalogPlaces = useMemo(() => [...new Map([...cachedCatalog, ...state.catalogPlaces, ...catalog].map((place) => [place.id, place])).values()],
-    [cachedCatalog, state.catalogPlaces, catalog]);
+  const catalogPlaces = useMemo(() => {
+    if (!state.catalogPlaces.length) return catalog;
+    const merged = new Map(state.catalogPlaces.map((place) => [place.id, place]));
+    for (const place of catalog) merged.set(place.id, place);
+    return [...merged.values()];
+  }, [state.catalogPlaces, catalog]);
 
   useEffect(() => {
-    if (hydrated) AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state)).catch(() => undefined);
-  }, [state, hydrated]);
+    if (!hydrated || !canPersist.current || state === lastQueuedState.current) return;
+    const lifecycle = AppState.currentState;
+    const immediate = writeImmediately.current || state.onboarded !== lastQueuedState.current.onboarded
+      || lifecycle === 'background' || lifecycle === 'inactive';
+    writeImmediately.current = false;
+    lastQueuedState.current = state;
+    writer.enqueue(state, immediate);
+  }, [state, hydrated, writer]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (status) => {
+      if (status === 'background' || status === 'inactive') writer.flush();
+    });
+    return () => { subscription.remove(); writer.flush(); };
+  }, [writer]);
 
   const registerPlaces = useCallback((items: Place[]) => {
     if (!items.length) return;
-    const current = catalogRef.current;
-    const merged = new Map(current.map((place) => [place.id, place]));
+    const merged = catalogRef.current;
     // Harita taraması aynı yerleri defalarca kaydeder; değişiklik yoksa durumu bozma (tüm uygulama yeniden çizilmesin).
     if (items.every((place) => merged.get(place.id) === place)) return;
     for (const place of items) {
       merged.delete(place.id);
       merged.set(place.id, place);
     }
-    const next = [...merged.values()].slice(-600);
-    catalogRef.current = next;
+    while (merged.size > 600) {
+      const oldest = merged.keys().next();
+      if (oldest.done) break;
+      merged.delete(oldest.value);
+    }
     // Harita taraması saniyede birkaç kez kaydeder: bütün uygulamaya en sık 1,5 sn'de bir yayılır (ref anında güncel).
     // Tek seferlik kayıt (gezi planı, yer seçimi) hemen yayılır; yalnız art arda gelenler biriktirilir.
     if (catalogTimer.current) return;
     const wait = 1_500 - (Date.now() - lastCatalogPublish.current);
-    const publish = () => { catalogTimer.current = null; lastCatalogPublish.current = Date.now(); setCatalog(catalogRef.current); };
+    const publish = () => {
+      catalogTimer.current = null;
+      lastCatalogPublish.current = Date.now();
+      const next = [...catalogRef.current.values()];
+      setCatalog((current) => sameItems(current, next) ? current : next);
+    };
     if (wait <= 0) publish(); else catalogTimer.current = setTimeout(publish, wait);
   }, []);
 
   function retainPlaces(current: PersistedState, saved: string[], planned: string[], trips: Trip[] = current.trips, visited: string[] = current.visitedPlaceIds) {
     const ids = new Set([...saved, ...planned, ...visited, ...current.profileShowcaseIds, ...trips.flatMap((trip) => trip.days.flatMap((day) => day.placeIds))]);
     // Google Maps içeriği şartlar gereği cihazda kalıcı saklanmaz.
-    return [...new Map([...cachedCatalog, ...current.catalogPlaces, ...catalogRef.current].filter((place) => ids.has(place.id) && !place.id.startsWith('g-')).map((place) => [place.id, place])).values()];
+    const retained = new Map<string, Place>();
+    if (ids.size) {
+      for (const place of current.catalogPlaces) {
+        if (ids.has(place.id) && !place.id.startsWith('g-')) retained.set(place.id, place);
+      }
+      for (const place of catalogRef.current.values()) {
+        if (ids.has(place.id) && !place.id.startsWith('g-')) retained.set(place.id, place);
+      }
+    }
+    const next = [...retained.values()];
+    return sameItems(next, current.catalogPlaces) ? current.catalogPlaces : next;
   }
 
   function removeDiscovery(placeId: string) {
@@ -364,9 +464,11 @@ export function DiscoveryProvider({ children }: PropsWithChildren) {
       const plannedPlaceIds = toggle(current.plannedPlaceIds, id);
       return { ...current, plannedPlaceIds, catalogPlaces: retainPlaces(current, current.savedPlaceIds, plannedPlaceIds) };
     }),
-    setPlannedPlaceIds: (plannedPlaceIds) => setState((current) => ({
-      ...current, plannedPlaceIds, catalogPlaces: retainPlaces(current, current.savedPlaceIds, plannedPlaceIds),
-    })),
+    setPlannedPlaceIds: (plannedPlaceIds) => setState((current) => {
+      const catalogPlaces = retainPlaces(current, current.savedPlaceIds, plannedPlaceIds);
+      return catalogPlaces === current.catalogPlaces && sameItems(plannedPlaceIds, current.plannedPlaceIds)
+        ? current : { ...current, plannedPlaceIds, catalogPlaces };
+    }),
     toggleSavedRoute: (id) => setState((current) => ({ ...current, savedRouteIds: toggle(current.savedRouteIds, id) })),
     addSavedRoute: (route) => setState((current) => ({
       ...current, savedUserRoutes: [route, ...current.savedUserRoutes.filter((item) => item.id !== route.id)],
@@ -374,7 +476,14 @@ export function DiscoveryProvider({ children }: PropsWithChildren) {
     removeSavedRoute: (id) => setState((current) => ({ ...current, savedUserRoutes: current.savedUserRoutes.filter((item) => item.id !== id) })),
     requestRoutePlan: (presetId) => setRouteRequest((current) => ({ version: current.version + 1, presetId })),
     requestSavedRoutePlan: (saved) => setRouteRequest((current) => ({ version: current.version + 1, saved })),
-    setRoutePreferences: (next) => setState((current) => ({ ...current, routePreferences: { ...current.routePreferences, ...next } })),
+    requestTripDayRoute: (tripDay) => {
+      if (tripDay.length) setRouteRequest((current) => ({ version: current.version + 1, tripDay }));
+    },
+    setRoutePreferences: (next) => setState((current) => {
+      const routePreferences = { ...current.routePreferences, ...next };
+      return routePreferences.mode === current.routePreferences.mode && routePreferences.avoidTolls === current.routePreferences.avoidTolls
+        && routePreferences.scenic === current.routePreferences.scenic ? current : { ...current, routePreferences };
+    }),
     updateProfile: ({ name, bio, photoUri, accent, interests }) => setState((current) => ({
       ...current,
       profileName: name === undefined ? current.profileName : name.trim() || 'Gezgin',
@@ -441,7 +550,7 @@ export function DiscoveryProvider({ children }: PropsWithChildren) {
     }),
     setAutoCheckIn: (autoCheckIn) => setState((current) => ({ ...current, autoCheckIn })),
     exportData: () => JSON.stringify({
-      app: 'Veroya', exportedAt: new Date().toISOString(), version: 1,
+      app: 'Orvian', exportedAt: new Date().toISOString(), version: 1,
       profile: {
         name: state.profileName, bio: state.profileBio, accent: state.profileAccent, interests: state.profileInterests,
         passportStyle: state.passportStyle, showcase: state.profileShowcaseIds,
@@ -461,8 +570,12 @@ export function DiscoveryProvider({ children }: PropsWithChildren) {
       void clearUserPlacePhotos().catch(() => undefined);
       const photoUris = new Set([state.profilePhotoUri, ...state.userPlaces.map((place) => place.photoUri), ...state.userPosts.map((post) => post.photoUri)]);
       for (const uri of photoUris) if (uri) deletePhoto(uri);
+      writeImmediately.current = true;
       setState({ ...defaults, onboarded: true });
-      catalogRef.current = [];
+      if (catalogTimer.current) clearTimeout(catalogTimer.current);
+      catalogTimer.current = null;
+      lastCatalogPublish.current = 0;
+      catalogRef.current.clear();
       setCatalog([]);
       void clearPlaceCache();
     },
@@ -570,6 +683,7 @@ export function DiscoveryProvider({ children }: PropsWithChildren) {
         };
         return { ...current, userPlaces: [place, ...current.userPlaces], userPosts };
       });
+      return 'post-' + id;
     },
   };
 
@@ -593,8 +707,17 @@ export function DiscoveryProvider({ children }: PropsWithChildren) {
     previousValue.current = value;
   }
 
-  return <DiscoveryContext.Provider value={value}>{hydrated ? children : <View style={{ flex: 1, backgroundColor: colors.background }} />}</DiscoveryContext.Provider>;
+  const startup = useMemo(() => ({ hydrated, onboarded: state.onboarded }), [hydrated, state.onboarded]);
+  return <DiscoveryStartupContext.Provider value={startup}>
+    <PlannedStopCountContext.Provider value={state.plannedPlaceIds.length}>
+      <DiscoveryContext.Provider value={value}>{children}</DiscoveryContext.Provider>
+    </PlannedStopCountContext.Provider>
+  </DiscoveryStartupContext.Provider>;
 }
+
+export function useDiscoveryStartup() { return useContext(DiscoveryStartupContext); }
+
+export function usePlannedStopCount() { return useContext(PlannedStopCountContext); }
 
 /**
  * Arka plandaki sekmeyi bağlam güncellemelerinden korur (1 Aralık 2026, telefonda ölçülerek).

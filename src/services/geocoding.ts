@@ -127,7 +127,7 @@ export async function searchAddresses(query: string, near?: GeoPoint, signal?: A
   const bias = near ? '&lat=' + near.latitude.toFixed(4) + '&lon=' + near.longitude.toFixed(4) + '&location_bias_scale=0.4' : '';
   // Yalnız Türkiye (bbox: batı,güney,doğu,kuzey); sonuçlar ayrıca sınırla süzülür.
   const body = await requestJson<{ features?: PhotonFeature[] }>(photonEndpoint + '?limit=12&bbox=25.5,35.7,44.9,42.2&q=' + encodeURIComponent(clean) + bias, {
-    signal, headers: { Accept: 'application/json', 'User-Agent': 'Veyora/1.0 (travel app)' },
+    signal, headers: { Accept: 'application/json', 'User-Agent': 'Orvian/1.0 (travel app)' },
   }, 6_000);
   const seen = new Set<string>();
   const results = (body.features ?? []).flatMap((feature): LocationResult[] => {
@@ -171,7 +171,7 @@ export async function reverseAddress(point: GeoPoint, signal?: AbortSignal): Pro
   let value: { title: string; subtitle: string } | null = null;
   try {
     const url = photonEndpoint.replace(/\/api\/?$/, '/reverse') + '?limit=1&lat=' + point.latitude.toFixed(6) + '&lon=' + point.longitude.toFixed(6);
-    const body = await requestJson<PhotonReverse>(url, { signal, headers: { Accept: 'application/json', 'User-Agent': 'Veyora/1.0 (travel app)' } }, 5_000);
+    const body = await requestJson<PhotonReverse>(url, { signal, headers: { Accept: 'application/json', 'User-Agent': 'Orvian/1.0 (travel app)' } }, 5_000);
     const p = body.features?.[0]?.properties;
     if (p) {
       const street = p.street ? p.street + (p.housenumber ? ' No: ' + p.housenumber : '') : '';
@@ -187,7 +187,7 @@ export async function reverseAddress(point: GeoPoint, signal?: AbortSignal): Pro
       await waitForSearchSlot(signal);
       const body = await requestJson<{ name?: string; address?: Record<string, string> }>(
         'https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=tr&lat=' + point.latitude.toFixed(6) + '&lon=' + point.longitude.toFixed(6),
-        { signal, headers: { Accept: 'application/json', 'User-Agent': 'Veyora/1.0 (travel app)' } }, 7_000);
+        { signal, headers: { Accept: 'application/json', 'User-Agent': 'Orvian/1.0 (travel app)' } }, 7_000);
       const a = body.address ?? {};
       const street = a.road ? a.road + (a.house_number ? ' No: ' + a.house_number : '') : '';
       const title = body.name || street || a.neighbourhood || a.suburb || a.village || a.town || a.city || '';

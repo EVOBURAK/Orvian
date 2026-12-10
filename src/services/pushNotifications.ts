@@ -1,0 +1,194 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import Constants from 'expo-constants';
+import { isRunningInExpoGo, requireOptionalNativeModule } from 'expo';
+import { AppState, Linking, Platform } from 'react-native';
+
+/*
+ * PUSH VE YEREL BİLDİRİMLER (8 Aralık 2026) — expo-notifications.
+ *
+ * Push: cihazın Expo push anahtarı topluluk sunucusuna kaydedilir (POST /v1/push-tokens). Sunucu arkadaşlık
+ * isteği/kabulü, beğeni ve yorum olunca Expo Push API ile gönderir; uygulama kapalıyken de kilit ekranına düşer.
+ * İzin açılışta istenmez: ilk arkadaşlık isteğinde ya da Ayarlar › Bildirimler anahtarıyla.
+ * Yerel: navigasyon arka plandayken varışta "Vardın" bildirimi.
+ *
+ * Yerel modül yalnız yeni native derlemede var (expo-notifications). Eski derlemede / Expo Go Android'de
+ * bütün işlevler sessizce hiçbir şey yapmaz: `pushAvailable` false.
+ */
+type NotificationsModule = typeof import('expo-notifications');
+
+/** Bildirime gömülen veri (sunucu `data` alanı ve yerel bildirimler). */
+export type NotificationPayload =
+  | { type: 'friend_request' | 'friend_accepted'; userId?: string }
+  | { type: 'like' | 'comment'; postId?: string }
+  | { type: 'arrival' }
+  | { type: 'test' }
+  // Kişiye özel (smartNotifications.ts) ve sunucunun yeni türleri.
+  | { type: 'friend_post'; postId?: string }
+  | { type: 'digest' }
+  | { type: 'place'; placeId?: string; lat?: number; lon?: number }
+  | { type: 'nearby' | 'planned' }
+  | { type: 'trip'; tripId?: string };
+
+/** Kullanıcı tercihi: undefined = hiç sorulmadı, 'on' = açık, 'off' = kapattı / "Şimdi değil" dedi. */
+export type PushPreference = 'on' | 'off' | undefined;
+export type PushPermission = 'granted' | 'denied' | 'undetermined' | 'unavailable';
+
+const PREFERENCE_KEY = 'roamly.tool.push.preference';
+
+let module: NotificationsModule | null | undefined;
+function notifications(): NotificationsModule | null {
+  if (module !== undefined) return module;
+  module = null;
+  if (Platform.OS === 'web') return null;
+  // Expo Go Android'de push yok (SDK 53+); eski derlemede yerel modül yok.
+  if (Platform.OS === 'android' && isRunningInExpoGo()) return null;
+  if (!requireOptionalNativeModule('ExpoPushTokenManager') || !requireOptionalNativeModule('ExpoNotificationPermissionsModule')) return null;
+  try { module = require('expo-notifications') as NotificationsModule; } catch { module = null; }
+  return module;
+}
+
+export const pushAvailable = () => Boolean(notifications());
+/** Yerel modül (yoksa null): kişisel bildirim zamanlayıcısı için. */
+export const notificationsModule = () => notifications();
+
+// ---- tercih (cihazda; hesaptan bağımsız)
+let preference: PushPreference;
+let preferenceLoaded: Promise<PushPreference> | undefined;
+const preferenceListeners = new Set<(value: PushPreference) => void>();
+export function loadPushPreference() {
+  preferenceLoaded ??= AsyncStorage.getItem(PREFERENCE_KEY)
+    .then((raw) => { preference = raw === '"on"' ? 'on' : raw === '"off"' ? 'off' : undefined; return preference; })
+    .catch(() => undefined);
+  return preferenceLoaded;
+}
+export function setPushPreference(value: Exclude<PushPreference, undefined>) {
+  preference = value;
+  preferenceLoaded = Promise.resolve(value);
+  void AsyncStorage.setItem(PREFERENCE_KEY, JSON.stringify(value)).catch(() => undefined);
+  for (const listener of preferenceListeners) listener(value);
+}
+export function onPushPreference(listener: (value: PushPreference) => void) {
+  preferenceListeners.add(listener);
+  return () => { preferenceListeners.delete(listener); };
+}
+
+// ---- kurulum: ön planda gösterim + Android kanalları
+let configured = false;
+/** Uygulama açılırken bir kez. Ön plandayken sosyal bildirimler sistem afişi göstermez (uygulamanın kendi afişi var). */
+export function configureNotifications() {
+  const N = notifications();
+  if (!N || configured) return;
+  configured = true;
+  N.setNotificationHandler({
+    handleNotification: async (notification) => {
+      const data = notification.request.content.data as Partial<NotificationPayload> | undefined;
+      const social = data?.type === 'friend_request' || data?.type === 'friend_accepted' || data?.type === 'like' || data?.type === 'comment';
+      return { shouldShowBanner: !social, shouldShowList: true, shouldPlaySound: !social, shouldSetBadge: false };
+    },
+  });
+  if (Platform.OS === 'android') {
+    void N.setNotificationChannelAsync('social', {
+      name: 'Topluluk', description: 'Arkadaşlık istekleri, beğeniler ve yorumlar',
+      importance: N.AndroidImportance.HIGH, lightColor: '#1F4FB8', vibrationPattern: [0, 180, 120, 180],
+    }).catch(() => undefined);
+    void N.setNotificationChannelAsync('discovery', {
+      name: 'Keşif ve hatırlatmalar', description: 'Günün keşfi, hafta sonu önerileri, gezi hatırlatmaları',
+      importance: N.AndroidImportance.DEFAULT, lightColor: '#EE7623',
+    }).catch(() => undefined);
+    void N.setNotificationChannelAsync('navigation', {
+      name: 'Navigasyon', description: 'Arka planda varış bildirimi',
+      importance: N.AndroidImportance.HIGH, lightColor: '#1F4FB8',
+    }).catch(() => undefined);
+  }
+}
+
+// ---- izin
+export async function pushPermission(): Promise<PushPermission> {
+  const N = notifications();
+  if (!N) return 'unavailable';
+  try {
+    const status = await N.getPermissionsAsync();
+    if (status.granted || status.ios?.status === N.IosAuthorizationStatus.PROVISIONAL) return 'granted';
+    return status.canAskAgain ? 'undetermined' : 'denied';
+  } catch { return 'unavailable'; }
+}
+
+/** İzni iste. Daha önce reddedildiyse sistem sormaz: 'denied' döner (Ayarlar'a yönlendir). */
+export async function requestPushPermission(): Promise<PushPermission> {
+  const N = notifications();
+  if (!N) return 'unavailable';
+  configureNotifications();
+  const current = await pushPermission();
+  if (current !== 'undetermined') return current;
+  try {
+    const status = await N.requestPermissionsAsync({ ios: { allowAlert: true, allowBadge: false, allowSound: true } });
+    return status.granted || status.ios?.status === N.IosAuthorizationStatus.PROVISIONAL ? 'granted' : status.canAskAgain ? 'undetermined' : 'denied';
+  } catch { return 'unavailable'; }
+}
+
+export function openSystemNotificationSettings() {
+  void Linking.openSettings().catch(() => undefined);
+}
+
+/** Expo push anahtarı. İzin yoksa, simülatörde ya da Android'de FCM (google-services.json) kurulmamışsa undefined. */
+export async function expoPushToken(): Promise<string | undefined> {
+  const N = notifications();
+  if (!N || (await pushPermission()) !== 'granted') return undefined;
+  const projectId = (Constants.expoConfig?.extra as { eas?: { projectId?: string } } | undefined)?.eas?.projectId
+    ?? Constants.easConfig?.projectId;
+  if (!projectId) return undefined;
+  try {
+    return (await N.getExpoPushTokenAsync({ projectId })).data;
+  } catch (error) {
+    if (__DEV__) console.warn('Push anahtarı alınamadı', error);
+    return undefined;
+  }
+}
+
+// ---- dokunma
+export type NotificationTap = { id: string; data: Partial<NotificationPayload> };
+/**
+ * Bildirime dokunulunca çağrılır. Uygulama bildirimle açıldıysa (soğuk başlangıç) o bildirim de bir kez iletilir.
+ * Aynı bildirim iki kez işlenmez (ekran yeniden kurulsa bile).
+ */
+const handled = new Set<string>();
+export function onNotificationTap(listener: (tap: NotificationTap) => void) {
+  const N = notifications();
+  if (!N) return () => undefined;
+  configureNotifications();
+  const deliver = (response: import('expo-notifications').NotificationResponse | null) => {
+    if (!response || response.actionIdentifier !== N.DEFAULT_ACTION_IDENTIFIER) return;
+    const id = response.notification.request.identifier;
+    if (handled.has(id)) return;
+    handled.add(id);
+    listener({ id, data: (response.notification.request.content.data ?? {}) as Partial<NotificationPayload> });
+  };
+  const subscription = N.addNotificationResponseReceivedListener(deliver);
+  void N.getLastNotificationResponseAsync().then(deliver).catch(() => undefined);
+  return () => subscription.remove();
+}
+
+/** Uygulama öndeyken push gelince (ör. bildirim listesini hemen tazelemek için). */
+export function onNotificationReceived(listener: (data: Partial<NotificationPayload>) => void) {
+  const N = notifications();
+  if (!N) return () => undefined;
+  const subscription = N.addNotificationReceivedListener((notification) => {
+    listener((notification.request.content.data ?? {}) as Partial<NotificationPayload>);
+  });
+  return () => subscription.remove();
+}
+
+// ---- yerel bildirimler
+/** Navigasyon arka plandayken varış: uygulama öndeyse (ekranda varış kartı zaten var) gösterilmez. */
+export function notifyArrivalInBackground(destination: string) {
+  const N = notifications();
+  if (!N || AppState.currentState === 'active') return;
+  void (async () => {
+    if ((await loadPushPreference()) === 'off' || (await pushPermission()) !== 'granted') return;
+    configureNotifications();
+    await N.scheduleNotificationAsync({
+      content: { title: 'Vardın', body: (destination || 'Hedef') + ' · navigasyon tamamlandı.', sound: 'default', data: { type: 'arrival' } },
+      trigger: Platform.OS === 'android' ? { channelId: 'navigation' } : null,
+    });
+  })().catch(() => undefined);
+}

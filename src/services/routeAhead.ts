@@ -3,7 +3,7 @@ import { distanceMeters } from './mapGeometry';
 
 /*
  * ÖNÜNDEKİ 5 KM (2 Aralık 2026): sinyal giderse navigasyon kör kalmasın diye rotanın önümüzdeki parçası önceden indirilir.
- *  - Harita karoları (Veyora vektör haritası, z12–z14; daha yakın yakınlaştırmada z14 büyütülür): WebView belleğinde tutulur.
+ *  - Harita karoları (Orvian vektör haritası, z12–z14; daha yakın yakınlaştırmada z14 büyütülür): WebView belleğinde tutulur.
  *  - Hız sınırları (OSM maxspeed): tek bir Overpass sorgusuyla, rota boyunca (services/speedLimit).
  * Her 1 km'de bir pencere ileri kayar; yeni pencerede olmayan (geride kalan) karolar bellekten silinir.
  */

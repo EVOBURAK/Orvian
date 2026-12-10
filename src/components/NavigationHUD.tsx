@@ -1,45 +1,38 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useKeepAwake } from 'expo-keep-awake';
-import { useEffect, useRef, useState } from 'react';
-import type { ComponentProps } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NAVIGATION_EFFECTS_KEY } from '../data/navigationAudio';
 import { useStored } from '../features/storage';
 import type { NavModel, NavProgress } from '../routing';
-import { formatDuration } from '../routing';
+import { formatDistance, formatDuration } from '../routing';
 import type { GeoPoint } from '../services/geocoding';
 import { haptics } from '../services/haptics';
+import { reportKinds, reportMeta, reportsShared } from '../services/roadReports';
+import type { ReportKind } from '../services/roadReports';
 import type { RoadService, ServiceKind } from '../services/roadServices';
 import type { RouteTown } from '../services/routeTowns';
 import { useRouteSpeedLimits, useSpeedLimit } from '../services/speedLimit';
+import { useSteadySpeed } from '../services/steadySpeed';
 import { useDrivingAdvisories } from '../services/useDrivingAdvisories';
-import { useNavigationLiveActivity } from '../services/liveActivity';
 import { useVoiceGuidance } from '../services/voiceGuidance';
-import { colors, radius, spacing, springs } from '../theme';
-import { Glass } from './Glass';
+import { spacing } from '../theme';
 import { Rise, useReduceMotion } from './motion';
 import { ArrivalBanner, ArrivalCard } from './navigation/ArrivalCard';
 import { ManeuverCard } from './navigation/ManeuverCard';
 import { NavGlass, navSurfaceBackground } from './navigation/NavGlass';
-import { nav, navShadow } from './navigation/navTheme';
+import { NavSymbol } from './navigation/NavSymbol';
+import type { NavigationSymbol } from './navigation/NavSymbol';
+import { navDay, navNight, NavigationAppearance, navShadow, useNavigationPalette } from './navigation/navTheme';
+import type { NavPalette } from './navigation/navTheme';
 import type { AheadCamera, AheadSignal } from './navigation/RouteAhead';
-import { SpeedCluster } from './navigation/SpeedCluster';
+import { SpeedCluster, speedWarning } from './navigation/SpeedCluster';
 import { TripSheet } from './navigation/TripSheet';
+import type { NavStop } from './navigation/TripSheet';
 import type { VoiceLevel } from './navigation/TripSheet';
 import { animateMotionLayout, useMotionMode } from './navigation/useMotionMode';
 
-/*
- * UYGULAMA İÇİ NAVİGASYON EKRANI (1 Aralık 2026, sıfırdan; 2 Aralık'ta kullanıcı isteğiyle sadeleşti).
- *
- *   ┌──────────── Manevra kartı (tam genişlik, büyük: kavşak çizimi, mesafe, tabela, şerit) ────────────┐
- *   │                                                                                   [ses]          │
- *   │ [ışık/radar]                                                                      [genel bakış]  │
- *   │ (hız)(sınır)                    [Ortala]                                          [kuzey] [+][−] │
- *   └──────── Yolculuk paneli (araç hareket edince kaybolur; durunca ya da dokununca geri gelir) ───────┘
- *
- * Sağdaki "önündeki yol" şeridi kaldırıldı; düğmeler sağ alta indi. Harita navigasyonda hep koyu.
- */
 type Props = {
   progress: NavProgress | null;
   tone: string;
@@ -56,6 +49,15 @@ type Props = {
   onOverview: () => void;
   onFocusService: (service: RoadService) => void;
   onAddService: (service: RoadService) => void;
+  /** Rotadaki ara duraklar (rota başından uzaklıklarıyla); alt kartta tek tek çıkarılabilir. */
+  stops?: NavStop[];
+  onRemoveStop?: (stop: NavStop) => void;
+  /** Rotada önündeki en yakın sürücü bildirimi (kaza / çevirme). */
+  report?: { id: string; kind: ReportKind; distance: number };
+  /** Bulunduğun yere kaza / çevirme bildir. */
+  onReport?: (kind: ReportKind) => void;
+  /** Yanından geçerken: hâlâ var mı? */
+  onVoteReport?: (id: string, still: boolean) => void;
   /** Yaya/patika modu: sesli uyarı mesafeleri kısalır. */
   walking?: boolean;
   driving: boolean;
@@ -91,35 +93,78 @@ type Props = {
   onExplore?: () => void;
   /** Yakınlaştır (+1) / uzaklaştır (−1): takip sürerken de geçerli kalır. */
   onZoom?: (delta: number) => void;
+  onOpenWalkingAr?: () => void;
   /** Haritaya dokunulunca artar: sürüşte gizlenen düğmeler 6 sn görünür. */
   revealRequest?: number;
   /** Önündeki 5 km (services/routeAhead): hız sınırları bu hat boyunca önceden indirilir. */
   ahead?: { key: string; line: GeoPoint[] };
 };
 
-/** Yandex Navigator'daki koyu, köşeleri yuvarlak kare harita düğmesi. */
-/**
- * Harita düğmesi (Apple Haritalar): koyu kapsül içinde 48 pt kare dokunma alanı, tek renk simge.
- * Seçili durum renkle değil dolu simge + mavi ile gösterilir (yalnız "kuzey yukarı" gibi açık/kapalı düğmelerde).
- */
-function NavButton({ icon, label, onPress, active, dim }: { icon: ComponentProps<typeof Ionicons>['name']; label: string; onPress: () => void; active?: boolean; dim?: boolean }) {
+const noTowns: RouteTown[] = [];
+const noSignals: AheadSignal[] = [];
+
+type ControlActions = { toggleReport: () => void; openAr: () => void; overview: () => void; north: () => void; zoom: (delta: number) => void };
+
+function NavButton({ symbol, label, onPress, active, shortLabel }: {
+  symbol: NavigationSymbol; label: string; onPress: () => void; active?: boolean; shortLabel?: string;
+}) {
+  const nav = useNavigationPalette();
+  const styles = hudStyles(nav);
   return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={active === undefined ? undefined : { selected: active }}
-    onPress={() => { haptics.selection(); onPress(); }} style={({ pressed }) => [styles.navButton, pressed && styles.navButtonPressed]}>
-    <Ionicons name={icon} size={22} color={dim ? nav.tertiary : active ? nav.blue : nav.label} />
+    onPress={() => { haptics.selection(); onPress(); }} style={({ pressed }) => [styles.navButton, active && styles.navButtonActive, pressed && styles.navButtonPressed]}>
+    <NavSymbol name={symbol} size={shortLabel ? 19 : 23} color={active ? nav.blue : nav.label} />
+    {shortLabel ? <Text style={styles.navButtonShortLabel}>{shortLabel}</Text> : null}
   </Pressable>;
 }
 
-const noTowns: RouteTown[] = [];
-const noCameras: AheadCamera[] = [];
-const noSignals: AheadSignal[] = [];
+const NavControls = memo(function NavControls({ reportActive, canReport, canAr, northUp, canZoom, actions }: {
+  reportActive: boolean; canReport: boolean; canAr: boolean; northUp: boolean; canZoom: boolean;
+  actions: { current: ControlActions };
+}) {
+  const styles = hudStyles(useNavigationPalette());
+  return <>
+    {canReport || canAr ? <View style={styles.group}>
+      <NavGlass radius={17} material="glass" />
+      {canReport ? <NavButton symbol="alerts" active={reportActive} label="Yol durumu bildir" onPress={() => actions.current.toggleReport()} /> : null}
+      {canReport && canAr ? <View style={styles.groupDivider} /> : null}
+      {canAr ? <NavButton symbol="ar" shortLabel="AR" label="Yaya AR modunu aç" onPress={() => actions.current.openAr()} /> : null}
+    </View> : null}
+    <View style={styles.group}>
+      <NavGlass radius={17} material="glass" />
+      <NavButton symbol="route" label="Rotaya genel bakış" onPress={() => actions.current.overview()} />
+      <View style={styles.groupDivider} />
+      <NavButton symbol={northUp ? 'north' : 'compass'} active={northUp}
+        label={northUp ? 'Gidiş yönüne çevir' : 'Kuzey yukarı'} onPress={() => actions.current.north()} />
+    </View>
+    {canZoom ? <View style={styles.group}>
+      <NavGlass radius={17} material="glass" />
+      <NavButton symbol="plus" label="Yakınlaştır" onPress={() => actions.current.zoom(1)} />
+      <View style={styles.groupDivider} />
+      <NavButton symbol="minus" label="Uzaklaştır" onPress={() => actions.current.zoom(-1)} />
+    </View> : null}
+  </>;
+});
 
 export function NavigationHUD(props: Props) {
-  const { progress, tone, speedMs, rerouting, waitingForGps, services } = props;
+  const { progress, speedMs, rerouting, waitingForGps, services } = props;
   const night = Boolean(props.night);
   const insets = useSafeAreaInsets();
+  const { height, width } = useWindowDimensions();
+  const nav = night ? navNight : navDay;
+  const styles = hudStyles(nav);
+  const shortViewport = height < 550 || height < width * 0.77;
   const [panel, setPanelState] = useState<ServiceKind | null>(null);
-  const [topHeight, setTopHeight] = useState(220);
-  const [bottomHeight, setBottomHeight] = useState(150);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [topHeight, setTopHeight] = useState(168);
+  const [bottomHeight, setBottomHeight] = useState(128);
+  // Kaza / çevirme bildirme kartı ve "bildirildi" onayı (2,5 sn).
+  const [reporting, setReporting] = useState(false);
+  const [reportSent, setReportSent] = useState<ReportKind | null>(null);
+  useEffect(() => {
+    if (!reportSent) return;
+    const timer = setTimeout(() => setReportSent(null), 2_500);
+    return () => clearTimeout(timer);
+  }, [reportSent]);
   const setPanel = (kind: ServiceKind | null) => { setPanelState(kind); props.onPanelChange?.(kind); };
   const walking = props.walking ?? false;
 
@@ -134,8 +179,10 @@ export function NavigationHUD(props: Props) {
   // Önündeki 5 km'nin hız sınırları önceden iner (sinyal giderse sınır bellekten okunur).
   const corridor = useRouteSpeedLimits(props.driving && !progress?.arrived, props.ahead);
   const speedLimit = useSpeedLimit(props.driving && !progress?.arrived, progress && progress.offset < 50 ? progress.snapped : undefined, progress?.bearing, currentRoad, corridor);
-  const limit = speedLimit ?? props.camera?.maxspeed;
-  const kmh = typeof speedMs === 'number' && speedMs >= 0 ? Math.round(speedMs * 3.6) : undefined;
+  // Kameranın limiti ilerideki noktaya ait olabilir. Güncel yolun doğrulanmış sınırı ayrı tutulur.
+  const limit = speedLimit?.limit;
+  const limitEstimated = Boolean(speedLimit?.estimated);
+  const kmh = useSteadySpeed(speedMs, props.fixAt);
   // Sıradaki trafik ışığı (araç/bisiklet): 600 m kala gösterilir; ardından 1 km içinde kaç ışık daha var.
   const signals = props.signals ?? noSignals;
   let nextSignal: { key: string; distance: number; more: number } | undefined;
@@ -152,7 +199,8 @@ export function NavigationHUD(props: Props) {
   const { gpsLost, confirmVoice } = useVoiceGuidance({
     progress, rerouting, enabled: voiceLoaded && alertsLoaded && effectsLoaded && voiceOn, alertsOnly, effects, speedMs,
     walking, driving: props.driving, fixAt: props.fixAt, routeRevision: props.routeRevision, services, advisory, camera: props.camera, signal: nextSignal,
-    fasterRoute: Boolean(props.fasterRoute), limit: props.driving ? limit : undefined,
+    report: props.report ? { key: props.report.id, distance: props.report.distance, text: reportMeta[props.report.kind].speech } : undefined,
+    fasterRoute: Boolean(props.fasterRoute), limit: props.driving && !limitEstimated ? limit : undefined,
   });
   // GPS geri gelince 3,5 sn yeşil bildirim (sesli anons ve zil useVoiceGuidance'ta).
   const [gpsBack, setGpsBack] = useState(false);
@@ -170,10 +218,19 @@ export function NavigationHUD(props: Props) {
   function changeVoice(level: VoiceLevel) {
     const wasOff = !voiceOn;
     setVoiceOn(level !== 'off');
-    setAlertsOnly(level === 'alerts');
+    if (level !== 'off') setAlertsOnly(level === 'alerts');
     if (wasOff && level !== 'off') confirmVoice();
   }
 
+  // Sağdaki düğme sütunu memo'lu NavControls'ta; geri çağırmalar ref'ten okunur ki her GPS anında yeniden çizilmesin.
+  const controlActions = useRef<ControlActions>({ toggleReport() {}, openAr() {}, overview() {}, north() {}, zoom() {} });
+  controlActions.current = {
+    toggleReport: () => setReporting((value) => !value),
+    openAr: () => props.onOpenWalkingAr?.(),
+    overview: () => props.onOverview(),
+    north: () => props.onToggleNorthUp(),
+    zoom: (delta) => props.onZoom?.(delta),
+  };
   const waiting = waitingForGps || gpsLost;
   const updating = Boolean(rerouting || progress?.offRoute);
   const status = gpsLost ? { title: 'GPS zayıf', detail: 'Güncel konum bekleniyor', busy: true }
@@ -181,88 +238,122 @@ export function NavigationHUD(props: Props) {
       : progress?.offRoute ? { title: 'Rota dışında', detail: 'Rota güncellenince yönlendirme sürecek.', busy: true }
         : waiting || !progress ? { title: 'Konum alınıyor', detail: 'GPS sinyali bekleniyor', busy: true } : undefined;
   const arrived = Boolean(progress?.arrived);
-  // Dinamik Ada ve kilit ekranı (iOS Live Activity; Expo Go'da sessizce kapalı).
-  useNavigationLiveActivity({ destination: props.destination, progress, status: status?.title, walking });
-  // SÜRÜŞ MODU (Yandex gibi): araç hareket edince yan düğmeler sağa kayıp çekilir, araç çubuğu kapanır, hız göstergesi
-  // büyür; durunca (ya da haritaya dokununca 6 sn) hepsi yaylanarak geri gelir. Hizmet paneli açıksa sade mod yok.
-  const moving = useMotionMode(speedMs, walking);
-  const [peek, setPeek] = useState(false);
-  useEffect(() => {
-    if (!props.revealRequest) return undefined;
-    animateMotionLayout();
-    setPeek(true);
-    const timer = setTimeout(() => { animateMotionLayout(); setPeek(false); }, 6_000);
-    return () => clearTimeout(timer);
-  }, [props.revealRequest]);
-  const calm = moving && !peek && !panel && !arrived;
+  const speedAlert = props.driving && !arrived && !waiting && speedWarning(kmh, limit, limitEstimated);
+  const cameraKey = props.driving && !arrived ? props.camera?.key : undefined;
+  useEffect(() => { if (speedAlert) haptics.warning(); }, [speedAlert]);
+  useEffect(() => { if (cameraKey) haptics.warning(); }, [cameraKey]);
+  // Hareket hâlinde harita araçları geri çekilir. Yolculuk özeti ve hız ekranda kalır.
   const reduce = useReduceMotion();
+  const moving = useMotionMode(speedMs, walking, reduce);
+  const [peek, setPeek] = useState(false);
+  const revealTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const revealControls = useCallback(() => {
+    clearTimeout(revealTimer.current);
+    if (!reduce) animateMotionLayout();
+    setPeek(true);
+    revealTimer.current = setTimeout(() => {
+      if (!reduce) animateMotionLayout();
+      setPeek(false);
+    }, 6_000);
+  }, [reduce]);
+  useEffect(() => {
+    if (props.revealRequest) revealControls();
+  }, [props.revealRequest, revealControls]);
+  useEffect(() => () => clearTimeout(revealTimer.current), []);
+  const calm = moving && !peek && !panel && !reporting && !detailsOpen && !arrived;
+  const room = height - topHeight - bottomHeight - 16;
+  const showMapTools = !arrived && room >= CONTROL_SIZE && width >= 272;
+  const showAuxTools = room >= CONTROL_SIZE * 2 + 7 && (props.onReport || props.onOpenWalkingAr);
+  const showZoomTools = room >= (showAuxTools ? 3 : 2) * (CONTROL_SIZE + 7) - 7 && Boolean(props.onZoom);
+  const showSpeed = !arrived && room >= (speedAlert ? 80 : 63);
+  const visibleCamera = room >= 143 && props.driving ? props.camera : undefined;
+  const visibleSignal = !updating && room >= (visibleCamera ? 200 : 143) ? nextSignal : undefined;
   const calmValue = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (reduce) { calmValue.setValue(calm ? 1 : 0); return undefined; }
-    const animation = Animated.spring(calmValue, { toValue: calm ? 1 : 0, useNativeDriver: true, ...springs.enter });
+    const animation = Animated.timing(calmValue, { toValue: calm ? 1 : 0, useNativeDriver: true, isInteraction: false, duration: 180 });
     animation.start();
     return () => animation.stop();
   }, [calm, calmValue, reduce]);
-  const slide = { transform: [{ translateX: calmValue.interpolate({ inputRange: [0, 1], outputRange: [0, 96] }) },
-    { scale: calmValue.interpolate({ inputRange: [0, 1], outputRange: [1, 0.6] }) }] };
-  const grow = { transform: [{ scale: calmValue.interpolate({ inputRange: [0, 1], outputRange: [1, 1.14] }) }] };
-  // Yeni manevra: kart yukarıdan hafifçe düşüp yerine oturur (hangi dönüşün geldiği göze çarpsın).
-  const bump = useRef(new Animated.Value(1)).current;
-  const stepKey = progress?.stepIndex;
-  useEffect(() => {
-    if (stepKey === undefined || reduce) return undefined;
-    bump.setValue(0);
-    const animation = Animated.spring(bump, { toValue: 1, useNativeDriver: true, ...springs.enter });
-    animation.start();
-    return () => animation.stop();
-  }, [stepKey, bump, reduce]);
-  const bumpStyle = { transform: [{ translateY: bump.interpolate({ inputRange: [0, 1], outputRange: [-16, 0] }) },
-    { scale: bump.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) }] };
+  const slide = useMemo(() => ({
+    opacity: calmValue.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
+    transform: [{ translateX: calmValue.interpolate({ inputRange: [0, 1], outputRange: [0, 30] }) }],
+  }), [calmValue]);
+  const inset = Math.max(10, (width - 640) / 2);
+  const horizontalInsets = { paddingLeft: insets.left + inset, paddingRight: insets.right + inset };
+  const instrumentBottom = bottomHeight + 10;
 
-  return <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+  return <NavigationAppearance.Provider value={nav}><View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
     {/* Üst: manevra kartı ya da varış */}
-    <View pointerEvents="box-none" style={[styles.top, { paddingTop: insets.top + spacing.xs }]} onLayout={(event) => setTopHeight(event.nativeEvent.layout.height)}>
+    <View pointerEvents="box-none" style={[styles.top, horizontalInsets, { paddingTop: insets.top + 6 }]} onLayout={(event) => setTopHeight(Math.round(event.nativeEvent.layout.height))}>
       {arrived ? <ArrivalBanner destination={props.destination} />
-        : <Animated.View style={[styles.origin, bumpStyle]}><ManeuverCard progress={progress} model={props.model} tone={tone} walking={walking} status={status} /></Animated.View>}
+        : <ManeuverCard progress={progress} model={props.model} walking={walking} compact={shortViewport} status={status} />}
     </View>
 
-    {/* Sağ alt: bütün harita düğmeleri tek sütunda, başparmağa yakın — ses, genel bakış, yön/kuzey, ardından + / −.
-        Araç hareket edince sağa çekilir; durunca ya da haritaya dokununca geri gelir. */}
-    {!arrived ? <Animated.View pointerEvents={calm ? 'none' : 'box-none'} style={[styles.right, { bottom: bottomHeight + spacing.sm }, slide]}>
-      {/* Tek kapsülde gruplu: ses · genel bakış · yön. Ayrı kapsülde yakınlaştırma. */}
-      <View style={styles.group}>
-        <NavGlass radius={24} />
-        <NavButton icon={voice === 'off' ? 'volume-mute' : voice === 'alerts' ? 'warning' : 'volume-high'} dim={voice === 'off'}
-          label={voice === 'off' ? 'Sesi aç' : 'Sesi kapat'} onPress={() => changeVoice(voice === 'off' ? 'full' : 'off')} />
-        <View style={styles.groupDivider} />
-        <NavButton icon="map" label="Rotaya genel bakış" onPress={props.onOverview} />
-        <View style={styles.groupDivider} />
-        <NavButton icon={props.northUp ? 'compass' : 'navigate'} active={props.northUp}
-          label={props.northUp ? 'Gidiş yönüne çevir' : 'Kuzey yukarı'} onPress={props.onToggleNorthUp} />
-      </View>
-      {props.onZoom ? <View style={styles.group}>
-        <NavGlass radius={24} />
-        <NavButton icon="add" label="Yakınlaştır" onPress={() => props.onZoom?.(1)} />
-        <View style={styles.groupDivider} />
-        <NavButton icon="remove" label="Uzaklaştır" onPress={() => props.onZoom?.(-1)} />
-      </View> : null}
+    {showMapTools ? <Animated.View pointerEvents={calm ? 'none' : 'box-none'} importantForAccessibility={calm ? 'no-hide-descendants' : 'auto'}
+      accessibilityElementsHidden={calm} style={[styles.right, { bottom: instrumentBottom, right: insets.right + 12 }, slide]}>
+      <NavControls reportActive={reporting} canReport={Boolean(showAuxTools && props.onReport)} canAr={Boolean(showAuxTools && props.onOpenWalkingAr)}
+        northUp={Boolean(props.northUp)} canZoom={showZoomTools} actions={controlActions} />
     </Animated.View> : null}
 
-    {/* Sol alt: radar + hız */}
-    {!arrived ? <Animated.View pointerEvents="none" style={[styles.left, styles.originBottom, { bottom: bottomHeight + spacing.sm }, grow]}>
-      <SpeedCluster kmh={kmh} limit={props.driving ? limit : undefined} camera={props.camera} signal={updating ? undefined : nextSignal} night={night} />
-    </Animated.View> : null}
+    {showSpeed ? <View pointerEvents="none" style={[styles.speed, { bottom: instrumentBottom, left: insets.left + 12 }]}>
+      <SpeedCluster kmh={waiting ? undefined : kmh} limit={props.driving ? limit : undefined} limitEstimated={limitEstimated} driving={props.driving}
+        compact={shortViewport || room < 112} camera={visibleCamera} signal={visibleSignal} />
+    </View> : null}
 
     {/* Alt: bildirimler + panel */}
-    <View pointerEvents="box-none" style={[styles.bottom, { paddingBottom: insets.bottom + spacing.xs }]} onLayout={(event) => setBottomHeight(event.nativeEvent.layout.height)}>
+    <View pointerEvents="box-none" style={[styles.bottom, horizontalInsets, { paddingBottom: insets.bottom + 7 }]} onLayout={(event) => setBottomHeight(Math.round(event.nativeEvent.layout.height))}>
       {gpsBack && !arrived ? <Rise><View style={styles.gpsBack} accessibilityLiveRegion="polite">
         <NavGlass radius={22} />
         <Ionicons name="checkmark-circle" size={18} color={nav.green} />
         <Text style={styles.gpsBackText}>GPS sinyali geri geldi</Text>
       </View></Rise> : null}
-      {!props.following && !arrived ? <Pressable accessibilityRole="button" accessibilityLabel="Konumuma ortala" onPress={props.onRecenter} style={styles.recenter}>
-        <Ionicons name="location" size={16} color={nav.label} /><Text style={styles.recenterText}>Konumuma dön</Text>
+      {!props.following && !arrived ? <Pressable accessibilityRole="button" accessibilityLabel="Konumuma dön" onPress={props.onRecenter}
+        style={({ pressed }) => [styles.recenter, pressed && styles.recenterPressed]}>
+        <NavSymbol name="locate" size={21} color={nav.onBlue} /><Text style={styles.recenterText}>Konumuma dön</Text>
       </Pressable> : null}
+      {reporting && props.onReport && !arrived ? <Rise><View style={styles.reportPicker}>
+        <NavGlass radius={22} />
+        <View style={styles.reportHead}>
+          <Text style={styles.fasterTitle}>Yol durumu</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Bildirimi kapat" style={styles.dismissButton} onPress={() => setReporting(false)}>
+            <Ionicons name="close" size={20} color={nav.secondary} />
+          </Pressable>
+        </View>
+        {/* 12 tür, 4 sütun: sürerken tek dokunuş. Bildirim bütün sürücülere gider (sunucu varsa). */}
+        <ScrollView style={{ maxHeight: Math.min(280, height * 0.37) }} contentContainerStyle={styles.reportGrid}>
+          {reportKinds.map((kind) => <Pressable key={kind} accessibilityRole="button" accessibilityLabel={reportMeta[kind].label + ' bildir'}
+            onPress={() => { haptics.success(); props.onReport?.(kind); setReporting(false); setReportSent(kind); }}
+            style={({ pressed }) => [styles.reportChoice, pressed && styles.reportPressed]}>
+            <View style={[styles.reportBadge, { backgroundColor: reportMeta[kind].color }]}>
+              <Ionicons name={reportMeta[kind].icon} size={24} color="#FFFFFF" />
+            </View>
+            <Text style={styles.reportChoiceText} numberOfLines={2}>{reportMeta[kind].label}</Text>
+          </Pressable>)}
+        </ScrollView>
+        <Text style={styles.reportNote}>{reportsShared ? 'Bildirimin bu yoldan geçen bütün sürücülere gider.' : 'Bildirimin bu cihazda görünür.'}</Text>
+      </View></Rise> : null}
+      {reportSent && !reporting && !arrived ? <Rise><View style={styles.gpsBack} accessibilityLiveRegion="polite">
+        <NavGlass radius={22} />
+        <Ionicons name="checkmark-circle" size={18} color={nav.green} />
+        <Text style={styles.gpsBackText}>{reportMeta[reportSent].label} bildirildi{reportsShared ? ' · sürücülere iletildi' : ''}</Text>
+      </View></Rise> : null}
+      {props.report && !reporting && !arrived ? <Rise><View style={styles.faster} accessibilityLiveRegion="polite">
+        <NavGlass radius={22} />
+        <View style={[styles.fasterIcon, { backgroundColor: reportMeta[props.report.kind].color }]}><Ionicons name={reportMeta[props.report.kind].icon} size={18} color="#FFFFFF" /></View>
+        <View style={styles.flex}>
+          <Text style={styles.fasterTitle}>{reportMeta[props.report.kind].ahead}</Text>
+          <Text style={styles.fasterText}>{props.report.distance <= 200 ? 'Hâlâ var mı?' : formatDistance(props.report.distance) + ' sonra · sürücü bildirimi'}</Text>
+        </View>
+        {props.report.distance <= 200 && props.onVoteReport ? <>
+          <Pressable accessibilityRole="button" accessibilityLabel="Bildirim artık yok" style={styles.dismissButton} onPress={() => { haptics.selection(); props.onVoteReport?.(props.report!.id, false); }}>
+            <Text style={styles.fasterStay}>Yok</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Bildirim hâlâ var" onPress={() => { haptics.success(); props.onVoteReport?.(props.report!.id, true); }} style={styles.fasterGo}>
+            <Text style={styles.fasterGoText}>Var</Text>
+          </Pressable>
+        </> : null}
+      </View></Rise> : null}
       {props.fasterRoute && !arrived ? <Rise><View style={styles.faster} accessibilityLiveRegion="polite">
         <NavGlass radius={22} />
         <View style={styles.fasterIcon}><Ionicons name="flash" size={18} color={nav.green} /></View>
@@ -270,7 +361,7 @@ export function NavigationHUD(props: Props) {
           <Text style={styles.fasterTitle}>{formatDuration(props.fasterRoute.savedSeconds)} kazandıran yol</Text>
           <Text style={styles.fasterText}>Trafiksiz süre tahminine göre daha kısa</Text>
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="Bu yolda kal" hitSlop={8} onPress={() => { haptics.selection(); props.onDismissFaster?.(); }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Bu yolda kal" style={styles.dismissButton} onPress={() => { haptics.selection(); props.onDismissFaster?.(); }}>
           <Text style={styles.fasterStay}>Kalsın</Text>
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Daha hızlı yola geç" onPress={() => { haptics.success(); props.onAcceptFaster?.(); }} style={styles.fasterGo}>
@@ -287,63 +378,80 @@ export function NavigationHUD(props: Props) {
             <Text style={styles.advisoryLink}>Mola yerlerini göster</Text>
           </Pressable> : null}
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="Hatırlatmayı kapat" onPress={dismiss} hitSlop={9}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Hatırlatmayı kapat" onPress={dismiss} style={styles.dismissButton}>
           <Ionicons name="close" size={18} color={nav.secondary} />
         </Pressable>
       </View></Rise> : null}
-      {currentRoad && !arrived && !updating && !waiting ? <View style={styles.roadPill} accessibilityLabel={'Şu an ' + currentRoad}>
+      {currentRoad && !shortViewport && !detailsOpen && !arrived && !updating && !waiting ? <View style={styles.roadPill} accessibilityLabel={'Şu an ' + currentRoad}>
         <NavGlass radius={16} />
         <Text style={styles.roadPillText} numberOfLines={1}>{currentRoad}</Text>
       </View> : null}
-      {arrived ? <ArrivalCard destination={props.destination} tone={tone} night={night} trip={props.trip} visited={props.visited} note={props.arrivalNote}
+      {arrived ? <ArrivalCard trip={props.trip} visited={props.visited} note={props.arrivalNote}
         onMarkVisited={props.onMarkVisited} onExplore={props.onExplore} onExit={props.onExit} />
-        : calm ? null : <TripSheet progress={progress} destination={props.destination} tone={tone} night={night} driving={props.driving} trip={props.trip}
+        : <TripSheet progress={progress} destination={props.destination} driving={props.driving} trip={props.trip}
           towns={props.towns ?? noTowns} services={services} servicesLoading={props.servicesLoading} servicesError={props.servicesError}
           onRetryServices={props.onRetryServices} panel={panel} onPanel={setPanel} onFocusService={props.onFocusService} onAddService={props.onAddService}
+          stops={props.stops} onRemoveStop={props.onRemoveStop}
           voice={voice} onVoice={changeVoice} northUp={props.northUp} onToggleNorthUp={props.onToggleNorthUp} onShareEta={props.onShareEta}
-          onOverview={props.onOverview} onExit={props.onExit} compact={calm} />}
+          onOverview={props.onOverview} onExit={props.onExit} compact={calm} onReveal={revealControls} onExpandedChange={setDetailsOpen}
+          onToggleVoice={() => changeVoice(voice === 'off' ? alertsOnly ? 'alerts' : 'full' : 'off')}
+          onOpenWalkingAr={props.onOpenWalkingAr} onToggleReport={props.onReport ? controlActions.current.toggleReport : undefined} />}
     </View>
-  </View>;
+  </View></NavigationAppearance.Provider>;
 }
 
-const styles = StyleSheet.create({
+const CONTROL_SIZE = 46;
+
+function makeStyles(nav: NavPalette) { return StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
-  onDark: { color: colors.onDark },
-  onDarkMuted: { color: colors.onDarkMuted },
-  top: { position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: spacing.sm },
-  right: { position: 'absolute', right: spacing.sm, alignItems: 'center', gap: spacing.sm },
-  // Apple Haritalar: düğmeler koyu kapsüllerde gruplu, ince ayırıcılı.
-  group: { width: 48, borderRadius: 24, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: navSurfaceBackground,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, ...navShadow },
-  groupDivider: { height: StyleSheet.hairlineWidth, marginHorizontal: 10, backgroundColor: nav.hairline },
+  top: { position: 'absolute', top: 0, left: 0, right: 0 },
+  right: { position: 'absolute', alignItems: 'flex-end', gap: 7 },
+  group: { flexDirection: 'row', alignItems: 'center', borderRadius: 17, borderCurve: 'continuous', overflow: 'hidden',
+    backgroundColor: navSurfaceBackground, borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, ...navShadow },
+  groupDivider: { width: StyleSheet.hairlineWidth, alignSelf: 'stretch', marginVertical: 10, backgroundColor: nav.hairline },
   gpsBack: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, minHeight: 44, borderRadius: 22,
     backgroundColor: navSurfaceBackground, borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, ...navShadow },
   gpsBackText: { fontSize: 15, fontWeight: '600', color: nav.label },
-  navButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
-  navButtonPressed: { backgroundColor: 'rgba(255,255,255,0.08)' },
-  left: { position: 'absolute', left: spacing.md },
-  origin: { transformOrigin: 'left top' },
-  originBottom: { transformOrigin: 'left bottom' },
-  bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: spacing.sm, gap: spacing.xs },
-  // Haritayı kaydırınca: tek mavi ana eylem.
-  recenter: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 18, minHeight: 44, borderRadius: 22, backgroundColor: nav.blue, ...navShadow },
-  recenterText: { fontSize: 16, fontWeight: '700', color: nav.label },
+  navButton: { width: CONTROL_SIZE, height: CONTROL_SIZE, alignItems: 'center', justifyContent: 'center' },
+  navButtonActive: { backgroundColor: nav.blueWash },
+  navButtonShortLabel: { color: nav.label, fontSize: 11, fontWeight: '800' },
+  navButtonPressed: { backgroundColor: nav.pressed },
+  speed: { position: 'absolute', alignItems: 'flex-start' },
+  bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, gap: spacing.xs },
+  recenter: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 15, minHeight: 46,
+    borderRadius: 22, borderCurve: 'continuous', backgroundColor: nav.blue, ...navShadow },
+  recenterPressed: { opacity: 0.82 },
+  recenterText: { flexShrink: 1, fontSize: 15, fontWeight: '800', color: nav.onBlue },
   faster: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm, borderRadius: 22, backgroundColor: navSurfaceBackground,
     borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, ...navShadow },
   fasterIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: nav.raised },
   fasterTitle: { fontSize: 16, fontWeight: '600', color: nav.label },
   fasterText: { fontSize: 13, color: nav.secondary, marginTop: 1 },
-  fasterStay: { fontSize: 16, fontWeight: '500', color: nav.secondary, paddingHorizontal: 6 },
-  fasterGo: { paddingHorizontal: 18, minHeight: 40, justifyContent: 'center', borderRadius: 20, backgroundColor: nav.green },
-  fasterGoText: { fontSize: 16, fontWeight: '600', color: '#062A12' },
+  dismissButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  fasterStay: { fontSize: 14, fontWeight: '700', color: nav.secondary, paddingHorizontal: 4 },
+  fasterGo: { paddingHorizontal: 18, minHeight: 44, justifyContent: 'center', borderRadius: 22, backgroundColor: nav.greenWash },
+  fasterGoText: { fontSize: 15, fontWeight: '700', color: nav.green },
+  reportPicker: { padding: spacing.sm, borderRadius: 22, backgroundColor: navSurfaceBackground, gap: spacing.sm, overflow: 'hidden' },
+  reportHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4 },
+  reportGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 6 },
+  reportChoice: { width: '25%', minHeight: 78, borderRadius: 16, alignItems: 'center', justifyContent: 'flex-start', gap: 5, paddingTop: 4 },
+  reportBadge: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  reportNote: { fontSize: 12, color: nav.secondary, textAlign: 'center' },
+  reportPressed: { opacity: 0.75 },
+  reportChoiceText: { fontSize: 12, lineHeight: 15, fontWeight: '600', color: nav.label, textAlign: 'center' },
   advisory: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xs, padding: spacing.sm, borderRadius: 22, backgroundColor: navSurfaceBackground,
     borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, ...navShadow },
   advisoryTitle: { fontSize: 16, fontWeight: '600', color: nav.label },
   advisoryText: { fontSize: 14, color: nav.secondary, marginTop: 2 },
-  advisoryAction: { paddingTop: 8, alignSelf: 'flex-start', minHeight: 32 },
+  advisoryAction: { justifyContent: 'center', alignSelf: 'flex-start', minHeight: 44 },
   advisoryLink: { color: nav.orange, fontSize: 15, fontWeight: '600' },
   // Şu anki yol: alt kartın üstünde küçük koyu hap.
   roadPill: { alignSelf: 'center', maxWidth: '80%', paddingHorizontal: 14, paddingVertical: 7, borderRadius: 16, backgroundColor: navSurfaceBackground,
     borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline },
   roadPillText: { color: nav.label, fontSize: 15, fontWeight: '600' },
 });
+}
+
+const dayStyles = makeStyles(navDay);
+const nightStyles = makeStyles(navNight);
+const hudStyles = (nav: NavPalette) => nav === navNight ? nightStyles : dayStyles;

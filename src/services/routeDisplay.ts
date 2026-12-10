@@ -1,4 +1,6 @@
 import type { GeoPoint } from './geocoding';
+import type { NavProgress } from '../routing';
+import { simplifyIndexes } from '../core';
 
 /**
  * Haritaya çizilecek rota çizgisini sadeleştirir (Douglas–Peucker). OSRM "tam" geometri verir: Manisa–İstanbul
@@ -9,64 +11,69 @@ import type { GeoPoint } from './geocoding';
  */
 export type DisplayLine = { points: GeoPoint[]; indexes: number[] };
 
-function lengthMeters(points: GeoPoint[]) {
-  let total = 0;
-  for (let index = 1; index < points.length; index += 1) {
-    const a = points[index - 1];
-    const b = points[index];
-    const dLat = (b.latitude - a.latitude) * 111_320;
-    const dLon = (b.longitude - a.longitude) * 111_320 * Math.cos((a.latitude * Math.PI) / 180);
-    total += Math.sqrt(dLat * dLat + dLon * dLon);
-  }
-  return total;
+const overviews = new WeakMap<GeoPoint[], DisplayLine>();
+const fitCoordinates = new WeakMap<GeoPoint[], GeoPoint[]>();
+
+/** Alternatifler eklenirken değişmeyen rotaların çizim geometrisini yeniden hesaplama. */
+export function routeOverview(points: GeoPoint[]): DisplayLine {
+  const existing = overviews.get(points);
+  if (existing) return existing;
+  const line = simplifyForDisplay(points);
+  overviews.set(points, line);
+  return line;
 }
 
-/** `toleranceMeters` verilmezse rota uzunluğuna göre seçilir (genel görünüm); navigasyonun yakın görünümü için 3 m ver. */
+/** Harita sığdırması çizginin tamamıyla aynı kutuyu kullanır. Tarih çizgisini aşan rotayı koru. */
+export function routeFitCoordinates(points: GeoPoint[]): GeoPoint[] {
+  if (points.length <= 2) return points;
+  const cached = fitCoordinates.get(points);
+  if (cached) return cached;
+  let south = Infinity;
+  let west = Infinity;
+  let north = -Infinity;
+  let east = -Infinity;
+  for (const point of points) {
+    south = Math.min(south, point.latitude);
+    west = Math.min(west, point.longitude);
+    north = Math.max(north, point.latitude);
+    east = Math.max(east, point.longitude);
+  }
+  const fit = east - west > 180 ? points : [{ latitude: south, longitude: west }, { latitude: north, longitude: east }];
+  fitCoordinates.set(points, fit);
+  return fit;
+}
+
+/**
+ * `toleranceMeters` verilmezse rota uzunluğuna göre seçilir (60 km → 3 m, 500 km → 25 m); navigasyonun yakın görünümü
+ * için 3 m ver. Hesap Rust çekirdeğinde (core/orvian-core/src/simplify.rs).
+ */
 export function simplifyForDisplay(points: GeoPoint[], toleranceMeters?: number): DisplayLine {
   if (points.length <= 200) return { points, indexes: points.map((_, index) => index) };
-  const tolerance = toleranceMeters ?? Math.min(25, Math.max(3, lengthMeters(points) / 20_000)); // 60 km → 3 m, 500 km → 25 m
-  const cosine = Math.cos((points[0].latitude * Math.PI) / 180);
-  const x = (point: GeoPoint) => point.longitude * 111_320 * cosine;
-  const y = (point: GeoPoint) => point.latitude * 111_320;
-  const keep = new Uint8Array(points.length);
-  keep[0] = 1;
-  keep[points.length - 1] = 1;
-  // Özyineleme yerine yığın: çok uzun rotada yığın taşmasın.
-  const stack: Array<[number, number]> = [[0, points.length - 1]];
-  const limit = tolerance * tolerance;
-  while (stack.length) {
-    const [first, last] = stack.pop()!;
-    const ax = x(points[first]); const ay = y(points[first]);
-    const bx = x(points[last]); const by = y(points[last]);
-    const dx = bx - ax; const dy = by - ay;
-    const length = dx * dx + dy * dy;
-    let worst = -1; let worstIndex = -1;
-    for (let index = first + 1; index < last; index += 1) {
-      const px = x(points[index]); const py = y(points[index]);
-      let t = length ? ((px - ax) * dx + (py - ay) * dy) / length : 0;
-      t = Math.max(0, Math.min(1, t));
-      const ex = ax + t * dx - px; const ey = ay + t * dy - py;
-      const distance = ex * ex + ey * ey;
-      if (distance > worst) { worst = distance; worstIndex = index; }
-    }
-    if (worst > limit && worstIndex > 0) {
-      keep[worstIndex] = 1;
-      stack.push([first, worstIndex], [worstIndex, last]);
-    }
-  }
-  const indexes: number[] = [];
-  for (let index = 0; index < points.length; index += 1) if (keep[index]) indexes.push(index);
+  const indexes = simplifyIndexes(points, toleranceMeters);
   return { points: indexes.map((index) => points[index]), indexes };
 }
 
 /** Navigasyonda: geçilen ve kalan kısım (sadeleştirilmiş çizgiden), ayrım noktası araç konumu. */
 export function splitDisplayLine(line: DisplayLine, segment: number, at?: GeoPoint) {
-  let cut = 0;
-  while (cut < line.indexes.length && line.indexes[cut] <= segment) cut += 1;
-  const before = line.points.slice(0, cut);
-  const after = line.points.slice(cut);
-  return {
-    travelled: at ? [...before, at] : before,
-    remaining: at ? [at, ...after] : after,
-  };
+  let low = 0;
+  let high = line.indexes.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (line.indexes[middle] <= segment) low = middle + 1;
+    else high = middle;
+  }
+  const travelled = line.points.slice(0, low);
+  const remaining = line.points.slice(low);
+  if (at) {
+    travelled.push(at);
+    remaining.unshift(at);
+  }
+  return { travelled, remaining };
+}
+
+/** İşaret her konumu izler. Çizginin ayrımı, anlamlı mesafe kat edilince yeniden gönderilir. */
+export function shouldUpdateDisplayProgress(previous: NavProgress, next: NavProgress, walking: boolean) {
+  return next.arrived !== previous.arrived || (next.offset < 40) !== (previous.offset < 40)
+    || (next.segment === 0) !== (previous.segment === 0)
+    || Math.abs(next.along - previous.along) >= (walking ? 2 : 6);
 }

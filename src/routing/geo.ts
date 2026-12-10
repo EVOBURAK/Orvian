@@ -3,6 +3,12 @@
  * (React, React Native, uygulama verisi yok) — bkz. scripts/check-routing-independence.mjs.
  */
 export type GeoPoint = { latitude: number; longitude: number };
+import { kernels } from './kernels';
+
+/** OSRM ve Valhalla rota çizgileri: koordinat farkları 6 basamak hassasiyetle kodlanır. Çözme Rust çekirdeğinde. */
+export function decodePolyline6(shape: string): GeoPoint[] {
+  return kernels().decodePolyline6(shape);
+}
 
 function longitudeDifference(a: number, b: number) {
   return ((a - b + 540) % 360) - 180;

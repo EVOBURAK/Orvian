@@ -53,7 +53,7 @@ export function OnboardingScreen() {
     <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
       <TravelBackdrop />
       <View style={styles.header}>
-        <Image source={brandWordmark} style={styles.brand} accessible accessibilityLabel="Veroya" />
+        <Image source={brandWordmark} style={styles.brand} accessible accessibilityLabel="Orvian" />
         {!last ? <Pressable accessibilityRole="button" onPress={() => goTo(lastIndex)}
           style={({ pressed }) => [styles.skip, pressed && styles.pressed]}>
           <TravelMaterial radius={22} />

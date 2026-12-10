@@ -1,5 +1,8 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { memo } from 'react';
+import type { ReactElement } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { IconName } from '../../icons';
 import { TravelIconButton, TravelMaterial, travel } from '../TravelUI';
 
@@ -10,6 +13,7 @@ export type MapExploreHeaderProps<T extends string> = {
   statusLabel?: string;
   areaActionLabel?: string;
   locationBusy?: boolean;
+  statusActive?: boolean;
   compact?: boolean;
   layersOpen?: boolean;
   plannedStopCount?: number;
@@ -24,106 +28,99 @@ export type MapExploreHeaderProps<T extends string> = {
 };
 
 export function MapExploreHeader<T extends string>({
-  regionLabel, statusLabel, areaActionLabel, locationBusy, compact = false, layersOpen, plannedStopCount = 0,
-  selectedLens, lenses, onLens, onRegion, onSearch, onLayers, onRoute, onDayPlan,
+  regionLabel, statusLabel, areaActionLabel, locationBusy, statusActive, compact = false, layersOpen = false,
+  plannedStopCount = 0, selectedLens, lenses, onLens, onRegion, onSearch, onLayers, onRoute, onDayPlan,
 }: MapExploreHeaderProps<T>) {
-  const { width, fontScale } = useWindowDimensions();
-  const iconRoute = compact || width < 355 || fontScale > 1.35;
-  const layersButton = <TravelIconButton icon={layersOpen ? 'close' : 'layers-outline'}
-    label={layersOpen ? 'Harita katmanlarını kapat' : 'Harita katmanları'} selected={Boolean(layersOpen)}
-    floating onPress={onLayers} style={styles.roundControl} />;
-  const badge = plannedStopCount > 0 ? plannedStopCount : undefined;
-
-  return <View pointerEvents="box-none" style={[styles.header, compact && styles.compactHeader]}>
-    {!compact ? <View pointerEvents="box-none" style={styles.topRow}>
-      <View pointerEvents="none" style={styles.titlePill}>
-        <TravelMaterial radius={22} floating />
-        <Text accessibilityRole="header" style={styles.title} maxFontSizeMultiplier={1.4}>Harita</Text>
-      </View>
-      <Pressable accessibilityRole="button" accessibilityLabel={[regionLabel, statusLabel].filter(Boolean).join(', ')}
-        accessibilityHint={areaActionLabel ?? 'Haritayı seçili bölgeye döndürür'} accessibilityState={{ busy: Boolean(locationBusy) }}
-        onPress={onRegion} style={({ pressed }) => [styles.area, pressed && styles.pressed]}>
-        <TravelMaterial radius={23} floating />
-        <View style={styles.areaPin}>
+  return <View pointerEvents="box-none" style={styles.header}>
+    <View pointerEvents="box-none" style={styles.toolbar}>
+      <Pressable accessibilityRole="button" accessibilityLabel={[regionLabel, statusLabel].filter(Boolean).join('. ')}
+        accessibilityHint={areaActionLabel} accessibilityLiveRegion={statusActive && !locationBusy ? 'polite' : 'none'}
+        onPress={onRegion} style={({ pressed }) => [styles.region, pressed && styles.pressed]}>
+        <View pointerEvents="none" style={styles.regionIcon}>
           {locationBusy ? <ActivityIndicator size="small" color={travel.pine} />
-            : <Ionicons name="location-outline" size={18} color={travel.pine} />}
+            : <Ionicons name="location-outline" size={17} color={travel.pine} />}
         </View>
-        <View style={styles.areaCopy}>
-          <Text style={styles.areaName} numberOfLines={1}>{regionLabel}</Text>
-          {statusLabel ? <Text style={styles.areaStatus} numberOfLines={1}>{statusLabel}</Text> : null}
+        <View style={styles.regionCopy}>
+          <Text style={styles.regionTitle} numberOfLines={1}>{regionLabel}</Text>
+          {statusLabel ? <Text style={[styles.regionSub, statusActive && styles.regionSubActive]} numberOfLines={1}>{statusLabel}</Text> : null}
         </View>
-        <Ionicons name="locate-outline" size={15} color={travel.muted} />
       </Pressable>
-    </View> : null}
-
-    <View pointerEvents="box-none" style={styles.actions}>
-      <Pressable accessibilityRole="search" accessibilityLabel="Haritada yer, adres veya koordinat ara" onPress={onSearch}
-        style={({ pressed }) => [styles.search, pressed && styles.pressed]}>
-        <TravelMaterial radius={25} floating />
-        <Ionicons name="search" size={21} color={travel.ink} />
-        <Text style={styles.searchLabel} numberOfLines={1}>Haritada ara</Text>
-      </Pressable>
-
-      <Pressable accessibilityRole="button" accessibilityLabel={badge ? 'Rota planla, ' + badge + ' planlı durak' : 'Rota planla'} onPress={onRoute}
-        style={({ pressed }) => [styles.route, iconRoute && styles.iconRoute, pressed && styles.pressed]}>
-        <Ionicons name="git-branch-outline" size={20} color={travel.inverse} />
-        {!iconRoute ? <Text style={styles.routeLabel} numberOfLines={1}>Rota</Text> : null}
-        {badge ? <View pointerEvents="none" style={[styles.routeBadge, iconRoute && styles.iconBadge]}>
-          <Text style={styles.badgeText} maxFontSizeMultiplier={1.1}>{badge > 99 ? '99+' : badge}</Text>
-        </View> : null}
-      </Pressable>
-
-      <TravelIconButton icon="calendar-outline" label="Gün planı" floating onPress={onDayPlan} style={styles.roundControl} />
-      {layersButton}
+      <TravelIconButton icon="calendar-outline" label="Bugün ne gezeyim? Gün planı" floating color={travel.pine} onPress={onDayPlan} />
+      <TravelIconButton icon={layersOpen ? 'close' : 'layers-outline'} label={layersOpen ? 'Harita katmanlarını kapat' : 'Harita katmanları'}
+        floating color={travel.pine} selected={layersOpen} onPress={onLayers} />
     </View>
-
-    <ScrollView horizontal accessibilityRole="tablist" accessibilityElementsHidden={compact} pointerEvents={compact ? 'none' : 'auto'}
-      importantForAccessibility={compact ? 'no-hide-descendants' : 'auto'} showsHorizontalScrollIndicator={false}
-      style={[styles.lensRail, compact && styles.hidden]} contentContainerStyle={styles.lenses}>
-      {lenses.map(({ value, label, icon }) => {
-        const active = selectedLens === value;
-        return <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={label}
-          onPress={() => onLens(value)} style={({ pressed }) => [styles.lens, active && styles.lensActive, pressed && styles.pressed]}>
-          {!active ? <TravelMaterial radius={22} floating /> : null}
-          <Ionicons name={icon} size={17} color={active ? travel.inverse : travel.pine} />
-          <Text style={[styles.lensLabel, active && styles.lensLabelActive]}>{label}</Text>
-        </Pressable>;
-      })}
-    </ScrollView>
+    <SearchRow plannedStopCount={plannedStopCount} onSearch={onSearch} onRoute={onRoute} />
+    <LensRail<T> compact={compact} lenses={lenses} selectedLens={selectedLens} onLens={onLens} />
   </View>;
 }
 
+const SearchRow = memo(function SearchRow({ plannedStopCount, onSearch, onRoute }: {
+  plannedStopCount: number; onSearch: () => void; onRoute: () => void;
+}) {
+  return <View pointerEvents="box-none" style={styles.actions}>
+    <Pressable accessibilityRole="search" accessibilityLabel="Haritada yer, adres veya koordinat ara" onPress={onSearch}
+      style={({ pressed }) => [styles.search, pressed && styles.pressed]}>
+      <TravelMaterial radius={26} floating />
+      <Ionicons name="search" size={21} color={travel.pine} />
+      <Text style={styles.searchLabel} numberOfLines={1}>Haritada ara</Text>
+    </Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel={plannedStopCount > 0 ? 'Rota planla, ' + plannedStopCount + ' planlı durak' : 'Rota planla'} onPress={onRoute}
+      style={({ pressed }) => [styles.route, pressed && styles.pressed]}>
+      <LinearGradient pointerEvents="none" colors={['#7953D4', '#522AA2']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.routeGradient} />
+      <Ionicons name="navigate-outline" size={19} color={travel.inverse} />
+      <Text style={styles.routeLabel} numberOfLines={1}>Rota planla</Text>
+      {plannedStopCount > 0 ? <View pointerEvents="none" style={styles.routeBadge}>
+        <Text style={styles.badgeText} maxFontSizeMultiplier={1.1}>{plannedStopCount > 99 ? '99+' : plannedStopCount}</Text>
+      </View> : null}
+    </Pressable>
+  </View>;
+});
+
+const LensRail = memo(function LensRail<T extends string>({ compact, lenses, selectedLens, onLens }: {
+  compact: boolean; lenses: readonly MapExploreLens<T>[]; selectedLens: T; onLens: (value: T) => void;
+}) {
+  return <ScrollView horizontal accessibilityRole="tablist" accessibilityElementsHidden={compact} pointerEvents={compact ? 'none' : 'auto'}
+    importantForAccessibility={compact ? 'no-hide-descendants' : 'auto'} showsHorizontalScrollIndicator={false}
+    style={[styles.lensRail, compact && styles.hidden]} contentContainerStyle={styles.lenses}>
+    {lenses.map(({ value, label, icon }) => {
+      const active = selectedLens === value;
+      return <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={label}
+        onPress={() => onLens(value)} style={({ pressed }) => [styles.lens, active && styles.lensActive, pressed && styles.pressed]}>
+        <Ionicons name={icon} size={17} color={active ? travel.pine : travel.muted} />
+        <Text style={[styles.lensLabel, active && styles.lensLabelActive]}>{label}</Text>
+      </Pressable>;
+    })}
+  </ScrollView>;
+}) as <T extends string>(props: { compact: boolean; lenses: readonly MapExploreLens<T>[]; selectedLens: T; onLens: (value: T) => void }) => ReactElement;
+
 const styles = StyleSheet.create({
-  header: { width: '100%', maxWidth: 660, alignSelf: 'center', gap: 7 },
-  compactHeader: { gap: 0 },
-  topRow: { flexDirection: 'row', alignItems: 'center', minHeight: 45, gap: 7 },
-  titlePill: { flexShrink: 0, minHeight: 44, borderRadius: 22, paddingHorizontal: 9, paddingVertical: 4, justifyContent: 'center' },
-  title: { color: travel.ink, fontSize: 24, lineHeight: 30, fontWeight: '900', letterSpacing: -0.7 },
-  area: { flex: 1, minWidth: 0, minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 7,
-    paddingVertical: 3, borderRadius: 23 },
-  areaPin: { width: 29, height: 29, borderRadius: 15, backgroundColor: '#EDE2F9', alignItems: 'center', justifyContent: 'center' },
-  areaCopy: { flex: 1, minWidth: 0, gap: 1 },
-  areaName: { color: travel.ink, fontSize: 13, lineHeight: 16, fontWeight: '900' },
-  areaStatus: { color: travel.muted, fontSize: 10.5, lineHeight: 13, fontWeight: '600' },
-  roundControl: { borderRadius: 22 },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 45 },
-  search: { flex: 1, minWidth: 0, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 7,
-    borderRadius: 25, paddingHorizontal: 11 },
-  searchLabel: { flex: 1, minWidth: 0, color: travel.muted, fontSize: 13.5, lineHeight: 18, fontWeight: '700' },
-  route: { minHeight: 44, minWidth: 44, borderRadius: 22, borderCurve: 'continuous', backgroundColor: travel.pine,
-    paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, borderWidth: 1, borderColor: '#FFFFFF3C' },
-  iconRoute: { width: 44, paddingHorizontal: 0 },
-  routeLabel: { color: travel.inverse, fontSize: 12, lineHeight: 16, fontWeight: '800' },
-  routeBadge: { minWidth: 16, minHeight: 16, paddingHorizontal: 3, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFFD9' },
-  iconBadge: { position: 'absolute', top: 0, right: 0 },
-  badgeText: { color: travel.pine, fontSize: 9, fontWeight: '900', fontVariant: ['tabular-nums'] },
-  lensRail: { flexGrow: 0 },
-  hidden: { height: 0, opacity: 0, overflow: 'hidden' },
-  lenses: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingRight: 3 },
-  lens: { minHeight: 44, minWidth: 44, borderRadius: 22, paddingHorizontal: 8, flexDirection: 'row',
-    alignItems: 'center', justifyContent: 'center', gap: 4 },
-  lensActive: { backgroundColor: travel.pine, borderWidth: 1, borderColor: '#FFFFFF4B' },
-  lensLabel: { color: travel.ink, fontSize: 12, lineHeight: 16, fontWeight: '700' },
-  lensLabelActive: { color: travel.inverse },
+  header: { width: '100%', maxWidth: 660, alignSelf: 'center' },
+  toolbar: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
+  region: { flex: 1, minWidth: 0, minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 3, paddingHorizontal: 6,
+    borderRadius: 23, borderCurve: 'continuous', backgroundColor: '#F8F4FFFA', borderWidth: 1, borderColor: '#FFFFFFEA' },
+  regionIcon: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: travel.mint },
+  regionCopy: { flex: 1, minWidth: 0, paddingRight: 4 },
+  regionTitle: { color: travel.ink, fontSize: 15, lineHeight: 19, fontWeight: '800' },
+  regionSub: { color: travel.muted, fontSize: 11, lineHeight: 15, fontWeight: '600' },
+  regionSubActive: { color: travel.pine },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 52 },
+  search: { flex: 1, minWidth: 0, minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10,
+    borderRadius: 26, borderCurve: 'continuous', paddingHorizontal: 15, backgroundColor: '#FFFFFFA6' },
+  searchLabel: { flex: 1, color: travel.ink, fontSize: 16, lineHeight: 20, fontWeight: '700' },
+  route: { minHeight: 52, maxWidth: '51%', paddingHorizontal: 13, borderRadius: 26, borderCurve: 'continuous', backgroundColor: travel.pine,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1, borderColor: '#FFFFFF6B', boxShadow: '0px 5px 15px #431F7D38' },
+  routeGradient: { ...StyleSheet.absoluteFill, borderRadius: 26, borderCurve: 'continuous' },
+  routeLabel: { flexShrink: 1, color: travel.inverse, fontSize: 14, fontWeight: '800' },
+  routeBadge: { minWidth: 18, minHeight: 18, paddingHorizontal: 4, borderRadius: 9,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFFE8' },
+  badgeText: { color: travel.pine, fontSize: 10, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  lensRail: { flexGrow: 0, marginTop: 8 },
+  hidden: { height: 0, marginTop: 0, opacity: 0, overflow: 'hidden' },
+  lenses: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingRight: 3, paddingBottom: 2 },
+  lens: { minHeight: 44, minWidth: 44, borderRadius: 22, borderCurve: 'continuous', paddingHorizontal: 13, flexDirection: 'row',
+    alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#FDFBFFF7', borderWidth: 1, borderColor: '#FFFFFFE8' },
+  lensActive: { backgroundColor: '#ECE2FC', borderColor: '#D9C9F5' },
+  lensLabel: { color: travel.ink, fontSize: 13, lineHeight: 17, fontWeight: '700' },
+  lensLabelActive: { color: travel.pine },
   pressed: { opacity: 0.74 },
 });

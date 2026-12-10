@@ -2,6 +2,7 @@ import { getPlaceCoordinates, places } from '../data/places';
 import type { Place } from '../data/places';
 import { geoRegions, provinces } from '../data/provinces';
 import { normalizeSearch, searchCatalog } from '../data/searchCatalog';
+import type { CityRow } from '../data/searchCatalog';
 import { heritageGroupId } from '../data/worldHeritage';
 import type { GeoPoint, LocationResult } from './geocoding';
 
@@ -9,6 +10,7 @@ type LocationKind = 'city' | 'region' | 'country' | 'coordinate' | 'address';
 export type SearchLocation = LocationResult & { kind: LocationKind; span: number };
 type IndexedLocation = { keys: string[]; result: SearchLocation };
 type IndexedPlace = { place: Place; name: string; text: string };
+type LocationMatch = { score: number } & ({ result: SearchLocation } | { city: CityRow });
 
 const countryLabels = new Map(searchCatalog.countries.map(([code, name]) => [code, name]));
 const provinceKeys = new Set(provinces.map(({ name }) => normalizeSearch(name)));
@@ -50,15 +52,22 @@ function inTurkeyBox(point: GeoPoint) {
   return point.latitude >= 35.8 && point.latitude <= 42.2 && point.longitude >= 25.6 && point.longitude <= 44.9;
 }
 
-function cityStart(key: string) {
+function cityStart(cities: readonly CityRow[], key: string) {
   let low = 0;
-  let high = searchCatalog.cities.length;
+  let high = cities.length;
   while (low < high) {
     const middle = Math.floor((low + high) / 2);
-    if (searchCatalog.cities[middle][0] < key) low = middle + 1;
+    if (cities[middle][0] < key) low = middle + 1;
     else high = middle;
   }
   return low;
+}
+
+function cityResult([, id, name, code, area, latitude, longitude]: CityRow): SearchLocation {
+  const country = countryLabels.get(code) ?? code;
+  const subtitle = [...new Set([area, country].filter((label) => label && label !== name))].join(' · ');
+  return { id: 'city-' + id, name, subtitle, country, fullName: [name, subtitle].filter(Boolean).join(', '),
+    point: { latitude, longitude }, kind: 'city', span: 0.45 };
 }
 
 /**
@@ -67,8 +76,8 @@ function cityStart(key: string) {
  */
 export function searchLocations(query: string, limit = 8, turkeyOnly = false): SearchLocation[] {
   const key = normalizeSearch(query);
-  if (key.length < 2) return [];
-  const matches: Array<{ result: SearchLocation; score: number }> = [];
+  if (key.length < 2 || limit === 0) return [];
+  const matches: LocationMatch[] = [];
   for (const { keys, result } of locations) {
     if (turkeyOnly && result.country !== 'Türkiye' && !(result.country === '' && inTurkeyBox(result.point))) continue;
     const exact = keys.includes(key);
@@ -76,28 +85,30 @@ export function searchLocations(query: string, limit = 8, turkeyOnly = false): S
   }
   const seen = new Set<number>();
   const words = key.split(' ');
+  const cities = turkeyOnly ? searchCatalog.turkeyCities : searchCatalog.cities;
   for (let length = words.length; length >= 1; length--) {
     const prefix = words.slice(0, length).join(' ');
     if (prefix.length < 2) continue;
-    for (let index = cityStart(prefix); index < searchCatalog.cities.length; index++) {
-      const [nameKey, id, name, countryCode, area, latitude, longitude, population] = searchCatalog.cities[index];
-      if (!nameKey.startsWith(prefix)) break;
-      if (seen.has(id) || (countryCode === 'TR' && provinceKeys.has(nameKey)) || (turkeyOnly && countryCode !== 'TR')) continue;
-      const country = countryLabels.get(countryCode) ?? countryCode;
-      if (length < words.length) {
+    const qualifiers = words.slice(length);
+    for (let index = cityStart(cities, prefix); index < cities.length; index++) {
+      const city = cities[index];
+      const [nameKey, id, , countryCode, area, , , population] = city;
+      // İl/ülke eklenmiş sorguda yalnız tam şehir adı geçerlidir. Sıralı dizinde bu satırlar başta gelir.
+      if (qualifiers.length ? nameKey !== prefix : !nameKey.startsWith(prefix)) break;
+      if (seen.has(id) || (countryCode === 'TR' && provinceKeys.has(nameKey))) continue;
+      if (qualifiers.length) {
+        const country = countryLabels.get(countryCode) ?? countryCode;
         const qualifier = normalizeSearch([area, country, countryCode].join(' '));
-        if (nameKey !== prefix || !words.slice(length).every((word) => qualifier.includes(word))) continue;
+        if (!qualifiers.every((word) => qualifier.includes(word))) continue;
       }
       seen.add(id);
-      const subtitle = [...new Set([area, country].filter((label) => label && label !== name))].join(' · ');
       matches.push({
-        score: (nameKey === key || length < words.length ? 1e9 : 0) + population,
-        result: { id: 'city-' + id, name, subtitle, country, fullName: [name, subtitle].filter(Boolean).join(', '),
-          point: { latitude, longitude }, kind: 'city', span: 0.45 },
+        score: (nameKey === key || qualifiers.length ? 1e9 : 0) + population,
+        city,
       });
     }
   }
-  return matches.sort((a, b) => b.score - a.score).slice(0, limit).map(({ result }) => result);
+  return matches.sort((a, b) => b.score - a.score).slice(0, limit).map((match) => 'result' in match ? match.result : cityResult(match.city));
 }
 
 export function indexPlaces(items: readonly Place[]): IndexedPlace[] {
@@ -110,46 +121,49 @@ export function indexPlaces(items: readonly Place[]): IndexedPlace[] {
   }));
 }
 
-const bundledPlaces = indexPlaces(places);
+let bundledPlaces: IndexedPlace[] | undefined;
 
 /** `near`: yakındaki yerler öne (Sardes'te "Artemis" yazınca 150 km ötedeki Selçuk sonuçları öndeydi, 2 Aralık). */
 export function searchPlaces(query: string, dynamic: readonly IndexedPlace[], region?: string, limit = 8, near?: GeoPoint): Place[] {
   const key = normalizeSearch(query);
-  if (key.length < 2) return [];
+  if (key.length < 2 || limit === 0) return [];
   const words = key.split(' ');
-  const matches = new Map<string, { place: Place; score: number }>();
-  for (const entries of [bundledPlaces, dynamic]) {
+  const matches = new Map<string, { place: Place; point: GeoPoint; name: string; score: number }>();
+  const nearCosine = near ? Math.cos((near.latitude * Math.PI) / 180) : 0;
+  for (const entries of [bundledPlaces ??= indexPlaces(places), dynamic]) {
     for (const { place, name, text } of entries) {
+      if (!words.every((word) => text.includes(word))) continue;
       const point = getPlaceCoordinates(place);
-      if (!words.every((word) => text.includes(word)) || !point) continue;
+      if (!point) continue;
       const score = (name === key ? 100 : name.startsWith(key) ? 70 : words.every((word) => name.includes(word)) ? 45 : 20)
         + (region === place.region || (region && place.regionKeys.includes(region)) ? 5 : 0)
         + (place.id.startsWith('gn-') ? 0 : 2)
-        + (near ? nearBonus(near, point) : 0);
-      matches.set(place.id, { place, score });
+        + (near ? nearBonus(near, point, nearCosine) : 0);
+      matches.set(place.id, { place, point, name, score });
     }
   }
   const seen = new Set<string>();
   // Aynı adlı, birbirine 1,5 km'den yakın kayıtlar tek sonuç (seçki + Wikidata + OSM aynı yeri ayrı ayrı veriyordu:
   // "Sardes Artemis Tapınağı" iki kez çıkıyordu).
   const named = new Map<string, GeoPoint[]>();
-  return [...matches.values()].sort((a, b) => b.score - a.score).flatMap(({ place }) => {
+  const results: Place[] = [];
+  for (const { place, point, name } of [...matches.values()].sort((a, b) => b.score - a.score)) {
     const group = heritageGroupId(place.id);
-    if (seen.has(group)) return [];
-    const point = getPlaceCoordinates(place)!;
-    const nameKey = normalizeSearch(place.name);
-    const twins = named.get(nameKey) ?? [];
+    if (seen.has(group)) continue;
+    const twins = named.get(name) ?? [];
     if (twins.some((other) => Math.abs(other.latitude - point.latitude) < 0.0135
-      && Math.abs(other.longitude - point.longitude) < 0.0135 / Math.cos((point.latitude * Math.PI) / 180))) return [];
+      && Math.abs(other.longitude - point.longitude) < 0.0135 / Math.cos((point.latitude * Math.PI) / 180))) continue;
     seen.add(group);
-    named.set(nameKey, [...twins, point]);
-    return [place];
-  }).slice(0, limit);
+    named.set(name, [...twins, point]);
+    results.push(place);
+    if (results.length === limit) break;
+  }
+  return results.slice(0, limit);
 }
 
-function nearBonus(near: GeoPoint, point: GeoPoint) {
+function nearBonus(near: GeoPoint, point: GeoPoint, nearCosine: number) {
   const dLat = (point.latitude - near.latitude) * 111;
-  const dLon = (point.longitude - near.longitude) * 111 * Math.cos((near.latitude * Math.PI) / 180);
+  const dLon = (point.longitude - near.longitude) * 111 * nearCosine;
   const km = Math.hypot(dLat, dLon);
   return km < 5 ? 35 : km < 25 ? 25 : km < 100 ? 12 : 0;
 }

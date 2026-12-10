@@ -7,19 +7,25 @@ import { StatusBar } from 'expo-status-bar';
 import * as ImagePicker from 'expo-image-picker';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
-import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AddDiscoveryModal } from '../components/AddDiscoveryModal';
 import { CityBadge } from '../components/CityBadge';
 import { CityBadgeCollection } from '../components/CityBadgeCollection';
 import { EmptyState, Group, Heading, PlaceCard, PlaceImage, PlaceRow, Row } from '../components/ProfileUI';
-import { SpringPressable } from '../components/motion';
 import { PassportBanner } from '../components/PassportAppearance';
-import { PassportDesigner } from '../components/PassportDesigner';
-import { ProfileShareSheet } from '../components/ProfileShareSheet';
 import { PremiumPanel } from '../components/PremiumPanel';
 import { usePremium } from '../context/PremiumContext';
-import { TravelButton as Button, TravelIconButton as IconButton, TravelPanel, TravelScreen, travel } from '../components/TravelUI';
+import { TravelButton as Button, TravelIconButton as IconButton, TravelPanel, TravelScreen, TravelTabs, travel } from '../components/TravelUI';
+import { ProfileEditPanel } from '../components/profile/ProfileEditPanel';
+import { ProfileLibrary } from '../components/profile/ProfileLibrary';
 import { Sheet } from '../components/Sheet';
+import { FriendsCard } from '../components/social/FriendsCard';
+import { DiscoverNotifications } from '../components/DiscoverNotifications';
+import { useKeepMounted } from '../components/useKeepMounted';
+import { useSocial } from '../context/SocialContext';
+import { useRemoteFeed } from '../services/social/useRemoteFeed';
+import type { SocialPerson } from '../services/social/api';
 import { profileInitials, useDiscovery } from '../context/DiscoveryContext';
 import { useUndo } from '../context/UndoContext';
 import { collectCityBadges } from '../data/cityBadges';
@@ -32,11 +38,17 @@ import type { RootTabParamList } from '../navigation/types';
 import { haptics } from '../services/haptics';
 import { storePhoto } from '../services/localPhotos';
 import { provincesFromPoints } from '../services/timelineImport';
-import { SettingsSheet } from './SettingsSheet';
+import { useCurrentLocation } from '../services/currentLocation';
+import { provinceNameAt } from '../data/provinceLocation';
 
-const profileArt = require('../../assets/experience/veroya-profile-hero.webp');
+const passportArt = require('../../assets/experience/orvian-passport-clay.webp');
 const defaultAccent = '#146957';
+const { ink, muted, line, accent: profileTint } = travel;
 const MEMORY_PAGE = 18;
+const emptyPlaceIndex = new Map<string, Place>();
+const galleryTabs = ['memories', 'shares'] as const;
+const galleryLabels = { memories: 'Anılar', shares: 'Paylaşımlar' };
+const galleryIcons = { memories: 'images-outline', shares: 'albums-outline' } as const;
 const accents = [
   { color: defaultAccent, name: 'Orman' },
   { color: '#365C8A', name: 'Deniz' },
@@ -53,10 +65,17 @@ const archiveSections = [
 ] as const;
 
 type ArchiveSection = typeof archiveSections[number]['id'];
-type Panel = ArchiveSection | 'passport' | 'design' | 'badges' | 'edit' | 'settings' | 'share' | 'add' | 'premium' | 'showcase' | 'memories' | 'memory' | 'routeNotes';
+type Panel = ArchiveSection | 'passport' | 'design' | 'badges' | 'edit' | 'settings' | 'share' | 'add' | 'premium' | 'showcase' | 'memories' | 'memory' | 'routeNotes' | 'inbox' | 'chat' | 'tools';
 type Memory = { kind: 'place'; place: Place } | { kind: 'note'; post: FeedPost };
 type Stamp = { id: string; title: string; detail: string; icon: IconName; earned: boolean };
 
+function recentMemories(photos: FeedPost[], visited: Place[], limit: number): Memory[] {
+  const items = photos.slice(0, limit).map((post): Memory => ({ kind: 'note', post }));
+  for (let index = visited.length - 1; index >= 0 && items.length < limit; index--) {
+    items.push({ kind: 'place', place: visited[index] });
+  }
+  return items;
+}
 
 export function travelerLevel(visited: number) {
   if (visited >= 50) return { title: 'Usta kâşif', next: undefined };
@@ -71,9 +90,17 @@ export function ProfileScreen() {
   const navigation = useNavigation<BottomTabNavigationProp<RootTabParamList, 'Profil'>>();
   const route = useRoute<RouteProp<RootTabParamList, 'Profil'>>();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  const profileDetails = useRef<ComponentRef<typeof View>>(null);
   useScrollToTop(scroll);
   const focused = useIsFocused();
+  // Profildeki konum SENİN bulunduğun il. Eskiden Keşfet'te o an seçili bölge (region) yazıyordu: Manisa'ya bakınca
+  // profilde "Manisa" görünüyordu. Konum bilinmiyorsa satırda yalnız kullanıcı adı kalır.
+  const { location: here } = useCurrentLocation(!focused);
+  const hereKey = here ? here.latitude.toFixed(2) + ',' + here.longitude.toFixed(2) : '';
+  const homeProvince = useMemo(() => {
+    if (!hereKey) return '';
+    const [latitude, longitude] = hereKey.split(',').map(Number);
+    return provinceNameAt({ latitude, longitude }, '');
+  }, [hereKey]);
   const {
     region, userPlaces, catalogPlaces, savedPlaceIds, toggleSaved, visitedPlaceIds, trips, likedPostIds, savedRouteIds, toggleSavedRoute,
     savedUserRoutes, removeSavedRoute, addSavedRoute, addDiscovery, removeDiscovery, userPosts, removeFeedPost,
@@ -82,10 +109,15 @@ export function ProfileScreen() {
     requestRoutePlan, requestSavedRoutePlan, travelPoints,
   } = useDiscovery();
   const { showUndo } = useUndo();
+  const social = useSocial();
+  const [gallery, setGallery] = useState<'memories' | 'shares'>('memories');
+  const myFeed = useRemoteFeed('mine', social.enabled && social.status === 'ready', focused && gallery === 'shares');
   const [panel, setPanel] = useState<Panel>();
+  const [chatPeer, setChatPeer] = useState<SocialPerson>();
   const [memoryPost, setMemoryPost] = useState<FeedPost>();
   const [memoryFromList, setMemoryFromList] = useState(false);
   const [memoryLimit, setMemoryLimit] = useState(MEMORY_PAGE);
+  const [settingsOpened, setSettingsOpened] = useState(false);
   const sheetAction = useRef<(() => void) | null>(null);
   // Geziler → "Kaydedilenler": kayıtlı yerler listesi (eskiden Arşiv sekmesine kaydırıyordu; sekme 3 Aralık'ta kaldırıldı).
   useEffect(() => {
@@ -94,6 +126,10 @@ export function ProfileScreen() {
     navigation.setParams({ openArchive: undefined });
   }, [focused, navigation, route.params?.openArchive]);
   const { width: screenWidth, fontScale } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const frame = Math.min(740, screenWidth - insets.left - insets.right);
+  // Paylaşım karesi: 3 sütun, sayfa kenar boşluğu 20 + aralıklar 5 (aspectRatio yerine açık ölçü; iOS'ta kare çökmesin).
+  const sharedSize = Math.floor((frame - 46) / 3);
   const [name, setName] = useState('');
   const [bio, setBio] = useState('');
   const [accent, setAccent] = useState(profileAccent);
@@ -104,7 +140,9 @@ export function ProfileScreen() {
   // PERFORMANS (1 Aralık 2026, telefonda ölçülerek): açılış 92 ms idi. Her çizimde vitrin adayları (Türkçe arama
   // normalleştirmesiyle), 81 il süzgeci, rozet ve sayılar baştan hesaplanıyordu; hepsi memo. Vitrin adayları yalnız
   // vitrin sayfası açıkken hesaplanır. Kapak bileşenine giden istatistikler ve geri çağrılar sabit.
-  const all = useMemo(() => new Map([...places, ...catalogPlaces, ...userPlaces].map((place) => [place.id, place])), [catalogPlaces, userPlaces]);
+  const needsPlaces = Boolean(savedPlaceIds.length || visitedPlaceIds.length || memoryPost?.placeId);
+  const all = useMemo(() => needsPlaces ? new Map([...places, ...catalogPlaces, ...userPlaces].map((place) => [place.id, place])) : emptyPlaceIndex,
+    [catalogPlaces, userPlaces, needsPlaces]);
   const savedIds = useMemo(() => new Set(savedPlaceIds), [savedPlaceIds]);
   const visitedSet = useMemo(() => new Set(visitedPlaceIds), [visitedPlaceIds]);
   const saved = useMemo(() => savedPlaceIds.flatMap((id) => { const place = all.get(id); return place ? [place] : []; }), [all, savedPlaceIds]);
@@ -115,19 +153,22 @@ export function ProfileScreen() {
   }), [all, visitedPlaceIds]);
   const cityProgress = useMemo(() => collectCityBadges(visited), [visited, coordsVersion]);
   const recentBadges = useMemo(() => Array.from(cityProgress.values(), ({ city }) => city).reverse().slice(0, 3), [cityProgress]);
-  const memories = useMemo<Memory[]>(() => {
-    const photoPosts = userPosts.filter((post) => Boolean(post.photoUri)).map((post): Memory => ({ kind: 'note', post }));
-    const places = visited.slice().reverse();
-    return [...photoPosts, ...places.map((place): Memory => ({ kind: 'place', place }))];
-  }, [userPosts, visited]);
-  const routeNotes = useMemo(() => trips.filter((trip) => trip.notes.trim() || trip.days.some((day) => day.note.trim())), [trips]);
-  const timelineProvinces = useMemo(() => new Set(provincesFromPoints(travelPoints)), [travelPoints]);
+  const photoPosts = useMemo(() => userPosts.filter((post) => Boolean(post.photoUri)), [userPosts]);
+  const memoryPreview = useMemo(() => recentMemories(photoPosts, visited, 4), [photoPosts, visited]);
+  const galleryOpen = panel === 'memories';
+  const memoryPage = useMemo(() => galleryOpen ? recentMemories(photoPosts, visited, memoryLimit) : [],
+    [galleryOpen, memoryLimit, photoPosts, visited]);
+  const memoryCount = photoPosts.length + visited.length;
+  const routeNotesOpen = panel === 'routeNotes';
+  const routeNotes = useMemo(() => routeNotesOpen ? trips.filter((trip) => trip.notes.trim() || trip.days.some((day) => day.note.trim())) : [],
+    [routeNotesOpen, trips]);
+  const timelineProvinces = useMemo(() => provincesFromPoints(travelPoints), [travelPoints]);
   const visitedProvinces = useMemo(() => provinces.filter((item) => cityProgress.has('tr-' + item.plate) || timelineProvinces.has(item.name)), [cityProgress, timelineProvinces]);
   const cityCount = useMemo(() => new Set([...cityProgress.keys(), ...visitedProvinces.map((item) => 'tr-' + item.plate)]).size, [cityProgress, visitedProvinces]);
   const routeCount = savedUserRoutes.length + olderRoutes.length;
-  const photoNotes = userPosts.filter((post) => !post.placeId);
+  const photoNotes = useMemo(() => userPosts.filter((post) => !post.placeId), [userPosts]);
   const archiveCounts = { places: saved.length, routes: routeCount, visited: visited.length, notes: userPlaces.length + photoNotes.length };
-  const plannedDays = trips.reduce((sum, trip) => sum + trip.days.filter((day) => day.placeIds.length).length, 0);
+  const plannedDays = useMemo(() => trips.reduce((sum, trip) => sum + trip.days.filter((day) => day.placeIds.length).length, 0), [trips]);
   const stamps: Stamp[] = [
     { id: 'first-save', title: 'İlk iz', detail: 'Bir yer kaydet', icon: 'bookmark', earned: saved.length >= 1 },
     { id: 'explorer', title: 'Kâşif', detail: 'Kendi keşfini ekle', icon: 'sparkles', earned: userPlaces.length >= 1 },
@@ -157,10 +198,10 @@ export function ProfileScreen() {
     action?.();
   }
   const heroStats = useMemo(() => [
-    { icon: 'location-outline' as const, label: 'Ziyaret', value: visited.length, onPress: openPanel('visited') },
-    { icon: 'business-outline' as const, label: 'Şehir', value: cityCount, onPress: openPanel('badges') },
-    { icon: 'git-branch-outline' as const, label: 'Rota', value: routeCount, onPress: openPanel('routes') },
-    { icon: 'bookmark-outline' as const, label: 'Kayıt', value: saved.length, onPress: openPanel('places') },
+    { label: 'Ziyaret', icon: 'location-outline' as const, value: visited.length, onPress: openPanel('visited') },
+    { label: 'Şehir', icon: 'business-outline' as const, value: cityCount, onPress: openPanel('badges') },
+    { label: 'Rota', icon: 'git-branch-outline' as const, value: routeCount, onPress: openPanel('routes') },
+    { label: 'Kayıt', icon: 'bookmark-outline' as const, value: saved.length, onPress: openPanel('places') },
   ], [visited.length, cityCount, routeCount, saved.length, openPanel]);
 
   function showEdit() {
@@ -168,7 +209,7 @@ export function ProfileScreen() {
     setBio(profileBio);
     setAccent(profileAccent);
     setPhoto(profilePhotoUri);
-      setPhotoChanged(false);
+    setPhotoChanged(false);
     setEditError('');
     setPanel('edit');
   }
@@ -177,7 +218,9 @@ export function ProfileScreen() {
   const showEditRef = useCallback(() => showEditLatest.current(), []);
   const openPassport = useMemo(() => openPanel('passport'), [openPanel]);
   const openShare = useMemo(() => openPanel('share'), [openPanel]);
-  const openSettings = useMemo(() => openPanel('settings'), [openPanel]);
+  const openSettings = useCallback(() => { setSettingsOpened(true); setPanel('settings'); }, []);
+  const openInbox = useMemo(() => openPanel('inbox'), [openPanel]);
+  const openChat = useCallback((friend: SocialPerson) => { setChatPeer(friend); setPanel('chat'); }, []);
 
   async function choosePhoto() {
     if (pickingPhoto) return;
@@ -240,126 +283,142 @@ export function ProfileScreen() {
 
 
   const memoryWidth = Math.max(119, Math.min(169, (Math.min(screenWidth, 740) - 42) / 2.55));
+  const journalWidth = Math.max(90, Math.floor((frame - 44) / 2));
   const wrapStats = fontScale >= 1.35;
   const detailsVisible = panel === 'memories' || panel === 'memory';
   const memoryPlace = memoryPost?.placeId ? all.get(memoryPost.placeId) : undefined;
   const level = travelerLevel(visited.length);
   const coverage = visitedProvinces.length / provinces.length;
+  const SettingsSheet = settingsOpened ? (require('./SettingsSheet') as typeof import('./SettingsSheet')).SettingsSheet : undefined;
+  const PassportDesigner = panel === 'design'
+    ? (require('../components/PassportDesigner') as typeof import('../components/PassportDesigner')).PassportDesigner : undefined;
+  const ProfileShareSheet = panel === 'share'
+    ? (require('../components/ProfileShareSheet') as typeof import('../components/ProfileShareSheet')).ProfileShareSheet : undefined;
+  const inboxMounted = useKeepMounted(panel === 'inbox');
+  const chatMounted = useKeepMounted(panel === 'chat');
+  const toolsMounted = useKeepMounted(panel === 'tools', 1000);
+  const TravelToolsSheet = toolsMounted ? (require('../features/ToolsHub') as typeof import('../features/ToolsHub')).TravelToolsSheet : undefined;
+  const chats = inboxMounted || chatMounted
+    ? require('../components/social/FriendChatSheet') as typeof import('../components/social/FriendChatSheet') : undefined;
 
   return (
     <>
-      <TravelScreen ref={scroll} title={profileName || 'Profil'} titleAfter={190}
-        topColor="#EDE3FB" titleAction={<IconButton icon="settings-outline" label="Ayarlar" onPress={openSettings} />}>
+      <TravelScreen ref={scroll} title="Profil" titleAfter={160} topColor="#F0EAFF"
+        titleAction={<IconButton icon="settings-outline" label="Ayarlar" onPress={openSettings} />}>
         {focused ? <StatusBar style="dark" /> : null}
         <View style={styles.main}>
           <View style={styles.header}>
             <Text accessibilityRole="header" style={styles.screenTitle}>Profil</Text>
-            <IconButton icon="share-outline" label="Profili paylaş" size={44} floating onPress={openShare} />
-            <IconButton icon="settings-outline" label="Ayarlar" size={44} floating onPress={openSettings} />
+            <IconButton icon="share-outline" label="Profili paylaş" floating onPress={openShare} />
+            <DiscoverNotifications badgeColor="#F93159" onOpenTrip={(openTripId) => navigation.navigate('Geziler', { openTripId })} />
+            <IconButton icon="settings-outline" label="Ayarlar" floating onPress={openSettings} />
           </View>
-
-          <View style={styles.identity}>
-            <LinearGradient pointerEvents="none" colors={['#FBF7FFE8', '#E9DFF8', '#DED3FA']}
-              start={{ x: 0.04, y: 0 }} end={{ x: 0.95, y: 1 }} style={StyleSheet.absoluteFill} />
-            <Image source={profileArt} style={styles.identityArtwork} resizeMode="stretch" accessible={false} />
-            <LinearGradient pointerEvents="none" colors={['#F8F4FF', '#F8F4FFD9', '#F8F4FF00']}
-              locations={[0, 0.47, 0.76]} start={{ x: 0, y: 0.3 }} end={{ x: 1, y: 0.3 }} style={StyleSheet.absoluteFill} />
+          <TravelPanel style={styles.identity}>
             <View style={styles.identityRow}>
               <Pressable accessibilityRole="button" accessibilityLabel="Profil fotoğrafını düzenle" onPress={showEditRef}
                 style={({ pressed }) => pressed && styles.pressed}>
                 <ProfilePortrait name={profileName} uri={profilePhotoUri} accent={profileAccent} />
               </Pressable>
               <View style={styles.flex}>
-                <Text style={styles.name}>{profileName || 'Gezgin'}</Text>
-                <View style={styles.location}>
-                  <Ionicons name="location-outline" size={16} color={travel.pine} />
-                  <Text style={styles.locationName}>{region}</Text>
-                </View>
-                <View style={styles.levelBadge} accessible accessibilityLabel={level.title + (level.next ? ', ' + visited.length + '/' + level.next + ' ziyaret' : '')}>
-                  <Ionicons name="compass-outline" size={14} color={travel.pine} />
+                <Text accessibilityRole="header" style={styles.name}>{profileName || 'Gezgin'}</Text>
+                {social.me?.handle ? <Text style={styles.handle} numberOfLines={1}>@{social.me.handle}</Text> : null}
+                <View style={styles.identityMeta}>
+                  {homeProvince ? <View style={styles.location}>
+                    <Ionicons name="location-outline" size={15} color={profileTint} />
+                    <Text style={styles.locationName}>{homeProvince}</Text>
+                  </View> : null}
                   <Text style={styles.level}>{level.title}</Text>
                 </View>
               </View>
             </View>
-            {profileBio ? <Text style={styles.bio} numberOfLines={2}>{profileBio}</Text> : null}
-            <Button title="Profili Düzenle" icon="create-outline" onPress={showEditRef} style={styles.profileEdit} />
-          </View>
-
-          <TravelPanel style={[styles.stats, wrapStats && styles.statsWrap]}>
-            {heroStats.map((stat, index) => <Pressable key={stat.label} accessibilityRole="button"
-              accessibilityLabel={stat.value.toLocaleString('tr-TR') + ' ' + stat.label}
-              onPress={() => { haptics.selection(); stat.onPress(); }}
-              style={({ pressed }) => [styles.statCell, wrapStats && styles.statCellWrap, index > 0 && !wrapStats && styles.statDivider, pressed && styles.pressed]}>
-              <Ionicons name={stat.icon} size={22} color={travel.ink} />
-              <Text style={styles.statValue}>{stat.value.toLocaleString('tr-TR')}</Text>
-              <Text style={styles.statLabel}>{stat.label}</Text>
-            </Pressable>)}
+            {profileBio ? <Text style={styles.bio}>{profileBio}</Text> : null}
+            <Button title="Profili düzenle" icon="create-outline" onPress={showEditRef} style={styles.profileEdit} />
           </TravelPanel>
+
+          <FriendsCard onMessages={openInbox} onChat={openChat} />
 
           <TravelPanel style={styles.coverage}>
-            <Pressable accessibilityRole="button" accessibilityLabel={visitedProvinces.length + ' / ' + provinces.length + ' il, gezgin pasaportunu aç'}
-              onPress={openPassport} style={({ pressed }) => [styles.coverageMain, pressed && styles.pressed]}>
-              <View style={styles.passportIcon}><Ionicons name="book-outline" size={24} color={travel.pine} /></View>
-              <View style={styles.flex}>
-                <Text style={styles.coverageTitle}>Gezgin pasaportu</Text>
-                <Text style={styles.coverageNote}>{visitedProvinces.length} / {provinces.length} il · {earnedCount} mühür</Text>
-                <View accessible accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: provinces.length, now: visitedProvinces.length }} style={styles.track}>
-                  <View style={[styles.fill, { width: coverage * 100 + '%' }]} />
-                </View>
-              </View>
-              <Ionicons name="chevron-forward" size={17} color={travel.muted} />
-            </Pressable>
+            <PassportPreview provincesVisited={visitedProvinces.length} seals={earnedCount} onOpen={openPassport} />
+            <View style={[styles.stats, wrapStats && styles.statsWrap]}>
+              {heroStats.map((stat) => <Pressable key={stat.label} accessibilityRole="button"
+                accessibilityLabel={stat.value.toLocaleString('tr-TR') + ' ' + stat.label}
+                onPress={() => { haptics.selection(); stat.onPress(); }}
+                style={({ pressed }) => [styles.statCell, wrapStats && styles.statCellWrap, pressed && styles.pressed]}>
+                <View style={styles.statIcon}><Ionicons name={stat.icon} size={17} color={profileTint} /></View>
+                <Text style={styles.statValue}>{stat.value.toLocaleString('tr-TR')}</Text>
+                <Text style={styles.statLabel}>{stat.label}</Text>
+              </Pressable>)}
+            </View>
           </TravelPanel>
 
-          <View style={styles.memorySection}>
-            <View style={styles.compactHeading}>
-              <Text accessibilityRole="header" style={styles.compactTitle}>Anılarım</Text>
-              {memories.length ? <Pressable accessibilityRole="button" accessibilityLabel="Tüm anıları gör" onPress={openAllMemories}
-                style={({ pressed }) => [styles.memoryLink, pressed && styles.pressed]}>
-                <Text style={styles.memoryLinkText}>Tümünü gör</Text>
-                <Ionicons name="arrow-forward" size={17} color={travel.pine} />
+          <View style={styles.journal}>
+            <View style={styles.journalHeader}>
+              <Text accessibilityRole="header" style={styles.sectionTitle}>Seyahat günlüğü</Text>
+              {gallery === 'memories' && memoryPreview.length ? <Pressable accessibilityRole="button" accessibilityLabel="Tüm anıları gör"
+                onPress={openAllMemories} style={({ pressed }) => [styles.memoryLink, pressed && styles.pressed]}>
+                <Text style={styles.memoryLinkText}>Tümü</Text>
+                <Ionicons name="arrow-forward" size={16} color={profileTint} />
+              </Pressable> : gallery === 'shares' ? <Pressable accessibilityRole="button" accessibilityLabel="Akışı aç"
+                onPress={() => navigation.navigate('Akış')} style={({ pressed }) => [styles.memoryLink, pressed && styles.pressed]}>
+                <Text style={styles.memoryLinkText}>Akış</Text>
+                <Ionicons name="arrow-forward" size={16} color={profileTint} />
               </Pressable> : null}
             </View>
-            {memories.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.memoryRail} contentContainerStyle={styles.memoryItems}>
-              {memories.slice(0, 8).map((item) => <MemoryCard key={memoryKey(item)} item={item} width={memoryWidth}
-                saved={item.kind === 'place' && savedIds.has(item.place.id)} onOpen={() => openMemory(item)}
-                onSave={item.kind === 'place' ? () => toggleSaved(item.place.id) : undefined} />)}
-            </ScrollView> : <EmptyState icon="images-outline" title="Henüz anı yok" body="Bir fotoğraf ekle veya ziyaret ettiğin yerleri işaretle."
-              action={<Button secondary title="Anı ekle" icon="add" onPress={openPanel('add')} />} />}
-          </View>
+            <TravelTabs values={galleryTabs} value={gallery} onChange={setGallery} icons={galleryIcons} labels={galleryLabels} />
 
-          <View style={styles.quickActions}>
-            <ProfileQuickAction icon="bookmark-outline" label="Kaydedilenler" onPress={openPanel('places')} wide={wrapStats} />
-            <ProfileQuickAction icon="create-outline" label="Rota notlarım" onPress={openPanel('routeNotes')} wide={wrapStats} />
-            <ProfileQuickAction icon="compass-outline" label="Haritada keşfet" onPress={openMap} wide={wrapStats} />
-            <ProfileQuickAction icon="flag-outline" label="Gittiklerim" onPress={openPanel('visited')} wide={wrapStats} />
-          </View>
-
-          <View ref={profileDetails} collapsable={false} style={styles.secondarySections}>
-            {/* Sadeleştirme (3 Aralık 2026): Vitrin / Pasaport / Arşiv sekmeleri kaldırıldı; pasaport doğrudan. Arşiv'in
-                listeleri istatistiklerden ve kısayollardan açılır. */}
-            <>
-              <SpringPressable accessibilityRole="button" accessibilityLabel="Gezgin pasaportunu aç" scaleTo={0.98} onPress={openPassport} style={styles.passportBanner}>
-                <PassportBanner cover={passportStyle.cover} compact />
-              </SpringPressable>
-              <Group>
-                <Row icon="color-palette-outline" title="Kapak ve çerçeve" onPress={() => setPanel('design')} />
-                <Row icon="ribbon-outline" title="Şehir rozetleri" value={String(cityProgress.size)} onPress={() => setPanel('badges')} />
-                <Row icon="sparkles-outline" title="Veroya Plus" subtitle={premiumActive ? 'Üyeliğin etkin' : 'Gezi dosyaları ve GPX aktarımı'}
-                  onPress={() => setPanel('premium')} last />
-              </Group>
-              {recentBadges.length ? <View style={styles.section}>
-                <Heading title="Son rozetler" action="Tümü" onAction={() => setPanel('badges')} />
-                <View style={styles.badgeShelf}>
-                  {recentBadges.map((city) => <Pressable key={city.id} accessibilityRole="button" accessibilityLabel={city.name + ' rozeti'}
-                    onPress={() => { haptics.selection(); setPanel('badges'); }} style={({ pressed }) => [styles.badgeCell, pressed && styles.pressed]}>
-                    <CityBadge city={city} earned size={45} />
-                    <Text style={styles.badgeName} numberOfLines={2}>{city.name}</Text>
-                  </Pressable>)}
+            {gallery === 'shares' ? myFeed.posts.length ? <View style={styles.sharedGrid}>
+              {myFeed.posts.slice(0, 9).map((post) => <Pressable key={post.id} accessibilityRole="button"
+                accessibilityLabel={(post.title || post.location || 'Paylaşım') + ', ' + post.likes + ' beğeni, ' + post.comments + ' yorum'}
+                onPress={() => navigation.navigate('Akış', { openPost: { id: post.id, request: Date.now() } })}
+                style={({ pressed }) => [styles.sharedCell, { width: sharedSize, height: sharedSize }, pressed && styles.pressed]}>
+                {post.photo ? <><View style={styles.sharedPlaceholder}><Ionicons name="image-outline" size={22} color={muted} /></View>
+                  <Image source={{ uri: post.photo }} style={StyleSheet.absoluteFill} resizeMode="cover" /></>
+                  : <View style={styles.sharedText}><Text style={styles.sharedTextValue} numberOfLines={4}>{post.title || post.text}</Text></View>}
+                <View style={styles.sharedMeta}>
+                  <Ionicons name="heart" size={11} color="#FFFFFF" /><Text style={styles.sharedMetaText}>{post.likes}</Text>
+                  <Ionicons name="chatbubble" size={10} color="#FFFFFF" /><Text style={styles.sharedMetaText}>{post.comments}</Text>
                 </View>
-              </View> : null}
-            </>
+                {post.visibility === 'friends' ? <View style={styles.sharedLock}><Ionicons name="people" size={11} color="#FFFFFF" /></View> : null}
+              </Pressable>)}
+            </View> : <Text style={styles.sharedEmpty}>{myFeed.loading ? 'Paylaşımlar yükleniyor…'
+              : social.enabled ? 'Akış’ta paylaştıkların burada görünür.' : 'Paylaşımlar için topluluk bağlantısı gerekiyor.'}</Text>
+              : memoryPreview.length ? <View style={styles.memoryGrid}>
+                {memoryPreview.map((item) => <MemoryCard key={memoryKey(item)} item={item} width={journalWidth}
+                  saved={item.kind === 'place' && savedIds.has(item.place.id)} onOpen={() => openMemory(item)}
+                  onSave={item.kind === 'place' ? () => toggleSaved(item.place.id) : undefined} />)}
+              </View> : <View style={styles.journalEmpty}>
+                <View style={styles.journalEmptyIcon}><Ionicons name="images-outline" size={24} color={profileTint} /></View>
+                <View style={styles.flex}>
+                  <Text style={styles.journalEmptyTitle}>Henüz anı yok</Text>
+                  <Text style={styles.journalEmptyNote}>Bir fotoğraf veya ziyaret kaydı ekle.</Text>
+                </View>
+                <IconButton icon="add" label="Anı ekle" onPress={openPanel('add')} />
+              </View>}
           </View>
+
+          <ProfileLibrary title="Arşiv" entries={[
+            { icon: 'bookmark-outline', title: 'Kaydedilenler', detail: saved.length ? saved.length + ' yer' : undefined, onPress: openPanel('places') },
+            { icon: 'git-branch-outline', title: 'Kaydedilen rotalar', detail: routeCount ? routeCount + ' rota' : undefined, onPress: openPanel('routes') },
+            { icon: 'journal-outline', title: 'Rota notlarım', onPress: openPanel('routeNotes') },
+            { icon: 'flag-outline', title: 'Gittiklerim', onPress: openPanel('visited') },
+            { icon: 'compass-outline', title: 'Haritada keşfet', onPress: openMap },
+          ]} />
+          <ProfileLibrary title="Gezgin araçları" entries={[
+            { icon: 'compass-outline', title: 'Yol ve keşif araçları', detail: 'Sesli rehber, yakın hizmetler ve daha fazlası', onPress: openPanel('tools') },
+            { icon: 'color-palette-outline', title: 'Kapak ve çerçeve', onPress: openPanel('design') },
+            { icon: 'ribbon-outline', title: 'Şehir rozetleri', detail: cityProgress.size ? cityProgress.size + ' rozet' : undefined, onPress: openPanel('badges') },
+            { icon: 'sparkles-outline', title: 'Orvian Plus', detail: premiumActive ? 'Üyeliğin etkin' : 'Gezi dosyaları ve GPX', onPress: openPanel('premium') },
+          ]} />
+          {recentBadges.length ? <View style={styles.section}>
+            <Heading title="Son rozetler" action="Tümü" onAction={openPanel('badges')} />
+            <View style={styles.badgeShelf}>
+              {recentBadges.map((city) => <Pressable key={city.id} accessibilityRole="button" accessibilityLabel={city.name + ' rozeti'}
+                onPress={openPanel('badges')} style={({ pressed }) => [styles.badgeCell, pressed && styles.pressed]}>
+                <CityBadge city={city} earned size={42} />
+                <Text style={styles.badgeName} numberOfLines={2}>{city.name}</Text>
+              </Pressable>)}
+            </View>
+          </View> : null}
         </View>
       </TravelScreen>
 
@@ -368,20 +427,20 @@ export function ProfileScreen() {
         {panel === 'memory' && memoryPost ? <View style={styles.sheet}>
           {memoryPost.photoUri ? <Image source={{ uri: memoryPost.photoUri }} resizeMode="contain" style={styles.memoryPreview}
             accessibilityLabel={memoryPost.title || 'Gezi anısının fotoğrafı'} /> : null}
-          {memoryPost.location || memoryPost.text ? <TravelPanel style={styles.sheetCard}>
-            {memoryPost.location ? <Text style={styles.coverageTitle}>{memoryPost.location}</Text> : null}
+          {memoryPost.location || memoryPost.text ? <View style={styles.sheetCard}>
+            {memoryPost.location ? <Text style={styles.sheetHeadline}>{memoryPost.location}</Text> : null}
             {memoryPost.text ? <Text style={styles.sheetNote}>{memoryPost.text}</Text> : null}
-          </TravelPanel> : null}
+          </View> : null}
           {memoryPlace ? <Button secondary title="Haritada göster" icon="map-outline" onPress={() => afterDismiss(() => openPlace(memoryPlace))} /> : null}
         </View> : null}
 
         {panel === 'memories' ? <View style={styles.sheet}>
           <View style={styles.memoryGrid}>
-            {memories.slice(0, memoryLimit).map((item) => item.kind === 'place' ? <PlaceCard key={memoryKey(item)} place={item.place}
+            {memoryPage.map((item) => item.kind === 'place' ? <PlaceCard key={memoryKey(item)} place={item.place}
               width={memoryWidth} visited={visitedSet.has(item.place.id)} onOpen={(place) => afterDismiss(() => openPlace(place))} />
               : <MemoryCard key={memoryKey(item)} item={item} width={memoryWidth} onOpen={() => openMemory(item, true)} />)}
           </View>
-          {memories.length > memoryLimit ? <Button secondary title="Daha fazla anı göster" icon="chevron-down" onPress={() => setMemoryLimit((limit) => limit + MEMORY_PAGE)} /> : null}
+          {memoryCount > memoryLimit ? <Button secondary title="Daha fazla anı göster" icon="chevron-down" onPress={() => setMemoryLimit((limit) => limit + MEMORY_PAGE)} /> : null}
         </View> : null}
       </Sheet>
 
@@ -400,21 +459,21 @@ export function ProfileScreen() {
       {/* Gezgin pasaportu: kapak, il ilerlemesi, mühürler */}
       <Sheet appearance="minimal" title={panel === 'design' ? 'Pasaportu tasarla' : 'Gezgin pasaportu'} visible={passportOpen} onClose={close} swipeToClose
         onBack={panel === 'design' ? () => setPanel('passport') : undefined}>
-        {panel === 'design' ? (
+        {PassportDesigner ? (
           <PassportDesigner value={passportStyle} name={profileName} uri={profilePhotoUri}
             onSave={(next) => { updatePassportStyle(next); setPanel('passport'); }} />
-        ) : (
+        ) : passportOpen ? (
           <View style={styles.sheet}>
             <View style={styles.passportBanner}><PassportBanner cover={passportStyle.cover} compact /></View>
             <Button secondary title="Kapak ve çerçeveyi değiştir" icon="color-palette-outline" onPress={() => setPanel('design')} />
 
-            <TravelPanel style={styles.sheetCard}>
+            <View style={styles.sheetCard}>
               <Text style={styles.coverageEyebrow}>Türkiye’de ziyaretlerin</Text>
               <Text style={styles.coverageCount}>{visitedProvinces.length}<Text style={styles.coverageOf}> / 81 il</Text></Text>
               <View style={styles.track}><View style={[styles.fill, { width: coverage * 100 + '%' }]} /></View>
               <Text style={styles.sheetNote}>{visitedProvinces.length ? visitedProvinces.map((item) => item.name).join(' · ')
                 : 'Gittiğin yerleri haritada işaretlediğinde iller burada birikir.'}</Text>
-            </TravelPanel>
+            </View>
 
             <Group title={'Mühürler · ' + earnedCount + ' / ' + stamps.length}>
               {stamps.map((stamp, index) => <Row key={stamp.id} icon={stamp.earned ? stamp.icon : 'lock-closed'}
@@ -422,32 +481,33 @@ export function ProfileScreen() {
                 trailing={stamp.earned ? <Ionicons name="checkmark-circle" size={20} color={travel.ink} /> : <View />} />)}
             </Group>
           </View>
-        )}
+        ) : null}
       </Sheet>
       <CityBadgeCollection progress={cityProgress} visible={panel === 'badges'} onClose={close} onPlace={openPlace} />
 
       {/* Arşiv: kayıtlar, rotalar, gidilenler, notlar */}
-      <Sheet appearance="minimal" title={archive?.title ?? 'Arşiv'} visible={Boolean(archive)} onClose={close} swipeToClose>
+      <Sheet appearance="minimal" title={archive?.title ?? 'Arşiv'} visible={Boolean(archive)} onClose={close} onDismiss={finishDismiss} swipeToClose>
         <View style={styles.sheet}>
           {panel === 'places' && (saved.length ? <Group>{saved.map((place, index) =>
-            <PlaceRow key={place.id} place={place} saved last={index === saved.length - 1} onSave={(item) => toggleSaved(item.id)} onOpen={openPlace} />
+            <PlaceRow key={place.id} place={place} saved last={index === saved.length - 1} onSave={(item) => toggleSaved(item.id)}
+              onOpen={(item) => afterDismiss(() => openPlace(item))} />
           )}</Group> : <EmptyState icon="bookmark-outline" title="Henüz yer kaydetmedin" body="Haritada veya Akış’ta yer işaretine dokun." />)}
 
           {panel === 'routes' && (routeCount ? <Group>
             {savedUserRoutes.map((route, index) => <Row key={route.id} icon="navigate" title={route.title}
               subtitle={route.mode + ' · ' + route.distance + ' · ' + route.duration} last={index === routeCount - 1}
-              onPress={() => { requestSavedRoutePlan(route); openMap(); }}
+              onPress={() => afterDismiss(() => { requestSavedRoutePlan(route); openMap(); })}
               trailing={<TrashButton label={route.title + ' rotasını kaldır'}
                 onPress={() => { haptics.warning(); removeSavedRoute(route.id); showUndo('“' + route.title + '” silindi', () => addSavedRoute(route)); }} />} />)}
             {olderRoutes.map((route, index) => <Row key={route.id} icon="map" title={route.title} subtitle="Örnek rota"
-              last={index === olderRoutes.length - 1} onPress={() => { requestRoutePlan(route.id); openMap(); }}
+              last={index === olderRoutes.length - 1} onPress={() => afterDismiss(() => { requestRoutePlan(route.id); openMap(); })}
               trailing={<TrashButton label={route.title + ' rotasını kaldır'} onPress={() => toggleSavedRoute(route.id)} />} />)}
           </Group> : <EmptyState icon="navigate-outline" title="Henüz rota kaydetmedin" body="Haritada bir rota oluşturup kaydedebilirsin."
-            action={<Button icon="map" title="Rota planla" onPress={() => { requestRoutePlan(); openMap(); }} />} />)}
+            action={<Button icon="map" title="Rota planla" onPress={() => afterDismiss(() => { requestRoutePlan(); openMap(); })} />} />)}
 
           {panel === 'visited' && (visited.length ? <Group>{visited.map((place, index) =>
             <PlaceRow key={place.id} place={place} visited saved={savedIds.has(place.id)} last={index === visited.length - 1}
-              onSave={(item) => toggleSaved(item.id)} onOpen={openPlace} />
+              onSave={(item) => toggleSaved(item.id)} onOpen={(item) => afterDismiss(() => openPlace(item))} />
           )}</Group> : <EmptyState icon="flag-outline" title="Henüz ziyaret işaretlemedin" body="Bir yerin ayrıntısında “Buraya gittim”e dokun." />)}
 
           {panel === 'notes' && (archiveCounts.notes ? <Group>
@@ -470,51 +530,29 @@ export function ProfileScreen() {
             {userPlaces.map((place, index) => <View key={place.id} style={styles.notePlace}>
               <View style={styles.flex}>
                 <PlaceRow place={place} saved={savedIds.has(place.id)} last={index === userPlaces.length - 1}
-                  onSave={(item) => toggleSaved(item.id)} onOpen={openPlace} />
+                  onSave={(item) => toggleSaved(item.id)} onOpen={(item) => afterDismiss(() => openPlace(item))} />
               </View>
               <TrashButton label={place.name + ' notunu sil'} onPress={() => confirmDelete(place.name, () => removeDiscovery(place.id))} />
             </View>)}
           </Group> : <EmptyState icon="journal-outline" title="Henüz keşif notun yok" body="Profil veya Akış’tan yeni bir not ekleyebilirsin."
-            action={<Button icon="add" title="Not ekle" onPress={() => setPanel('add')} />} />)}
+            action={<Button icon="add" title="Not ekle" onPress={() => afterDismiss(openPanel('add'))} />} />)}
         </View>
       </Sheet>
 
       <Sheet appearance="minimal" title="Profili düzenle" visible={panel === 'edit'} onClose={close}>
-        <View style={styles.sheet}>
-          <View style={styles.editHead}>
-            <Pressable accessibilityRole="button" accessibilityLabel={photo ? 'Fotoğrafı değiştir' : 'Fotoğraf seç'} onPress={choosePhoto}
-              style={({ pressed }) => [styles.editPortrait, { backgroundColor: accent }, pressed && styles.pressed]}>
-              {photo ? <Image source={{ uri: photo }} style={styles.portraitImage} /> : <Text style={[styles.initials, styles.previewInitials]}>{profileInitials(name || 'Gezgin')}</Text>}
-              <View style={styles.editCamera}><Ionicons name="camera" size={15} color={travel.inverse} /></View>
-            </Pressable>
-            <View style={styles.editActions}>
-              <Button secondary icon="image-outline" title={pickingPhoto ? 'Açılıyor…' : photo ? 'Fotoğrafı değiştir' : 'Fotoğraf seç'} onPress={choosePhoto} />
-              {photo ? <Button secondary icon="trash-outline" title="Kaldır" onPress={() => { setPhoto(null); setPhotoChanged(true); }} /> : null}
-            </View>
-          </View>
-          <Group title="Ad">
-            <TextInput accessibilityLabel="Ad" value={name} onChangeText={setName} maxLength={48} placeholder="Profilinde görünecek ad"
-              placeholderTextColor={travel.muted} style={styles.input} />
-          </Group>
-          <Group title="Hakkında" footer={bio.length + ' / 160'}>
-            <TextInput accessibilityLabel="Hakkında" value={bio} onChangeText={setBio} multiline maxLength={160} placeholder="Nasıl bir gezginsin?"
-              placeholderTextColor={travel.muted} style={[styles.input, styles.multiline]} />
-          </Group>
-          <Group title="Profil rengi">
-            <View style={styles.swatches}>{accents.map((item) => <Pressable key={item.color} accessibilityRole="button" accessibilityLabel={item.name}
-              accessibilityState={{ selected: accent === item.color }} onPress={() => { haptics.selection(); setAccent(item.color); }}
-              style={[styles.swatch, { backgroundColor: item.color }, accent === item.color && styles.swatchOn]}>
-              {accent === item.color ? <Ionicons name="checkmark" color={travel.inverse} size={22} /> : null}
-            </Pressable>)}</View>
-          </Group>
-          {editError ? <Text accessibilityLiveRegion="polite" style={styles.error}>{editError}</Text> : null}
-          <Button title="Değişiklikleri kaydet" icon="checkmark" busy={pickingPhoto} onPress={saveProfile} />
-        </View>
+        <ProfileEditPanel name={name} bio={bio} accent={accent} photo={photo} accents={accents}
+          pickingPhoto={pickingPhoto} error={editError} onName={setName} onBio={setBio} onAccent={setAccent}
+          onChoosePhoto={() => { void choosePhoto(); }} onRemovePhoto={() => { setPhoto(null); setPhotoChanged(true); }}
+          onSave={saveProfile} />
       </Sheet>
-      {panel === 'share' ? <ProfileShareSheet name={profileName} photo={profilePhotoUri} bio={profileBio} design={passportStyle}
-        visits={visited.length} cityCount={cityCount} badges={recentBadges} showcase={visited.slice(-6).reverse()} onClose={close} /> : null}
+      {ProfileShareSheet ? <ProfileShareSheet name={profileName} photo={profilePhotoUri} bio={profileBio} design={passportStyle}
+        visits={visited.length} cityCount={cityCount} badges={recentBadges} showcase={visited.slice(-6).reverse()} handle={social.me?.handle} onClose={close} /> : null}
       {panel === 'premium' ? <Sheet appearance="minimal" title="Üyelik" visible onClose={close} swipeToClose><PremiumPanel /></Sheet> : null}
-      <SettingsSheet visible={panel === 'settings'} onClose={close} onEditProfile={showEdit} />
+      {SettingsSheet ? <SettingsSheet visible={panel === 'settings'} onClose={close} onEditProfile={showEditRef} /> : null}
+      {TravelToolsSheet ? <TravelToolsSheet visible={panel === 'tools'} onClose={close} onOpenPlace={openPlace}
+        onDirections={(target) => navigation.navigate('Harita', { directionsTo: target })} /> : null}
+      {inboxMounted && chats ? <chats.FriendInboxSheet visible={panel === 'inbox'} onClose={close} /> : null}
+      {chatMounted && chats && chatPeer ? <chats.FriendChatSheet visible={panel === 'chat'} friend={chatPeer} onClose={close} /> : null}
       <AddDiscoveryModal appearance="minimal" visible={panel === 'add'} region={region} onClose={close} onSubmit={addDiscovery} />
     </>
   );
@@ -529,16 +567,17 @@ function MemoryCard({ item, width, saved, onOpen, onSave }: {
 }) {
   const title = item.kind === 'place' ? item.place.name : item.post.title || 'Gezi anısı';
   const location = item.kind === 'place' ? item.place.district || item.place.region : item.post.location;
-  return <View style={[styles.memoryCard, { width, minHeight: Math.round(width * 0.78) }]}>
+  return <View style={[styles.memoryCard, { width }]}>
     <Pressable accessibilityRole="button" accessibilityLabel={[title, location].filter(Boolean).join(', ')}
       onPress={() => { haptics.selection(); onOpen(); }} style={({ pressed }) => [styles.memoryOpen, pressed && styles.pressed]}>
-      {item.kind === 'place' ? <PlaceImage place={item.place} style={styles.memoryPlaceImage} />
-        : item.post.photoUri ? <Image source={{ uri: item.post.photoUri }} style={styles.memoryPhoto} resizeMode="cover" accessible={false} /> : null}
-      <LinearGradient pointerEvents="none" colors={['#120B1A00', '#120B1A24', '#120B1AEE']} locations={[0.14, 0.53, 1]} style={StyleSheet.absoluteFill} />
+      <View style={styles.memoryThumbFrame}>
+        {item.kind === 'place' ? <PlaceImage place={item.place} style={styles.memoryPlaceImage} />
+          : item.post.photoUri ? <Image source={{ uri: item.post.photoUri }} style={styles.memoryPhoto} resizeMode="cover" accessible={false} /> : null}
+      </View>
       <View style={styles.memoryCaption}>
         <Text style={styles.memoryTitle} numberOfLines={2}>{title}</Text>
         {location ? <View style={styles.memoryLocation}>
-          <Ionicons name="location-outline" size={13} color={travel.inverse} />
+          <Ionicons name="location-outline" size={13} color={profileTint} />
           <Text style={styles.memoryMeta} numberOfLines={1}>{location}</Text>
         </View> : null}
       </View>
@@ -553,13 +592,39 @@ function MemoryCard({ item, width, saved, onOpen, onSave }: {
   </View>;
 }
 
-function ProfileQuickAction({ label, icon, onPress, wide }: { label: string; icon: IconName; onPress: () => void; wide: boolean }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => { haptics.selection(); onPress(); }}
-    style={({ pressed }) => [styles.quickAction, wide && styles.quickActionWide, pressed && styles.pressed]}>
-    <View style={styles.quickIcon}><Ionicons name={icon} size={19} color={travel.ink} /></View>
-    <Text style={styles.quickLabel}>{label}</Text>
-    <Ionicons name="chevron-forward" size={15} color={travel.muted} />
+function PassportPreview({ provincesVisited, seals, onOpen }: { provincesVisited: number; seals: number; onOpen: () => void }) {
+  const { fontScale } = useWindowDimensions();
+  const largeText = fontScale > 1.35;
+  const progress = provincesVisited / provinces.length;
+  const details = provincesVisited + ' / ' + provinces.length + ' il · ' + seals + ' mühür';
+  return <Pressable accessibilityRole="button" accessibilityLabel={'Gezgin pasaportu, ' + details} onPress={onOpen}
+    style={({ pressed }) => [styles.coverageMain, pressed && styles.pressed]}>
+    <LinearGradient pointerEvents="none" colors={['#FFFDFF', '#F0E7FF', '#EDE0FC']}
+      start={{ x: 0.15, y: 0.37 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+    {!largeText ? <Image source={passportArt} style={styles.passportArt} resizeMode="contain" accessible={false} fadeDuration={0} /> : null}
+    <View style={[styles.passportCopy, largeText && styles.passportCopyWide]}>
+      <View style={styles.passportTitleRow}>
+        <PassportMark />
+        <Text accessibilityRole="header" style={styles.coverageTitle}>Gezgin pasaportu</Text>
+      </View>
+      <Text style={styles.coverageNote}>{details}</Text>
+      <View style={styles.track}><View style={[styles.fill, { width: progress * 100 + '%' }]} /></View>
+      <View style={styles.passportAction}>
+        <Text style={styles.passportLink}>Pasaportu aç</Text>
+        <Ionicons name="arrow-forward" size={16} color={profileTint} />
+      </View>
+    </View>
   </Pressable>;
+}
+
+function PassportMark() {
+  return <View style={styles.passportMark} pointerEvents="none" accessible={false}>
+    <View style={styles.markBook}>
+      <View style={styles.markGlobe}><View style={styles.markMeridian} /><View style={styles.markEquator} /></View>
+      <View style={styles.markRule} />
+    </View>
+    <View style={styles.markSpine} />
+  </View>;
 }
 
 function ProfilePortrait({ name, uri, accent }: { name: string; uri?: string; accent: string }) {
@@ -579,98 +644,106 @@ function TrashButton({ label, onPress }: { label: string; onPress: () => void })
 
 const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
-  main: { gap: 10 },
-  pressed: { opacity: 0.66 },
-  divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: travel.line },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 9, marginBottom: 1 },
-  screenTitle: { flex: 1, color: travel.ink, fontSize: 33, lineHeight: 40, fontWeight: '900', letterSpacing: -1.15 },
-  identity: { borderWidth: 1, borderColor: '#FFFFFFF2', backgroundColor: '#E9DEF9', borderCurve: 'continuous',
-    borderRadius: 27, overflow: 'hidden', padding: 12, gap: 9 },
-  identityArtwork: { position: 'absolute', right: 0, bottom: 0, width: '100%', height: '100%' },
-  identityRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  portrait: { width: 63, height: 63, borderRadius: 32, backgroundColor: '#FAF7FFEB', borderWidth: 1, borderColor: '#FFFFFF',
+  header: { minHeight: 55, flexDirection: 'row', alignItems: 'center', gap: 7 },
+  screenTitle: { flex: 1, color: ink, fontSize: 40, lineHeight: 46, fontWeight: '900', letterSpacing: -1.65, includeFontPadding: false },
+  main: { gap: 14 },
+  pressed: { opacity: 0.67 },
+  divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: line },
+  identity: { gap: 9, padding: 14, borderRadius: 27 },
+  identityRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 63 },
+  portrait: { width: 64, height: 64, borderRadius: 24, borderCurve: 'continuous', backgroundColor: '#EDE4FB', borderWidth: 1, borderColor: '#FFFFFF',
     overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   portraitImage: { width: '100%', height: '100%' },
-  initials: { color: travel.ink, fontSize: 23, fontWeight: '900', letterSpacing: -0.35 },
-  name: { maxWidth: '91%', fontSize: 22, lineHeight: 26, fontWeight: '900', letterSpacing: -0.65, color: travel.ink },
-  location: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  locationName: { flexShrink: 1, color: travel.muted, fontSize: 12.5, fontWeight: '700' },
-  bio: { maxWidth: '78%', fontSize: 12, lineHeight: 17, color: travel.muted },
-  profileEdit: { alignSelf: 'flex-start', minHeight: 44, paddingHorizontal: 12 },
-  levelBadge: { alignSelf: 'flex-start', maxWidth: '100%', minHeight: 23, flexDirection: 'row', gap: 4, alignItems: 'center', paddingHorizontal: 7,
-    paddingVertical: 3, marginTop: 4, backgroundColor: '#E9D9FBDE', borderRadius: 13 },
-  level: { flexShrink: 1, color: travel.pine, fontSize: 11, lineHeight: 14, fontWeight: '800' },
-  stats: { flexDirection: 'row', borderRadius: 22, paddingVertical: 6 },
+  initials: { color: ink, fontSize: 25, fontWeight: '800', letterSpacing: -0.55 },
+  name: { color: ink, fontSize: 25, lineHeight: 30, fontWeight: '900', letterSpacing: -0.65 },
+  handle: { color: muted, fontSize: 13, lineHeight: 18, marginTop: 1 },
+  identityMeta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 9, rowGap: 3, marginTop: 4 },
+  location: { flexDirection: 'row', alignItems: 'center', gap: 3, maxWidth: '100%' },
+  locationName: { flexShrink: 1, color: profileTint, fontSize: 13, fontWeight: '700' },
+  level: { color: muted, fontSize: 12, fontWeight: '700' },
+  bio: { fontSize: 15, lineHeight: 21, color: ink },
+  profileEdit: { alignSelf: 'flex-start', minHeight: 44, paddingHorizontal: 13 },
+  coverage: { gap: 6, padding: 8, borderRadius: 27 },
+  coverageMain: { minHeight: 147, justifyContent: 'center', overflow: 'hidden', backgroundColor: '#F0E7FF',
+    padding: 12, borderRadius: 22, borderCurve: 'continuous' },
+  passportArt: { position: 'absolute', right: 7, top: 9, width: '35%', maxWidth: 178, height: 129 },
+  passportCopy: { width: '64%', alignItems: 'flex-start', gap: 5 },
+  passportCopyWide: { width: '100%' },
+  passportTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  passportMark: { width: 27, height: 28, alignItems: 'center', justifyContent: 'center' },
+  markBook: { width: 17, height: 22, borderWidth: 1.5, borderColor: profileTint, borderRadius: 3, alignItems: 'center', gap: 3, paddingTop: 3 },
+  markSpine: { position: 'absolute', left: 7, top: 4, bottom: 4, width: 1, backgroundColor: profileTint },
+  markGlobe: { width: 9, height: 9, borderWidth: 1, borderRadius: 5, borderColor: profileTint, alignItems: 'center', justifyContent: 'center' },
+  markMeridian: { width: 3.5, height: '100%', borderLeftWidth: 1, borderRadius: 3, borderColor: profileTint },
+  markEquator: { position: 'absolute', width: 7, height: 1, backgroundColor: profileTint },
+  markRule: { width: 7, height: 1.3, borderRadius: 1, backgroundColor: profileTint },
+  coverageTitle: { flexShrink: 1, color: ink, fontSize: 21, lineHeight: 26, letterSpacing: -0.55, fontWeight: '900' },
+  coverageNote: { color: muted, fontSize: 13, lineHeight: 18, fontWeight: '600' },
+  passportAction: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 30 },
+  passportLink: { color: travel.pine, fontSize: 13, fontWeight: '800' },
+  track: { height: 5, borderRadius: 3, alignSelf: 'stretch', marginTop: 3, backgroundColor: '#E3D4F6', overflow: 'hidden' },
+  fill: { height: '100%', borderRadius: 2, backgroundColor: '#6A48C6' },
+  stats: { flexDirection: 'row' },
   statsWrap: { flexWrap: 'wrap' },
-  statCell: { flex: 1, minWidth: 0, minHeight: 61, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3, gap: 1 },
+  statCell: { flex: 1, minWidth: 0, minHeight: 73, paddingHorizontal: 3, alignItems: 'center', justifyContent: 'center', gap: 1 },
+  statIcon: { width: 27, height: 27, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: travel.mint },
   statCellWrap: { flexBasis: '50%' },
-  statDivider: { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: travel.line },
-  statValue: { fontSize: 21, lineHeight: 24, color: travel.ink, fontWeight: '900', fontVariant: ['tabular-nums'] },
-  statLabel: { textAlign: 'center', fontSize: 11.5, color: travel.muted, fontWeight: '700' },
-  coverage: { borderRadius: 22, padding: 10, gap: 6 },
-  coverageMain: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 51 },
-  coverageTitle: { fontSize: 15, lineHeight: 20, fontWeight: '900', color: travel.ink },
-  coverageEyebrow: { fontSize: 14, fontWeight: '700', color: travel.muted },
-  coverageCount: { fontSize: 33, lineHeight: 40, fontWeight: '800', letterSpacing: -0.5, color: travel.ink, fontVariant: ['tabular-nums'] },
-  coverageOf: { fontSize: 16, fontWeight: '600', color: travel.muted },
-  passportIcon: { width: 45, height: 45, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#E9DDF8' },
-  track: { height: 6, marginTop: 6, borderRadius: 3, backgroundColor: '#E5DAF2', overflow: 'hidden' },
-  fill: { height: 6, borderRadius: 3, backgroundColor: travel.pine },
-  coverageNote: { fontSize: 12, color: travel.muted, marginTop: 1, fontWeight: '600' },
-  memorySection: { gap: 3 },
-  compactHeading: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  compactTitle: { flex: 1, color: travel.ink, fontSize: 21, lineHeight: 26, fontWeight: '900', letterSpacing: -0.5 },
-  memoryLink: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingHorizontal: 3 },
-  memoryLinkText: { color: travel.pine, fontSize: 12, fontWeight: '800' },
-  memoryRail: { marginHorizontal: -18 },
-  memoryItems: { paddingHorizontal: 18, gap: 7, paddingBottom: 1 },
+  statValue: { color: ink, fontSize: 21, lineHeight: 24, fontWeight: '800', letterSpacing: -0.45, fontVariant: ['tabular-nums'] },
+  statLabel: { color: muted, fontSize: 12, fontWeight: '600', textAlign: 'center' },
+  journal: { gap: 8, marginTop: 1 },
+  journalHeader: { flexDirection: 'row', minHeight: 44, alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  sectionTitle: { flex: 1, minWidth: 0, color: ink, fontSize: 23, lineHeight: 29, fontWeight: '900', letterSpacing: -0.65 },
+  memoryLink: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 44, paddingHorizontal: 4 },
+  memoryLinkText: { color: profileTint, fontSize: 13, fontWeight: '800' },
+  journalEmpty: { minHeight: 76, flexDirection: 'row', gap: 9, alignItems: 'center', marginTop: 5, padding: 9,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: line, borderRadius: 15, backgroundColor: '#F7F0FC' },
+  journalEmptyIcon: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  journalEmptyTitle: { color: ink, fontSize: 15, fontWeight: '800' },
+  journalEmptyNote: { color: muted, fontSize: 13, lineHeight: 17 },
+  sharedGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, paddingTop: 4 },
+  sharedCell: { borderRadius: 12, overflow: 'hidden', backgroundColor: '#EAE3F3', borderCurve: 'continuous' },
+  sharedPlaceholder: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
+  sharedText: { flex: 1, padding: 9, justifyContent: 'center' },
+  sharedTextValue: { color: ink, fontSize: 12.5, lineHeight: 16, fontWeight: '700' },
+  sharedMeta: { position: 'absolute', left: 6, bottom: 6, flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 6, paddingVertical: 2,
+    borderRadius: 9, backgroundColor: '#1A2019BB' },
+  sharedMetaText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700', marginRight: 3 },
+  sharedLock: { position: 'absolute', right: 6, top: 6, width: 20, height: 20, borderRadius: 10, backgroundColor: '#1A2019BB',
+    alignItems: 'center', justifyContent: 'center' },
+  sharedEmpty: { color: muted, fontSize: 14, lineHeight: 20, paddingVertical: 12 },
   memoryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'flex-start' },
-  memoryCard: { borderRadius: 17, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: travel.night },
-  memoryOpen: { flex: 1, justifyContent: 'flex-end', minHeight: 92 },
-  memoryPlaceImage: StyleSheet.absoluteFill,
-  memoryPhoto: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' },
-  memoryCaption: { paddingHorizontal: 9, paddingBottom: 7, paddingTop: 38, gap: 3 },
-  memoryTitle: { color: travel.inverse, fontSize: 13.5, lineHeight: 16, fontWeight: '900' },
+  memoryCard: { borderRadius: 17, borderCurve: 'continuous', backgroundColor: '#FFFCFF', borderWidth: StyleSheet.hairlineWidth, borderColor: line },
+  memoryOpen: { flex: 1 },
+  memoryThumbFrame: { aspectRatio: 1.65, overflow: 'hidden', borderTopLeftRadius: 16, borderTopRightRadius: 16, backgroundColor: '#EEE7F6' },
+  memoryPlaceImage: { ...StyleSheet.absoluteFill, backgroundColor: '#EEE7F6' },
+  memoryPhoto: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
+  memoryCaption: { paddingHorizontal: 8, paddingVertical: 7, gap: 2 },
+  memoryTitle: { color: ink, fontSize: 14, lineHeight: 18, fontWeight: '800' },
   memoryLocation: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  memoryMeta: { flexShrink: 1, color: '#FFFFFFED', fontSize: 10.5, fontWeight: '600' },
+  memoryMeta: { flexShrink: 1, color: muted, fontSize: 11, fontWeight: '600' },
   memorySave: { position: 'absolute', right: 1, top: 1, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  memorySaveBubble: { width: 30, height: 30, borderRadius: 16, backgroundColor: '#20142995', alignItems: 'center', justifyContent: 'center' },
-  memorySaveActive: { backgroundColor: travel.pine },
-  memoryPreview: { width: '100%', height: 280, backgroundColor: travel.subtle, borderRadius: 19 },
-  quickActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 1 },
-  quickAction: { flexBasis: '48%', flexGrow: 1, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 7,
-    paddingVertical: 5, borderWidth: 1, borderColor: '#FFFFFFF0', borderRadius: 17, borderCurve: 'continuous', backgroundColor: '#FFFFFFD8' },
-  quickActionWide: { flexBasis: '100%' },
-  quickIcon: { width: 31, height: 31, borderRadius: 11, backgroundColor: '#EEE2FB', alignItems: 'center', justifyContent: 'center' },
-  quickLabel: { flex: 1, minWidth: 0, color: travel.ink, fontSize: 12, fontWeight: '800' },
-  secondarySections: { gap: 10, marginTop: 5 },
+  memorySaveBubble: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#2A1F42A6', alignItems: 'center', justifyContent: 'center' },
+  memorySaveActive: { backgroundColor: profileTint },
+  memoryPreview: { width: '100%', height: 270, backgroundColor: '#F1EAF8', borderRadius: 15 },
   section: { gap: 6 },
-  badgeShelf: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  badgeCell: { flex: 1, minWidth: 78, minHeight: 96, alignItems: 'center', justifyContent: 'center', gap: 5, padding: 9,
-    borderRadius: 18, borderWidth: 1, borderColor: travel.line, backgroundColor: travel.surface },
-  badgeName: { fontSize: 13, fontWeight: '600', color: travel.ink, textAlign: 'center' },
-  sheet: { gap: 13, paddingBottom: 12 },
-  passportBanner: { borderRadius: 23, overflow: 'hidden' },
-  sheetCard: { borderRadius: 22, padding: 15, gap: 7 },
-  sheetNote: { fontSize: 14, lineHeight: 20, color: travel.muted },
+  badgeShelf: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  badgeCell: { flex: 1, minWidth: 78, minHeight: 84, alignItems: 'center', justifyContent: 'center', gap: 5, padding: 8,
+    borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, borderColor: line, backgroundColor: '#F7F0FC' },
+  badgeName: { fontSize: 13, fontWeight: '600', color: ink, textAlign: 'center' },
+  sheet: { gap: 12, paddingBottom: 12 },
+  passportBanner: { borderRadius: 17, overflow: 'hidden' },
+  sheetCard: { borderRadius: 16, padding: 13, gap: 7, backgroundColor: '#F7F0FC', borderWidth: StyleSheet.hairlineWidth, borderColor: line },
+  sheetHeadline: { color: ink, fontSize: 17, fontWeight: '800' },
+  sheetNote: { fontSize: 14, lineHeight: 20, color: muted },
+  coverageEyebrow: { fontSize: 14, fontWeight: '700', color: profileTint },
+  coverageCount: { fontSize: 33, lineHeight: 40, fontWeight: '800', letterSpacing: -0.5, color: ink, fontVariant: ['tabular-nums'] },
+  coverageOf: { fontSize: 16, fontWeight: '600', color: muted },
   pickBody: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 9, marginLeft: 10, paddingRight: 12, paddingVertical: 8, minHeight: 61 },
-  pickTitle: { fontSize: 15, fontWeight: '700', color: travel.ink },
-  pickMeta: { fontSize: 13, color: travel.muted, marginTop: 2 },
+  pickTitle: { fontSize: 15, fontWeight: '700', color: ink },
+  pickMeta: { fontSize: 13, color: muted, marginTop: 2 },
   noteRow: { flexDirection: 'row', alignItems: 'center', paddingLeft: 12 },
-  noteThumb: { width: 42, height: 42, borderRadius: 9, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: travel.subtle },
+  noteThumb: { width: 42, height: 42, borderRadius: 9, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: '#EEE4F6' },
   noteImage: { width: '100%', height: '100%' },
   notePlace: { flexDirection: 'row', alignItems: 'center', paddingRight: 10 },
-  trash: { width: 44, height: 44, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: travel.subtle },
-  editHead: { alignItems: 'center', gap: 10, paddingTop: 4 },
-  editPortrait: { width: 84, height: 84, borderRadius: 42, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  previewInitials: { color: travel.inverse },
-  editCamera: { position: 'absolute', right: 5, bottom: 5, width: 27, height: 27, borderRadius: 14, alignItems: 'center', justifyContent: 'center',
-    backgroundColor: '#00000080' },
-  editActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8 },
-  input: { minHeight: 48, paddingHorizontal: 13, color: travel.ink, fontSize: 16 },
-  multiline: { minHeight: 92, paddingTop: 12, paddingBottom: 12, textAlignVertical: 'top' },
-  swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, padding: 12 },
-  swatch: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  swatchOn: { borderWidth: 3, borderColor: travel.inverse },
-  error: { color: travel.ink, fontSize: 14, fontWeight: '700', textAlign: 'center' },
+  trash: { width: 44, height: 44, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F0E7F8' },
 });

@@ -21,3 +21,19 @@ export function deletePhoto(uri: string) {
     // Dosya zaten yoksa veya silinemezse kayıt yine de kaldırılır.
   }
 }
+
+/**
+ * iOS uygulama klasörünün yolu güncellemede/yeniden kurulumda değişir (…/Application/<UUID>/Documents). Kayıtlarda
+ * tam `file://` yolu durduğu için eski fotoğraflar boş görünüyordu (Anılarım kartları siyah). Kaydedilmiş metindeki
+ * bütün `…/roamly-photos/` yollarını bugünkü klasöre çevirir; dosyalar yerinde, yalnız yol eskimiş.
+ */
+export function relinkPhotoUris(raw: string): string {
+  if (!raw.includes('/roamly-photos/')) return raw;
+  let base: string;
+  try {
+    base = new Directory(Paths.document, 'roamly-photos').uri.replace(/\/?$/, '/');
+  } catch {
+    return raw;
+  }
+  return raw.replace(/file:\/\/[^"\\]*?\/roamly-photos\//g, base);
+}

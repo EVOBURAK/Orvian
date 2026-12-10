@@ -1,17 +1,16 @@
 import { cartoonMapImages } from '../../data/cartoonMapImages';
 import { vehicleMarkerProjection } from '../../data/vehicleSprites';
 import { webVehicleImages } from '../../data/webVehicleImages';
-import { maplibreScript, maplibreStyle } from '../../vendor/maplibre';
 import { FIRST_LABEL_LAYER, MAP_LIMITS, turkeyMask, turkeyOutline, turkeyWithin, veyoraStyle } from './veyoraStyle';
 
 /*
  * VEYORA HARİTA SAYFASI — MapLibre GL JS, WebView içinde (Expo Go'da da çalışır; native SDK gerekmez).
  * React Native tarafı (OpenMapSurface, engine="veyora") ile aynı mesaj sözleşmesi:
  *   RN → harita: window.veyoraMap(komut, veri)
- *     upsert [[id, katman], …] · remove [id, …] · region {lat, lon, deltalar} · camera {center, heading, pitch, zoom, duration}
+ *     sync {removed, upserts, geometry} · region {lat, lon, deltalar} · camera {center, heading, pitch, zoom, duration}
  *     fit {points, padding, animated} · padding {top, right, bottom, left} · theme 'day'|'night'
  *     focus {rings, bounds, fit?} | null (şehir odağı: ilin dışı gri, kamera ille sınırlı)
- *     prefetch [[z, x, y], …] (navigasyonda önündeki 5 km'nin karoları; bellekte tutulur, sinyal giderse buradan çizilir)
+ *     prefetch [[z, x, y], …] · suspend boolean (harita görünmüyorken çizim ve önden indirmeyi durdurur)
  *   harita → RN: ready · region {region, heading, pitch, zoom} · drag · click · contextmenu (uzun bas) · press {id}
  *
  * Animasyonlar: işaretler yaylanarak belirir/kaybolur; ana rota çizgisi baştan sona "çizilerek" gelir; kamera
@@ -20,6 +19,7 @@ import { FIRST_LABEL_LAYER, MAP_LIMITS, turkeyMask, turkeyOutline, turkeyWithin,
 function script() {
   return `
 const send = (data) => window.ReactNativeWebView.postMessage(JSON.stringify(data));
+const DEBUG = ${typeof __DEV__ !== 'undefined' && __DEV__};
 const STYLES = { day: __DAY__, night: __NIGHT__ };
 // Türkiye sınırı bir kez gömülür; iki temanın yer tutucuları burada doldurulur.
 const TR = { mask: __GEO_MASK__, outline: __GEO_OUTLINE__, within: __GEO_WITHIN__ };
@@ -33,9 +33,9 @@ for (const style of [STYLES.day, STYLES.night]) {
 }
 const FIRST_LABEL = ${JSON.stringify(FIRST_LABEL_LAYER)};
 const artwork = __ART__;
-const markerPerspective = ${vehicleMarkerProjection.perspective};
-const markerLift = ${vehicleMarkerProjection.lift};
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 let theme = 'day';
+let suspended = false;
 
 /* ── Karo belleği (2 Aralık 2026) ──
  * Bütün OpenFreeMap karoları 'vcache://' üzerinden geçer: önce bellekte aranır, yoksa ağdan alınıp saklanır.
@@ -45,14 +45,19 @@ const tileMemory = new Map();
 const pinned = new Set();
 let tileBase = null;
 const MEMORY_LIMIT = 140;
+const BACKGROUND_MEMORY_LIMIT = 32;
+function trimTileMemory() {
+  const limit = (suspended ? BACKGROUND_MEMORY_LIMIT : MEMORY_LIMIT) + pinned.size;
+  if (tileMemory.size <= limit) return;
+  for (const key of tileMemory.keys()) {
+    if (tileMemory.size <= limit) break;
+    if (!pinned.has(key)) tileMemory.delete(key);
+  }
+}
 function remember(url, data) {
   tileMemory.delete(url);
   tileMemory.set(url, data);
-  if (tileMemory.size <= MEMORY_LIMIT + pinned.size) return;
-  for (const key of tileMemory.keys()) {
-    if (tileMemory.size <= MEMORY_LIMIT + pinned.size) break;
-    if (!pinned.has(key)) tileMemory.delete(key);
-  }
+  trimTileMemory();
 }
 maplibregl.addProtocol('vcache', async (params, abort) => {
   const url = params.url.slice('vcache://'.length);
@@ -66,24 +71,37 @@ maplibregl.addProtocol('vcache', async (params, abort) => {
   return { data: data.slice(0) };
 });
 let wanted = [];
-let prefetching = false;
+let prefetchTask = null;
+function cancelPrefetch() {
+  prefetchTask?.abort();
+  prefetchTask = null;
+}
 function flushPrefetch() {
-  if (!tileBase || prefetching) return;
+  if (suspended || !tileBase || prefetchTask) return;
   const next = new Set(wanted.map(([z, x, y]) => tileBase + z + '/' + x + '/' + y + '.pbf'));
   for (const url of [...pinned]) if (!next.has(url)) pinned.delete(url);
   const todo = [...next].filter((url) => { pinned.add(url); return !tileMemory.has(url); });
+  trimTileMemory();
   if (!todo.length) return;
-  prefetching = true;
+  const controller = new AbortController();
+  prefetchTask = controller;
   let done = 0, ok = 0;
   const worker = async () => {
-    for (let url = todo.shift(); url; url = todo.shift()) {
-      try { const r = await fetch(url); if (r.ok) { remember(url, await r.arrayBuffer()); ok += 1; } } catch (e) { /* sinyal yok: sonra yeniden denenir */ }
+    for (let url = todo.shift(); url && !controller.signal.aborted; url = todo.shift()) {
+      try {
+        const response = await fetch(url, { signal: controller.signal });
+        if (response.ok) {
+          const data = await response.arrayBuffer();
+          if (!controller.signal.aborted) { remember(url, data); ok += 1; }
+        }
+      } catch { /* Sinyal yoksa sonraki karo penceresiyle tekrar denenir. */ }
       done += 1;
     }
   };
   Promise.all([worker(), worker(), worker()]).then(() => {
-    prefetching = false;
-    send({ type: 'log', message: 'önündeki yol: ' + ok + '/' + done + ' karo indirildi, bellekte ' + tileMemory.size });
+    if (prefetchTask !== controller) return;
+    prefetchTask = null;
+    if (DEBUG) send({ type: 'log', message: 'önündeki yol: ' + ok + '/' + done + ' karo indirildi, bellekte ' + tileMemory.size });
   });
 }
 
@@ -92,7 +110,8 @@ const map = new maplibregl.Map({
   container: 'map', style: STYLES.day, center: [35, 39], zoom: 5, attributionControl: false,
   // Kamera dünyaya kadar uzaklaşır (yerler yine yalnız Türkiye'de; bkz. MAP_LIMITS).
   maxBounds: ${JSON.stringify(MAP_LIMITS.bounds)}, minZoom: ${MAP_LIMITS.minZoom},
-  maxPitch: 70, dragRotate: true, touchPitch: true, pitchWithRotate: true, fadeDuration: 180,
+  // Parmakla eğme kapalı (3B bakış kaldırıldı); navigasyon kamerası eğimi kendisi verir.
+  maxPitch: 70, dragRotate: true, touchPitch: false, pitchWithRotate: false, fadeDuration: 180,
   localIdeographFontFamily: false, maxTileCacheSize: 400, cancelPendingTileRequestsWhileZooming: true,
 });
 map.touchZoomRotate.enableRotation();
@@ -115,6 +134,7 @@ map.on('styleimagemissing', (event) => {
 
 /* ── Olaylar ── */
 function region() {
+  if (suspended) return;
   const b = map.getBounds(), c = map.getCenter();
   send({ type: 'region', region: { latitude: c.lat, longitude: c.wrap().lng,
     latitudeDelta: Math.abs(b.getNorth() - b.getSouth()), longitudeDelta: Math.min(360, Math.abs(b.getEast() - b.getWest())) },
@@ -123,11 +143,11 @@ function region() {
 map.on('moveend', region);
 map.on('dragstart', () => send({ type: 'drag' }));
 map.on('rotatestart', (e) => { if (e.originalEvent) send({ type: 'drag' }); });
-// Dokunuş: önce işarete basıldıysa (işaret kendi 'press'ini gönderir) yok say; sonra dokunulabilir çizgiler; yoksa boş harita.
-let markerTouchAt = 0;
+// İşaret yalnız kendi dokunuşunu alır. Hemen sonraki bir boş harita dokunuşu kartı kapatabilir.
+const pinSelector = '[data-veyora-pin]';
 const interactiveLines = new Set();
 map.on('click', (e) => {
-  if (Date.now() - markerTouchAt < 450) return;
+  if (e.originalEvent?.target?.closest?.(pinSelector)) return;
   const ids = [...interactiveLines].filter((id) => map.getLayer(id));
   const hit = ids.length ? map.queryRenderedFeatures([[e.point.x - 10, e.point.y - 10], [e.point.x + 10, e.point.y + 10]], { layers: ids })[0] : undefined;
   if (hit) { send({ type: 'press', id: hit.layer.id }); return; }
@@ -136,8 +156,14 @@ map.on('click', (e) => {
 // Uzun basış: WebView'de contextmenu güvenilir değil; tek parmak 550 ms kıpırdamadan basılı kalırsa.
 let press = null;
 const el = document.getElementById('map');
+function cancelLongPress() {
+  if (!press) return;
+  clearTimeout(press.timer);
+  press = null;
+}
 el.addEventListener('touchstart', (e) => {
-  if (e.touches.length !== 1) { clearTimeout(press?.timer); press = null; return; }
+  cancelLongPress();
+  if (e.touches.length !== 1) return;
   const t = e.touches[0];
   press = { x: t.clientX, y: t.clientY, timer: setTimeout(() => {
     const p = map.unproject([press.x, press.y]);
@@ -148,22 +174,23 @@ el.addEventListener('touchstart', (e) => {
 el.addEventListener('touchmove', (e) => {
   if (!press) return;
   const t = e.touches[0];
-  if (Math.hypot(t.clientX - press.x, t.clientY - press.y) > 9) { clearTimeout(press.timer); press = null; }
+  if (!t || Math.hypot(t.clientX - press.x, t.clientY - press.y) > 9) cancelLongPress();
 }, { passive: true });
-el.addEventListener('touchend', () => { if (press) { clearTimeout(press.timer); press = null; } }, { passive: true });
+el.addEventListener('touchend', cancelLongPress, { passive: true });
+el.addEventListener('touchcancel', cancelLongPress, { passive: true });
 
 /* ── İşaretler (DOM) ── */
-function pinElement(id, layer) {
-  const outer = document.createElement('div');
-  outer.className = 'vy-pin-outer';
+function paintPin(outer, layer, animate) {
   const glyph = document.createElement('div');
   const art = layer.artwork;
   const source = art && artwork[art.name];
   if (layer.glyph === 'signal') {
+    // Direkli lamba (10 Aralık 2026): direğin dibindeki nokta ışığın OSM'deki gerçek yeri. Eskiden kutu noktanın üstüne
+    // ortalanıyordu; eğik (navigasyon) haritada yolun yanında havada duruyor, hangi kavşakta olduğu seçilmiyordu.
     glyph.className = 'vy-signal';
-    glyph.innerHTML = '<i></i><i></i><i></i>';
-    outer.style.width = '14px'; outer.style.height = '28px';
-    outer.style.marginLeft = '-7px'; outer.style.marginTop = '-14px';
+    glyph.innerHTML = '<span class="vy-sig-head"><i></i><i></i><i></i></span><span class="vy-sig-pole"></span><span class="vy-sig-base"></span>';
+    outer.style.width = '14px'; outer.style.height = '40px';
+    outer.style.marginLeft = '-7px'; outer.style.marginTop = '-37px';
   } else if (layer.glyph === 'me') {
     glyph.className = 'vy-me';
     glyph.innerHTML = '<i></i><b></b>';
@@ -172,20 +199,17 @@ function pinElement(id, layer) {
   } else if (source) {
     glyph.className = 'vy-art';
     glyph.style.width = glyph.style.height = art.size + 'px';
-    const rotation = Number.isFinite(art.rotation) ? 'rotate(' + art.rotation + 'deg)' : '';
     const light = art.light && artwork[art.light];
     let ground = glyph, body = glyph;
     if (Number.isFinite(art.tilt)) {
-      const projection = 'perspective(' + markerPerspective + 'px) rotateX(' + art.tilt + 'deg)';
-      const shadow = document.createElement('span'); shadow.className = 'vy-shadow'; shadow.style.transform = rotation;
-      ground = document.createElement('span'); ground.className = 'vy-plane'; ground.style.transform = projection; ground.append(shadow);
-      body = document.createElement('span'); body.className = 'vy-plane vy-body'; body.style.transform = 'translateY(-' + markerLift + 'px) ' + projection;
+      const shadow = document.createElement('span'); shadow.className = 'vy-shadow vy-turn';
+      ground = document.createElement('span'); ground.className = 'vy-plane vy-ground'; ground.append(shadow);
+      body = document.createElement('span'); body.className = 'vy-plane vy-body';
       glyph.append(ground, body);
     }
-    if (light) { const glow = document.createElement('img'); glow.src = light; glow.className = 'vy-light'; glow.style.transform = rotation; ground.append(glow); }
+    if (light) { const glow = document.createElement('img'); glow.src = light; glow.className = 'vy-light vy-turn'; ground.append(glow); }
     const image = document.createElement('img');
-    image.src = source; image.alt = '';
-    if (rotation) { image.style.position = 'relative'; image.style.transform = rotation; }
+    image.src = source; image.alt = ''; image.className = 'vy-sprite vy-turn';
     body.append(image);
     if (art.checked) { const check = document.createElement('i'); check.className = 'vy-check'; check.textContent = '✓'; glyph.append(check); }
     outer.style.width = outer.style.height = art.size + 'px';
@@ -199,46 +223,193 @@ function pinElement(id, layer) {
     outer.style.width = outer.style.height = '26px';
     outer.style.marginLeft = outer.style.marginTop = '-13px';
   }
-  outer.append(glyph);
+  if (!animate) glyph.classList.add('vy-keep');
+  outer.replaceChildren(glyph);
+}
+function pinInteraction(outer, layer) {
   outer.style.zIndex = String(100 + (layer.order || 0));
-  if (layer.tappable !== false) {
-    outer.addEventListener('touchstart', () => { markerTouchAt = Date.now(); }, { passive: true });
-    outer.addEventListener('click', (e) => { e.stopPropagation(); markerTouchAt = Date.now(); send({ type: 'press', id }); });
-  } else outer.style.pointerEvents = 'none';
+  outer.style.pointerEvents = layer.tappable === false ? 'none' : '';
+}
+function pinPitch(outer, pitch) {
+  if (Number.isFinite(pitch)) outer.style.setProperty('--vy-pitch', 'rotateX(' + pitch + 'deg)');
+}
+function renderPinTurn(entry) {
+  const turn = Number.isFinite(entry.shownTurn) ? entry.shownTurn - (entry.glide ? map.getBearing() : 0) : undefined;
+  if (entry.renderedTurn === turn) return;
+  entry.renderedTurn = turn;
+  entry.marker.getElement().style.setProperty('--vy-turn', turn === undefined ? 'none' : 'rotate(' + turn + 'deg)');
+}
+function pinElement(id, layer) {
+  const outer = document.createElement('div');
+  outer.className = 'vy-pin-outer';
+  outer.setAttribute('data-veyora-pin', '');
+  let touchAt;
+  outer.addEventListener('pointerdown', (event) => {
+    // Native X can be handled before this WebView dispatches the corresponding click.
+    touchAt = event.timeStamp > 1e12 ? event.timeStamp : performance.timeOrigin + event.timeStamp;
+  });
+  outer.addEventListener('pointercancel', () => { touchAt = undefined; });
+  outer.addEventListener('click', (event) => {
+    if (outer.style.pointerEvents === 'none') return;
+    event.stopPropagation();
+    const at = touchAt ?? (event.timeStamp > 1e12 ? event.timeStamp : performance.timeOrigin + event.timeStamp);
+    touchAt = undefined;
+    send({ type: 'press', id, at });
+  });
+  paintPin(outer, layer, true);
+  pinInteraction(outer, layer);
+  pinPitch(outer, layer.artwork?.tilt);
   return outer;
 }
 
+const mapAlignedPins = new Set();
+map.on('rotate', () => mapAlignedPins.forEach(renderPinTurn));
+function shortestTurn(delta) { return ((delta % 360 + 540) % 360) - 180; }
+function settlePin(entry) {
+  if (entry.frame !== null) cancelAnimationFrame(entry.frame);
+  entry.frame = null;
+  const { latitude, longitude } = entry.point;
+  if (entry.latitude !== latitude || entry.longitude !== longitude) entry.marker.setLngLat([longitude, latitude]);
+  entry.latitude = latitude;
+  entry.longitude = longitude;
+  entry.shownTurn = entry.turn;
+  renderPinTurn(entry);
+}
+function movePin(entry, layer) {
+  const { latitude, longitude } = layer.point;
+  const turn = layer.artwork?.rotation;
+  const glide = Boolean(layer.artwork?.glide);
+  if (entry.point.latitude === latitude && entry.point.longitude === longitude && entry.turn === turn && entry.glide === glide) return;
+  if (entry.frame !== null) cancelAnimationFrame(entry.frame);
+  entry.frame = null;
+  const started = performance.now();
+  const duration = Math.max(250, Math.min(1_200, started - entry.lastTargetAt));
+  entry.lastTargetAt = started;
+  entry.point = layer.point;
+  entry.turn = turn;
+  const wasGliding = entry.glide;
+  entry.glide = glide;
+  if (glide) mapAlignedPins.add(entry); else mapAlignedPins.delete(entry);
+  const fromLatitude = entry.latitude, fromLongitude = entry.longitude, fromTurn = entry.shownTurn;
+  const dLat = latitude - fromLatitude, dLng = shortestTurn(longitude - fromLongitude);
+  const distance = Math.hypot(dLat, dLng * Math.cos(fromLatitude * Math.PI / 180)) * 111_320;
+  if (suspended || !glide || !wasGliding || reducedMotion.matches || distance > 400 || !Number.isFinite(fromTurn) || !Number.isFinite(turn)) {
+    settlePin(entry);
+    return;
+  }
+  const dTurn = shortestTurn(turn - fromTurn);
+  let lastPaint = started;
+  const step = (now) => {
+    const fraction = (now - started) / duration;
+    if (fraction >= 1 || reducedMotion.matches) {
+      settlePin(entry);
+      return;
+    }
+    // Kamera da kayarken araç her karede yerini alır (30 fps'te kalınca harita üstünde titriyordu).
+    if (map.isMoving() || now - lastPaint >= 32) {
+      lastPaint = now;
+      if (dLat || dLng) {
+        entry.latitude = fromLatitude + dLat * fraction;
+        entry.longitude = fromLongitude + dLng * fraction;
+        entry.marker.setLngLat([entry.longitude, entry.latitude]);
+      }
+      if (dTurn) {
+        entry.shownTurn = fromTurn + dTurn * (1 - (1 - fraction) * (1 - fraction));
+        renderPinTurn(entry);
+      }
+    }
+    entry.frame = requestAnimationFrame(step);
+  };
+  entry.frame = requestAnimationFrame(step);
+}
+
 /* ── Çizgiler (GeoJSON) ── */
-function lineData(layer) {
-  return { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: layer.points.map((p) => [p.longitude, p.latitude]) } };
+function lineData(points) {
+  return { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: roundCorners(points) } };
+}
+/* YUMUŞAK KÖŞELER (10 Aralık 2026): OSM yol geometrisinde kavşak tek düğüm; rota orada keskin bir açıyla kırılıyordu.
+   Yalnız çizim için: ≥ 25° dönüşlerde köşe, iki yanda en çok 12 m (kenarın yarısını geçmeden) kesilip ikinci derece
+   eğriyle dolanılır (aracın gerçekten izlediği yol gibi). Sapma 90° dönüşte ~3,5 m; navigasyon hesapları tam
+   geometriyle yapılır. U dönüşü (> 165°) olduğu gibi kalır. */
+const CORNER_M = 12, CORNER_MIN = 25 * Math.PI / 180, CORNER_MAX = 165 * Math.PI / 180;
+function roundCorners(points) {
+  if (!points || points.length < 3) return points;
+  const mx = 111320 * Math.cos(points[0][1] * Math.PI / 180), my = 110540;
+  const out = [points[0]];
+  for (let i = 1; i < points.length - 1; i++) {
+    const a = points[i - 1], b = points[i], c = points[i + 1];
+    const ax = (b[0] - a[0]) * mx, ay = (b[1] - a[1]) * my, cx = (c[0] - b[0]) * mx, cy = (c[1] - b[1]) * my;
+    const la = Math.hypot(ax, ay), lc = Math.hypot(cx, cy);
+    const t = Math.min(CORNER_M, la / 2, lc / 2);
+    if (t < 2) { out.push(b); continue; }
+    const turn = Math.acos(Math.max(-1, Math.min(1, (ax * cx + ay * cy) / (la * lc))));
+    if (turn < CORNER_MIN || turn > CORNER_MAX) { out.push(b); continue; }
+    const p0x = b[0] - ax / la * t / mx, p0y = b[1] - ay / la * t / my;
+    const p2x = b[0] + cx / lc * t / mx, p2y = b[1] + cy / lc * t / my;
+    const steps = turn > 1.2 ? 8 : 5;
+    for (let k = 0; k <= steps; k++) {
+      const u = k / steps, v = 1 - u;
+      out.push([v * v * p0x + 2 * v * u * b[0] + u * u * p2x, v * v * p0y + 2 * v * u * b[1] + u * u * p2y]);
+    }
+  }
+  out.push(points[points.length - 1]);
+  return out;
+}
+const lineReveals = new Map();
+function finishReveal(id, complete) {
+  const task = lineReveals.get(id);
+  if (!task) return;
+  lineReveals.delete(id);
+  cancelAnimationFrame(task.frame);
+  if (complete && map.getLayer(id)) {
+    map.setPaintProperty(id, 'line-gradient', null);
+    map.setPaintProperty(id, 'line-color', task.color);
+  }
 }
 function reveal(id, color) {
   // Ana rota baştan sona çizilerek gelir (≈700 ms).
+  if (suspended || reducedMotion.matches) return;
   const start = performance.now();
+  let lastPaint = 0;
+  const task = { color, frame: 0 };
   const step = (now) => {
-    if (!map.getLayer(id)) return;
+    if (!map.getLayer(id)) { finishReveal(id, false); return; }
     const t = Math.min(1, (now - start) / 700);
-    const eased = 1 - Math.pow(1 - t, 3);
-    if (t >= 1) { map.setPaintProperty(id, 'line-gradient', null); map.setPaintProperty(id, 'line-color', color); return; }
-    map.setPaintProperty(id, 'line-gradient', ['step', ['line-progress'], color, Math.max(0.0001, eased), 'rgba(0,0,0,0)']);
-    requestAnimationFrame(step);
+    if (suspended || t >= 1) { finishReveal(id, true); return; }
+    if (now - lastPaint >= 32) {
+      lastPaint = now;
+      const eased = 1 - Math.pow(1 - t, 3);
+      map.setPaintProperty(id, 'line-gradient', ['step', ['line-progress'], color, Math.max(0.0001, eased), 'rgba(0,0,0,0)']);
+    }
+    task.frame = requestAnimationFrame(step);
   };
-  requestAnimationFrame(step);
+  lineReveals.set(id, task);
+  task.frame = requestAnimationFrame(step);
 }
 
 const drawn = new Map();
-function remove(id) {
+let lineOrderDirty = false;
+let nextLineSource = 0;
+function remove(id, animatePin = true) {
   const entry = drawn.get(id);
   if (!entry) return;
   drawn.delete(id);
   if (entry.marker) {
-    const node = entry.marker.getElement().firstChild;
-    node.classList.add('vy-leave');
+    if (entry.frame !== null) cancelAnimationFrame(entry.frame);
+    mapAlignedPins.delete(entry);
+    if (!animatePin) { entry.marker.remove(); return; }
+    const element = entry.marker.getElement();
+    element.style.pointerEvents = 'none';
+    element.firstChild.classList.add('vy-leave');
     setTimeout(() => entry.marker.remove(), 180);
   } else {
+    finishReveal(id, false);
     interactiveLines.delete(id);
     if (map.getLayer(id)) map.removeLayer(id);
-    if (map.getSource(id)) map.removeSource(id);
+    if (entry.source) {
+      entry.source.layers.delete(id);
+      if (!entry.source.layers.size && map.getSource(entry.source.id)) map.removeSource(entry.source.id);
+    } else if (map.getSource(id)) map.removeSource(id);
   }
 }
 function orderLines() {
@@ -246,56 +417,108 @@ function orderLines() {
   const before = map.getLayer(FIRST_LABEL) ? FIRST_LABEL : undefined;
   for (const [id] of lines) if (map.getLayer(id)) map.moveLayer(id, before);
 }
-function upsert(id, layer) {
-  const key = JSON.stringify(layer);
+function sourceForLine(previous, points, solid, batch) {
+  const existing = previous?.kind === 'line' ? previous.source : undefined;
+  if (!points && existing?.solid === solid) return existing;
+  const coordinates = points ?? existing?.points;
+  if (!coordinates) return undefined;
+  const sources = solid ? batch.solid : batch.dashed;
+  const shared = sources.get(coordinates);
+  if (shared) return shared;
+  let source;
+  if (existing && existing.solid === solid && (existing.layers.size === 1
+    || [...existing.layers].every((id) => batch.coordinatesByLayer.get(id) === coordinates))) {
+    // Do not overwrite a shared source while an unchanged layer still needs its previous line.
+    source = existing;
+    if (source.points !== coordinates) {
+      source.points = coordinates;
+      map.getSource(source.id).setData(lineData(coordinates));
+    }
+  } else {
+    source = { id: 'vy-line-source-' + (++nextLineSource), points: coordinates, solid, layers: new Set() };
+    map.addSource(source.id, { type: 'geojson', data: lineData(coordinates), lineMetrics: solid, tolerance: 0.3 });
+  }
+  sources.set(coordinates, source);
+  return source;
+}
+function upsert(id, layer, batch) {
   const previous = drawn.get(id);
-  if (previous && previous.key === key) return;
   if (layer.kind === 'pin') {
-    if (previous && previous.marker && previous.shape === pinShape(layer)) {
-      previous.marker.setLngLat([layer.point.longitude, layer.point.latitude]);
+    const key = JSON.stringify(layer);
+    if (previous?.key === key) return;
+    const shape = pinShape(layer);
+    if (previous?.marker) {
+      // Seçili işaretin boyutu değişirken dokunulan DOM öğesini yerinde tut.
+      const element = previous.marker.getElement();
+      if (previous.shape !== shape) paintPin(element, layer, false);
+      if (previous.order !== layer.order || previous.tappable !== layer.tappable) pinInteraction(element, layer);
+      if (previous.tilt !== layer.artwork?.tilt) pinPitch(element, layer.artwork?.tilt);
+      movePin(previous, layer);
       previous.key = key;
+      previous.shape = shape;
+      previous.order = layer.order;
+      previous.tappable = layer.tappable;
+      previous.tilt = layer.artwork?.tilt;
       return;
     }
     if (previous) remove(id);
     const element = pinElement(id, layer);
-    const marker = new maplibregl.Marker({ element, anchor: 'top-left' }).setLngLat([layer.point.longitude, layer.point.latitude]).addTo(map);
-    drawn.set(id, { kind: 'pin', marker, key, shape: pinShape(layer) });
+    const { latitude, longitude } = layer.point;
+    const marker = new maplibregl.Marker({ element, anchor: 'top-left' }).setLngLat([longitude, latitude]).addTo(map);
+    const turn = layer.artwork?.rotation;
+    const entry = { kind: 'pin', marker, key, shape, point: layer.point, latitude, longitude, turn, shownTurn: turn,
+      tilt: layer.artwork?.tilt, glide: Boolean(layer.artwork?.glide), order: layer.order, tappable: layer.tappable,
+      frame: null, lastTargetAt: performance.now() };
+    drawn.set(id, entry);
+    if (entry.glide) mapAlignedPins.add(entry);
+    renderPinTurn(entry);
     return;
   }
   const before = map.getLayer(FIRST_LABEL) ? FIRST_LABEL : undefined;
   if (layer.kind === 'tiles') {
+    const key = JSON.stringify(layer);
+    if (previous?.key === key) return;
     if (previous) remove(id);
     map.addSource(id, { type: 'raster', tiles: [layer.url], tileSize: 256, maxzoom: layer.maxZoom || 18 });
     map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': 0.85, 'raster-fade-duration': 200 } }, before);
     drawn.set(id, { kind: 'tiles', key, order: layer.order });
-    orderLines();
+    lineOrderDirty = true;
     return;
   }
-  const data = lineData(layer);
-  const dash = layer.dash && layer.dash.length ? layer.dash.map((v) => Math.max(0.1, v / Math.max(1, layer.width || 3))) : null;
-  if (previous && previous.kind === 'line' && map.getSource(id) && previous.dashKey === JSON.stringify(dash)) {
-    map.getSource(id).setData(data);
-    map.setPaintProperty(id, 'line-color', layer.color || '#1F4FB8');
-    map.setPaintProperty(id, 'line-width', layer.width || 3);
-    previous.key = key; previous.order = layer.order;
-    orderLines();
+  const width = layer.width || 3;
+  const color = layer.color || '#1F4FB8';
+  const dash = layer.dash?.length ? layer.dash.map((v) => Math.max(0.1, v / Math.max(1, width))) : null;
+  const dashKey = JSON.stringify(dash);
+  const solid = !dash;
+  const source = sourceForLine(previous, batch.coordinatesByLayer.get(id), solid, batch);
+  if (!source) return;
+  if (previous?.kind === 'line' && previous.source === source) {
+    if (previous.color !== color) {
+      finishReveal(id, true);
+      map.setPaintProperty(id, 'line-color', color);
+    }
+    if (previous.width !== width) map.setPaintProperty(id, 'line-width', width);
+    if (previous.dashKey !== dashKey) map.setPaintProperty(id, 'line-dasharray', dash);
+    if (previous.order !== layer.order) lineOrderDirty = true;
+    Object.assign(previous, { color, width, order: layer.order, dashKey });
+    if (layer.interactive) interactiveLines.add(id); else interactiveLines.delete(id);
     return;
   }
   if (previous) remove(id);
-  const solid = !dash;
-  map.addSource(id, { type: 'geojson', data, lineMetrics: solid, tolerance: 0.3 });
-  const paint = { 'line-color': layer.color || '#1F4FB8', 'line-width': layer.width || 3, 'line-opacity': 1 };
+  const paint = { 'line-color': color, 'line-width': width, 'line-opacity': 1 };
   if (dash) paint['line-dasharray'] = dash;
-  map.addLayer({ id, type: 'line', source: id, layout: { 'line-cap': solid ? 'round' : 'butt', 'line-join': 'round' }, paint }, before);
+  map.addLayer({ id, type: 'line', source: source.id, layout: { 'line-cap': solid ? 'round' : 'butt', 'line-join': 'round' }, paint }, before);
+  source.layers.add(id);
   if (layer.interactive) interactiveLines.add(id); else interactiveLines.delete(id);
-  drawn.set(id, { kind: 'line', key, order: layer.order, dashKey: JSON.stringify(dash) });
+  drawn.set(id, { kind: 'line', color, width, order: layer.order, dashKey, source });
   // Büyük, kalın ana rota çizgisi ilk kez eklenince çizilerek belirir.
-  if (solid && (layer.order || 0) >= 7 && layer.points.length > 2) reveal(id, paint['line-color']);
-  orderLines();
+  if (!previous && solid && (layer.order || 0) >= 7 && source.points.length > 2) reveal(id, paint['line-color']);
+  lineOrderDirty = true;
 }
 function pinShape(layer) {
   const a = layer.artwork;
-  return a ? [a.name, a.size, a.checked ? 1 : 0, a.rotation, a.light, a.tilt, layer.glyph].join('|') : 'dot|' + layer.glyph + '|' + layer.color;
+  return a ? [a.name, a.size, a.checked ? 1 : 0, a.light, Number.isFinite(a.tilt), layer.glyph, layer.ax, layer.ay].join('|')
+    : 'dot|' + layer.glyph + '|' + layer.color;
 }
 
 /* ── Şehir odağı (3 Aralık 2026) ──
@@ -304,7 +527,7 @@ function pinShape(layer) {
 const BASE_BOUNDS = ${JSON.stringify(MAP_LIMITS.bounds)};
 let focusState = null;
 function focusColors() {
-  return theme === 'night' ? { mask: '#1A1D1A', line: '#B79BFF', glow: '#9469F0' } : { mask: '#D9D5E0', line: '#522AA2', glow: '#9469F0' };
+  return theme === 'night' ? { mask: '#1A1D1A', line: '#B79BFF', glow: '#9469F0' } : { mask: '#E3E2DF', line: '#5B3CC4', glow: '#A08CF5' };
 }
 function paintFocus() {
   const c = focusColors();
@@ -347,22 +570,57 @@ function zoomOf(data) {
   if (Number.isFinite(data.altitude)) return Math.max(2, Math.min(19, Math.log2(35_000_000 / Math.max(50, data.altitude)) - 1));
   return undefined;
 }
+function suspendDrawing(next) {
+  if (suspended === next) return;
+  suspended = next;
+  document.body.classList.toggle('vy-suspended', suspended);
+  if (suspended) {
+    cancelLongPress();
+    map.stop();
+    mapAlignedPins.forEach(settlePin);
+    lineReveals.forEach((_, id) => finishReveal(id, true));
+    cancelPrefetch();
+    trimTileMemory();
+    return;
+  }
+  if (pendingPadding) {
+    const nextPadding = pendingPadding;
+    pendingPadding = null;
+    map.setPadding(nextPadding);
+  }
+  map.resize();
+  region();
+  flushPrefetch();
+}
 window.veyoraMap = function (command, data) {
   // (isStyleLoaded karolar yüklenirken de false döner; yalnız ilk 'load' beklenir.)
-  if (command === 'prefetch') { wanted = data || []; flushPrefetch(); return; }
+  if (command === 'suspend') { suspendDrawing(data); return; }
+  if (command === 'prefetch') { wanted = data || []; cancelPrefetch(); flushPrefetch(); return; }
+  if (command === 'navigating') { navigating = Boolean(data); syncTerrain(); return; }
   if (!loaded && command !== 'region' && command !== 'padding') { queue.push([command, data]); return; }
-  if (command === 'upsert') data.sort((a, b) => (a[1].order || 0) - (b[1].order || 0)).forEach(([id, layer]) => upsert(id, layer));
-  else if (command === 'remove') data.forEach(remove);
+  if (command === 'sync') {
+    const animatePins = data.removed.length < 24 && !suspended;
+    data.removed.forEach((id) => remove(id, animatePins));
+    const batch = { coordinatesByLayer: new Map(), solid: new Map(), dashed: new Map() };
+    for (const [id, layer] of data.upserts) {
+      if (layer.kind === 'line' && layer.geometry !== undefined) batch.coordinatesByLayer.set(id, data.geometry[layer.geometry]);
+    }
+    data.upserts.sort((a, b) => (a[1].order || 0) - (b[1].order || 0)).forEach(([id, layer]) => upsert(id, layer, batch));
+    if (lineOrderDirty) { lineOrderDirty = false; orderLines(); }
+  }
   else if (command === 'padding') {
     // setPadding süren kamera animasyonunu kesiyor (MapLibre jumpTo): panel kapanırken "Türkiye"/"Bölge" ya da yer
     // seçimi yarıda kalıyor, kamera yerinde duruyordu (3 Aralık 2026, ölçüldü). Hareket sürerken bitince uygulanır.
     padding = data;
-    if (map.isMoving()) pendingPadding = data; else map.setPadding(data);
+    if (suspended || map.isMoving()) pendingPadding = data; else map.setPadding(data);
   }
   else if (command === 'region') {
     applyRegion(data);
   } else if (command === 'camera') {
-    const options = { duration: Number.isFinite(data.duration) ? data.duration : 650, easing: (t) => t * (2 - t) };
+    // Navigasyon takibi doğrusal: her GPS noktasında kamera bir sonrakine kadar sabit hızla kayar (araç simgesi de
+    // movePin'de aynı süreyle doğrusal kayıyor). Eskiden 650 ms yavaşlayarak gidip duruyordu: araç ile harita ayrı
+    // ritimde hareket ettiği için görüntü saniyede bir "atlıyordu" (8 Aralık 2026).
+    const options = { duration: Number.isFinite(data.duration) ? data.duration : 650, easing: data.linear ? (t) => t : (t) => t * (2 - t) };
     if (data.center) options.center = [data.center.longitude, data.center.latitude];
     if (Number.isFinite(data.heading)) options.bearing = data.heading;
     if (Number.isFinite(data.pitch)) options.pitch = data.pitch;
@@ -396,7 +654,8 @@ window.veyoraMap = function (command, data) {
       for (const [name, value] of Object.entries(layer.paint || {})) map.setPaintProperty(layer.id, name, value);
     }
     paintFocus();
-    document.body.className = data;
+    paintShade();
+    document.body.classList.toggle('night', data === 'night');
   }
 };
 const queue = [];
@@ -424,18 +683,78 @@ map.on('resize', () => {
 });
 let pendingPadding = null;
 map.on('moveend', () => {
-  if (!pendingPadding) return;
+  if (suspended || !pendingPadding) return;
   const next = pendingPadding;
   pendingPadding = null;
   map.setPadding(next);
 });
+/* ── Arazi (8 Aralık 2026): dağlara derinlik. Mapterhorn yükseklik karoları (terrarium, 512 px, anahtarsız; ölçüldü:
+   Spil Dağı karosu 83 KB, 0,3 sn, en yüksek 1.500 m). Gölgelendirme her zaman açık; 3B arazi kamera eğilince (≥ 12°)
+   açılır, düzleşince kapanır (düz bakışta GPU ve veri harcamasın). İşaretler ve rota çizgileri araziye oturur. ── */
+// KASMA DÜZELTMESİ (8 Aralık 2026): 3B arazi açıkken MapLibre her işaret için 100 ms'de bir GPU'dan derinlik okuyor
+// (Marker._updateOpacity → terrain.depthAtPoint → gl.readPixels, işaret başına 2 kez). Haritada yüzlerce işaret var:
+// her karede onlarca senkron GPU beklemesi. Bu yalnız dağın arkasında kalan işareti soldurmak için; kapatıldı.
+maplibregl.Marker.prototype._updateOpacity = function () {};
+// 3B arazi açıkken çizim çözünürlüğü en çok 2x (iPhone 3x'te piksel işi ~%55 azalır; fark gözle seçilmiyor).
+const FULL_PIXEL_RATIO = window.devicePixelRatio || 1;
+const TERRAIN_PIXEL_RATIO = Math.min(FULL_PIXEL_RATIO, 2);
+const DEM_SOURCE = { type: 'raster-dem', tiles: ['https://tiles.mapterhorn.com/{z}/{x}/{y}.webp'], tileSize: 512, encoding: 'terrarium', maxzoom: 12 };
+const TERRAIN_PITCH = 12;
+let terrainOn = false;
+// NAVİGASYON KASMASI (10 Aralık 2026): navigasyon kamerası hep eğik (55°) olduğu için 3B arazi sürekli açıktı. Sürüş
+// ölçeğinde (z15–17) arazi kabartması gözle zor seçiliyor ama eğik haritayı kaydırınca ufka kadar yükseklik karoları
+// yükleniyor ve her karede derinlik çiziliyordu. Navigasyonda arazi kapalı, gölgelendirme açık kalır.
+let navigating = false;
+function shadePaint() {
+  return theme === 'night'
+    ? { 'hillshade-shadow-color': '#05081499', 'hillshade-highlight-color': '#7C8DB833', 'hillshade-accent-color': '#0A0F2266' }
+    : { 'hillshade-shadow-color': '#57534B5C', 'hillshade-highlight-color': '#FFFFFF70', 'hillshade-accent-color': '#6A665E40' };
+}
+// Yükseklik renklendirmesi: arazi örtüsü verisi 7. ölçekten önce yok; uzak bakışta ovalar yeşil, yaylalar bej, dağlar
+// kahverengi, zirveler açık görünür. Yakınlaştıkça söner, yerini orman/tarla/çayır renklerine bırakır.
+function reliefPaint() {
+  const stops = theme === 'night'
+    ? [0, '#1F3338', 250, '#22383A', 700, '#2E3A3C', 1300, '#3A3B3E', 2200, '#46434A', 3200, '#5B5D6B']
+    : [0, '#E1EFD6', 250, '#E7EFD5', 700, '#EEECD6', 1300, '#EAE1CB', 2200, '#E0D3BC', 3200, '#F7F5F1'];
+  return { 'color-relief-color': ['interpolate', ['linear'], ['elevation']].concat(stops),
+    'color-relief-opacity': ['interpolate', ['linear'], ['zoom'], 4, 0.95, 7, 0.85, 9, 0.45, 11, 0] };
+}
+function addTerrain() {
+  if (map.getSource('dem')) return;
+  map.addSource('dem', DEM_SOURCE);
+  try {
+    map.addLayer({ id: 'relief', type: 'color-relief', source: 'dem', maxzoom: 11, paint: reliefPaint() },
+      map.getLayer('farmland') ? 'farmland' : undefined);
+  } catch (error) { /* eski motor: renklendirme yok, gölge yine çizilir */ }
+  map.addLayer({ id: 'hillshade', type: 'hillshade', source: 'dem', minzoom: 5,
+    paint: Object.assign({ 'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 5, 0.5, 9, 0.42, 13, 0.3, 16, 0.18],
+      'hillshade-illumination-anchor': 'viewport' }, shadePaint()) },
+  map.getLayer('waterway') ? 'waterway' : undefined);
+  syncTerrain();
+}
+function paintShade() {
+  if (map.getLayer('hillshade')) for (const [name, value] of Object.entries(shadePaint())) map.setPaintProperty('hillshade', name, value);
+  if (map.getLayer('relief')) for (const [name, value] of Object.entries(reliefPaint())) map.setPaintProperty('relief', name, value);
+}
+function syncTerrain() {
+  if (!map.getSource('dem')) return;
+  const want = !navigating && map.getPitch() >= TERRAIN_PITCH;
+  if (want === terrainOn) return;
+  terrainOn = want;
+  // Yükseklik abartısı: Türkiye dağları geniş ölçekte basık görünüyor, hafif abartı derinliği belirginleştirir.
+  map.setTerrain(want ? { source: 'dem', exaggeration: 1.4 } : null);
+  if (TERRAIN_PIXEL_RATIO !== FULL_PIXEL_RATIO) map.setPixelRatio(want ? TERRAIN_PIXEL_RATIO : FULL_PIXEL_RATIO);
+}
+map.on('pitchend', syncTerrain);
+map.on('moveend', syncTerrain);
 map.on('load', () => {
   loaded = true;
+  addTerrain();
   for (const [command, data] of queue.splice(0)) window.veyoraMap(command, data);
   send({ type: 'ready' });
   region();
 });
-map.on('error', (e) => send({ type: 'log', message: String(e && e.error && e.error.message || e) }));
+if (DEBUG) map.on('error', (e) => send({ type: 'log', message: String(e && e.error && e.error.message || e) }));
 `.replace('__DAY__', () => JSON.stringify(veyoraStyle('day', true)))
     .replace('__NIGHT__', () => JSON.stringify(veyoraStyle('night', true)))
     .replace('__GEO_MASK__', () => JSON.stringify(turkeyMask()))
@@ -445,23 +764,33 @@ map.on('error', (e) => send({ type: 'log', message: String(e && e.error && e.err
 }
 
 const css = `
-html,body,#map{margin:0;width:100%;height:100%;background:#F4F0E7;overflow:hidden;-webkit-user-select:none;-webkit-touch-callout:none}
+html,body,#map{margin:0;width:100%;height:100%;background:#F7F6F3;overflow:hidden;-webkit-user-select:none;-webkit-touch-callout:none}
 body.night,body.night #map{background:#0E1524}
+.vy-suspended .vy-pin-outer *{animation-play-state:paused}
 .vy-pin-outer{position:absolute;left:0;top:0}
+.vy-pin-outer>*{pointer-events:none}
 .vy-art,.vy-dot,.vy-me{position:relative;animation:vy-pop .42s cubic-bezier(.2,1.4,.4,1) both}
 .vy-leave{animation:vy-out .18s ease-in forwards}
+.vy-keep:not(.vy-leave){animation:none}
 @keyframes vy-pop{0%{transform:scale(.3) translateY(10px);opacity:0}100%{transform:none;opacity:1}}
 @keyframes vy-out{to{transform:scale(.4);opacity:0}}
 .vy-art img{display:block;width:100%;height:100%;filter:drop-shadow(0 3px 4px #1B145055)}
 .vy-art .vy-light{position:absolute;inset:0;filter:none;pointer-events:none}
+.vy-sprite{position:relative}
+.vy-turn{transform:var(--vy-turn,none)}
 .vy-plane{position:absolute;inset:0;pointer-events:none}
+.vy-ground{transform:perspective(${vehicleMarkerProjection.perspective}px) var(--vy-pitch,rotateX(0deg))}
+.vy-body{transform:translateY(-${vehicleMarkerProjection.lift}px) perspective(${vehicleMarkerProjection.perspective}px) var(--vy-pitch,rotateX(0deg))}
 .vy-shadow{position:absolute;inset:15% 20%;border-radius:50%;background:radial-gradient(ellipse,#0B172D55 0%,#14223F25 50%,#14223F00 76%)}
 .vy-art .vy-body img{filter:none}
 .vy-check{position:absolute;right:0;top:2px;box-sizing:border-box;width:15px;height:15px;border:1.5px solid #fff;border-radius:50%;background:#5F45BD;color:#fff;text-align:center;font:bold 10px/12px system-ui;font-style:normal}
 .vy-dot{width:26px;height:26px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;border:2.5px solid #fff;border-radius:50%;background:#EE7623;color:#fff;font:700 12px system-ui;box-shadow:0 3px 8px #1B145055}
-.vy-signal{position:relative;box-sizing:border-box;width:14px;height:28px;padding:3px 0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;border-radius:4px;background:#1B1F27;border:1.5px solid #fff;box-shadow:0 2px 5px #0006;animation:vy-pop .42s cubic-bezier(.2,1.4,.4,1) both}
-.vy-signal i{width:6px;height:6px;border-radius:50%}
-.vy-signal i:nth-child(1){background:#FF4D4D}.vy-signal i:nth-child(2){background:#FFC23D}.vy-signal i:nth-child(3){background:#38D27A}
+.vy-signal{position:relative;width:14px;height:40px;display:flex;flex-direction:column;align-items:center;transform-origin:50% 92%;animation:vy-pop .42s cubic-bezier(.2,1.4,.4,1) both}
+.vy-sig-head{box-sizing:border-box;width:14px;height:26px;padding:3px 0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;border-radius:4px;background:#1B1F27;border:1.5px solid #fff;box-shadow:0 2px 5px #0006}
+.vy-sig-head i{width:6px;height:6px;border-radius:50%}
+.vy-sig-head i:nth-child(1){background:#FF4D4D}.vy-sig-head i:nth-child(2){background:#FFC23D}.vy-sig-head i:nth-child(3){background:#38D27A}
+.vy-sig-pole{width:2px;height:9px;background:#1B1F27;box-shadow:0 0 0 1px #fff}
+.vy-sig-base{width:6px;height:6px;margin-top:-1px;border-radius:50%;background:#1B1F27;border:1.5px solid #fff;box-shadow:0 1px 3px #0007}
 .vy-me{width:22px;height:22px}
 .vy-me b{position:absolute;inset:3px;border-radius:50%;background:#2F6BFF;border:3px solid #fff;box-shadow:0 2px 6px #0B1A4A66}
 .vy-me i{position:absolute;inset:-14px;border-radius:50%;background:#2F6BFF33;animation:vy-pulse 2.2s ease-out infinite}
@@ -471,9 +800,11 @@ body.night,body.night #map{background:#0E1524}
 let cached: { html: string } | undefined;
 /** WebView kaynağı (bir kez kurulur; ~1,4 MB: kütüphane + stil + işaret görselleri). */
 export function veyoraMapSource() {
-  cached ??= {
+  if (cached) return cached;
+  const { maplibreScript, maplibreStyle } = require('../../vendor/maplibre') as typeof import('../../vendor/maplibre');
+  cached = {
     html: '<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">'
-      + '<style>' + maplibreStyle + css + '</style><body class="day"><div id="map" aria-label="Veroya haritası"></div>'
+      + '<style>' + maplibreStyle + css + '</style><body class="day"><div id="map" aria-label="Orvian haritası"></div>'
       + '<script>' + maplibreScript + '</script><script>' + script() + '</script></body></html>',
   };
   return cached;

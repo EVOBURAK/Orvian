@@ -34,7 +34,7 @@ export async function queryEuropeanOverpass(query: string, signal?: AbortSignal,
   if (configured && configured !== 'https://overpass-api.de/api/interpreter') return undefined;
   return requestJson<OverpassResponse>(
     'https://ovp.dresel.systems/api/interpreter?data=' + encodeURIComponent(query),
-    { signal, headers: { Accept: 'application/json', 'User-Agent': 'Veyora/1.0 (travel app)' } },
+    { signal, headers: { Accept: 'application/json', 'User-Agent': 'Orvian/1.0 (travel app)' } },
     timeoutMs,
   );
 }

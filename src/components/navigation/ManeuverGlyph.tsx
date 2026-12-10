@@ -1,71 +1,70 @@
-import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { memo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { NavStroke as Stroke, NavSymbol } from './NavSymbol';
 import type { Glyph } from './navFormat';
 
-/*
- * KAVŞAK ÇİZİMİ — ikon yerine manevranın kendisi: gelen yol (alttan), kavşak noktası, gidilecek kol ve ok ucu;
- * diğer kollar soluk. Dönel kavşakta halka + çıkış kolu + çıkış numarası. SVG paketi olmadan, döndürülmüş
- * yuvarlak çubuklarla çizilir (transformOrigin: alt kenar).
- */
 type Props = { glyph: Glyph; size: number; color: string; ghostColor: string };
+type Point = readonly [x: number, y: number];
+
+const pivot: Point = [0.5, 0.54];
+const turnStart: Point = [0.5, 0.88];
+const uTurn: readonly Point[] = [
+  [0.71, 0.88], [0.71, 0.39], [0.69, 0.30], [0.63, 0.23], [0.54, 0.20],
+  [0.44, 0.20], [0.35, 0.23], [0.29, 0.30], [0.27, 0.39], [0.27, 0.72],
+];
 
 export const ManeuverGlyph = memo(function ManeuverGlyph({ glyph, size, color, ghostColor }: Props) {
-  if (glyph.kind === 'icon') {
-    return <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-      <Ionicons name={glyph.icon} size={size * 0.72} color={color} />
-    </View>;
-  }
-  const stroke = Math.max(5, Math.round(size * 0.14));
+  const weight = Math.max(2.25, size * 0.105);
+  const box = [styles.box, { width: size, height: size }];
+  // Sağdan akan trafikte çizim döner kavşağı ve çıkış sırasını gösterir. Yolun gerçek geometrisi çıkış sayısından çıkarılamaz.
   if (glyph.kind === 'roundabout') {
-    const ring = size * 0.46;
-    const center = { x: size / 2, y: size * 0.5 };
-    // Sağdan akan trafik (saat yönünün tersi): 1. çıkış sağ, 2. düz, 3. sol, 4+ geriye doğru.
-    const exit = glyph.exit ?? 2;
-    const angle = Math.max(-150, 90 - (exit - 1) * 90);
-    const arm = size * 0.3;
-    return <View style={{ width: size, height: size }} accessible={false}>
-      <Bar x={center.x} y={size} length={size - center.y - ring / 2 + stroke / 2} angle={0} stroke={stroke} color={color} />
-      <View style={{ position: 'absolute', left: center.x - ring / 2, top: center.y - ring / 2, width: ring, height: ring, borderRadius: ring / 2,
-        borderWidth: stroke * 0.8, borderColor: color }} />
-      <Arm from={pointOnRing(center, ring / 2, angle)} angle={angle} length={arm} stroke={stroke} color={color} head={size * 0.3} />
-      {glyph.exit ? <Text style={[styles.exit, { left: center.x - 12, top: center.y - 11, color }]}>{glyph.exit}</Text> : null}
+    const ring = size * 0.49;
+    const tip: Point = [0.83, 0.17];
+    const exit = Number.isFinite(glyph.exit) && glyph.exit! > 0 ? glyph.exit : undefined;
+    return <View style={box} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <Stroke from={[0.5, 0.87]} to={[0.5, 0.72]} size={size} weight={weight} color={color} />
+      <View style={[styles.ring, { width: ring, height: ring, borderRadius: ring / 2, borderColor: color, borderWidth: weight }]} />
+      <Stroke from={[0.66, 0.34]} to={tip} size={size} weight={weight} color={color} />
+      <ArrowHead tip={tip} angle={45} length={0.15} size={size} weight={weight} color={color} />
+      {exit ? <Text allowFontScaling={false} style={[styles.exit, { color, fontSize: size * 0.205, lineHeight: size * 0.27 }]}>{exit}</Text> : null}
     </View>;
   }
-  const junction = { x: size / 2, y: size * 0.6 };
-  const arm = size * 0.32;
-  const head = size * 0.34;
-  return <View style={{ width: size, height: size }} accessible={false}>
-    {glyph.ghost?.map((angle) => <Arm key={angle} from={junction} angle={angle} length={arm + head * 0.3} stroke={stroke * 0.85} color={ghostColor} />)}
-    <Bar x={junction.x} y={size} length={size - junction.y} angle={0} stroke={stroke} color={color} />
-    <View style={{ position: 'absolute', left: junction.x - stroke / 2, top: junction.y - stroke / 2, width: stroke, height: stroke, borderRadius: stroke / 2, backgroundColor: color }} />
-    <Arm from={junction} angle={glyph.angle} length={arm} stroke={stroke} color={color} head={head} />
+  if (glyph.kind === 'icon' && glyph.icon !== 'return-down-back') {
+    return <View style={box} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <NavSymbol name={glyph.icon === 'flag' || glyph.icon === 'boat' ? glyph.icon : 'compass'} size={size * 0.86} color={color} />
+    </View>;
+  }
+  if (glyph.kind === 'icon') {
+    return <View style={box} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {uTurn.slice(1).map((point, index) => <Stroke key={index} from={uTurn[index]} to={point} size={size} weight={weight} color={color} />)}
+      <ArrowHead tip={uTurn[uTurn.length - 1]} angle={180} length={0.18} size={size} weight={weight} color={color} />
+    </View>;
+  }
+  const angle = glyph.angle;
+  const tip = pointAt(pivot, angle, Math.abs(angle) < 50 ? 0.38 : 0.34);
+  return <View style={box} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+    {ghostColor !== 'transparent' && glyph.ghost?.map((branch) =>
+      <Stroke key={branch} from={pivot} to={pointAt(pivot, branch, 0.34)} size={size} weight={weight * 0.64} color={ghostColor} />)}
+    <Stroke from={turnStart} to={pivot} size={size} weight={weight} color={color} />
+    <Stroke from={pivot} to={tip} size={size} weight={weight} color={color} />
+    <ArrowHead tip={tip} angle={angle} length={0.2} size={size} weight={weight} color={color} />
   </View>;
 });
 
-function pointOnRing(center: { x: number; y: number }, radius: number, angle: number) {
-  const radians = (angle * Math.PI) / 180;
-  return { x: center.x + radius * Math.sin(radians), y: center.y - radius * Math.cos(radians) };
+function pointAt([x, y]: Point, angle: number, distance: number): Point {
+  const radians = angle * Math.PI / 180;
+  return [x + Math.sin(radians) * distance, y - Math.cos(radians) * distance];
 }
 
-/** Alt ucu (x, y) noktasında duran, `angle` kadar dönmüş yuvarlak çubuk. */
-function Bar({ x, y, length, angle, stroke, color }: { x: number; y: number; length: number; angle: number; stroke: number; color: string }) {
-  return <View style={{ position: 'absolute', left: x - stroke / 2, top: y - length, width: stroke, height: length, borderRadius: stroke / 2,
-    backgroundColor: color, transformOrigin: 'bottom', transform: [{ rotate: angle + 'deg' }] }} />;
-}
-
-/** Kavşaktan çıkan kol; `head` verilirse ucunda ok başı. */
-function Arm({ from, angle, length, stroke, color, head }: { from: { x: number; y: number }; angle: number; length: number; stroke: number; color: string; head?: number }) {
-  const tip = pointOnRing(from, length, angle);
+function ArrowHead({ tip, angle, length, size, weight, color }: { tip: Point; angle: number; length: number; size: number; weight: number; color: string }) {
   return <>
-    <Bar x={from.x} y={from.y} length={length} angle={angle} stroke={stroke} color={color} />
-    {head ? <View style={{ position: 'absolute', left: tip.x - head / 2, top: tip.y - head / 2, width: head, height: head, alignItems: 'center', justifyContent: 'center',
-      transform: [{ rotate: angle + 'deg' }] }}>
-      <Ionicons name="caret-up" size={head} color={color} style={{ marginTop: -head * 0.28 }} />
-    </View> : null}
+    <Stroke from={pointAt(tip, angle - 135, length)} to={tip} size={size} weight={weight} color={color} />
+    <Stroke from={pointAt(tip, angle + 135, length)} to={tip} size={size} weight={weight} color={color} />
   </>;
 }
 
 const styles = StyleSheet.create({
-  exit: { position: 'absolute', width: 24, textAlign: 'center', fontSize: 15, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  box: { alignItems: 'center', justifyContent: 'center' },
+  ring: { position: 'absolute' },
+  exit: { textAlign: 'center', includeFontPadding: false, fontWeight: '900', fontVariant: ['tabular-nums'] },
 });

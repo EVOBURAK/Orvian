@@ -1,5 +1,5 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { PropsWithChildren } from 'react';
 import { AccessibilityInfo, Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -49,10 +49,13 @@ export function UndoProvider({ children }: PropsWithChildren) {
 
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
+  // Değer sabit: her çizimde yeni nesne, bütün "Geri al" kullanıcılarını (harita dahil) yeniden çizdiriyordu.
+  const value = useMemo(() => ({ showUndo }), [showUndo]);
+
   const translateY = reduce ? 0 : progress.interpolate({ inputRange: [0, 1], outputRange: [24, 0] });
 
   return (
-    <UndoContext.Provider value={{ showUndo }}>
+    <UndoContext.Provider value={value}>
       {children}
       {entry ? <Animated.View pointerEvents="box-none" style={[styles.anchor, { bottom: Math.max(bottom, 8) + 84,
         // iOS'ta cam, saydam bir ebeveynde çizilmez: solma yerine alttan kayarak gelir.

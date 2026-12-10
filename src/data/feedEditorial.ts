@@ -4,9 +4,9 @@ import type { PlacePhoto } from './placePhotos';
 import type { FeedPost } from './places';
 
 const channels = {
-  'veroya-kesif': { author: 'Veroya Keşif', initials: 'VK' },
-  'veroya-rotalar': { author: 'Veroya Rotalar', initials: 'VR' },
-  'veroya-gezi-notlari': { author: 'Veroya Gezi Notları', initials: 'VG' },
+  'veroya-kesif': { author: 'Orvian Keşif', initials: 'VK' },
+  'veroya-rotalar': { author: 'Orvian Rotalar', initials: 'VR' },
+  'veroya-gezi-notlari': { author: 'Orvian Gezi Notları', initials: 'VG' },
 } as const;
 
 export type FeedEditorialCategory = 'discovery' | 'route' | 'tips' | 'experience';

@@ -2,16 +2,17 @@ import { turkeyBorder } from '../../data/turkeyBorder';
 
 /*
  * VEYORA HARİTA STİLİ (1 Aralık 2026) — Apple Haritalar yerine uygulamanın kendi haritası.
+ * 9 Aralık 2026: gündüz paleti "Orvian Açık" olarak sıfırdan yazıldı (sade, nötr; aşağıda) ve kalabalık azaltıldı.
  *
  * Veri: OpenFreeMap (OpenMapTiles şeması, OSM; anahtarsız, ücretsiz). Karo en çok z14'tür, MapLibre z22'ye kadar
  * ölçekleyerek çizer: cadde, sokak, patika, bina, kapı numarası (z17+) dahil. Stil burada sıfırdan yazıldı:
- *  - Veroya gündüz paleti: lavanta alt tonlu açık kara, yumuşak mavi su, adaçayı yeşili park; otoyol kehribar, devlet
+ *  - Orvian gündüz paleti: lavanta alt tonlu açık kara, yumuşak mavi su, adaçayı yeşili park; otoyol kehribar, devlet
  *    yolu açık sarı, caddeler beyaz + ince gri kenar, patika kesikli toprak rengi, demiryolu çizgili.
  *  - TÜRKİYE ÖNE ÇIKAR: uzaktan mor parlamalı sınır ve büyük mor ad; il sınırları kesikli açık mor (yakında söner).
  *  - DÜNYA GÖRÜNÜR, YERLER YALNIZ TÜRKİYE'DE: kamera dünyaya kadar uzaklaşır (MAP_LIMITS). Dış ülkeler sade gri kara;
  *    yalnız ülke sınırları ve ülke adları görünür (yol, şehir, mekân adı yok). Keşif işaretleri yalnız Türkiye içinde.
  *  - Adlar Türkçe (name:tr → name), yol numaraları levha içinde (O- yeşil, D-/E- mavi; Türkiye levha renkleri).
- *  - z15'ten sonra binalar 3B yükselir (render_height); harita eğilince "perspektif" görünüm.
+ *  - z14'ten sonra binalar 3B yükselir (render_height); harita eğilince "perspektif" görünüm.
  *  - Gece teması aynı katman kimlikleriyle: tema değişimi yalnız boya özelliklerini günceller (rota çizgileri kalır).
  */
 export type MapTheme = 'day' | 'night';
@@ -31,17 +32,19 @@ type Palette = {
 };
 
 export const palettes: Record<MapTheme, Palette> = {
-  // Gündüz: yol ve su sınıflarının renk ayrımını koruyan Veroya paleti.
+  // Gündüz — "Orvian Açık" (9 Aralık 2026, sıfırdan): sade, ferah, nötr. Lavanta alt ton kaldırıldı; kara sıcak kâğıt
+  // beyazı, su temiz gökyüzü mavisi, park açık yeşil, binalar kara ile neredeyse aynı (kalabalık etmesin). Renk yalnız
+  // anlam taşıyan yerde: otoyol sarı, devlet yolu açık sarı, su mavi, yeşil alan yeşil. Türkiye vurgusu Orvian moru.
   day: {
-    background: '#F4F0F5', residential: '#EDE8EF', commercial: '#F0E9EE', industrial: '#EAE6EC', park: '#D4E4CB', wood: '#C4D9BB',
-    grass: '#DAE8D0', farmland: '#F0EFE8', sand: '#F5EBD4', wetland: '#CDE2DB', cemetery: '#D7E5CF', hospital: '#F8DEDF', school: '#F6EAD8',
-    ice: '#F7FBFF', water: '#BCD9ED', waterLine: '#8CB6D7', waterLabel: '#3C6995', building: '#E4DFE8', buildingTop: '#EEEAEE',
-    buildingLine: '#D3CDD7', motorway: '#F2C88A', motorwayCase: '#C59759', trunk: '#F7DFA8', trunkCase: '#D5AD69', primary: '#FFFFFF',
-    primaryCase: '#D2CDD6', secondary: '#FFFFFF', secondaryCase: '#D8D3DA', minor: '#FFFFFF', minorCase: '#E0DBE1', service: '#FFFFFF',
-    path: '#B69F83', track: '#C7B093', rail: '#A6A3B0', tunnelOpacity: 0.55, label: '#4D485A', labelMuted: '#706B7B', halo: '#FFFFFF',
-    city: '#302546', boundary: '#A9A0B9', poi: '#635C70', poiDot: '#836AB7', aeroway: '#E4E1E9', pitch: '#CBDDBD',
-    mask: '#DFDCE4', maskLabel: '#706A78', border: '#B5AFBD',
-    turkey: '#522AA2', turkeyGlow: '#9469F0', province: '#9380BD',
+    background: '#F5F4F0', residential: '#EDEBE6', commercial: '#F4F0EB', industrial: '#EFEEEB', park: '#DCEDD3', wood: '#D2E6C6',
+    grass: '#E3F0DA', farmland: '#F4F3EC', sand: '#F6EEDB', wetland: '#D6EBE4', cemetery: '#E0ECD8', hospital: '#FBE6E5', school: '#F7EFE1',
+    ice: '#FFFFFF', water: '#AAD3F2', waterLine: '#8FC1E8', waterLabel: '#3E78A8', building: '#ECEAE5', buildingTop: '#F7F5F1',
+    buildingLine: '#DEDAD3', motorway: '#FFD27F', motorwayCase: '#E2A94B', trunk: '#FFE8AE', trunkCase: '#E3C27C', primary: '#FFFFFF',
+    primaryCase: '#C9C4BA', secondary: '#FFFFFF', secondaryCase: '#D0CBC2', minor: '#FFFFFF', minorCase: '#DAD6CE', service: '#FFFFFF',
+    path: '#B9A58C', track: '#CBB89E', rail: '#B6B5B1', tunnelOpacity: 0.5, label: '#45474D', labelMuted: '#7A7C82', halo: '#FFFFFF',
+    city: '#1F2126', boundary: '#BBB8C2', poi: '#5E6168', poiDot: '#4F7BD8', aeroway: '#ECEBE7', pitch: '#D6EACB',
+    mask: '#E6E5E2', maskLabel: '#8C8B88', border: '#C8C6C2',
+    turkey: '#5B3CC4', turkeyGlow: '#A08CF5', province: '#AFA2D8',
   },
   // Gece: Apple'ın koyu teması gibi — mavimsi koyu gri kara, gece mavisi su, sönük turuncu otoyol.
   // Gece (navigasyon): Yandex Navigator'ın lacivert gece haritası gibi — koyu çivit kara, mavi-gri yollar ve binalar,
@@ -127,7 +130,7 @@ function roads(p: Palette, prefix: '' | 'tunnel-' | 'bridge-', filter: unknown[]
     line('trunk', cls('trunk'), p.trunk, width([5, 0.6], [10, 2.2], [14, 7], [18, 24], [20, 44]), {}, 5),
     line('motorway', cls('motorway'), p.motorway, width([5, 0.8], [10, 2.6], [14, 8], [18, 26], [20, 48]), {}, 5),
     line('rail', ['all', brunnel, ['in', ['get', 'class'], ['literal', ['rail', 'transit']]]], p.rail, width([10, 0.6], [16, 2], [20, 4]), {}, 10),
-    line('rail-hatch', ['all', brunnel, ['==', ['get', 'class'], 'rail']], p.rail, width([13, 3], [16, 6], [20, 10]), { 'line-dasharray': [0.2, 4] }, 13),
+    line('rail-hatch', ['all', brunnel, ['==', ['get', 'class'], 'rail']], p.rail, width([14, 3], [16, 6], [20, 10]), { 'line-dasharray': [0.2, 4] }, 14),
   ];
 }
 
@@ -146,14 +149,15 @@ export function veyoraStyle(theme: MapTheme, placeholders = false) {
 
   const base: Layer[] = [
     { id: 'background', type: 'background', paint: { 'background-color': p.background } },
-    landcover('farmland', ['farmland'], p.farmland, 9),
-    landuse('residential', ['residential', 'suburb', 'neighbourhood'], p.residential, 9),
+    // Arazi örtüsü verisi 7. ölçekten itibaren var (ölçüldü); eskiden 9'dan önce çizilmiyordu ve uzaklaşınca harita griye dönüyordu.
+    landcover('farmland', ['farmland'], p.farmland, 7),
+    landuse('residential', ['residential', 'suburb', 'neighbourhood'], p.residential, 8),
     landuse('commercial', ['commercial', 'retail'], p.commercial, 12),
     landuse('industrial', ['industrial', 'garages', 'railway', 'quarry'], p.industrial, 12),
-    landcover('grass', ['grass'], p.grass, 9),
+    landcover('grass', ['grass'], p.grass, 7),
     landcover('wood', ['wood'], p.wood),
-    landcover('wetland', ['wetland'], p.wetland, 9),
-    landcover('sand', ['sand'], p.sand, 9),
+    landcover('wetland', ['wetland'], p.wetland, 7),
+    landcover('sand', ['sand'], p.sand, 7),
     landcover('ice', ['ice'], p.ice),
     fill('park', 'park', null, p.park, 6, { 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 6, 0.5, 11, 1] }),
     landuse('cemetery', ['cemetery'], p.cemetery, 12),
@@ -167,7 +171,7 @@ export function veyoraStyle(theme: MapTheme, placeholders = false) {
     { id: 'aeroway-runway', type: 'line', source: 'omt', 'source-layer': 'aeroway', minzoom: 11, filter: ['in', ['get', 'class'], ['literal', ['runway', 'taxiway']]],
       paint: { 'line-color': p.aeroway, 'line-width': width([11, 2], [16, 30]) } },
     // 2B binalar (z13–15), sonra 3B
-    // Binalar her ölçekte düz taban olarak çizilir; z15'ten sonra üstüne 3B gövde yükselir (harita eğilince belirgin).
+    // Binalar her ölçekte düz taban olarak çizilir; z14'ten sonra üstüne 3B gövde yükselir (harita eğilince belirgin).
     { id: 'building', type: 'fill', source: 'omt', 'source-layer': 'building', minzoom: 13,
       paint: { 'fill-color': p.building, 'fill-outline-color': p.buildingLine, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 13, 0, 14, 1] } },
     ...roads(p, 'tunnel-', []),
@@ -178,7 +182,7 @@ export function veyoraStyle(theme: MapTheme, placeholders = false) {
       filter: ['all', ['==', ['get', 'admin_level'], 4], ['!=', ['get', 'maritime'], 1]],
       layout: { 'line-join': 'round' },
       paint: { 'line-color': p.province, 'line-width': byZoom([5, 0.9], [8, 1.6], [12, 2.2]), 'line-dasharray': [2.5, 1.6],
-        'line-opacity': byZoom([5, 0.7], [7, 0.95], [13, 0.7], [15, 0]) } },
+        'line-opacity': byZoom([5, 0.55], [7, 0.75], [12, 0.5], [14, 0]) } },
     { id: 'boundary-country', type: 'line', source: 'omt', 'source-layer': 'boundary', minzoom: 0,
       filter: ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1]],
       paint: { 'line-color': p.boundary, 'line-width': width([3, 1], [10, 2.6]) } },
@@ -203,21 +207,21 @@ export function veyoraStyle(theme: MapTheme, placeholders = false) {
       paint: { 'fill-color': p.water } },
     ...roads(p, 'bridge-', []).map((layer) => ({ ...layer, id: layer.id + '-top' })),
     // 3B binalar örtünün ÜSTÜNDE: eğik görünümde kıyıdaki yüksek binaların Boğaz'a taşan kısmı kesilmesin.
-    { id: 'building-3d', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 15,
+    { id: 'building-3d', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 14.5,
       paint: {
         'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 6], 0, p.building, 40, p.buildingTop],
-        'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 15, 0, 15.6, ['coalesce', ['get', 'render_height'], 6]],
+        'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.2, ['coalesce', ['get', 'render_height'], 6]],
         'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-        'fill-extrusion-opacity': 0.9,
+        'fill-extrusion-opacity': 0.85,
         'fill-extrusion-vertical-gradient': true,
       } },
     // Türkiye vurgusu: uzaktan bakışta Türkiye mor parlamalı bir çizgiyle çevrilir (dünyada hemen seçilsin);
     // yakınlaştıkça söner (kıyı çizgisi şehir ölçeğinde rahatsız etmesin).
     { id: 'turkey-glow', type: 'line', source: 'turkey-outline', maxzoom: 10, layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: { 'line-color': p.turkeyGlow, 'line-width': byZoom([1, 5], [5, 11], [9, 16]), 'line-blur': byZoom([1, 4], [9, 10]),
-        'line-opacity': byZoom([1, 0.5], [5, 0.4], [7.5, 0.18], [9.5, 0]) } },
+        'line-opacity': byZoom([1, 0.45], [5, 0.32], [7, 0.1], [8, 0]) } },
     { id: 'turkey-line', type: 'line', source: 'turkey-outline', maxzoom: 12, layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': p.turkey, 'line-width': byZoom([1, 1.1], [5, 1.8], [9, 1.4]), 'line-opacity': byZoom([1, 0.95], [6, 0.85], [9, 0.45], [11.5, 0]) } },
+      paint: { 'line-color': p.turkey, 'line-width': byZoom([1, 1.1], [5, 1.8], [9, 1.4]), 'line-opacity': byZoom([1, 0.95], [6, 0.75], [7.5, 0.3], [9, 0]) } },
     // Dünya görünümü: ülke sınırları örtünün üstünde (dış ülkeler gri ama şekilleri seçilsin).
     { id: 'world-border', type: 'line', source: 'omt', 'source-layer': 'boundary', minzoom: 0,
       filter: ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1], ['!=', ['get', 'disputed'], 1]],
@@ -235,7 +239,7 @@ export function veyoraStyle(theme: MapTheme, placeholders = false) {
       filter: ['all', ['has', 'name'], ['in', ['get', 'class'], ['literal', ['place_of_worship', 'museum', 'attraction', 'monument', 'castle', 'ruins', 'historic',
         'art_gallery', 'theatre', 'cinema', 'library', 'town_hall', 'hospital', 'college', 'school', 'university', 'stadium', 'railway', 'bus', 'ferry_terminal',
         'aerialway', 'park', 'zoo', 'viewpoint', 'information', 'fuel', 'police']]], ['<=', ['coalesce', ['get', 'rank'], 99], 14]],
-      paint: { 'circle-radius': 3.2, 'circle-color': p.poiDot, 'circle-stroke-color': p.halo, 'circle-stroke-width': 1.2 } },
+      paint: { 'circle-radius': 3, 'circle-color': p.poiDot, 'circle-stroke-color': p.halo, 'circle-stroke-width': 1.4 } },
     { id: 'poi-label', type: 'symbol', source: 'omt', 'source-layer': 'poi', minzoom: 16.5,
       filter: ['all', ['has', 'name'], ['in', ['get', 'class'], ['literal', ['place_of_worship', 'museum', 'attraction', 'monument', 'castle', 'ruins', 'historic',
         'art_gallery', 'theatre', 'cinema', 'library', 'town_hall', 'hospital', 'college', 'school', 'university', 'stadium', 'railway', 'bus', 'ferry_terminal',
@@ -282,7 +286,7 @@ export function veyoraStyle(theme: MapTheme, placeholders = false) {
 
   return {
     version: 8,
-    name: 'Veroya ' + theme,
+    name: 'Orvian ' + theme,
     sources: {
       omt: { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '© OpenFreeMap © OpenMapTiles © OpenStreetMap' },
       'turkey-mask': { type: 'geojson', data: placeholders ? COMPACT.mask : turkeyMask(), tolerance: 0.5, buffer: 16 },

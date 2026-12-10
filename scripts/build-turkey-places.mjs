@@ -399,11 +399,10 @@ async function main() {
   const pointLike = new Set(['Q32815', 'Q1454820', 'Q1238457', 'Q16970', 'Q2031836', 'Q34627', 'Q833913', 'Q33506', 'Q3329412', 'Q207694', 'Q132834',
     'Q186347', 'Q256020', 'Q28077', 'Q838858', 'Q838159', 'Q162875', 'Q1521433', 'Q853854', 'Q12518', 'Q4989906', 'Q522124', 'Q2142647', 'Q483453',
     'Q2914485', 'Q1371047', 'Q119168232', 'Q38720', 'Q35112127', 'Q82117', 'Q474', 'Q12280', 'Q64732764', 'Q1404229', 'Q34038', 'Q35509']);
-  const used = new Set();
+  const wikidataIds = new Set();
   for (const id of candidateIds) {
     const entity = entities[id];
-    if (!entity?.c || used.has(id)) continue;
-    used.add(id);
+    if (!entity?.c) continue;
     const name = entity.tr ?? entity.en;
     if (!name || /^Q\d+$/.test(name)) { stats.unnamed += 1; continue; }
     const entry = { ...entity, name };
@@ -430,9 +429,10 @@ async function main() {
     if (!plate) { stats.outside += 1; continue; }
     flags |= (entity.trw ? 1 : 0) | (entity.unesco ? 2 : 0) | (snapped ? 4 : 0) | worship;
     rows.push([Number(id.slice(1)), name, lat, lon, typeIndex, entity.sl, flags, plate, districtRef(districtOf(id)), entity.img ?? '', entity.d ?? '']);
+    wikidataIds.add(id);
   }
 
-  // 5) OSM doğa satırları (Wikidata'da olanlar atlanır; aynı ad 2 km içinde ikinci kez eklenmez).
+  // 5) OSM doğa satırları: veri setine giren Wikidata kayıtları ve 2 km içindeki aynı adlı yerler tekrarlanmaz.
   // Yalnız türün adı olan kayıtlar ("Plaj", "Seyir Alanı", "View point"): haritada ne olduğu anlaşılmaz.
   const GENERIC = /^(halk |merkez |belediye )?(plaj[ıi]?|sahil|şelale(si)?|mağara(sı)?|seyir (alanı|noktası|terası)|manzara|view ?point|viewpoint|(beautiful|nice|great|amazing) views?|views?|sunset( point| viewpoint)?|sunrise( point| viewpoint)?|hidden cave|cave|beach|waterfall|panorama)( ?\d+)?$/i;
   const JUNK = /kargo|market|cafe|kafe|restoran|restaurant|otel|hotel|pansiyon|apart|site\b|sitesi|okul|club|kulüp|resort|beach club|parking|otopark|tuvalet|wc\b|buhar çıkışı|kamp alanı|camping/i;
@@ -446,7 +446,7 @@ async function main() {
     const tags = element.tags;
     const name = tidyName((tags['name:tr'] || tags.name || '').trim());
     if (!name || !latinName(name) || JUNK.test(name) || GENERIC.test(name) || element.lat === undefined) return;
-    if (tags.wikidata && entities[tags.wikidata] !== undefined && used.has(tags.wikidata)) return;
+    if (wikidataIds.has(tags.wikidata)) return;
     const position = [Math.round(element.lat * 1e5), Math.round(element.lon * 1e5)];
     const plate = plateNear(element.lat, element.lon);
     if (!plate) return;

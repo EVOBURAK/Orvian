@@ -1,7 +1,8 @@
-import { bearingBetween, distanceMeters, projectOnSegment } from './geo';
+import { bearingBetween, distanceMeters } from './geo';
 import type { GeoPoint } from './geo';
 import type { CalculatedRoute, RouteStep } from './types';
 import { isArrivalCue } from './maneuvers';
+import { kernels } from './kernels';
 import type { NavigationCue } from './maneuvers';
 export { bearingBetween } from './geo';
 export { maneuverDistance } from './format';
@@ -43,6 +44,21 @@ export type NavProgress = {
   offRoute?: boolean;
 };
 
+const laterStepDurations = new WeakMap<RouteStep[], number[]>();
+
+function getLaterStepDurations(steps: RouteStep[]) {
+  const cached = laterStepDurations.get(steps);
+  if (cached) return cached;
+  const durations = new Array<number>(steps.length);
+  let seconds = 0;
+  for (let index = steps.length - 1; index >= 0; index -= 1) {
+    durations[index] = seconds;
+    seconds += steps[index].durationSeconds;
+  }
+  laterStepDurations.set(steps, durations);
+  return durations;
+}
+
 export function buildNav(route: CalculatedRoute): NavModel {
   const coords = route.coordinates;
   const cumulative = [0];
@@ -52,12 +68,10 @@ export function buildNav(route: CalculatedRoute): NavModel {
   const scale = total / sum;
   const coordinateKey = (point: GeoPoint) => point.latitude.toFixed(6) + ',' + point.longitude.toFixed(6);
   const coordinateIndexes = new Map<string, number[]>();
-  coords.forEach((point, index) => {
-    const key = coordinateKey(point);
-    const indexes = coordinateIndexes.get(key);
-    if (indexes) indexes.push(index);
-    else coordinateIndexes.set(key, [index]);
-  });
+  for (const step of route.steps) {
+    if (step.location) coordinateIndexes.set(coordinateKey(step.location), []);
+  }
+  if (coordinateIndexes.size) coords.forEach((point, index) => coordinateIndexes.get(coordinateKey(point))?.push(index));
 
   let distance = 0;
   let previous = 0;
@@ -91,50 +105,28 @@ export type LocateContext = { previousAlong?: number; heading?: number; speed?: 
  */
 export function locate(model: NavModel, point: GeoPoint, hint = 0, context: LocateContext = {}): NavProgress {
   const { coords, cumulative } = model;
-  const previous = context.previousAlong;
-  const speed = Math.max(0, context.speed ?? 0);
-  const reach = Math.max(150, speed * Math.max(1, context.seconds ?? 1) * 2 + 80);
-  const heading = context.heading !== undefined && context.heading >= 0 && speed > 3 ? context.heading : undefined;
-  const search = (from: number, to: number) => {
-    let best = { segment: 0, distance: Number.POSITIVE_INFINITY, score: Number.POSITIVE_INFINITY, t: 0, point: coords[0] };
-    for (let index = Math.max(0, from); index < Math.min(coords.length - 1, to); index += 1) {
-      const projected = projectOnSegment(point, coords[index], coords[index + 1]);
-      // Kaba eleme: mesafe zaten en iyi skordan büyükse cezaları hesaplamaya gerek yok.
-      if (projected.distance >= best.score) continue;
-      let score = projected.distance;
-      if (previous !== undefined) {
-        const along = cumulative[index] + (cumulative[index + 1] - cumulative[index]) * projected.t;
-        const delta = along - previous;
-        if (delta < -40) score += Math.min(250, (-delta - 40) * 0.6);
-        else if (delta > reach) score += Math.min(250, (delta - reach) * 0.15);
-      }
-      if (heading !== undefined && cumulative[index + 1] - cumulative[index] > 2) {
-        const bearing = bearingBetween(coords[index], coords[index + 1]);
-        if (Math.abs(((heading - bearing + 540) % 360) - 180) > 100) score += 70;
-      }
-      if (score < best.score) best = { segment: index, ...projected, score };
-    }
-    return best;
-  };
-  let best = search(hint - 20, hint + 400);
-  if (best.distance > 120) {
-    const global = search(0, coords.length);
-    if (global.score < best.score) best = global;
-  }
-  const segmentLength = (cumulative[best.segment + 1] ?? cumulative[best.segment]) - cumulative[best.segment];
-  const along = cumulative[best.segment] + segmentLength * best.t;
-  return progressAt(model, along, best.point ?? point, best.segment, best.distance);
+  // Parçasız rota (tek nokta): oturtulamaz, rotadan uzak sayılır (eski davranış).
+  if (coords.length < 2) return progressAt(model, 0, coords[0] ?? point, 0, Infinity);
+  // Arama Rust çekirdeğinde (core/orvian-core/src/locate.rs); ilerleme hesabı burada.
+  const found = kernels().locate(coords, point, hint, context);
+  const length = (cumulative[found.segment + 1] ?? cumulative[found.segment]) - cumulative[found.segment];
+  return progressAt(model, cumulative[found.segment] + length * found.t, found.point, found.segment, found.distance);
 }
 
 export function progressAt(model: NavModel, along: number, snapped: GeoPoint, segment: number, offset: number): NavProgress {
   const { steps, stepStarts, total, coords } = model;
   let stepIndex = 0;
-  while (stepIndex + 1 < stepStarts.length && stepStarts[stepIndex + 1] <= along) stepIndex += 1;
+  let stop = stepStarts.length;
+  while (stepIndex + 1 < stop) {
+    const middle = Math.floor((stepIndex + stop) / 2);
+    if (stepStarts[middle] <= along) stepIndex = middle;
+    else stop = middle;
+  }
   const nextStart = stepStarts[stepIndex + 1] ?? total;
   const step = steps[stepIndex];
   const stepLength = Math.max(1, nextStart - (stepStarts[stepIndex] ?? 0));
   const inStep = step ? step.durationSeconds * Math.max(0, nextStart - along) / stepLength : 0;
-  const later = steps.slice(stepIndex + 1).reduce((acc, item) => acc + item.durationSeconds, 0);
+  const later = steps.length ? getLaterStepDurations(steps)[stepIndex] : 0;
   const remainingMeters = Math.max(0, total - along);
   const a = coords[segment];
   const b = coords[Math.min(coords.length - 1, segment + 1)];

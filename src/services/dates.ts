@@ -11,7 +11,8 @@ export function toISODate(date: Date) {
 }
 
 /** YYYY-MM-DD metnini yerel gece yarısına çevirir. Geçersizse undefined. */
-export function parseISODate(value: string) {
+export function parseISODate(value: string | null | undefined) {
+  if (typeof value !== 'string') return undefined;
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
   if (!match) return undefined;
   const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
@@ -47,12 +48,16 @@ export function daysFromToday(date: Date) {
   return Math.round((target.getTime() - today.getTime()) / 86_400_000);
 }
 
-/** "14–18 Mar" veya "28 Mar – 2 Nis" */
-export function dateRange(start: Date, dayCount: number) {
+/** "14–18 Mar", "28 Mar – 2 Nis" veya birden fazla yılı kapsayan tarih aralığı. */
+export function dateRange(start: Date, dayCount: number, includeYear = false) {
   const end = addDays(start, Math.max(0, dayCount - 1));
-  if (dayCount <= 1) return shortDate(start);
-  if (start.getMonth() === end.getMonth()) return start.getDate() + '–' + end.getDate() + ' ' + months[end.getMonth()];
-  return shortDate(start) + ' – ' + shortDate(end);
+  if (start.getFullYear() !== end.getFullYear()) {
+    return shortDate(start) + ' ' + start.getFullYear() + ' – ' + shortDate(end) + ' ' + end.getFullYear();
+  }
+  const range = dayCount <= 1 ? shortDate(start) : start.getMonth() === end.getMonth()
+    ? start.getDate() + '–' + end.getDate() + ' ' + months[end.getMonth()]
+    : shortDate(start) + ' – ' + shortDate(end);
+  return includeYear ? range + ' ' + start.getFullYear() : range;
 }
 
 /** Geri sayım etiketi. */

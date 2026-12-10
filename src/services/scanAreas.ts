@@ -34,6 +34,8 @@ export function coveringScan<T>(memory: Memory<T>[], view: ScanArea, now = Date.
 
 export function useAreaLoader<T>(options: {
   enabled: boolean;
+  /** O anki alan tamamlanabilir, kullanıcı bir kartla etkileşirken yeni tarama başlatılmaz. */
+  paused?: boolean;
   viewport: ScanArea;
   /** Taranan alan görünen alanın kaç katı (kenar). */
   grow: number;
@@ -51,7 +53,7 @@ export function useAreaLoader<T>(options: {
   /** Tarama en geç bu sürede biter sayılır (bir kaynak hiç cevap vermese bile "taranıyor" takılı kalmaz). */
   deadlineMs?: number;
 }): ScanStatus {
-  const { enabled, viewport, resetKey, retryKey = 0 } = options;
+  const { enabled, paused, viewport, resetKey, retryKey = 0 } = options;
   const [status, setStatus] = useState<ScanStatus>('idle');
   const [tick, setTick] = useState(0);
   const memory = useRef<Memory<T>[]>([]);
@@ -100,6 +102,10 @@ export function useAreaLoader<T>(options: {
       if (!task.current) setStatus(covered.failed ? 'error' : 'idle');
       return;
     }
+    if (paused) {
+      if (!task.current) setStatus('idle');
+      return;
+    }
     // Süren tarama bu alanı zaten kapsıyorsa bekle; iptal etme.
     if (task.current && containsArea(task.current.area, viewport)) { setStatus('loading'); return; }
     setStatus('loading');
@@ -141,7 +147,7 @@ export function useAreaLoader<T>(options: {
     }, options.delayMs ?? 450);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, viewport, tick, resetKey, retryKey]);
+  }, [enabled, paused, viewport, tick, resetKey, retryKey]);
 
   return status;
 }

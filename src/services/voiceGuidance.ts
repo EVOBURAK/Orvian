@@ -16,15 +16,30 @@ const serviceCues = { fuel: 'service-fuel', ev: 'service-ev', rest: 'service-res
 const effectFor = { start: 'start', reroute: 'reroute', arrival: 'arrival', 'arrival-left': 'arrival', 'arrival-right': 'arrival', 'gps-back': 'gpsBack' } as const;
 const noServices: readonly RoadService[] = [];
 
-function distanceClip(distance: number): DistanceVoiceCue | undefined {
-  if (distance >= 420 && distance <= 580) return 'distance-500';
-  if (distance >= 165 && distance <= 240) return 'distance-200';
-  if (distance >= 80 && distance <= 120) return 'distance-100';
-  if (distance >= 40 && distance <= 65) return 'distance-50';
-  return undefined;
+/*
+ * ÖN UYARI MESAFESİ (8 Aralık 2026, kullanıcı: "500 metre diyor, çok az kalmış"). Eskiden ön uyarı hıza bağlı bir anda
+ * (hız × 18 sn) çalıyor, o anki mesafe kayıtlı bir değere (50/100/200/500) denk gelirse o söyleniyordu; denk gelmezse
+ * eski sürümde "Yakınınızda görülmeye değer bir yer var" okunuyordu. Şimdi önce hıza göre bir HEDEF mesafe seçilir
+ * (otoyolda 500, şehirde 200, yavaşken 100 m) ve anons tam o mesafeye gelince çalar; sesin başlama gecikmesi (~1,2 sn)
+ * için hız kadar önce tetiklenir. Söylenen mesafe gerçek mesafenin en fazla ~%25 üstünde olabilir.
+ */
+const distanceMarks: Array<{ meters: number; cue: DistanceVoiceCue }> = [
+  { meters: 500, cue: 'distance-500' }, { meters: 200, cue: 'distance-200' }, { meters: 100, cue: 'distance-100' }, { meters: 50, cue: 'distance-50' },
+];
+
+/** Hıza göre ön uyarının yapılacağı hedef mesafe (m). */
+function prepareMark(speed: number, walking: boolean) {
+  if (walking) return 50;
+  const kmh = speed * 3.6;
+  return kmh >= 75 ? 500 : kmh >= 30 ? 200 : 100;
 }
 
-export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = false, effects, speedMs, walking, driving, fixAt, routeRevision, advisory, services = noServices, camera, signal, fasterRoute, limit }: {
+/** Bu mesafede söylenebilecek kayıtlı mesafe (yoksa undefined: yalnız yön söylenir). */
+function distanceClip(distance: number, lead: number): DistanceVoiceCue | undefined {
+  return distanceMarks.find(({ meters }) => distance <= meters + lead && distance >= meters * 0.75)?.cue;
+}
+
+export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = false, effects, speedMs, walking, driving, fixAt, routeRevision, advisory, services = noServices, camera, signal, report, fasterRoute, limit }: {
   progress: NavProgress | null;
   rerouting: boolean;
   enabled: boolean;
@@ -42,6 +57,8 @@ export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = fa
   camera?: { key: string; distance: number; maxspeed?: number };
   /** Sıradaki trafik ışığı. */
   signal?: { key: string; distance: number; more: number };
+  /** Rotadaki en yakın sürücü bildirimi (kaza, çevirme): `text` okunur. */
+  report?: { key: string; distance: number; text: string };
   /** Daha hızlı yol önerisi göründü. */
   fasterRoute?: boolean;
   /** Bulunulan yolun hız sınırı (km/sa; OSM). Aşılınca hafif bir zil çalar. */
@@ -51,9 +68,10 @@ export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = fa
   // Seçili navigasyon sesi (Esin / Orçun): klip nesneleri çizimde, sesler çalmadan önce güncellenir.
   const [voiceId, , voiceIdLoaded] = useStored<NavigationVoiceId>(NAVIGATION_VOICE_KEY, DEFAULT_NAVIGATION_VOICE);
   setNavigationVoice(voiceId);
-  const { play, speak, stop } = useNavigationAudio(voiceSpeed);
+  const { play, speak, stop } = useNavigationAudio(voiceSpeed, { enabled: enabled && voiceSpeedLoaded && voiceIdLoaded, prewarm: true });
   const announcedCameras = useRef(new Set<string>());
   const announcedSignals = useRef(new Set<string>());
+  const announcedReports = useRef(new Set<string>());
   const lastSignalTalk = useRef(0);
   const [gpsLost, setGpsLost] = useState(false);
   const announcedSteps = useRef(new Set<string>());
@@ -140,7 +158,9 @@ export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = fa
     }
 
     const speed = Math.max(walking ? 1.3 : 5, speedMs && speedMs > 0 ? speedMs : 0);
-    const prepareAt = walking ? 65 : Math.min(650, Math.max(160, speed * 18));
+    // Ses ~1,2 sn sonra başlar: tetikleme o kadar yol önce.
+    const lead = speed * 1.2;
+    const prepareAt = prepareMark(speed, walking) + lead;
     const directAt = walking ? 18 : Math.min(130, Math.max(30, speed * 5));
     const distance = progress.toManeuver;
 
@@ -162,6 +182,12 @@ export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = fa
         if (clip ? play([clip], true) : speak('Hızınızı düşürün.', true)) announcedCameras.current.add(slowKey);
         return;
       }
+    }
+    // SÜRÜCÜ BİLDİRİMİ (8 Aralık 2026): kaza / çevirme, 1,2 km kala bildirim başına bir kez. Hemen yapılacak manevra önce.
+    if (report && report.distance <= 1_200 && report.distance >= 50 && !announcedReports.current.has(report.key)
+      && !(progress.next && distance <= directAt * 2)) {
+      if (speak(report.text, true)) announcedReports.current.add(report.key);
+      return;
     }
     // TRAFİK IŞIĞI (2 Aralık 2026, kullanıcı isteği): ileride ışık varsa uyar. Araç hareket hâlindeyken (≥ 15 km/sa)
     // 300 m kala, ışık başına bir kez; şehir içinde art arda konuşmasın diye en az 30 sn arayla. Önce kısa bir zil, sonra
@@ -195,8 +221,9 @@ export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = fa
         return;
       }
       if (distance <= prepareAt && distance > directAt * 2 && !announcedSteps.current.has(prepareKey)) {
-        const detail = distanceClip(distance);
-        const introduction = detail ? navigationDetailsClips[detail] : navigationClips.nearby;
+        const detail = distanceClip(distance, lead);
+        // Mesafe kaydı yoksa yalnız yön söylenir (eskiden "Yakınınızda görülmeye değer bir yer var." okunuyordu).
+        const introduction = detail ? navigationDetailsClips[detail] : undefined;
         if (announce(cue, introduction, false)) announcedSteps.current.add(prepareKey);
         return;
       }
@@ -228,7 +255,7 @@ export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = fa
     announcedServices.current.add(service.id);
     lastServiceTime.current = Date.now();
     lastServiceAlong.current[service.kind] = service.alongMeters;
-  }, [advisory, alertsOnly, camera, signal, driving, effects, enabled, gpsLost, play, progress, rerouting, routeRevision, services, speak, speedMs, stop, voiceSpeedLoaded, voiceIdLoaded, walking]);
+  }, [advisory, alertsOnly, camera, signal, report, driving, effects, enabled, gpsLost, play, progress, rerouting, routeRevision, services, speak, speedMs, stop, voiceSpeedLoaded, voiceIdLoaded, walking]);
 
   // Daha hızlı yol önerisi bir kez söylenir (öneri kartıyla birlikte).
   const fasterSaid = useRef(false);

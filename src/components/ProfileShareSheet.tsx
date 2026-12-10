@@ -9,6 +9,7 @@ import { passportCovers } from '../data/passportStyle';
 import type { PassportStyle } from '../data/passportStyle';
 import type { Place } from '../data/places';
 import { spacing, type } from '../theme';
+import { profileLink, shareLink } from '../services/shareLinks';
 import { CityBadge } from './CityBadge';
 import { PassportBanner, PassportPortrait } from './PassportAppearance';
 import { TravelButton, TravelPanel, travel } from './TravelUI';
@@ -23,10 +24,12 @@ type Props = {
   cityCount: number;
   badges: BadgeCity[];
   showcase: readonly Pick<Place, 'id' | 'name'>[];
+  /** Sunucu hesabının kullanıcı adı: varsa herkese açık profil linki paylaşılabilir. */
+  handle?: string;
   onClose: () => void;
 };
 
-export function ProfileShareSheet({ name, photo, bio, design, visits, cityCount, badges, showcase, onClose }: Props) {
+export function ProfileShareSheet({ name, photo, bio, design, visits, cityCount, badges, showcase, handle, onClose }: Props) {
   const card = useRef<ComponentRef<typeof View>>(null);
   const [includePhoto, setIncludePhoto] = useState(false);
   const [includeBio, setIncludeBio] = useState(false);
@@ -34,7 +37,8 @@ export function ProfileShareSheet({ name, photo, bio, design, visits, cityCount,
   const [includeShowcase, setIncludeShowcase] = useState(false);
   const [artReady, setArtReady] = useState(!passportCoverArtwork[design.cover]);
   const [photoReady, setPhotoReady] = useState(false);
-  const [sharing, setSharing] = useState<'image' | 'text' | null>(null);
+  const [sharing, setSharing] = useState<'image' | 'text' | 'link' | null>(null);
+  const link = profileLink(handle);
   const [error, setError] = useState('');
   const cover = passportCovers[design.cover];
   const visibleBadges = includeBadges ? badges.slice(0, 3) : [];
@@ -53,7 +57,7 @@ export function ProfileShareSheet({ name, photo, bio, design, visits, cityCount,
         return;
       }
       const file = await captureRef(card.current, { format: 'png', result: 'tmpfile' });
-      await Sharing.shareAsync(file, { mimeType: 'image/png', UTI: 'public.png', dialogTitle: 'Veroya pasaportunu paylaş' });
+      await Sharing.shareAsync(file, { mimeType: 'image/png', UTI: 'public.png', dialogTitle: 'Orvian pasaportunu paylaş' });
     } catch {
       setError('Paylaşım görseli hazırlanamadı. Tekrar dene veya metin olarak paylaş.');
     } finally {
@@ -66,13 +70,25 @@ export function ProfileShareSheet({ name, photo, bio, design, visits, cityCount,
     setSharing('text');
     setError('');
     try {
-      const lines = [name + ' · Veroya gezgin pasaportu', visits + ' ziyaret · ' + cityCount + ' şehir'];
+      const lines = [name + ' · Orvian gezgin pasaportu', visits + ' ziyaret · ' + cityCount + ' şehir'];
       if (includeBio && bio) lines.push(bio);
       if (visibleBadges.length) lines.push(visibleBadges.map((badge) => badge.name).join(' · '));
       if (visibleShowcase.length) lines.push(visibleShowcase.map((place) => place.name).join(' · '));
-      await Share.share({ message: lines.join('\n') }, { dialogTitle: 'Veroya profilini paylaş' });
+      if (link) lines.push(link);
+      await Share.share({ message: lines.join('\n') }, { dialogTitle: 'Orvian profilini paylaş' });
     } catch {
       setError('Paylaşım açılamadı. Tekrar deneyebilirsin.');
+    } finally {
+      setSharing(null);
+    }
+  }
+
+  async function shareProfileLink() {
+    if (sharing || !link) return;
+    setSharing('link');
+    setError('');
+    try {
+      await shareLink(link, { title: name + ' · Orvian', note: name + ' Orvian’da: ' + visits + ' ziyaret, ' + cityCount + ' şehir.' });
     } finally {
       setSharing(null);
     }
@@ -118,8 +134,9 @@ export function ProfileShareSheet({ name, photo, bio, design, visits, cityCount,
             label="Son şehir rozetlerini ekle" enabled={includeBadges} disabled={Boolean(sharing)} onChange={setIncludeBadges} /> : null}
         </TravelPanel> : null}
         {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
+        {link ? <TravelButton icon="link-outline" title={'Profil linkini paylaş · @' + handle} busy={sharing === 'link'} onPress={shareProfileLink} /> : null}
         {Platform.OS !== 'web' ? <TravelButton icon="image-outline" title={imageReady ? 'Görseli paylaş' : 'Önizleme hazırlanıyor'}
-          busy={sharing === 'image' || !imageReady} onPress={shareImage} /> : null}
+          busy={sharing === 'image' || !imageReady} onPress={shareImage} secondary={Boolean(link)} /> : null}
         <TravelButton icon="document-text-outline" title="Metin olarak paylaş" secondary busy={sharing === 'text'} onPress={shareText} />
       </View>
     </Sheet>

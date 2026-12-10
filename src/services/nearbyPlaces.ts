@@ -1,13 +1,13 @@
 import type { Place } from '../data/places';
 import { getPlaceCoordinates } from '../data/places';
-import { distanceMeters } from './mapGeometry';
 import { getOpenStreetMapPlaces } from './osmPlaces';
 import { getWikidataPlaces } from './wikidataPlaces';
 import { getOpenTripMapPlaces, openTripMapEnabled } from './openTripMap';
 import { getGooglePlaces, googlePlacesEnabled } from './googlePlaces';
 import { requestJson } from './request';
 import { collapseTwins } from './coordinateRefine';
-import { areaTouchesTurkey, isInTurkey } from '../data/turkeyBorder';
+import { areaTouchesTurkey } from '../data/turkeyBorder';
+import { filterInTurkey, mergeTwinIndexes } from '../core';
 
 type Area = { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number };
 type WikipediaPage = {
@@ -73,62 +73,24 @@ async function wikipediaNearby(area: Area, region: string, signal?: AbortSignal)
   return places;
 }
 
-const normalized = new Map<string, string>();
-function normalize(name: string) {
-  let key = normalized.get(name);
-  if (key === undefined) {
-    if (normalized.size >= 20_000) normalized.clear();
-    // toLocaleLowerCase('tr-TR') ile aynı (I → ı, İ → i), ama Android'de Java'ya gitmeden.
-    key = name.replace(/I/g, 'ı').replace(/İ/g, 'i').toLowerCase().replace(/[^a-z0-9çğıöşüâîû]+/g, '');
-    normalized.set(name, key);
-  }
-  return key;
-}
-
-// Birleştirme ızgarası: 0,005° (~550 m) hücreler. 400 m içindeki ikiz, en fazla komşu hücrede olabilir.
-const MERGE_CELL = 0.005;
-const cellOf = (value: number) => Math.floor(value / MERGE_CELL);
-
-/** İki büyük kaynağı birleştirir: aynı yeri iki kez göstermez, Wikidata'daki makale bağlantısını korur. */
+/**
+ * İki büyük kaynağı birleştirir: aynı yeri iki kez göstermez, Wikidata'daki makale bağlantısını korur.
+ * "Hangisi hangisinin ikizi" kararı Rust'ta (core/orvian-core twins.rs: ad anahtarı + 400 m, 0,005° ızgara;
+ * 10 Aralık 2026'ya kadar burada JS'teydi, sonuçlar birebir aynı). Kayıt nesnelerini birleştirmek burada kalır.
+ */
 function merge(primary: Place[], secondary: Place[], options: { idOnly?: boolean } = {}) {
   if (!secondary.length) return primary;
   const result = [...primary];
-  const keys = result.map((item) => normalize(item.name));
-  const sameName = (a: string, b: string) => a === b || (Boolean(a) && Boolean(b) && (a.includes(b) || b.includes(a)));
-  // Eskiden her yeni kayıt TÜM listeyle karşılaştırılıyordu (1500 × 1000 ≈ 1,5 milyon karşılaştırma, 350 ms'de bir).
-  // Şimdi yalnız yakın hücrelerdeki kayıtlara bakılır.
-  const grid = new Map<string, number[]>();
-  const index = (position: number) => {
-    const point = getPlaceCoordinates(result[position]);
-    if (!point) return;
-    const key = cellOf(point.latitude) + ':' + cellOf(point.longitude);
-    const bucket = grid.get(key);
-    if (bucket) bucket.push(position); else grid.set(key, [position]);
-  };
-  for (let position = 0; position < result.length; position += 1) index(position);
-  for (const place of secondary) {
-    const key = normalize(place.name);
-    const point = getPlaceCoordinates(place);
-    let twin = -1;
-    if (point) {
-      const y = cellOf(point.latitude);
-      const x = cellOf(point.longitude);
-      search: for (let dy = -1; dy <= 1; dy += 1) {
-        for (let dx = -1; dx <= 1; dx += 1) {
-          for (const candidate of grid.get((y + dy) + ':' + (x + dx)) ?? []) {
-            if (!sameName(keys[candidate], key)) continue;
-            const other = getPlaceCoordinates(result[candidate]);
-            if (other && distanceMeters(other, point) < 400) { twin = candidate; break search; }
-          }
-        }
-      }
-    }
-    if (twin === -1) { result.push(place); keys.push(key); index(result.length - 1); continue; }
+  const twins = mergeTwinIndexes(primary.map((item) => item.name), primary.map(getPlaceCoordinates),
+    secondary.map((item) => item.name), secondary.map(getPlaceCoordinates));
+  secondary.forEach((place, position) => {
+    const twin = twins[position];
+    if (twin < 0) { result.push(place); return; }
     const existing = result[twin];
     if (options.idOnly) {
       // Google içeriği başka kaynağın kaydına kopyalanmaz; yalnızca saklanabilir place_id eklenir.
       result[twin] = { ...existing, details: { ...existing.details, googlePlaceId: place.details?.googlePlaceId } };
-      continue;
+      return;
     }
     result[twin] = {
       ...existing,
@@ -138,7 +100,7 @@ function merge(primary: Place[], secondary: Place[], options: { idOnly?: boolean
       lesserKnown: Boolean(existing.lesserKnown && place.lesserKnown),
       description: existing.description.length >= place.description.length ? existing.description : place.description,
     };
-  }
+  });
   return result;
 }
 
@@ -162,9 +124,10 @@ export async function findNearbyPlaces(
 ) {
   // Şimdilik yalnız Türkiye: sınır dışındaki alan hiç taranmaz (ağ isteği yok), sınırdaki alandan yalnız içerisi gelir.
   if (!areaTouchesTurkey(area)) return [];
-  const inside = (place: Place) => { const point = getPlaceCoordinates(place); return !point || isInTurkey(point); };
+  // Türkiye süzgeci tek çağrıda (Rust çekirdeği); konumu olmayan yer kalır.
+  const inside = (list: Place[]) => filterInTurkey(list, getPlaceCoordinates);
   const results: { osm: Place[]; wiki: Place[]; otm: Place[]; google: Place[] } = { osm: [], wiki: [], otm: [], google: [] };
-  const combine = () => collapseTwins(merge(merge(merge(results.osm, results.wiki), results.otm), results.google, { idOnly: true })).filter(inside);
+  const combine = () => inside(collapseTwins(merge(merge(merge(results.osm, results.wiki), results.otm), results.google, { idOnly: true })));
   // Karolar tek tek geldikçe harita güncellenir; birleştirme pahalı olduğu için en sık 350 ms'de bir.
   let lastEmit = 0;
   let trailing: ReturnType<typeof setTimeout> | undefined;
@@ -201,7 +164,7 @@ export async function findNearbyPlaces(
   ]);
   if (signal?.aborted) throw new Error('Yer araması iptal edildi.');
   if (osm.status === 'rejected' && wikidata.status === 'rejected' && !results.otm.length && !results.google.length) {
-    return (await wikipediaNearby(area, region, signal)).filter(inside);
+    return inside(await wikipediaNearby(area, region, signal));
   }
   if (trailing) { clearTimeout(trailing); trailing = undefined; }
   return combine();

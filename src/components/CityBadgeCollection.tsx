@@ -1,13 +1,13 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import { useEffect, useMemo, useState } from 'react';
-import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { badgeCities } from '../data/cityBadges';
 import type { BadgeCity, CityProgress } from '../data/cityBadges';
 import type { Place } from '../data/places';
 import { radius, spacing, type } from '../theme';
 import { CityBadge } from './CityBadge';
 import { EmptyState } from './ProfileUI';
-import { TravelButton, TravelMaterial, travel } from './TravelUI';
+import { TravelButton, travel } from './TravelUI';
 import { Sheet } from './Sheet';
 
 const badgesPerPage = 18;
@@ -20,6 +20,7 @@ export function CityBadgeCollection({ progress, visible, onClose, onPlace }: {
   const [filter, setFilter] = useState<Filter>('Tümü');
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(badgesPerPage);
+  const placeAfterDismiss = useRef<Place | undefined>(undefined);
 
   const cities = useMemo(() => [...new Map([...badgeCities, ...[...progress.values()].map(({ city }) => city)].map((city) => [city.id, city])).values()]
     .sort((a, b) => a.name.localeCompare(b.name, 'tr')), [progress]);
@@ -31,6 +32,7 @@ export function CityBadgeCollection({ progress, visible, onClose, onPlace }: {
 
   useEffect(() => {
     if (!visible) return;
+    placeAfterDismiss.current = undefined;
     setQuery('');
     setLimit(badgesPerPage);
     setFilter(progress.size ? 'Kazanılan' : 'Tümü');
@@ -38,12 +40,14 @@ export function CityBadgeCollection({ progress, visible, onClose, onPlace }: {
   }, [visible, progress.size]);
 
   function openPlace(place: Place) {
+    if (Platform.OS === 'ios') placeAfterDismiss.current = place;
     onClose();
-    onPlace(place);
+    if (Platform.OS !== 'ios') onPlace(place);
   }
 
   return (
-    <Sheet appearance="minimal" title={selection ? selection.name + ' rozeti' : 'Şehir rozetleri'} visible={visible} onClose={onClose} swipeToClose
+    <Sheet appearance="paper" title={selection ? selection.name + ' rozeti' : 'Şehir rozetleri'} visible={visible} onClose={onClose} swipeToClose
+      onDismiss={() => { const place = placeAfterDismiss.current; placeAfterDismiss.current = undefined; if (place) onPlace(place); }}
       onBack={selection ? () => setFocused(undefined) : undefined}>
       {selection ? <View style={styles.detail}>
         <View style={styles.badgeDetail}>
@@ -64,7 +68,6 @@ export function CityBadgeCollection({ progress, visible, onClose, onPlace }: {
           </Pressable>)}
         </View>
         <View style={styles.search}>
-          <TravelMaterial radius={20} />
           <Ionicons name="search" size={18} color={travel.muted} />
           <TextInput value={query} onChangeText={(text) => { setQuery(text); setLimit(badgesPerPage); }} style={styles.searchInput}
             placeholder="Şehir veya plaka ara" placeholderTextColor={travel.muted} accessibilityLabel="Şehir veya plaka ara" />
@@ -97,13 +100,13 @@ function BadgeTile({ city, earned, onPress }: { city: BadgeCity; earned: boolean
 
 const styles = StyleSheet.create({
   pressed: { opacity: 0.68 },
-  tile: { width: '31%', minHeight: 107, alignItems: 'center', padding: 6, gap: 4, backgroundColor: travel.surface, borderRadius: radius.md, borderColor: travel.line, borderWidth: 1 },
+  tile: { width: '31%', minHeight: 107, alignItems: 'center', padding: 6, gap: 4, backgroundColor: '#F8F1FC', borderRadius: 14, borderColor: '#E7DDF0', borderWidth: 1 },
   flex: { flex: 1, minWidth: 0 },
   detailText: { color: travel.muted, fontSize: 13, lineHeight: 18, textAlign: 'center' },
   visitDetail: { color: travel.muted, fontSize: 13, lineHeight: 18 },
   visitName: { color: travel.ink, fontSize: 15, fontWeight: '700' },
   filter: { minHeight: 44, paddingHorizontal: 13, justifyContent: 'center', borderWidth: 1, borderColor: travel.line, borderRadius: 12 },
-  filterSelected: { backgroundColor: travel.mint, borderColor: travel.line },
+  filterSelected: { backgroundColor: '#EFE4FA', borderColor: '#D9C5F0' },
   filterLabel: { color: travel.ink, fontWeight: '700', fontSize: 13 },
   filterLabelSelected: { color: travel.ink, fontWeight: '800' },
   tileName: { ...type.caption, color: travel.ink, fontWeight: '700', textAlign: 'center' },
@@ -113,7 +116,7 @@ const styles = StyleSheet.create({
   visit: { flexDirection: 'row', alignItems: 'center', borderRadius: radius.md, backgroundColor: travel.surface, padding: spacing.sm, gap: spacing.sm, minHeight: 55 },
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   search: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.sm, minHeight: 47, borderRadius: 20, overflow: 'hidden',
-    borderWidth: StyleSheet.hairlineWidth, borderColor: travel.line, backgroundColor: travel.surface },
+    borderWidth: StyleSheet.hairlineWidth, borderColor: '#E7DDF0', backgroundColor: '#FFFCFF' },
   searchInput: { flex: 1, color: travel.ink, fontSize: 16, minHeight: 45 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: spacing.sm },
   attribution: { ...type.caption, color: travel.muted, textDecorationLine: 'underline' },

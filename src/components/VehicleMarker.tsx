@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Image, Platform, StyleSheet, View } from 'react-native';
 import type { ViewStyle } from 'react-native';
-import { AdaptiveMarker as Marker } from './OpenMapSurface';
+import { AdaptiveMarker as Marker, useVeyoraMapRenderer } from './OpenMapSurface';
 import { vehicleLights, vehicleMarkerProjection, vehicleSprites, type VehicleKind } from '../data/vehicleSprites';
 import type { GeoPoint } from '../services/geocoding';
 import { colors } from '../theme';
@@ -10,8 +10,8 @@ import { colors } from '../theme';
  * Haritadaki "ben" işareti.
  *  - Üstten görünen araç, bisikletli, yaya ve patika modelleri gidiş yönüne döner.
  *  - Gece sürüşünde farlar, diğer modlarda yön ışığı modelle birlikte döner.
- *  - Animasyon: GPS ölçümleri arasında işaret zıplamaz, yolda kayarak ilerler ve en kısa yönden yumuşakça döner
- *    (~30 kare/sn, yalnızca bu işaret yeniden çizilir). iOS'ta altında atan bir konum halkası vardır.
+ *  - Animasyon: GPS ölçümleri arasında işaret yolda kayarak ilerler ve en kısa yönden döner.
+ *    Orvian haritası ara kareleri WebView içinde çizer. Yerel iOS haritasında atan bir konum halkası vardır.
  */
 export type { VehicleKind } from '../data/vehicleSprites';
 
@@ -29,11 +29,13 @@ function metersBetween(a: GeoPoint, b: GeoPoint) {
 function useGlide(point: GeoPoint, heading: number, enabled: boolean) {
   const [shown, setShown] = useState({ point, heading });
   const current = useRef(shown);
-  current.current = shown;
+  const pose = enabled ? shown : { point, heading };
+  current.current = pose;
   const lastFix = useRef(Date.now());
   const frame = useRef<number | null>(null);
 
   useEffect(() => {
+    if (!enabled) return;
     const now = Date.now();
     const gap = now - lastFix.current;
     lastFix.current = now;
@@ -41,7 +43,7 @@ function useGlide(point: GeoPoint, heading: number, enabled: boolean) {
     const from = current.current;
     const turn = shortest(heading - from.heading);
     // Çok büyük sıçrama (yeniden konumlama) ya da animasyon kapalıysa doğrudan yerleştir.
-    if (!enabled || metersBetween(from.point, point) > 400) {
+    if (metersBetween(from.point, point) > 400) {
       setShown({ point, heading });
       return;
     }
@@ -69,7 +71,7 @@ function useGlide(point: GeoPoint, heading: number, enabled: boolean) {
     return () => { if (frame.current !== null) cancelAnimationFrame(frame.current); };
   }, [point.latitude, point.longitude, heading, enabled]);
 
-  return shown;
+  return pose;
 }
 
 /** iOS: konumun altında yavaşça atan halka. */
@@ -99,8 +101,9 @@ export const VehicleMarker = memo(function VehicleMarker({ point, heading, mapHe
   /** Akıcı hareket (OpenStreetMap web haritasında kapalı: her karede web görünümü güncellenmesin). */
   smooth?: boolean;
 }) {
-  const shown = useGlide(point, heading, smooth);
-  const rotation = norm(shown.heading - mapHeading);
+  const glideInMap = useVeyoraMapRenderer() && smooth;
+  const shown = useGlide(point, heading, smooth && !glideInMap);
+  const rotation = norm(shown.heading - (glideInMap ? 0 : mapHeading));
   const tilt = 14 + Math.round(Math.max(0, Math.min(60, mapPitch)) * 0.28);
   const rotated = { transform: [{ rotate: rotation + 'deg' }] };
   const groundTransform: NonNullable<ViewStyle['transform']> = [
@@ -110,7 +113,7 @@ export const VehicleMarker = memo(function VehicleMarker({ point, heading, mapHe
   const bodyTransform = [{ translateY: -vehicleMarkerProjection.lift }, ...groundTransform];
   const light = kind !== 'car' ? 'beam' : night ? 'headlights' : undefined;
   return <Marker coordinate={shown.point} webGlyph="▲" webColor={colors.greenDark} anchor={{ x: 0.5, y: 0.5 }} zIndex={60} tracksViewChanges tappable={false}
-    artwork={{ name: webSprites[kind], size: 60, rotation, light, tilt }}
+    artwork={{ name: webSprites[kind], size: 60, rotation, light, tilt, glide: glideInMap || undefined }}
     accessibilityLabel={kind === 'car' ? 'Aracın' : 'Konumun'}>
     <View pointerEvents="none" style={styles.box}>
       {Platform.OS === 'ios' && smooth ? <Pulse /> : null}

@@ -3,6 +3,7 @@ import { provinces } from './provinces';
 import { toPlace, types as liveTypes } from '../services/wikidataPlaces';
 import type { TypeInfo, WikidataRecord } from '../services/wikidataPlaces';
 import { nearSettlementCenter } from '../services/coordinateRefine';
+import { datasetOrder } from '../core';
 
 /*
  * TÜRKİYE YER VERİ SETİ (uygulamaya gömülü, internetsiz):
@@ -86,23 +87,23 @@ const extraTypes: Record<string, TypeInfo> = {
 
 const worshipTypes = new Set(['Q32815', 'Q1454820', 'Q1238457', 'Q16970', 'Q2031836', 'Q34627', 'Q833913']);
 
-let dataset: Dataset | null = null;
-let grid: Map<string, number[]> | null = null;
+let dataset: Dataset | undefined;
+let rowsByRawId: Map<Row[0], Row> | undefined;
 const built = new Map<number | string, Place>();
-const CELL = 0.1;
+const BUILT_LIMIT = 4000;
 
-function load() {
-  if (!dataset) {
-    // Büyük JSON yalnızca ilk kullanımda okunur (uygulama açılışını yavaşlatmasın).
-    dataset = require('./turkeyPlaces.json') as Dataset;
-    grid = new Map();
-    dataset.rows.forEach((row, index) => {
-      const key = Math.floor(row[2] / 1e5 / CELL) + ':' + Math.floor(row[3] / 1e5 / CELL);
-      const bucket = grid!.get(key);
-      if (bucket) bucket.push(index); else grid!.set(key, [index]);
-    });
+function loadDataset() {
+  dataset ??= require('./turkeyPlaces.json') as Dataset;
+  return dataset;
+}
+
+function rememberPlace(id: Row[0], place: Place) {
+  built.set(id, place);
+  if (built.size > BUILT_LIMIT) {
+    const oldest = built.keys().next().value;
+    if (oldest !== undefined) built.delete(oldest);
   }
-  return { data: dataset, cells: grid! };
+  return place;
 }
 
 function placeFor(row: Row, typeId: string, districts: string[], regionName: string): Place | undefined {
@@ -112,12 +113,9 @@ function placeFor(row: Row, typeId: string, districts: string[], regionName: str
   if (!info) return undefined;
   const province = provinceNames.get(row[7]) ?? regionName;
   const district = row[8] >= 0 ? districts[row[8]] : undefined;
-  const image = row[9] ? 'https://commons.wikimedia.org/wiki/Special:FilePath/' + encodeURIComponent(row[9]) : undefined;
-  if (typeof row[0] === 'string') {
-    const place = osmPlace(row, info, province, district, image);
-    built.set(row[0], place);
-    return place;
-  }
+  // ?width=640: Special:FilePath genişliksiz özgün dosyayı (çoğu 4–12 MB) indiriyordu; görseller bu yüzden geç geliyordu.
+  const image = row[9] ? 'https://commons.wikimedia.org/wiki/Special:FilePath/' + encodeURIComponent(row[9]) + '?width=640' : undefined;
+  if (typeof row[0] === 'string') return rememberPlace(row[0], osmPlace(row, info, province, district, image));
   const record: WikidataRecord = {
     qid: 'Q' + row[0], name: row[1], lat: row[2] / 1e5, lon: row[3] / 1e5, type: typeId, sitelinks: row[5],
     unesco: (row[6] & 2) === 2 || undefined, snapped: (row[6] & 4) === 4 || undefined,
@@ -136,12 +134,8 @@ function placeFor(row: Row, typeId: string, districts: string[], regionName: str
   }
   // Bugünkü şehrin merkezine oturan antik kent kaydı (Konstantinopolis) şehrin kendisidir: gezilecek nokta gibi öne çıkmasın.
   if (typeId === 'Q15661340' && nearSettlementCenter({ latitude: record.lat, longitude: record.lon }, 2_500)) place = { ...place, kind: 'Keşif adayı', lesserKnown: true };
-  built.set(row[0], place);
-  if (built.size > 6000) {
-    const oldest = built.keys().next().value;
-    if (oldest !== undefined) built.delete(oldest);
-  }
-  return place;
+  if (row[6] & 64) place = { ...place, verificationLabel: place.verificationLabel + ' · konum OpenStreetMap ile doğrulandı' };
+  return rememberPlace(row[0], place);
 }
 
 /** OpenStreetMap kaynaklı gömülü satır (seyir noktası, plaj, şelale, yayla…). Kimlik canlı OSM ile aynı biçimde. */
@@ -173,7 +167,6 @@ function osmPlace(row: Row, info: TypeInfo, province: string, district: string |
   };
 }
 
-/** Alandaki gömülü yerler (merkeze yakından uzağa, en fazla `limit`). Ağ gerektirmez, birkaç milisaniyede biter. */
 /** İlk harfi Türkçe kurala göre büyütür. toLocaleUpperCase('tr-TR') Hermes'te pahalı; binlerce kayıt dönüştürülürken
  *  harita açılışında saniyeler sürüyordu (6 Aralık 2026 profili). */
 function capitalizeTr(text: string) {
@@ -181,48 +174,74 @@ function capitalizeTr(text: string) {
   return (first === 'i' ? 'İ' : first === 'ı' ? 'I' : first.toUpperCase()) + text.slice(1);
 }
 
+/** Alandaki gömülü yerler (merkeze yakından uzağa, en fazla `limit`). Ağ gerektirmez, birkaç milisaniyede biter. */
 export function offlinePlacesIn(
   area: { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number },
   regionName: string,
   limit = 900,
 ): Place[] {
-  let source: ReturnType<typeof load>;
-  try { source = load(); } catch { return []; }
-  const { data, cells } = source;
   const south = area.latitude - area.latitudeDelta / 2;
   const north = area.latitude + area.latitudeDelta / 2;
   const west = area.longitude - area.longitudeDelta / 2;
   const east = area.longitude + area.longitudeDelta / 2;
   // Türkiye ve yakını dışında boşuna tarama yapma.
-  if (north < 35 || south > 43 || east < 25 || west > 46) return [];
-  const cos = Math.cos((area.latitude * Math.PI) / 180);
-  const wide = area.latitudeDelta > 1.2 || area.longitudeDelta > 1.6;
-  const hits: Array<{ row: Row; gap: number }> = [];
-  for (let y = Math.floor(south / CELL); y <= Math.floor(north / CELL); y += 1) {
-    for (let x = Math.floor(west / CELL); x <= Math.floor(east / CELL); x += 1) {
-      for (const index of cells.get(y + ':' + x) ?? []) {
-        const row = data.rows[index];
-        const lat = row[2] / 1e5;
-        const lon = row[3] / 1e5;
-        if (lat < south || lat > north || lon < west || lon > east) continue;
-        const gap = Math.hypot(lat - area.latitude, (lon - area.longitude) * cos);
-        // Geniş görünümde (bölge/ülke) önce en bilinen yerler: merkeze yakınlık değil önem sırası. Yakın görünümde
-        // merkezden dışa doğru. Konumu yaklaşık (yerleşim merkezine oturtulmuş) kayıtlar biraz geriye itilir.
-        const score = wide ? -(row[5] + ((row[6] & 2) ? 40 : 0) + ((row[6] & 1) ? 2 : 0)) : gap * ((row[6] & 4) ? 1.6 : 1);
-        hits.push({ row, gap: score });
-      }
-    }
-  }
-  hits.sort((a, b) => a.gap - b.gap);
+  if (!(south <= north && west <= east) || north < 35 || south > 43 || east < 25 || west > 46) return [];
+  let data: Dataset;
+  try { data = loadDataset(); } catch { return []; }
+  if (!data.rows.length) return [];
+  // Sıralama Rust çekirdeğinde (core/orvian-core/src/places.rs: 0,1° ızgara).
+  const order = datasetOrder(data.rows, area);
   const places: Place[] = [];
-  for (const { row } of hits) {
+  for (const rowId of order) {
+    const row = data.rows[rowId];
     const place = placeFor(row, data.types[row[4]], data.districts ?? [], regionName);
-    if (place) places.push(place);
-    if (places.length >= limit) break;
+    if (place && places.push(place) >= limit) break;
   }
   return places;
 }
 
 export function offlineDatasetSize() {
-  try { return load().data.rows.length; } catch { return 0; }
+  try { return loadDataset().rows.length; } catch { return 0; }
+}
+
+/** Aynı kimliğin canlı kaydında katalogdaki sınıflandırmayı ve doğrulanmış konumu korur, eksik ayrıntıları tamamlar. */
+export function withOfflinePlaceDetails(place: Place): Place {
+  let rawId: Row[0];
+  if (place.id.startsWith('wd-Q')) {
+    rawId = Number(place.id.slice(4));
+    if ('wd-Q' + rawId !== place.id) return place;
+  } else {
+    const osm = /^osm-(node|way|relation)-(.+)$/.exec(place.id);
+    if (!osm) return place;
+    rawId = osm[1][0] + osm[2];
+  }
+  const data = loadDataset();
+  if (!rowsByRawId) {
+    rowsByRawId = new Map();
+    for (const row of data.rows) rowsByRawId.set(row[0], row);
+  }
+  const row = rowsByRawId.get(rawId);
+  if (!row) return place;
+  const bundled = placeFor(row, data.types[row[4]], data.districts, place.region);
+  if (!bundled) return place;
+  const district = place.district && place.district !== place.region ? place.district : bundled.district;
+  const genericDescription = !place.description || place.description === place.typeLabel + '.'
+    || place.description === place.typeLabel + ' · haritada az bilinen bir kayıt.';
+  const corrected = (row[6] & 64) !== 0;
+  return {
+    ...place,
+    region: bundled.region,
+    regionKeys: district === bundled.region ? [bundled.region] : [bundled.region, district],
+    district,
+    description: genericDescription ? bundled.description : place.description,
+    imageUrl: place.imageUrl || bundled.imageUrl,
+    category: bundled.category,
+    typeLabel: bundled.typeLabel,
+    kind: bundled.kind,
+    icon: bundled.icon,
+    color: bundled.color,
+    lesserKnown: bundled.lesserKnown,
+    coordinateLabel: corrected ? bundled.coordinateLabel : place.coordinateLabel,
+    verificationLabel: corrected ? bundled.verificationLabel : place.verificationLabel,
+  };
 }

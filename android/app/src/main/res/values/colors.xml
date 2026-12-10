@@ -3,4 +3,5 @@
   <color name="iconBackground">#F4EAFC</color>
   <color name="colorPrimary">#0A1D32</color>
   <color name="activityBackground">#FAF7F0</color>
+  <color name="notification_icon_color">#1F4FB8</color>
 </resources>

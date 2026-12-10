@@ -6,7 +6,7 @@ import { worldHeritagePlaces } from './worldHeritage';
 import { cityMuseums } from './cityStarterPlaces';
 
 export type PlaceKind = 'Bilinen tarihî yer' | 'Gizli seyir noktası' | 'Keşif adayı';
-export type PlaceCategory = 'Tarih' | 'Doğa' | 'Manzara' | 'Mimari miras' | 'Yürüyüş' | 'Konaklama';
+export type PlaceCategory = 'Tarih' | 'Doğa' | 'Manzara' | 'Mimari miras' | 'Yürüyüş' | 'Konaklama' | 'Lezzet';
 
 export type Place = {
   id: string;

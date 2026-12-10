@@ -1,84 +1,157 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
-import { useScrollToTop } from '@react-navigation/native';
+import { useIsFocused, useScrollToTop } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { StatusBar } from 'expo-status-bar';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
-import { TravelToolsSheet } from '../features/ToolsHub';
-import { TravelButton, TravelIconButton, TravelMaterial, TravelPanel, TravelScreen, travel } from '../components/TravelUI';
+import { Alert, FlatList, Image, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
+import { useReduceMotion } from '../components/motion';
+import { houseAds, openHouseAd } from '../data/houseAds';
+import type { HouseAd } from '../data/houseAds';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { TravelButton, TravelMaterial, TravelPanel, travel } from '../components/TravelUI';
 import { PremiumPanel } from '../components/PremiumPanel';
 import { Sheet } from '../components/Sheet';
 import { TripTabs } from '../components/trips/TripControls';
 import { TripCover } from '../components/trips/TripCover';
-import { TripEditor } from '../components/trips/TripEditor';
 import { TripRouteRecommendations } from '../components/trips/TripRouteRecommendations';
-import { TripWorkspace } from '../components/trips/TripWorkspace';
 import { useDiscovery } from '../context/DiscoveryContext';
 import type { NewTrip, Trip } from '../context/DiscoveryContext';
 import { useUndo } from '../context/UndoContext';
-import { getPlacesForRegion, places as seedPlaces } from '../data/places';
+import { getPlaceCoordinates, getPlacesForRegion, places as seedPlaces } from '../data/places';
 import type { Place } from '../data/places';
+import { findProvince } from '../data/provinces';
 import type { IconName } from '../icons';
 import type { RootTabParamList } from '../navigation/types';
-import { daysFromToday, parseISODate } from '../services/dates';
+import { addDays, parseISODate, todayISO, toISODate } from '../services/dates';
 import { haptics } from '../services/haptics';
 import { indexPlaces, searchPlaces } from '../services/searchIndex';
+import { useAppForeground } from '../services/appForeground';
 
 const tripFilters = ['Planlar', 'Geçmiş'] as const;
 type TripFilter = typeof tripFilters[number];
 const tripFilterIcons: Record<TripFilter, IconName> = { Planlar: 'calendar-outline', Geçmiş: 'time-outline' };
-const headerArtwork = require('../../assets/experience/veroya-trips-mountains.webp');
-const plannerArtwork = require('../../assets/experience/veroya-trips-planner.webp');
-type Panel = { page: 'new' } | { page: 'trip' | 'edit' | 'stops' | 'premium'; id: string };
+const plannerArtwork = require('../../assets/experience/orvian-trips-mascot.webp');
+type Panel = { page: 'new'; place?: Place } | { page: 'trip' | 'edit' | 'stops' | 'premium'; id: string };
+const emptyPlaceIndex = new Map<string, Place>();
+const ink = '#111127';
+const muted = '#605974';
+const accent = '#5F43D7';
+const tripKey = (trip: Trip) => trip.id;
 
-function tripTimestamp(trip: Trip) {
-  return parseISODate(trip.startDate)?.getTime() ?? Number.POSITIVE_INFINITY;
+function tripFilter(start: Date | undefined, dayCount: number, today: string): TripFilter {
+  return start && toISODate(addDays(start, Math.max(1, dayCount))) <= today ? 'Geçmiş' : 'Planlar';
 }
 
-function isPast(trip: Trip) {
-  const date = parseISODate(trip.startDate);
-  return Boolean(date && daysFromToday(date) + Math.max(1, trip.days.length) <= 0);
+function groupTrips(trips: readonly Trip[], today: string) {
+  const upcoming: Array<{ trip: Trip; start: number }> = [];
+  const past: Array<{ trip: Trip; start: number }> = [];
+  for (const trip of trips) {
+    const start = parseISODate(trip.startDate);
+    const list = tripFilter(start, trip.days.length, today) === 'Geçmiş' ? past : upcoming;
+    list.push({ trip, start: start?.getTime() ?? Number.POSITIVE_INFINITY });
+  }
+  return {
+    upcoming: upcoming.sort((a, b) => a.start - b.start).map(({ trip }) => trip),
+    past: past.sort((a, b) => b.start - a.start).map(({ trip }) => trip),
+  };
 }
 
 export function TripsScreen({ navigation, route }: BottomTabScreenProps<RootTabParamList, 'Geziler'>) {
   const { trips, createTrip, deleteTrip, restoreTrip, updateTrip, region, regionPoint, regionSelection,
-    userPlaces, catalogPlaces, savedPlaceIds, plannedPlaceIds, requestRoutePlan } = useDiscovery();
+    userPlaces, catalogPlaces, savedPlaceIds, plannedPlaceIds, requestRoutePlan, registerPlaces } = useDiscovery();
   const { showUndo } = useUndo();
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const focused = useIsFocused();
+  const active = useAppForeground() && focused;
+  const scroll = useRef<FlatList<Trip>>(null);
+  const afterSheetDismiss = useRef<(() => void) | undefined>(undefined);
+  const { bottom } = useSafeAreaInsets();
   useScrollToTop(scroll);
   const [panel, setPanel] = useState<Panel>();
-  const [toolsOpen, setToolsOpen] = useState(false);
   const [filter, setFilter] = useState<TripFilter>('Planlar');
   const [showAll, setShowAll] = useState(false);
   const [currentDay, setCurrentDay] = useState(0);
+  const [today, setToday] = useState(todayISO);
+  const newTripPlace = panel?.page === 'new' ? panel.place : undefined;
   const open = panel && 'id' in panel ? trips.find((trip) => trip.id === panel.id) : undefined;
   const dayIndex = Math.min(currentDay, Math.max(0, (open?.days.length ?? 1) - 1));
-  const byId = useMemo(() => new Map([...seedPlaces, ...catalogPlaces, ...userPlaces].map((place) => [place.id, place])),
-    [catalogPlaces, userPlaces]);
-  const upcoming = trips.filter((trip) => !isPast(trip)).sort((a, b) => tripTimestamp(a) - tripTimestamp(b));
-  const past = trips.filter(isPast).sort((a, b) => tripTimestamp(b) - tripTimestamp(a));
+  const needsPlaces = Boolean(open && (panel?.page === 'trip' || panel?.page === 'stops'));
+  const byId = useMemo(() => needsPlaces ? new Map([...seedPlaces, ...catalogPlaces, ...userPlaces].map((place) => [place.id, place])) : emptyPlaceIndex,
+    [catalogPlaces, userPlaces, needsPlaces]);
+  const { upcoming, past } = useMemo(() => groupTrips(trips, today), [trips, today]);
   const planning = filter === 'Planlar';
-  const listed = planning && !showAll ? upcoming.slice(0, 1) : planning ? upcoming : past;
+  const listed = useMemo(() => planning && !showAll ? upcoming.slice(0, 1) : planning ? upcoming : past, [planning, showAll, upcoming, past]);
 
-  function showTrip(id: string) {
+  const showTrip = useCallback((id: string) => {
     setCurrentDay(0);
     setPanel({ page: 'trip', id });
+  }, []);
+  const renderTrip = useCallback(({ item }: { item: Trip }) => <TripCover trip={item} onPress={() => showTrip(item.id)} />, [showTrip]);
+  const contentStyle = useMemo(() => [styles.content, { paddingBottom: Math.max(bottom, 8) + 98 }], [bottom]);
+  const chooseFilter = useCallback((next: TripFilter) => {
+    setFilter(next);
+    scroll.current?.scrollToOffset({ offset: 0, animated: false });
+  }, []);
+
+  const revealInList = useCallback((startDate: string, dayCount: number) => {
+    const next = tripFilter(parseISODate(startDate), dayCount, todayISO());
+    setFilter(next);
+    if (next === 'Planlar') setShowAll(true);
+  }, []);
+
+  function closeThen(action?: () => void) {
+    afterSheetDismiss.current = Platform.OS === 'ios' ? action : undefined;
+    Keyboard.dismiss();
+    setPanel(undefined);
+    if (Platform.OS !== 'ios') action?.();
   }
 
-  function close() { setPanel(undefined); }
+  function afterDismiss() {
+    const action = afterSheetDismiss.current;
+    afterSheetDismiss.current = undefined;
+    action?.();
+  }
 
   useEffect(() => {
     const id = route.params?.openTripId;
-    if (!id) return;
-    showTrip(id);
-    navigation.setParams({ openTripId: undefined });
-  }, [route.params?.openTripId, navigation]);
+    const place = route.params?.newTripPlace;
+    if (!focused || (!place && !id)) return;
+    if (place) setPanel({ page: 'new', place });
+    else {
+      const trip = trips.find((item) => item.id === id);
+      if (trip) {
+        revealInList(trip.startDate, trip.days.length);
+        showTrip(trip.id);
+      } else Alert.alert('Gezi bulunamadı');
+    }
+    navigation.setParams({ openTripId: undefined, newTripPlace: undefined });
+  }, [focused, route.params?.openTripId, route.params?.newTripPlace, navigation, trips, revealInList, showTrip]);
+  useEffect(() => {
+    if (!active) return;
+    let timer: ReturnType<typeof setTimeout>;
+    function refreshDate() {
+      setToday(todayISO());
+      const midnight = addDays(new Date(), 1);
+      midnight.setHours(0, 0, 0, 250);
+      timer = setTimeout(refreshDate, Math.max(0, midnight.getTime() - Date.now()));
+    }
+    refreshDate();
+    return () => clearTimeout(timer);
+  }, [active]);
 
   function create(input: NewTrip) {
+    const place = newTripPlace;
+    if (place) registerPlaces([place]);
+    const id = createTrip(input);
+    if (place) updateTrip(id, (trip) => {
+      const [firstDay, ...remainingDays] = trip.days;
+      return firstDay ? { ...trip, days: [{ ...firstDay, placeIds: [place.id] }, ...remainingDays] } : trip;
+    });
     haptics.success();
-    setFilter('Planlar');
-    showTrip(createTrip(input));
+    revealInList(input.startDate, input.dayCount);
+    showTrip(id);
   }
 
   function edit(trip: Trip, input: NewTrip) {
@@ -94,19 +167,26 @@ export function TripsScreen({ navigation, route }: BottomTabScreenProps<RootTabP
       color: input.color,
       days: Array.from({ length: input.dayCount }, (_, index) => current.days[index] ?? { placeIds: [], note: '' }),
     }));
+    revealInList(input.startDate, input.dayCount);
     setCurrentDay((value) => Math.min(value, input.dayCount - 1));
     setPanel({ page: 'trip', id: trip.id });
     haptics.success();
   }
 
   function remove(trip: Trip) {
-    close();
+    const stopIds = new Set(trip.days.flatMap(({ placeIds }) => placeIds));
+    const stops = [...stopIds].flatMap((id) => { const place = byId.get(id); return place ? [place] : []; });
+    closeThen();
     deleteTrip(trip.id);
     haptics.warning();
-    showUndo('“' + trip.title + '” silindi', () => restoreTrip(trip));
+    showUndo('“' + trip.title + '” silindi', () => {
+      registerPlaces(stops);
+      restoreTrip(trip);
+    });
   }
 
   function addToTrip(trip: Trip, place: Place) {
+    registerPlaces([place]);
     updateTrip(trip.id, (current) => {
       if (current.days.some((day) => day.placeIds.includes(place.id))) return current;
       return { ...current, days: current.days.map((day, index) => index === dayIndex ? { ...day, placeIds: [...day.placeIds, place.id] } : day) };
@@ -117,63 +197,85 @@ export function TripsScreen({ navigation, route }: BottomTabScreenProps<RootTabP
   const title = panel?.page === 'new' ? 'Yeni gezi' : panel?.page === 'edit' ? 'Geziyi düzenle'
     : panel?.page === 'stops' ? (dayIndex + 1) + '. güne durak ekle' : panel?.page === 'premium' ? 'Üyelik' : 'Gezi ayrıntısı';
   const broad = region === 'Türkiye' || region === 'Tüm dünya' || regionSelection?.kind === 'country';
+  const TripEditor = panel?.page === 'new' || (open && panel?.page === 'edit')
+    ? (require('../components/trips/TripEditor') as typeof import('../components/trips/TripEditor')).TripEditor : undefined;
+  const TripWorkspace = open && panel?.page === 'trip'
+    ? (require('../components/trips/TripWorkspace') as typeof import('../components/trips/TripWorkspace')).TripWorkspace : undefined;
 
-  const newTrip = () => setPanel({ page: 'new' });
-  const openRoute = (id?: string) => {
+  const newTrip = useCallback(() => setPanel({ page: 'new' }), []);
+  const openRoute = useCallback((id?: string) => {
     requestRoutePlan(id);
     navigation.navigate('Harita');
-  };
+  }, [navigation, requestRoutePlan]);
+  const planRoute = useCallback(() => openRoute(), [openRoute]);
+  const tools = useMemo(() => [
+    { icon: 'bookmark-outline', title: 'Kaydedilenler', tint: '#F1E7FF', onPress: () => navigation.navigate('Profil', { openArchive: true }) },
+    { icon: 'download-outline', title: 'Çevrimdışı Harita', tint: '#E0EEFA', onPress: () => navigation.navigate('Harita', { openOffline: true }) },
+    ...(!planning ? [{ icon: 'map-outline' as const, title: 'Rota Planla', tint: '#FCEBD7', onPress: planRoute }] : []),
+  ] satisfies { icon: IconName; title: string; tint: string; onPress: () => void }[], [navigation, planRoute, planning]);
+
+  const listHeader = useMemo(() => <View style={styles.listHeader}>
+    {planning ? <TripPlannerStrip onStart={planRoute} /> : null}
+    <QuickTools tools={tools} />
+    <View style={styles.sectionHeader}>
+      <Text accessibilityRole="header" style={[styles.sectionTitle, styles.sectionTitleFlexible]}>{planning ? 'Yaklaşan Geziler' : 'Geçmiş Geziler'}</Text>
+      {planning && upcoming.length > 1 ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: showAll }}
+        accessibilityLabel={showAll ? 'Yaklaşan gezileri daralt' : 'Tüm yaklaşan gezileri gör'}
+        onPress={() => setShowAll((value) => !value)} style={({ pressed }) => [styles.seeAll, pressed && styles.pressed]}>
+        <Text style={styles.seeAllText}>{showAll ? 'Daha az' : 'Tümünü gör'}</Text>
+        <Ionicons name={showAll ? 'chevron-up' : 'chevron-forward'} size={16} color={accent} />
+      </Pressable> : null}
+    </View>
+  </View>, [planning, planRoute, showAll, tools, upcoming.length]);
+  const empty = useMemo(() => <View style={styles.empty}>
+    <View style={styles.emptyIcon}>
+      <Ionicons name={planning ? 'calendar-outline' : 'time-outline'} size={23} color={accent} />
+    </View>
+    <View style={styles.flex}>
+      <Text style={styles.emptyLabel}>{planning ? 'Henüz yaklaşan gezi yok' : 'Henüz geçmiş gezi yok'}</Text>
+      {planning ? <Text style={styles.meta}>Yeni Gezi ile ilk planını oluşturabilirsin.</Text> : null}
+    </View>
+  </View>, [planning]);
+  const footer = useMemo(() => planning ? <View style={styles.recommendations}>
+    <TripRouteRecommendations onOpen={openRoute} />
+  </View> : undefined, [openRoute, planning]);
 
   return (
     <>
-      <TravelScreen ref={scroll} title="Geziler" titleAfter={128} hero={<TripsHeader onNew={newTrip} />}
-        titleAction={<TravelIconButton icon="add" label="Yeni Gezi" onPress={newTrip} />} topColor="#F0EAFB">
-        <View style={styles.content}>
-          <TripTabs values={tripFilters} value={filter} onChange={setFilter} icons={tripFilterIcons} />
-          {planning ? <TripPlannerCard onStart={newTrip} /> : null}
-
-          <QuickTools tools={[
-            { icon: 'car-outline', title: 'Yol Araçları', onPress: () => setToolsOpen(true) },
-            { icon: 'map-outline', title: 'Rota Planla', onPress: () => openRoute() },
-            { icon: 'bookmark-outline', title: 'Kaydedilenler', onPress: () => navigation.navigate('Profil', { openArchive: true }) },
-            { icon: 'download-outline', title: 'Çevrimdışı Harita', onPress: () => navigation.navigate('Harita', { openOffline: true }) },
-          ]} />
-
-          <View style={styles.section}>
-            <View style={styles.sectionHeader}>
-              <Text accessibilityRole="header" style={[styles.sectionTitle, styles.sectionTitleFlexible]}>{planning ? 'Yaklaşan Geziler' : 'Geçmiş Geziler'}</Text>
-              {planning && upcoming.length > 1 ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: showAll }}
-                accessibilityLabel={showAll ? 'Yaklaşan gezileri daralt' : 'Tüm yaklaşan gezileri gör'}
-                onPress={() => setShowAll((value) => !value)} style={({ pressed }) => [styles.seeAll, pressed && styles.pressed]}>
-                <Text style={styles.seeAllText}>{showAll ? 'Daha Az' : 'Tümünü Gör'}</Text>
-                <Ionicons name={showAll ? 'chevron-up' : 'chevron-forward'} size={17} color={travel.ink} />
-              </Pressable> : null}
-            </View>
-            {listed.length ? listed.map((trip) => <TripCover key={trip.id} trip={trip} onPress={() => showTrip(trip.id)} />) :
-              <View style={styles.empty}>
-                <Ionicons name={planning ? 'calendar-outline' : 'time-outline'} size={20} color={travel.pine} />
-                <Text style={styles.meta}>{planning ? 'Henüz yaklaşan gezi yok.' : 'Henüz geçmiş gezi yok.'}</Text>
-              </View>}
-          </View>
-
-          {planning ? <TripRouteRecommendations onOpen={openRoute} /> : null}
+      <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
+        <LinearGradient pointerEvents="none" colors={['#F0EAFF', '#F5F4FC', '#F5F4FC']} locations={[0, 0.52, 1]}
+          style={StyleSheet.absoluteFill} />
+        <View pointerEvents="none" style={styles.corner}>
+          <LinearGradient colors={['#D9F4E8', '#E4F4D7', '#F5F4FC00']} style={StyleSheet.absoluteFill}
+            start={{ x: 0.04, y: 0.02 }} end={{ x: 1, y: 0.93 }} />
         </View>
-      </TravelScreen>
+        {focused ? <StatusBar style="dark" /> : null}
+        <View style={styles.top}>
+          <TripsHeader onNew={newTrip} />
+          <TripTabs values={tripFilters} value={filter} onChange={chooseFilter} icons={tripFilterIcons} />
+        </View>
+        <FlatList ref={scroll} data={listed} keyExtractor={tripKey} renderItem={renderTrip}
+          ListHeaderComponent={listHeader} ListEmptyComponent={empty} ListFooterComponent={footer} ItemSeparatorComponent={TripSeparator}
+          contentContainerStyle={contentStyle} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+          initialNumToRender={3} maxToRenderPerBatch={4} windowSize={5} />
+      </SafeAreaView>
 
-      <TravelToolsSheet visible={toolsOpen} onClose={() => setToolsOpen(false)}
-        onOpenPlace={(place) => navigation.navigate('Harita', { focusPlace: place, focusRequest: Date.now() })}
-        onDirections={(target) => { setToolsOpen(false); navigation.navigate('Harita', { directionsTo: target }); }} />
-      <Sheet appearance="minimal" title={title} visible={panel?.page === 'new' || Boolean(open)} onClose={close} swipeToClose
-        onBack={open && (panel?.page === 'edit' || panel?.page === 'stops' || panel?.page === 'premium') ? () => setPanel({ page: 'trip', id: open.id }) : undefined}>
-        {panel?.page === 'new' ? <TripEditor region={broad ? undefined : region} regionPoint={broad ? undefined : regionPoint} onSave={create} /> : null}
-        {open && panel?.page === 'trip' ? <TripWorkspace trip={open} all={byId} dayIndex={dayIndex} onDay={setCurrentDay}
+      <Sheet appearance="minimal" title={title} visible={panel?.page === 'new' || Boolean(open)} onClose={() => closeThen()} onDismiss={afterDismiss} swipeToClose avoidKeyboard
+        onBack={open && (panel?.page === 'edit' || panel?.page === 'stops' || panel?.page === 'premium') ? () => {
+          Keyboard.dismiss();
+          setPanel({ page: 'trip', id: open.id });
+        } : undefined}>
+        {panel?.page === 'new' && TripEditor ? <TripEditor region={newTripPlace?.region || (broad ? undefined : region)}
+          regionPoint={newTripPlace ? getPlaceCoordinates(newTripPlace) : broad ? undefined : regionPoint}
+          firstStopName={newTripPlace?.name} onSave={create} /> : null}
+        {open && TripWorkspace ? <TripWorkspace trip={open} all={byId} dayIndex={dayIndex} onDay={setCurrentDay}
           onEdit={() => setPanel({ page: 'edit', id: open.id })} onAddPlace={() => setPanel({ page: 'stops', id: open.id })}
           onDelete={() => remove(open)} onPremium={() => setPanel({ page: 'premium', id: open.id })}
-          onRoute={() => { close(); navigation.navigate('Harita'); }}
-          onPlace={(place) => { close(); navigation.navigate('Harita', { focusPlace: place, focusRequest: Date.now() }); }}
-          onExploreCity={(plate, stays) => { close(); navigation.navigate('Harita', { focusCity: { plate, tripId: open.id, stays, request: Date.now() } }); }} /> : null}
+          onRoute={() => closeThen(() => navigation.navigate('Harita'))}
+          onPlace={(place) => closeThen(() => navigation.navigate('Harita', { focusPlace: place, focusRequest: Date.now() }))}
+          onExploreCity={(plate, stays) => closeThen(() => navigation.navigate('Harita', { focusCity: { plate, tripId: open.id, stays, request: Date.now() } }))} /> : null}
         {open && panel?.page === 'premium' ? <PremiumPanel /> : null}
-        {open && panel?.page === 'edit' ? <TripEditor initial={open} onSave={(value) => edit(open, value)} /> : null}
+        {open && panel?.page === 'edit' && TripEditor ? <TripEditor initial={open} onSave={(value) => edit(open, value)} /> : null}
         {open && panel?.page === 'stops' ? <StopPicker trip={open} all={byId} saved={savedPlaceIds} planned={plannedPlaceIds}
           onSelect={(place) => addToTrip(open, place)} onDone={() => setPanel({ page: 'trip', id: open.id })} /> : null}
       </Sheet>
@@ -182,13 +284,10 @@ export function TripsScreen({ navigation, route }: BottomTabScreenProps<RootTabP
 }
 
 function TripsHeader({ onNew }: { onNew: () => void }) {
-  const { fontScale } = useWindowDimensions();
   return <View style={styles.pageHeader}>
-    <Image source={headerArtwork} resizeMode="contain" accessible={false}
-      style={[styles.headerArt, fontScale > 1.25 && styles.fadedArt]} />
-    <View style={[styles.headerCopy, fontScale > 1.25 && styles.fullCopy]}>
+    <View style={styles.headerCopy}>
       <Text accessibilityRole="header" style={styles.title}>Geziler</Text>
-      <Text style={styles.headerLead}>Seyahat planlarını oluştur, düzenle ve geçmiş rotalarını keşfet.</Text>
+      <Text style={styles.headerLead}>Seyahat planların ve geçmiş gezilerin</Text>
     </View>
     <View style={styles.headerButton}>
       <TripPrimaryAction title="Yeni Gezi" icon="add" onPress={onNew} />
@@ -196,19 +295,79 @@ function TripsHeader({ onNew }: { onNew: () => void }) {
   </View>;
 }
 
+/**
+ * "Rotanı hazırla" şeridi (11 Aralık 2026): planlama kartı ile aynı boy ve stilde reklam kartı (data/houseAds.ts)
+ * kendiliğinden sırayla kayar; parmakla da kaydırılır. Hareketi azalt açıkken kendiliğinden kaymaz.
+ */
+function TripPlannerStrip({ onStart }: { onStart: () => void }) {
+  const [width, setWidth] = useState(0);
+  const [page, setPage] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const pager = useRef<ComponentRef<typeof ScrollView>>(null);
+  const reduceMotion = useReduceMotion();
+  const focused = useIsFocused();
+  const count = 1 + houseAds.length;
+  useEffect(() => {
+    if (!focused || reduceMotion || dragging || !width || count < 2) return undefined;
+    const timer = setTimeout(() => {
+      const next = (page + 1) % count;
+      pager.current?.scrollTo({ x: next * width, animated: next !== 0 });
+      setPage(next);
+    }, 6_400);
+    return () => clearTimeout(timer);
+  }, [count, dragging, focused, page, reduceMotion, width]);
+  function settle(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    setDragging(false);
+    if (width) setPage(Math.max(0, Math.min(count - 1, Math.round(event.nativeEvent.contentOffset.x / width))));
+  }
+  return <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={styles.strip}>
+    {width ? <ScrollView ref={pager} horizontal pagingEnabled showsHorizontalScrollIndicator={false} bounces={false}
+      onScrollBeginDrag={() => setDragging(true)} onScrollEndDrag={settle} onMomentumScrollEnd={settle}
+      contentContainerStyle={styles.stripRow}>
+      <View style={{ width }}><TripPlannerCard onStart={onStart} /></View>
+      {houseAds.map((ad) => <View key={ad.id} style={{ width }}><TripAdCard ad={ad} /></View>)}
+    </ScrollView> : <TripPlannerCard onStart={onStart} />}
+    {count > 1 ? <View style={styles.stripDots} importantForAccessibility="no-hide-descendants">
+      {Array.from({ length: count }, (_, index) => <View key={index} style={[styles.stripDot, index === page && styles.stripDotActive]} />)}
+    </View> : null}
+  </View>;
+}
+
+function TripAdCard({ ad }: { ad: HouseAd }) {
+  const { fontScale } = useWindowDimensions();
+  const largeText = fontScale > 1.2;
+  return <View style={[styles.planner, styles.stripCard]}>
+    <LinearGradient pointerEvents="none" colors={['#FFFFFF', '#FFF1E2', '#F3E6FA']} locations={[0, 0.51, 1]}
+      start={{ x: 0.06, y: 0.05 }} end={{ x: 1, y: 0.92 }} style={StyleSheet.absoluteFill} />
+    <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={[styles.adArtwork, largeText && styles.fadedArt]}>
+      <Image source={ad.source} resizeMode="cover" accessible={false} style={styles.plannerArt} fadeDuration={0} />
+      <LinearGradient colors={['#FFF1E2', '#FFF1E200']} start={{ x: 0, y: 0.5 }} end={{ x: 0.45, y: 0.5 }} style={StyleSheet.absoluteFill} />
+    </View>
+    <View style={[styles.plannerCopy, largeText && styles.fullCopy]}>
+      <View style={styles.adBadge}><Ionicons name="megaphone-outline" size={11} color={muted} /><Text style={styles.adBadgeText}>Reklam</Text></View>
+      <Text accessibilityRole="header" style={styles.plannerTitle} numberOfLines={3}>{ad.title}</Text>
+      <Text style={styles.plannerLead} numberOfLines={3}>{ad.subtitle}</Text>
+      <TripPrimaryAction title={ad.action} icon="arrow-forward-outline" trailing onPress={() => openHouseAd(ad.id)} />
+    </View>
+  </View>;
+}
+
 function TripPlannerCard({ onStart }: { onStart: () => void }) {
   const { fontScale } = useWindowDimensions();
-  return <View style={styles.planner}>
-    <LinearGradient pointerEvents="none" colors={['#FFFFFF', '#F4EFFD', '#E2D9F7']} locations={[0, 0.52, 1]}
-      start={{ x: 0, y: 0.05 }} end={{ x: 1, y: 0.94 }} style={StyleSheet.absoluteFill} />
-    <Image source={plannerArtwork} resizeMode="contain" accessible={false}
-      style={[styles.plannerArt, fontScale > 1.25 && styles.fadedArt]} />
-    <View style={[styles.plannerCopy, fontScale > 1.25 && styles.fullCopy]}>
-      <Text accessibilityRole="header" style={styles.plannerTitle}>Yeni bir{'\n'}seyahat planla</Text>
-      <Text style={[styles.plannerLead, fontScale <= 1.25 && styles.plannerLeadWithArt]}>
-        Rota oluştur, ziyaret noktaları ekle ve seyahatini detaylandır.
-      </Text>
-      <TripPrimaryAction title="Plan oluşturmaya başla" icon="arrow-forward-outline" trailing onPress={onStart} />
+  const largeText = fontScale > 1.2;
+  return <View style={[styles.planner, styles.stripCard]}>
+    <LinearGradient pointerEvents="none" colors={['#FFFFFF', '#F0E7FF', '#E4E5F9']} locations={[0, 0.51, 1]}
+      start={{ x: 0.06, y: 0.05 }} end={{ x: 1, y: 0.92 }} style={StyleSheet.absoluteFill} />
+    <View pointerEvents="none" importantForAccessibility="no-hide-descendants"
+      style={[styles.plannerArtwork, largeText && styles.fadedArt]}>
+      <LinearGradient colors={['#FFF0CB', '#FBE0F2', '#EDE1FD00']} locations={[0, 0.48, 1]}
+        start={{ x: 0.3, y: 0.05 }} end={{ x: 0.95, y: 0.92 }} style={styles.plannerArtGlow} />
+      <Image source={plannerArtwork} resizeMode="contain" accessible={false} style={styles.plannerArt} fadeDuration={0} />
+    </View>
+    <View style={[styles.plannerCopy, largeText && styles.fullCopy]}>
+      <Text accessibilityRole="header" style={styles.plannerTitle}>Rotanı{largeText ? ' ' : '\n'}hazırla</Text>
+      <Text style={styles.plannerLead}>Başlangıcı, varışı ve duraklarını seç.</Text>
+      <TripPrimaryAction title="Rota Planla" icon="arrow-forward-outline" trailing onPress={onStart} />
     </View>
   </View>;
 }
@@ -216,26 +375,36 @@ function TripPlannerCard({ onStart }: { onStart: () => void }) {
 function TripPrimaryAction({ icon, title, onPress, trailing }: { icon: IconName; title: string; onPress: () => void; trailing?: boolean }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={title} onPress={() => { haptics.selection(); onPress(); }}
     style={({ pressed }) => [styles.primaryAction, pressed && styles.pressed]}>
-    <LinearGradient pointerEvents="none" colors={['#6037B5', '#4C279E']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+    <LinearGradient pointerEvents="none" colors={['#8061ED', '#5F40D8']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
     {trailing ? null : <Ionicons name={icon} size={19} color={travel.inverse} />}
     <Text style={styles.primaryText}>{title}</Text>
     {trailing ? <Ionicons name={icon} size={17} color={travel.inverse} /> : null}
   </Pressable>;
 }
 
-function QuickTools({ tools }: { tools: { icon: IconName; title: string; onPress: () => void }[] }) {
+function QuickTools({ tools }: { tools: { icon: IconName; title: string; tint: string; onPress: () => void }[] }) {
   const { width, fontScale } = useWindowDimensions();
   const wideLabels = width < 340 || fontScale > 1.3;
   return <View style={styles.section}>
-    <Text accessibilityRole="header" style={styles.sectionTitle}>Hızlı Araçlar</Text>
-    <View style={styles.quickTools}>{tools.map(({ icon, title, onPress }) => (
+    <Text accessibilityRole="header" style={styles.sectionTitle}>Hızlı araçlar</Text>
+    <View style={styles.quickTools}>{tools.map(({ icon, title, tint, onPress }) => (
       <Pressable key={title} accessibilityRole="button" accessibilityLabel={title} onPress={() => { haptics.selection(); onPress(); }}
         style={({ pressed }) => [styles.tool, wideLabels && styles.wideTool, pressed && styles.pressed]}>
-        <Ionicons name={icon} size={23} color={travel.pine} />
+        <LinearGradient pointerEvents="none" colors={['#FFFFFF', tint]} start={{ x: 0.04, y: 0.05 }} end={{ x: 0.96, y: 0.97 }}
+          style={StyleSheet.absoluteFill} />
+        <View style={[styles.toolIcon, { backgroundColor: tint }]}>
+          <Ionicons name={icon} size={22} color={accent} />
+        </View>
         <Text style={styles.toolLabel}>{title}</Text>
       </Pressable>
     ))}</View>
   </View>;
+}
+
+function TripSeparator() { return <View style={styles.separator} />; }
+
+function canPickTripStop(place: Place) {
+  return place.category !== 'Konaklama' && place.category !== 'Lezzet' && !place.id.startsWith('g-');
 }
 
 function StopPicker({ trip, all, saved, planned, onSelect, onDone }: {
@@ -244,34 +413,58 @@ function StopPicker({ trip, all, saved, planned, onSelect, onDone }: {
   const [query, setQuery] = useState('');
   const [added, setAdded] = useState<string[]>([]);
   const [limit, setLimit] = useState(16);
-  const dynamic = useMemo(() => indexPlaces([...all.values()].filter((place) => place.category !== 'Konaklama' && !place.id.startsWith('g-'))), [all]);
+  const picked = useRef(new Set<string>());
+  const searchText = query.trim();
+  const center = trip.destinationPoint ?? findProvince(trip.destination)?.point;
+  const offline = useMemo(() => {
+    if (!center) return [];
+    const { offlinePlacesIn } = require('../data/turkeyPlaces') as typeof import('../data/turkeyPlaces');
+    return offlinePlacesIn({ ...center, latitudeDelta: 0.9, longitudeDelta: 1.15 }, trip.destination);
+  }, [center, trip.destination]);
+  const dynamic = useMemo(() => {
+    const places = new Map(offline.map((place) => [place.id, place]));
+    for (const [id, place] of all) places.set(id, place);
+    return indexPlaces([...places.values()].filter(canPickTripStop));
+  }, [all, offline]);
   const used = useMemo(() => new Set(trip.days.flatMap((day) => day.placeIds)), [trip.days]);
   const savedIds = useMemo(() => new Set(saved), [saved]);
-  const matching = useMemo(() => {
-    const nearby = trip.destination.trim() ? getPlacesForRegion(trip.destination, [], trip.destinationPoint) : [];
+  const suggestions = useMemo(() => {
     const pinned = [...saved, ...planned].flatMap((id) => { const place = all.get(id); return place ? [place] : []; });
-    const areaMatches = [...all.values()].filter((place) => place.region === trip.destination && place.category !== 'Konaklama');
-    const found = query.trim() ? searchPlaces(query, dynamic, trip.destination, limit + used.size + 1)
-      : [...new Map([...pinned, ...nearby, ...areaMatches].map((place) => [place.id, place])).values()];
-    return found.filter((place) => place.category !== 'Konaklama' && !used.has(place.id));
-  }, [all, dynamic, limit, planned, query, saved, trip.destination, trip.destinationPoint, used]);
+    const nearby = trip.destination.trim() ? getPlacesForRegion(trip.destination, [], center) : [];
+    const inDestination = [...all.values()].filter((place) => place.region === trip.destination);
+    const available = new Map<string, Place>();
+    for (const place of [...pinned, ...nearby, ...inDestination, ...offline]) {
+      if (canPickTripStop(place) && !available.has(place.id)) available.set(place.id, place);
+    }
+    return [...available.values()];
+  }, [all, center, offline, planned, saved, trip.destination]);
+  const matching = useMemo(() => {
+    if (searchText.length === 1) return [];
+    const found = searchText ? searchPlaces(searchText, dynamic, trip.destination, limit + used.size + 1, center) : suggestions;
+    return found.filter((place) => canPickTripStop(place) && !used.has(place.id));
+  }, [center, dynamic, limit, searchText, suggestions, trip.destination, used]);
 
   function add(place: Place) {
+    if (picked.current.has(place.id)) return;
+    picked.current.add(place.id);
     onSelect(place);
     setAdded((list) => [place.name, ...list].slice(0, 3));
   }
 
   const shown = matching.slice(0, limit);
   return <View style={styles.picker}>
-    <View style={styles.searchRow}>
-      <TravelMaterial />
-      <Ionicons name="search-outline" size={20} color={travel.ink} />
-      <TextInput value={query} onChangeText={(text) => { setQuery(text); setLimit(16); }} accessibilityLabel="Durak ara"
-        placeholder="Müze, seyir noktası veya yer" placeholderTextColor={travel.muted} style={styles.searchInput} />
-      {query ? <Pressable accessibilityRole="button" accessibilityLabel="Aramayı temizle"
-        style={styles.clear} onPress={() => { setQuery(''); setLimit(16); }}>
-        <Ionicons name="close" size={18} color={travel.ink} />
-      </Pressable> : null}
+    <View style={styles.pickerTop}>
+      <View style={styles.searchRow}>
+        <TravelMaterial />
+        <Ionicons name="search-outline" size={20} color={travel.ink} />
+        <TextInput value={query} onChangeText={(text) => { setQuery(text); setLimit(16); }} accessibilityLabel="Durak ara"
+          placeholder="Durak ara" placeholderTextColor={travel.muted} style={styles.searchInput} />
+        {query ? <Pressable accessibilityRole="button" accessibilityLabel="Aramayı temizle"
+          style={styles.clear} onPress={() => { setQuery(''); setLimit(16); }}>
+          <Ionicons name="close" size={18} color={travel.ink} />
+        </Pressable> : null}
+      </View>
+      <TravelButton title="Bitti" onPress={() => { Keyboard.dismiss(); onDone(); }} />
     </View>
     {added.length ? <Text accessibilityLiveRegion="polite" style={styles.feedback}>{added.join(', ')} eklendi</Text> : null}
     {shown.length ? <TravelPanel style={styles.list}>
@@ -284,48 +477,67 @@ function StopPicker({ trip, all, saved, planned, onSelect, onDone }: {
         </View>
         <Ionicons name="add" size={22} color={travel.ink} />
       </Pressable>)}
-    </TravelPanel> : <Text style={styles.emptyTitle}>{query.trim() ? 'Eşleşen durak yok' : 'Yakında listelenecek durak yok'}</Text>}
+    </TravelPanel> : <Text style={styles.emptyTitle}>{searchText.length === 1 ? 'Aramak için en az iki karakter yaz'
+      : searchText ? 'Eşleşen durak yok' : 'Yakında listelenecek durak yok'}</Text>}
     {matching.length > limit ? <TravelButton secondary icon="chevron-down" title="Daha fazla yer" onPress={() => setLimit((value) => value + 16)} /> : null}
-    <TravelButton title="Bitti" onPress={onDone} />
   </View>;
 }
 
 const styles = StyleSheet.create({
-  content: { gap: 15 },
-  pageHeader: { width: '100%', maxWidth: 740, alignSelf: 'center', minHeight: 126, paddingHorizontal: 18, paddingTop: 12, justifyContent: 'flex-end' },
-  headerArt: { position: 'absolute', top: -8, right: 0, width: '73%', aspectRatio: 2, maxHeight: 186 },
-  headerCopy: { width: '59%', gap: 2, zIndex: 1 },
-  title: { fontSize: 36, lineHeight: 40, letterSpacing: -1.66, color: travel.ink, fontWeight: '900' },
-  headerLead: { color: travel.muted, fontSize: 13.5, lineHeight: 18.5, fontWeight: '500' },
-  headerButton: { alignSelf: 'flex-end', marginTop: 0, borderRadius: 29, padding: 5, backgroundColor: '#FDFBFFCC', boxShadow: '0px 5px 20px #39236319' },
+  screen: { flex: 1, backgroundColor: '#F5F4FC' },
+  corner: { position: 'absolute', top: -60, right: -45, width: 237, height: 167, borderRadius: 85, overflow: 'hidden' },
+  top: { width: '100%', maxWidth: 740, alignSelf: 'center', paddingHorizontal: 18, paddingTop: 3, gap: 9 },
+  content: { width: '100%', maxWidth: 740, alignSelf: 'center', paddingHorizontal: 18, paddingTop: 12 },
+  pageHeader: { minHeight: 65, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  headerCopy: { flex: 1, minWidth: 0, gap: 3 },
+  title: { fontSize: 38, lineHeight: 42, letterSpacing: -1.6, color: ink, fontWeight: '900', includeFontPadding: false },
+  headerLead: { color: muted, fontSize: 13.5, lineHeight: 18, fontWeight: '500', includeFontPadding: false },
+  headerButton: { alignSelf: 'center', maxWidth: '49%', borderRadius: 26, padding: 3, backgroundColor: '#FFFFFFB6', boxShadow: '0px 4px 14px #3A28641C' },
   fullCopy: { width: '100%' },
-  fadedArt: { opacity: 0.28 },
-  planner: { minHeight: 155, paddingVertical: 14, paddingHorizontal: 16, borderRadius: 25, borderCurve: 'continuous',
-    borderWidth: 1, borderColor: '#FFFFFFF5', overflow: 'hidden', justifyContent: 'center', backgroundColor: '#EFE9FA' },
-  plannerArt: { position: 'absolute', top: 0, right: 1, height: '100%', width: '47%' },
-  plannerCopy: { width: '66%', gap: 7 },
-  plannerTitle: { color: travel.ink, fontSize: 24, lineHeight: 26, fontWeight: '900', letterSpacing: -0.72 },
-  plannerLead: { color: travel.muted, fontSize: 12.5, lineHeight: 17.5 },
-  plannerLeadWithArt: { maxWidth: '88%' },
-  primaryAction: { minHeight: 44, paddingHorizontal: 14, paddingVertical: 7, alignSelf: 'flex-start', alignItems: 'center', justifyContent: 'center',
-    flexDirection: 'row', gap: 8, borderRadius: 23, borderCurve: 'continuous', backgroundColor: travel.pine, borderColor: '#6944AD', borderWidth: 1, overflow: 'hidden' },
-  primaryText: { color: travel.inverse, fontSize: 13, lineHeight: 17, fontWeight: '700', flexShrink: 1, textAlign: 'center' },
-  section: { gap: 7 },
+  fadedArt: { opacity: 0.23 },
+  listHeader: { gap: 14 },
+  planner: { minHeight: 162, paddingVertical: 15, paddingHorizontal: 16, borderRadius: 27, borderCurve: 'continuous',
+    borderWidth: 1, borderColor: '#FFFFFF', overflow: 'hidden', justifyContent: 'center', backgroundColor: '#F0E8FF' },
+  plannerArtwork: { position: 'absolute', top: 0, right: 0, bottom: 0, width: '50%', alignItems: 'center', justifyContent: 'center' },
+  adArtwork: { position: 'absolute', top: 0, right: 0, bottom: 0, width: '46%' },
+  adBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3,
+    borderRadius: 999, backgroundColor: '#FFFFFFC8' },
+  adBadgeText: { color: muted, fontSize: 11, fontWeight: '800', letterSpacing: 0.3 },
+  strip: { gap: 8 },
+  stripRow: { alignItems: 'stretch' },
+  stripCard: { flexGrow: 1 },
+  stripDots: { flexDirection: 'row', justifyContent: 'center', gap: 5 },
+  stripDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#CFC3E8' },
+  stripDotActive: { width: 18, backgroundColor: '#6646E1' },
+  plannerArtGlow: { position: 'absolute', width: '88%', aspectRatio: 0.95, borderRadius: 85, borderCurve: 'continuous' },
+  plannerArt: { width: '100%', height: '100%' },
+  plannerCopy: { width: '61%', gap: 6 },
+  plannerTitle: { color: ink, fontSize: 25, lineHeight: 26, fontWeight: '900', letterSpacing: -0.78 },
+  plannerLead: { color: muted, fontSize: 13, lineHeight: 17 },
+  primaryAction: { minHeight: 44, paddingHorizontal: 13, paddingVertical: 7, alignSelf: 'flex-start', alignItems: 'center', justifyContent: 'center',
+    flexDirection: 'row', gap: 5, borderRadius: 24, borderCurve: 'continuous', backgroundColor: '#6646E1', overflow: 'hidden' },
+  primaryText: { color: travel.inverse, fontSize: 13, lineHeight: 17, fontWeight: '800', flexShrink: 1, textAlign: 'center' },
+  section: { gap: 8 },
+  separator: { height: 10 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 9 },
-  sectionTitle: { fontSize: 19, lineHeight: 24, fontWeight: '900', letterSpacing: -0.55, color: travel.ink },
+  sectionTitle: { fontSize: 19, lineHeight: 24, fontWeight: '900', letterSpacing: -0.55, color: ink },
   sectionTitleFlexible: { flex: 1 },
   seeAll: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 2 },
-  seeAllText: { color: travel.muted, fontSize: 12, fontWeight: '600' },
+  seeAllText: { color: accent, fontSize: 12.5, fontWeight: '700' },
   quickTools: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  tool: { flexGrow: 1, flexBasis: 0, minHeight: 66, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 5,
-    paddingVertical: 6, paddingHorizontal: 4, borderRadius: 17, borderCurve: 'continuous', backgroundColor: '#F7F1FE',
-    borderWidth: 1, borderColor: '#FFFFFFF5', boxShadow: '0px 3px 10px #3923630C' },
+  tool: { flexGrow: 1, flexBasis: 0, minHeight: 75, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 5, overflow: 'hidden',
+    paddingVertical: 7, paddingHorizontal: 4, borderRadius: 20, borderCurve: 'continuous', backgroundColor: '#FAF5FE',
+    borderWidth: 1, borderColor: '#FFFFFF' },
+  toolIcon: { width: 35, height: 35, borderRadius: 12, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
   wideTool: { flexBasis: '46%' },
-  toolLabel: { color: travel.ink, fontSize: 11, lineHeight: 14, fontWeight: '700', textAlign: 'center' },
-  empty: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 44, borderRadius: 15,
-    paddingVertical: 7, paddingHorizontal: 10, backgroundColor: '#FFFFFFAD', borderWidth: 1, borderColor: '#FFFFFFE6' },
+  toolLabel: { color: ink, fontSize: 11.5, lineHeight: 14, fontWeight: '800', textAlign: 'center' },
+  empty: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 66, borderRadius: 20,
+    paddingVertical: 9, paddingHorizontal: 11, backgroundColor: '#FFFFFFC9', borderWidth: 1, borderColor: '#FFFFFF' },
+  emptyIcon: { width: 43, height: 43, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: '#EFE8FF' },
+  emptyLabel: { color: ink, fontSize: 14, lineHeight: 18, fontWeight: '800' },
   emptyTitle: { color: travel.ink, fontSize: 19, lineHeight: 23, fontWeight: '800', letterSpacing: -0.3 },
   meta: { flexShrink: 1, color: travel.muted, fontSize: 13, lineHeight: 19 },
+  recommendations: { marginTop: 16 },
   list: { borderRadius: 25, paddingHorizontal: 13, paddingVertical: 3 },
   listItem: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 62, paddingVertical: 9 },
   divided: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: travel.line },
@@ -333,7 +545,8 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.68 },
   flex: { flex: 1, minWidth: 0, gap: 2 },
   picker: { gap: 12 },
-  searchRow: { flexDirection: 'row', alignItems: 'center', minHeight: 52,
+  pickerTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  searchRow: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', minHeight: 52,
     paddingLeft: 15, paddingRight: 4, gap: 9, borderRadius: 24 },
   searchInput: { flex: 1, minWidth: 0, minHeight: 48, color: travel.ink, fontSize: 16 },
   clear: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },

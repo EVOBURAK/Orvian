@@ -10,7 +10,7 @@ import type { IconName } from '../../icons';
 import { haptics } from '../../services/haptics';
 import { formatDistance } from '../../services/routing';
 import { PhotoCredit } from '../PhotoCredit';
-import { TravelButton, travel } from '../TravelUI';
+import { TravelButton, TravelIconButton, travel } from '../TravelUI';
 import { usePlacePhoto } from '../usePlacePhoto';
 
 export type NearbyFilter = 'forYou' | 'popular' | 'museums' | 'history' | 'views' | 'nature';
@@ -25,6 +25,7 @@ type Props = {
   loading?: boolean;
   error?: boolean;
   showDistance?: boolean;
+  loadPhotos: boolean;
   limit?: number;
   savedIds: ReadonlySet<string>;
   visitedIds?: ReadonlySet<string>;
@@ -32,6 +33,7 @@ type Props = {
   onSave: (place: Place) => void;
   onMap: () => void;
   onMore: () => void;
+  onRetry: () => void;
   featured?: RankedPlace;
 };
 
@@ -47,13 +49,15 @@ const GUTTER = 18;
 const GRID_GAP = 7;
 
 export const DiscoverNearby = memo(function DiscoverNearby({
-  ranked, title, activeFilter, onFilter, loading = false, error = false, showDistance = true, limit = 6,
-  savedIds, visitedIds, onOpen, onSave, onMap, onMore, featured,
+  ranked, title, activeFilter, onFilter, loading = false, error = false, showDistance = true, loadPhotos, limit = 6,
+  savedIds, visitedIds, onOpen, onSave, onMap, onMore, onRetry, featured,
 }: Props) {
   const { width, fontScale } = useWindowDimensions();
   const { left, right } = useSafeAreaInsets();
-  const contentWidth = Math.min(width - left - right, 740) - GUTTER * 2;
-  const columns = fontScale >= 1.5 ? 1 : 2;
+  const [layoutWidth, setLayoutWidth] = useState(0);
+  const contentWidth = layoutWidth || Math.max(1, Math.min(width - left - right, 740) - GUTTER * 2);
+  const columns = fontScale >= 1.35 || contentWidth < 320 ? 1 : 2;
+  const savedOnly = activeFilter === 'saved';
   const cellWidth = (contentWidth - GRID_GAP * (columns - 1)) / columns;
   const [lead, entries] = useMemo(() => {
     const item = featured ? ranked.find(({ place }) => place.id === featured.place.id) : undefined;
@@ -72,13 +76,16 @@ export const DiscoverNearby = memo(function DiscoverNearby({
     return [first, [...closest, ...illustrated, ...remaining.filter(({ place }) => !included.has(place.id))]] as const;
   }, [activeFilter, featured, ranked, showDistance]);
 
-  return <View style={styles.section}>
+  return <View style={styles.section} onLayout={(event) => setLayoutWidth(event.nativeEvent.layout.width)}>
     <View style={styles.heading}>
-      <Text accessibilityRole="header" style={styles.title}>{title}</Text>
-      {loading ? <ActivityIndicator size="small" color={travel.pine} accessibilityLabel="Yerler yükleniyor" />
-        : <Text style={styles.count}>{ranked.length.toLocaleString('tr-TR')} yer</Text>}
+      <View style={styles.flex}>
+        <Text accessibilityRole="header" style={styles.title}>{title}</Text>
+        {!loading ? <Text style={styles.count}>{ranked.length.toLocaleString('tr-TR')} yer</Text> : null}
+      </View>
+      {loading ? <ActivityIndicator size="small" color={travel.pine} accessibilityLabel="Yerler yükleniyor" /> : null}
+      {!savedOnly ? <TravelIconButton icon="map-outline" label="Yakındaki yerleri haritada gör" onPress={onMap} /> : null}
     </View>
-    <ScrollView horizontal accessibilityRole="tablist" showsHorizontalScrollIndicator={false} style={styles.filterRail}
+    {!savedOnly ? <ScrollView horizontal accessibilityRole="tablist" showsHorizontalScrollIndicator={false} style={styles.filterRail}
       contentContainerStyle={styles.filters}>
       {filters.map(({ id, title: label, icon }) => {
         const selected = activeFilter === id;
@@ -88,24 +95,25 @@ export const DiscoverNearby = memo(function DiscoverNearby({
           <Text style={[styles.filterLabel, selected && styles.filterLabelSelected]}>{label}</Text>
         </Pressable>;
       })}
-    </ScrollView>
+    </ScrollView> : null}
 
     {lead ? <>
-      <FeaturedNearby item={lead} showDistance={showDistance} saved={savedIds.has(lead.place.id)} visited={visitedIds?.has(lead.place.id)} onOpen={onOpen} onSave={onSave} />
+      <FeaturedNearby item={lead} showDistance={showDistance} loadPhoto={loadPhotos}
+        saved={savedIds.has(lead.place.id)} visited={visitedIds?.has(lead.place.id)} onOpen={onOpen} onSave={onSave} />
       {entries.length ? <View style={styles.grid}>
         {entries.slice(0, limit).map((item) => <NearbyCell key={item.place.id} item={item} width={cellWidth}
-          showDistance={showDistance} saved={savedIds.has(item.place.id)} visited={visitedIds?.has(item.place.id)} onOpen={onOpen} onSave={onSave} />)}
+          showDistance={showDistance} loadPhoto={loadPhotos} saved={savedIds.has(item.place.id)} visited={visitedIds?.has(item.place.id)} onOpen={onOpen} onSave={onSave} />)}
       </View> : null}
     </> : <View style={styles.empty}>
       <Ionicons name={loading ? 'location-outline' : activeFilter === 'saved' ? 'bookmark-outline' : 'compass-outline'} color={travel.pine} size={23} />
       <View style={styles.flex}>
         <Text style={styles.emptyTitle}>{loading ? 'Yakındaki yerler aranıyor'
-          : activeFilter === 'saved' ? 'Bu bölgede kaydettiğin yer yok' : 'Bu kategoride yer bulunamadı'}</Text>
-        {!loading ? <Text style={styles.emptyBody}>{error ? 'Yenilemek için ekranı aşağı çek.' : 'Başka bir kategori veya bölge seçebilirsin.'}</Text> : null}
+          : error && !savedOnly ? 'Yerler yüklenemedi' : savedOnly ? 'Bu bölgede kaydettiğin yer yok' : 'Bu kategoride yer bulunamadı'}</Text>
+        {!loading && !error && !savedOnly ? <Text style={styles.emptyBody}>Başka bir kategori seçebilirsin.</Text> : null}
       </View>
     </View>}
 
-    <MapCallout onPress={onMap} />
+    {!lead && error && !loading && !savedOnly ? <TravelButton secondary title="Tekrar dene" icon="refresh-outline" onPress={onRetry} /> : null}
     {entries.length > limit ? <TravelButton secondary title="Daha fazla göster" icon="chevron-down" onPress={onMore} style={styles.more} /> : null}
   </View>;
 });
@@ -115,6 +123,7 @@ type PlaceCardProps = {
   saved: boolean;
   visited?: boolean;
   showDistance: boolean;
+  loadPhoto: boolean;
   onOpen: (place: Place) => void;
   onSave: (place: Place) => void;
 };
@@ -140,8 +149,8 @@ function NearbyPhoto({ place, source, style, large }: { place: Place; source?: I
   </View>;
 }
 
-const FeaturedNearby = memo(function FeaturedNearby({ item: { place, distance }, saved, visited, showDistance, onOpen, onSave }: PlaceCardProps) {
-  const photo = usePlacePhoto(place);
+const FeaturedNearby = memo(function FeaturedNearby({ item: { place, distance }, saved, visited, showDistance, loadPhoto, onOpen, onSave }: PlaceCardProps) {
+  const photo = usePlacePhoto(place, loadPhoto);
   const bundled = photo.source ? undefined : getBundledNearbyPhoto(place);
   const credit = photo.credit ?? bundled;
   const range = placeDistance(distance, showDistance);
@@ -179,8 +188,8 @@ const FeaturedNearby = memo(function FeaturedNearby({ item: { place, distance },
   </View>;
 });
 
-const NearbyCell = memo(function NearbyCell({ item: { place, distance }, width, saved, visited, showDistance, onOpen, onSave }: PlaceCardProps & { width: number }) {
-  const { source } = usePlacePhoto(place);
+const NearbyCell = memo(function NearbyCell({ item: { place, distance }, width, saved, visited, showDistance, loadPhoto, onOpen, onSave }: PlaceCardProps & { width: number }) {
+  const { source } = usePlacePhoto(place, loadPhoto);
   const bundled = source ? undefined : getBundledNearbyPhoto(place);
   const category = place.typeLabel || place.category;
   const range = placeDistance(distance, showDistance);
@@ -219,29 +228,12 @@ function SaveControl({ place, saved, onSave, featured }: Pick<PlaceCardProps, 's
   </Pressable>;
 }
 
-function MapCallout({ onPress }: { onPress: () => void }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel="Yakındaki yerleri haritada gör" onPress={onPress}
-    style={({ pressed }) => [styles.mapCallout, pressed && styles.pressed]}>
-    <View pointerEvents="none" style={styles.mapSketch} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <View style={styles.parkOne} /><View style={styles.parkTwo} />
-      <View style={[styles.road, styles.roadOne]} /><View style={[styles.road, styles.roadTwo]} />
-      <View style={[styles.road, styles.roadThree]} /><View style={[styles.road, styles.roadFour]} />
-      <View style={styles.mapMarkerHalo}><View style={styles.mapMarker} /></View>
-    </View>
-    <View style={styles.mapCopy}>
-      <Ionicons name="map-outline" size={20} color={travel.ink} />
-      <Text style={styles.mapLabel}>Haritada Gör</Text>
-      <Ionicons name="arrow-forward" size={19} color={travel.pine} />
-    </View>
-  </Pressable>;
-}
-
 const styles = StyleSheet.create({
   section: { gap: 10 },
   flex: { flex: 1, minWidth: 0 },
   pressed: { opacity: 0.72 },
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 34, gap: 6 },
-  title: { flex: 1, color: travel.ink, fontSize: 27, lineHeight: 33, fontWeight: '900', letterSpacing: -0.75 },
+  title: { color: travel.ink, fontSize: 27, lineHeight: 33, fontWeight: '900', letterSpacing: -0.75 },
   count: { color: travel.muted, fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
   filterRail: { marginHorizontal: -GUTTER },
   filters: { paddingHorizontal: GUTTER, gap: 5 },
@@ -286,20 +278,5 @@ const styles = StyleSheet.create({
     borderRadius: 19, borderWidth: 1, borderColor: '#FFFFFFF4', backgroundColor: '#FFFFFFAB' },
   emptyTitle: { color: travel.ink, fontSize: 14, lineHeight: 18, fontWeight: '800' },
   emptyBody: { color: travel.muted, fontSize: 12, lineHeight: 16, marginTop: 2 },
-  mapCallout: { minHeight: 49, borderRadius: 20, borderCurve: 'continuous', overflow: 'hidden', flexDirection: 'row',
-    alignItems: 'stretch', padding: 3, backgroundColor: '#FFFFFFC2', borderWidth: 1, borderColor: '#FFFFFF' },
-  mapSketch: { width: '53%', minHeight: 43, borderTopLeftRadius: 16, borderBottomLeftRadius: 16, overflow: 'hidden',
-    alignItems: 'center', justifyContent: 'center', backgroundColor: '#EDE3F8' },
-  parkOne: { position: 'absolute', width: 62, height: 34, borderRadius: 16, top: -11, left: -7, backgroundColor: '#DCEBE0' },
-  parkTwo: { position: 'absolute', width: 46, height: 45, borderRadius: 16, right: -10, bottom: -10, backgroundColor: '#DDEBDF' },
-  road: { position: 'absolute', height: 3, backgroundColor: '#FFFFFFC7' },
-  roadOne: { width: '118%', transform: [{ rotate: '-20deg' }], top: '39%' },
-  roadTwo: { width: '111%', transform: [{ rotate: '27deg' }], top: '56%' },
-  roadThree: { width: 66, transform: [{ rotate: '68deg' }], left: 18 },
-  roadFour: { width: 77, transform: [{ rotate: '-57deg' }], right: 16 },
-  mapMarkerHalo: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: '#BD9EE266' },
-  mapMarker: { width: 15, height: 15, borderRadius: 8, backgroundColor: travel.pine, borderWidth: 2, borderColor: travel.inverse },
-  mapCopy: { flex: 1, minWidth: 0, paddingHorizontal: 7, gap: 4, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  mapLabel: { flexShrink: 1, color: travel.pine, fontSize: 14, fontWeight: '900' },
   more: { minHeight: 44, alignSelf: 'stretch' },
 });

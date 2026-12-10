@@ -1,12 +1,21 @@
 {
   "expo": {
-    "name": "Veroya",
+    "name": "Orvian",
     "slug": "kesif-yolu",
+    "owner": "evoburak",
     "version": "1.0.0",
-    "icon": "./assets/brand/veroya-icon.png",
+    "runtimeVersion": { "policy": "fingerprint" },
+    "updates": {
+      "url": "https://u.expo.dev/1d2f600e-a13e-45a0-95ea-5d55e4ad2456",
+      "checkAutomatically": "NEVER",
+      "requestHeaders": { "expo-channel-name": "field-test" }
+    },
+    "extra": {
+      "eas": { "projectId": "1d2f600e-a13e-45a0-95ea-5d55e4ad2456" }
+    },
+    "icon": "./assets/brand/orvian-icon.png",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "newArchEnabled": true,
     "plugins": [
       "@react-native-community/datetimepicker",
       "expo-secure-store",
@@ -21,30 +30,55 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Veroya, keşif paylaşımlarına eklemek için fotoğraflarına erişir.",
-          "cameraPermission": false,
+          "photosPermission": "Orvian, keşif paylaşımlarına eklemek için fotoğraflarına erişir.",
           "microphonePermission": false
         }
       ],
-      "@bacons/apple-targets"
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Orvian, yaya navigasyonunda yönü kamera üzerinde göstermek için kamerana erişir.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": false
+        }
+      ],
+      [
+        "expo-sensors",
+        {
+          "motionPermission": "Orvian, yaya AR modunda telefonunun yönünü belirlemek için hareket sensörlerini kullanır."
+        }
+      ],
+      "@bacons/apple-targets",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/brand/orvian-notification.png",
+          "color": "#1F4FB8",
+          "defaultChannel": "social",
+          "mode": "production"
+        }
+      ]
     ],
+    "scheme": "orvian",
     "ios": {
       "supportsTablet": true,
-      "buildNumber": "1",
-      "icon": "./assets/brand/veroya-icon.png",
+      "buildNumber": "2",
+      "icon": "./assets/brand/orvian-icon.png",
       "config": {
         "usesNonExemptEncryption": false
       },
       "infoPlist": {
         "CFBundleDevelopmentRegion": "tr",
         "CFBundleAllowMixedLocalizations": true,
-        "NSLocationWhenInUseUsageDescription": "Veroya, haritada konumunu göstermek ve yakındaki yerlere uzaklığı hesaplamak için konumunu kullanır.",
+        "NSLocationWhenInUseUsageDescription": "Orvian, yakındaki yerleri göstermek ve aktif navigasyon sırasında ekran kilitliyken de yol tarifini güncellemek için konumunu kullanır.",
+        "UIBackgroundModes": ["location"],
         "NSSupportsLiveActivities": true
       },
-      "usesAppleSignIn": true
+      "usesAppleSignIn": true,
+      "associatedDomains": ["applinks:orvian-api.burakhusta.workers.dev"]
     },
     "android": {
-      "edgeToEdgeEnabled": true,
       "adaptiveIcon": {
         "foregroundImage": "./assets/brand/veroya-adaptive-foreground.png",
         "monochromeImage": "./assets/brand/veroya-monochrome.png",
@@ -52,7 +86,8 @@
       },
       "permissions": [
         "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION"
+        "ACCESS_FINE_LOCATION",
+        "POST_NOTIFICATIONS"
       ]
     },
     "web": {

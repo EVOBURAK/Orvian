@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { NewTrip, Trip } from '../../context/DiscoveryContext';
 import { normalizeSearch } from '../../data/searchCatalog';
-import { addDays, dateRange, parseISODate, shortDate, toISODate } from '../../services/dates';
+import { addDays, dateRange, parseISODate, shortDate, todayISO, toISODate } from '../../services/dates';
 import type { GeoPoint } from '../../services/geocoding';
 import { searchLocations } from '../../services/searchIndex';
 import { TravelButton, TravelIconButton, TravelPanel, travel } from '../TravelUI';
@@ -15,10 +15,11 @@ const quickDestinations = [
   { name: 'Roma', point: { latitude: 41.90, longitude: 12.50 } },
 ];
 
-export function TripEditor({ initial, region, regionPoint, onSave }: {
+export function TripEditor({ initial, region, regionPoint, firstStopName, onSave }: {
   initial?: Trip;
   region?: string;
   regionPoint?: GeoPoint;
+  firstStopName?: string;
   onSave: (input: NewTrip) => string | void;
 }) {
   const [destination, setDestination] = useState(initial?.destination ?? region ?? '');
@@ -32,7 +33,7 @@ export function TripEditor({ initial, region, regionPoint, onSave }: {
     if (point) return [];
     return searchLocations(destination, 10).filter((item) => item.kind === 'city' || item.kind === 'region').slice(0, 5);
   }, [destination, point]);
-  const today = parseISODate(toISODate(new Date()));
+  const today = parseISODate(todayISO());
 
   function select(name: string, nextPoint: GeoPoint) {
     setDestination(name);
@@ -47,12 +48,18 @@ export function TripEditor({ initial, region, regionPoint, onSave }: {
       setError('Bir şehir veya bölge yaz.');
       return;
     }
+    const startDate = toISODate(date);
+    if (!initial && startDate < todayISO()) {
+      setError('Başlangıç tarihi bugün veya daha sonra olmalı.');
+      return;
+    }
     const exact = matches.filter((result) => normalizeSearch(result.name) === normalizeSearch(clean));
+    Keyboard.dismiss();
     const failure = onSave({
       title: title.trim(),
       destination: clean,
       destinationPoint: point ?? (exact.length === 1 ? exact[0].point : undefined),
-      startDate: toISODate(date),
+      startDate,
       dayCount,
       color: initial?.color ?? travel.ink,
     });
@@ -61,6 +68,13 @@ export function TripEditor({ initial, region, regionPoint, onSave }: {
 
   return (
     <View style={styles.form}>
+      {firstStopName ? <View style={styles.firstStop}>
+        <Ionicons name="location-outline" size={20} color={travel.pine} />
+        <View style={styles.flex}>
+          <Text style={styles.meta}>İlk durak</Text>
+          <Text style={styles.label}>{firstStopName}</Text>
+        </View>
+      </View> : null}
       <TravelPanel style={styles.fields}>
         <View style={styles.field}>
           <Text style={styles.label}>Varış yeri</Text>
@@ -110,7 +124,7 @@ export function TripEditor({ initial, region, regionPoint, onSave }: {
         </Pressable>
         {calendar ? <DateTimePicker value={date} mode="date" display={Platform.OS === 'ios' ? 'inline' : 'default'}
           minimumDate={initial ? undefined : today} onDismiss={() => setCalendar(false)} accentColor={travel.ink}
-          onValueChange={(_, value) => { setDate(value); setCalendar(false); }} /> : null}
+          onValueChange={(_, value) => { setDate(value); setCalendar(false); setError(''); }} /> : null}
         <View style={[styles.scheduleRow, styles.stepper]}>
           <View style={styles.flex}><Text style={styles.label}>{dayCount} gün</Text><Text style={styles.meta}>{dateRange(date, dayCount)}</Text></View>
           <TravelIconButton icon="remove" label="Süreyi bir gün azalt"
@@ -128,6 +142,8 @@ export function TripEditor({ initial, region, regionPoint, onSave }: {
 
 const styles = StyleSheet.create({
   form: { gap: 15 },
+  firstStop: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingHorizontal: 13,
+    borderRadius: 16, borderCurve: 'continuous', backgroundColor: travel.mint },
   fields: { padding: 13, gap: 13, borderRadius: 24 },
   field: { gap: 7 },
   label: { fontSize: 15, fontWeight: '700', color: travel.ink },

@@ -22,52 +22,91 @@ struct NavStateRecord: Record {
   }
 }
 
-/**
- * Veyora navigasyonunun Live Activity köprüsü (Dinamik Ada + kilit ekranı).
- * Aynı anda tek etkinlik: yeni yolculuk başlarken eskiler kapatılır. Güncellemeler yereldir (push yok);
- * içerik 2 dakika güncellenmezse iOS onu "bayat" gösterir (uygulama arka planda askıya alındıysa).
- */
-public class VeyoraLiveActivityModule: Module {
-  private var activity: Activity<VeyoraNavigationAttributes>?
+private actor NavigationActivityDriver {
+  private var requestedId: String?
+  private var active: (id: String, activity: Activity<VeyoraNavigationAttributes>)?
+
+  func start(id: String, destination: String, state: VeyoraNavigationAttributes.ContentState) async -> Bool {
+    guard ActivityAuthorizationInfo().areActivitiesEnabled else { return false }
+    requestedId = id
+    active = nil
+    for old in Activity<VeyoraNavigationAttributes>.activities {
+      await old.end(nil, dismissalPolicy: .immediate)
+    }
+    guard requestedId == id else { return false }
+    do {
+      let activity = try Activity.request(
+        attributes: VeyoraNavigationAttributes(destination: destination),
+        content: liveContent(state),
+        pushType: nil
+      )
+      active = (id, activity)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  func update(id: String, state: VeyoraNavigationAttributes.ContentState) async {
+    guard let active, active.id == id else { return }
+    await active.activity.update(liveContent(state))
+  }
+
+  func end(id: String, state: VeyoraNavigationAttributes.ContentState?, immediate: Bool) async {
+    if requestedId == id { requestedId = nil }
+    guard let active, active.id == id else { return }
+    self.active = nil
+    let final = state.map { ActivityContent(state: $0, staleDate: nil) }
+    let policy: ActivityUIDismissalPolicy = immediate ? .immediate : .after(Date().addingTimeInterval(60))
+    await active.activity.end(final, dismissalPolicy: policy)
+  }
+
+  private func liveContent(_ state: VeyoraNavigationAttributes.ContentState) -> ActivityContent<VeyoraNavigationAttributes.ContentState> {
+    ActivityContent(state: state, staleDate: Date().addingTimeInterval(50))
+  }
+}
+
+public final class VeyoraLiveActivityModule: Module {
+  private let activities = NavigationActivityDriver()
+  private let location = NavigationLocationSource()
 
   public func definition() -> ModuleDefinition {
     Name("VeyoraLiveActivity")
+
+    Events("onNavigationLocation", "onNavigationLocationUnavailable")
 
     Function("isSupported") { () -> Bool in
       ActivityAuthorizationInfo().areActivitiesEnabled
     }
 
-    AsyncFunction("start") { (destination: String, state: NavStateRecord) async -> Bool in
-      guard ActivityAuthorizationInfo().areActivitiesEnabled else { return false }
-      for old in Activity<VeyoraNavigationAttributes>.activities {
-        await old.end(nil, dismissalPolicy: .immediate)
-      }
-      do {
-        let content = ActivityContent(state: state.content, staleDate: Date().addingTimeInterval(120))
-        self.activity = try Activity.request(
-          attributes: VeyoraNavigationAttributes(destination: destination),
-          content: content,
-          pushType: nil
-        )
-        return true
-      } catch {
-        return false
+    AsyncFunction("startNavigationActivity") { (id: String, destination: String, state: NavStateRecord) async -> Bool in
+      await self.activities.start(id: id, destination: destination, state: state.content)
+    }
+
+    AsyncFunction("updateNavigationActivity") { (id: String, state: NavStateRecord) async in
+      await self.activities.update(id: id, state: state.content)
+    }
+
+    AsyncFunction("endNavigationActivity") { (id: String, state: NavStateRecord, immediate: Bool) async in
+      await self.activities.end(id: id, state: state.content, immediate: immediate)
+    }
+
+    AsyncFunction("startNavigationLocation") { (id: String, driving: Bool) async -> Bool in
+      await MainActor.run {
+        self.location.start(sessionId: id, driving: driving, onFix: { [weak self] fix in
+          self?.sendEvent("onNavigationLocation", fix)
+        }, onUnavailable: { [weak self] sessionId in
+          self?.sendEvent("onNavigationLocationUnavailable", ["sessionId": sessionId])
+        })
       }
     }
 
-    AsyncFunction("update") { (state: NavStateRecord) async in
-      guard let activity = self.activity else { return }
-      await activity.update(ActivityContent(state: state.content, staleDate: Date().addingTimeInterval(120)))
+    AsyncFunction("stopNavigationLocation") { (id: String) async in
+      await MainActor.run { self.location.stop(sessionId: id) }
     }
 
-    AsyncFunction("end") { (state: NavStateRecord?, immediate: Bool) async in
-      let final = state.map { ActivityContent(state: $0.content, staleDate: nil) }
-      // Varışta kilit ekranında bir dakika daha kalsın; yarıda bırakılan yolculuk hemen kapansın.
-      let policy: ActivityUIDismissalPolicy = immediate ? .immediate : .after(Date().addingTimeInterval(60))
-      for activity in Activity<VeyoraNavigationAttributes>.activities {
-        await activity.end(final, dismissalPolicy: policy)
-      }
-      self.activity = nil
+    OnDestroy {
+      DispatchQueue.main.async { [location = self.location] in location.stop() }
     }
   }
 }

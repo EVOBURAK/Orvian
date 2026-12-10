@@ -1,10 +1,10 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { Place } from '../data/places';
 import { cartoonPlaceIcon } from '../data/cartoonPlaceIcon';
 import { offlinePlacesIn } from '../data/turkeyPlaces';
-import { planDay } from '../services/dayPlanner';
+import { planDay, refinePlanWithRoads } from '../services/dayPlanner';
 import type { DayPlan, PlanInterest, PlanMode } from '../services/dayPlanner';
 import { locationStatus } from '../services/coordinateRefine';
 import type { GeoPoint } from '../services/geocoding';
@@ -47,18 +47,27 @@ function duration(minutes: number) {
  * "Bugün ne gezeyim?": bulunduğun yerden, ayırdığın süreye ve ilgine göre gezilecek yerleri seçip sıralar
  * (services/dayPlanner.ts). Yerler haritada yüklü olanlar + gömülü Türkiye veri seti; ağ gerektirmez.
  */
-export function DayPlanSheet({ visible, start, startLabel, places, visitedIds, onClose, onStart }: {
+export function DayPlanSheet({ visible, start, startLabel, places, visitedIds, preset, onClose, onStart }: {
   visible: boolean;
   start: GeoPoint;
   startLabel: string;
   places: Place[];
   visitedIds: string[];
+  /** Açılışta seçili ilgi/ulaşım (Keşfet'teki rota önerisi çipleri). `request` değişince yeniden uygulanır. */
+  preset?: { interest: PlanInterest; mode?: PlanMode; request: number };
   onClose: () => void;
   onStart: (plan: DayPlan, mode: PlanMode) => void;
 }) {
   const [hours, setHours] = useState<number>(4);
   const [mode, setMode] = useState<PlanMode>('Araç');
   const [interest, setInterest] = useState<PlanInterest>('Karışık');
+  useEffect(() => {
+    if (!preset) return;
+    setInterest(preset.interest);
+    if (preset.mode) setMode(preset.mode);
+    if (preset.mode === 'Yaya') setHours((value) => Math.min(value, 4));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preset?.request]);
   const beginsAt = useMemo(() => startClock(), [visible]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const plan = useMemo(() => {
@@ -70,6 +79,20 @@ export function DayPlanSheet({ visible, start, startLabel, places, visitedIds, o
       hours, mode, interest, visited: new Set(visitedIds), approximate: (place) => locationStatus(place) === 'approximate',
     });
   }, [visible, start, startLabel, places, hours, mode, interest, visitedIds]);
+
+  // Plan önce anında (kuş uçuşu tahminiyle) görünür; ardından gerçek yol süreleriyle sıra ve saatler düzeltilir.
+  const [refined, setRefined] = useState<{ from: DayPlan; plan: DayPlan } | null>(null);
+  useEffect(() => {
+    if (!plan?.stops.length) return undefined;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      refinePlanWithRoads(start, plan, { mode, hours, trim: true }, controller.signal)
+        .then((better) => { if (!controller.signal.aborted) setRefined({ from: plan, plan: better }); })
+        .catch(() => undefined);
+    }, 350);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [plan, start, mode, hours]);
+  const shown = refined && refined.from === plan ? refined.plan : plan;
 
   return <Sheet title="Bugün ne gezeyim?" visible={visible} onClose={onClose}>
     <Text style={ui.muted}>{startLabel} çevresinde, ayırdığın süreye göre en değerli yerleri seçip en kısa sırayla dizer.</Text>
@@ -88,17 +111,17 @@ export function DayPlanSheet({ visible, start, startLabel, places, visitedIds, o
       {interests.map(({ value, icon }) => <Choice key={value} label={value} icon={icon} selected={interest === value} onPress={() => setInterest(value)} />)}
     </View>
 
-    {plan && plan.stops.length ? <>
+    {shown && shown.stops.length ? <>
       <View style={styles.summary}>
         <Ionicons name="sparkles" size={16} color={colors.green} />
         <Text style={styles.summaryText}>
-          {beginsAt >= 1440 ? 'Yarın · ' : ''}{plan.stops.length} durak · {plan.totalKm < 10 ? plan.totalKm.toFixed(1) : Math.round(plan.totalKm)} km · {clock(beginsAt)}–{clock(beginsAt + plan.totalMin)}
+          {beginsAt >= 1440 ? 'Yarın · ' : ''}{shown.stops.length} durak · {shown.totalKm < 10 ? shown.totalKm.toFixed(1) : Math.round(shown.totalKm)} km · {clock(beginsAt)}–{clock(beginsAt + shown.totalMin)}
         </Text>
       </View>
-      {plan.stops.map((stop, index) => <View key={stop.place.id} style={styles.stop}>
+      {shown.stops.map((stop, index) => <View key={stop.place.id} style={styles.stop}>
         <View style={styles.rail}>
           <Text style={styles.time}>{clock(beginsAt + stop.arriveMin)}</Text>
-          {index < plan.stops.length - 1 ? <View style={styles.line} /> : null}
+          {index < shown.stops.length - 1 ? <View style={styles.line} /> : null}
         </View>
         <View style={styles.icon}><CartoonIcon name={cartoonPlaceIcon(stop.place)} size={34} /></View>
         <View style={ui.flex}>
@@ -107,10 +130,13 @@ export function DayPlanSheet({ visible, start, startLabel, places, visitedIds, o
             {(stop.place.typeLabel ?? stop.place.category) + ' · ' + duration(stop.visitMin)}
             {stop.travelMin >= 2 ? ' · ' + duration(stop.travelMin) + (mode === 'Araç' ? ' yol' : ' yürüyüş') : ''}
           </Text>
+          {stop.walkMeters && mode === 'Araç' ? <Text style={styles.walk} numberOfLines={1}>
+            Yoldan ~{stop.walkMeters >= 1000 ? (stop.walkMeters / 1000).toFixed(1) + ' km' : Math.round(stop.walkMeters / 50) * 50 + ' m'} yürüme
+          </Text> : null}
         </View>
       </View>)}
-      <Text style={styles.note}>Yol süreleri tahmindir; gerçek süre rota hesaplanınca görünür.</Text>
-      <ActionButton icon="navigate" title="Bu planla rotayı çiz" onPress={() => onStart(plan, mode)} />
+      <Text style={styles.note}>{shown.roads ? 'Sıra ve saatler gerçek yol sürelerine göre (trafiksiz).' : 'Yol süreleri tahmindir; gerçek süre rota hesaplanınca görünür.'}</Text>
+      <ActionButton icon="navigate" title="Bu planla rotayı çiz" onPress={() => onStart(shown, mode)} />
     </> : <StatusCard icon="map-outline" title="Bu çevrede plan çıkmadı"
       detail={mode === 'Yaya' ? 'Yürüme mesafesinde uygun yer yok. Araçla dene ya da süreyi uzat.' : 'Haritayı bir şehrin üstüne getirip yeniden dene.'} />}
   </Sheet>;
@@ -127,4 +153,5 @@ const styles = StyleSheet.create({
   line: { flex: 1, width: 2, borderRadius: 1, backgroundColor: colors.green + '33', marginTop: 4 },
   icon: { width: 40, alignItems: 'center' },
   note: { ...type.caption, color: colors.muted, marginTop: spacing.xs },
+  walk: { ...type.caption, color: colors.coral },
 });

@@ -43,3 +43,9 @@ aynıdır (`wd-Q…`, `osm-node-…`), aynı yer iki kez görünmez.
 sorgu servisi kullanılmaz (arıza sırasında dakikada 1 sorguya kısıtlıydı): Wikidata arama (`haswbstatement`) ve
 varlık API'si (`wbgetentities`, 50'şer). OSM: `ovp.dresel.systems` (Türkiye geneli katman başına 10–70 sn; Wikidata
 bağlantılı öğeler 1°×1° kutularda ~5 sn).
+
+**Konum doğrulama (8 Aralık 2026):** `node scripts/verify-place-locations.mjs [--dry]`. Yaklaşık (bayrak 4) ya da ≤3
+ondalıklı Wikidata kayıtları OSM'deki yapıyla eşleştirilir (önce `wikidata` etiketi, sonra ad + uyumlu tür, rakip varsa
+dokunulmaz); eşleşen kayıt OSM konumuna taşınır, bayrak 64 alır. Göl/park/ada gibi alanlar yalnız OSM düğümüyle taşınır.
+İlk çalıştırma: 1.863 kayıt → 156 taşındı (medyan ~90 m, en çok ~3 km), 527 doğrulandı, 45 alan atlandı. Rapor
+`scripts/.cache/verify-locations/report.tsv`. Veri seti yeniden üretilince bu betik tekrar çalıştırılmalı.

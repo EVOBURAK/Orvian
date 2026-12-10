@@ -1,11 +1,12 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import type { ComponentRef, PropsWithChildren, ReactNode, Ref } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import type { ScrollViewProps, StyleProp, ViewStyle } from 'react-native';
+import type { GestureResponderEvent, ScrollViewProps, StyleProp, ViewStyle } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { IconName } from '../icons';
+import { haptics } from '../services/haptics';
 import { Glass, useGlassMode } from './Glass';
 
 export const travel = {
@@ -37,7 +38,8 @@ export function TravelBackdrop({ topColor = travel.mint }: { topColor?: string }
  * Cam yalnız `floating` ile: içeriğin üstünde yüzen kontroller (kaydırınca beliren başlık çubuğu, üst araç çubuğu,
  * fotoğraf üstündeki düğmeler). "Saydamlığı azalt" açıkken cam da opak olur (Glass/useGlassMode).
  */
-export function TravelMaterial({ style, radius = 24, dark = false, clear = false, floating = false }: {
+// memo: haritada başlık, düğmeler, çipler onlarca cam katmanı; ebeveyn her çizildiğinde baştan çiziliyorlardı (9 Aralık).
+export const TravelMaterial = memo(function TravelMaterial({ style, radius = 24, dark = false, clear = false, floating = false }: {
   style?: StyleProp<ViewStyle>; radius?: number; dark?: boolean; clear?: boolean; floating?: boolean;
 }) {
   const mode = useGlassMode();
@@ -53,7 +55,7 @@ export function TravelMaterial({ style, radius = 24, dark = false, clear = false
           start={{ x: 0, y: 0 }} end={{ x: 0.8, y: 1 }} style={StyleSheet.absoluteFill} />}
     {mode !== 'liquid' ? <View style={[StyleSheet.absoluteFill, shape, styles.materialRim, dark && styles.darkRim]} /> : null}
   </View>;
-}
+});
 
 export function TravelPanel({ style, dark = false, children }: PropsWithChildren<{ style?: StyleProp<ViewStyle>; dark?: boolean }>) {
   const { borderRadius = 30 } = StyleSheet.flatten(style) ?? {};
@@ -61,6 +63,25 @@ export function TravelPanel({ style, dark = false, children }: PropsWithChildren
     <LinearGradient pointerEvents="none" colors={dark ? ['#3E2F58', travel.night] : ['#FFFFFFF0', '#F2F8F5CC']}
       start={{ x: 0.12, y: 0 }} end={{ x: 0.85, y: 1 }} style={[StyleSheet.absoluteFill, { borderRadius, borderCurve: 'continuous' }]} />
     {children}
+  </View>;
+}
+
+export function TravelTabs<T extends string>({ values, value, onChange, icons, labels, disabled = false }: {
+  values: readonly T[]; value: T; onChange: (next: T) => void;
+  icons?: Partial<Record<T, IconName>>; labels?: Partial<Record<T, string>>; disabled?: boolean;
+}) {
+  return <View style={styles.tabs} accessibilityRole="tablist">
+    {values.map((option) => {
+      const selected = value === option;
+      const icon = icons?.[option];
+      const label = labels?.[option] ?? option;
+      return <Pressable key={option} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected, disabled }} disabled={disabled}
+        onPress={() => { haptics.selection(); onChange(option); }}
+        style={({ pressed }) => [styles.tab, icon && styles.tabWithIcon, selected && styles.activeTab, pressed && styles.tabPressed]}>
+        {icon ? <Ionicons name={icon} size={20} color={selected ? '#5F43D7' : '#6A617B'} /> : null}
+        <Text style={[styles.tabText, selected && styles.activeTabText]}>{label}</Text>
+      </Pressable>;
+    })}
   </View>;
 }
 
@@ -119,7 +140,7 @@ export function TravelButton({ title, icon, onPress, secondary, busy, disabled, 
 }
 
 export function TravelIconButton({ icon, label, onPress, selected, size = 44, color = travel.ink, style, dark, clear, floating }: {
-  icon: IconName; label: string; onPress: () => void; selected?: boolean; size?: number; color?: string; style?: StyleProp<ViewStyle>;
+  icon: IconName; label: string; onPress: (event: GestureResponderEvent) => void; selected?: boolean; size?: number; color?: string; style?: StyleProp<ViewStyle>;
   dark?: boolean; clear?: boolean;
   /** İçeriğin üstünde yüzüyorsa (fotoğraf üstü, yüzen çubuk) cam; değilse opak. */
   floating?: boolean;
@@ -133,6 +154,15 @@ export function TravelIconButton({ icon, label, onPress, selected, size = 44, co
 }
 
 const styles = StyleSheet.create({
+  tabs: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: 27, borderCurve: 'continuous',
+    borderWidth: 1, borderColor: '#FFFFFF', backgroundColor: '#FFFFFFCF' },
+  tab: { flex: 1, minWidth: 0, minHeight: 44, paddingVertical: 8, paddingHorizontal: 6,
+    alignItems: 'center', justifyContent: 'center', borderRadius: 23, borderCurve: 'continuous' },
+  tabWithIcon: { flexDirection: 'row', gap: 7 },
+  activeTab: { backgroundColor: '#ECE3FF' },
+  tabText: { color: '#6A617B', fontSize: 14, lineHeight: 19, fontWeight: '600', textAlign: 'center', flexShrink: 1 },
+  activeTabText: { color: '#4D32C2', fontWeight: '800' },
+  tabPressed: { opacity: 0.78 },
   screen: { flex: 1, backgroundColor: travel.background },
   scroll: { flex: 1 },
   clip: { overflow: 'hidden' },

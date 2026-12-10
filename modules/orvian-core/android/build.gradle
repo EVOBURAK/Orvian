@@ -1,0 +1,17 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'dev.evocorp.orvian'
+version = '0.1.0'
+
+// Rust çekirdeği (core/orvian-core) hazır derlenmiş olarak src/main/jniLibs altında: arm64-v8a, armeabi-v7a, x86_64.
+// Yeniden üretmek: node scripts/build-core.mjs --android
+android {
+  namespace "expo.modules.orviancore"
+  defaultConfig {
+    versionCode 1
+    versionName '0.1.0'
+  }
+}

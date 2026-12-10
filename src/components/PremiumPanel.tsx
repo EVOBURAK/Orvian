@@ -5,6 +5,8 @@ import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-nati
 import { usePremium } from '../context/PremiumContext';
 import { spacing } from '../theme';
 import { TravelButton, TravelPanel, travel } from './TravelUI';
+import { LegalSheet } from './LegalSheet';
+import type { LegalKind } from '../data/legal';
 
 const benefits = [
   { icon: 'document-text-outline', title: 'Gezi planı dosyası', detail: 'Günleri, durakları ve notları tek bir dosyaya aktar.' },
@@ -30,6 +32,7 @@ export function PremiumPanel() {
   const [plansError, setPlansError] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [retry, setRetry] = useState(0);
+  const [legal, setLegal] = useState<LegalKind | null>(null);
 
   useEffect(() => {
     if (status !== 'ready') return;
@@ -52,7 +55,7 @@ export function PremiumPanel() {
     setFeedback('');
     try {
       const active = await store.buy(selected);
-      if (active === true) setFeedback('Veroya Plus etkin.');
+      if (active === true) setFeedback('Orvian Plus etkin.');
       else if (active === false) setFeedback('Mağaza erişimi henüz doğrulamadı. Satın alımları geri yükleyebilirsin.');
     } catch {
       setFeedback('Satın alma tamamlanamadı. Mağaza bağlantını kontrol edip yeniden dene.');
@@ -63,7 +66,7 @@ export function PremiumPanel() {
     setFeedback('');
     try {
       const active = await store.restore();
-      setFeedback(active ? 'Veroya Plus geri yüklendi.' : 'Bu mağaza hesabında etkin Veroya Plus aboneliği bulunamadı.');
+      setFeedback(active ? 'Orvian Plus geri yüklendi.' : 'Bu mağaza hesabında etkin Orvian Plus aboneliği bulunamadı.');
     } catch {
       setFeedback('Satın alımlar geri yüklenemedi. Biraz sonra tekrar dene.');
     }
@@ -71,7 +74,7 @@ export function PremiumPanel() {
 
   return <View style={styles.body}>
     <TravelPanel style={styles.cover}>
-      <Text accessibilityRole="header" style={styles.title}>Veroya Plus</Text>
+      <Text accessibilityRole="header" style={styles.title}>Orvian Plus</Text>
       <Text style={styles.subtitle}>{store.active ? 'Üyeliğin etkin.' : 'Gezi planlarını ve duraklarını yanında taşı.'}</Text>
     </TravelPanel>
     <TravelPanel style={styles.benefits}>
@@ -108,15 +111,17 @@ export function PremiumPanel() {
     </>}
     {status === 'ready' ? <TravelButton secondary title="Satın alımları geri yükle" icon="refresh" disabled={store.busy} onPress={() => { void restore(); }} /> : null}
     {feedback ? <Text accessibilityLiveRegion="polite" style={styles.status}>{feedback}</Text> : null}
-    {termsUrl || privacyUrl ? <View style={styles.links}>
-      {termsUrl ? <PolicyLink label="Kullanım koşulları" url={termsUrl} /> : null}
-      {privacyUrl ? <PolicyLink label="Gizlilik" url={privacyUrl} /> : null}
-    </View> : null}
+    <View style={styles.links}>
+      <PolicyLink label="Kullanım koşulları" url={termsUrl} onPress={() => setLegal('terms')} />
+      <PolicyLink label="Gizlilik" url={privacyUrl} onPress={() => setLegal('privacy')} />
+    </View>
+    <LegalSheet kind={legal} onClose={() => setLegal(null)} />
   </View>;
 }
 
-function PolicyLink({ label, url }: { label: string; url: string }) {
-  return <Pressable accessibilityRole="link" hitSlop={8} onPress={() => { void Linking.openURL(url).catch(() => undefined); }}>
+/** Dış adres tanımlıysa onu, değilse uygulama içindeki tam metni açar. */
+function PolicyLink({ label, url, onPress }: { label: string; url?: string; onPress: () => void }) {
+  return <Pressable accessibilityRole="link" hitSlop={8} onPress={() => { if (url) void Linking.openURL(url).catch(() => undefined); else onPress(); }}>
     <Text style={styles.link}>{label}</Text>
   </Pressable>;
 }

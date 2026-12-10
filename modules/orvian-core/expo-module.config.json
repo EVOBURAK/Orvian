@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["OrvianCoreModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.orviancore.OrvianCoreModule"]
+  }
+}

@@ -325,7 +325,7 @@ export function HomeScreen() {
       <View style={styles.heroTop}>
         <View style={styles.brand}>
           <Image source={brandSymbol} accessible={false} style={styles.brandSymbol} />
-          <Text style={styles.brandText}>Veroya</Text>
+          <Text style={styles.brandText}>Orvian</Text>
         </View>
         {!broad ? <Glass dark clear style={styles.weatherChip}>
           <Pressable accessibilityRole="button" accessibilityLabel={currentWeather

@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ComponentType } from 'react';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SpringPressable } from '../components/motion';
 import { Sheet } from '../components/Sheet';
 import { TravelMaterial, TravelPanel, travel } from '../components/TravelUI';
@@ -50,19 +50,37 @@ const groups = ['Keşif', 'Planlama', 'Güvenlik'] as const;
 export function TravelToolsSheet({ visible, onClose, onOpenPlace, onDirections }: ToolProps & { visible: boolean; onClose: () => void }) {
   const [open, setOpen] = useState<Tool>();
   const [query, setQuery] = useState('');
+  const afterDismiss = useRef<(() => void) | undefined>(undefined);
   const match = normalizeSearch(query);
   const shown = match ? tools.filter((tool) => normalizeSearch(tool.title + ' ' + tool.subtitle + ' ' + tool.group).includes(match)) : tools;
   const Active = open?.component;
 
-  function close() {
+  function clear() {
     setOpen(undefined);
     setQuery('');
-    onClose();
   }
 
-  return <Sheet appearance="minimal" title={open?.title ?? 'Yol araçları'} visible={visible} onClose={close} onBack={open ? () => setOpen(undefined) : undefined} swipeToClose>
-    {Active ? <Active onOpenPlace={(place) => { close(); onOpenPlace?.(place); }}
-      onDirections={onDirections ? (target) => { close(); onDirections(target); } : undefined} /> : <>
+  function close(action?: () => void) {
+    Keyboard.dismiss();
+    afterDismiss.current = Platform.OS === 'ios' ? action : undefined;
+    onClose();
+    if (Platform.OS !== 'ios') {
+      clear();
+      action?.();
+    }
+  }
+
+  function finishDismiss() {
+    const action = afterDismiss.current;
+    afterDismiss.current = undefined;
+    clear();
+    action?.();
+  }
+
+  return <Sheet appearance="minimal" title={open?.title ?? 'Gezgin araçları'} visible={visible} onClose={() => close()} onDismiss={finishDismiss} avoidKeyboard
+    onBack={open ? () => setOpen(undefined) : undefined} swipeToClose>
+    {Active ? <Active onOpenPlace={onOpenPlace ? (place) => close(() => onOpenPlace(place)) : undefined}
+      onDirections={onDirections ? (target) => close(() => onDirections(target)) : undefined} /> : <>
       <View style={styles.search}>
         <TravelMaterial radius={24} />
         <Ionicons name="search-outline" size={19} color={travel.muted} />

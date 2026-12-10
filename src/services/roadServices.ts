@@ -19,6 +19,8 @@ export type RoadService = {
   alongMeters: number;
   /** Rota çizgisine kuş uçuşu uzaklık. */
   offsetMeters: number;
+  /** Gidiş yönüne göre: 1 sağda, -1 solda, 0 yolun üstünde. Araçla yalnız sağdakiler (ve üstündekiler) gösterilir. */
+  side?: number;
   cuisine?: string;
   /** Yöresel / ev yemeği / kebap gibi “lezzet” işaretleri. */
   local?: boolean;
@@ -99,7 +101,7 @@ function toService(element: OverpassElement, fine: RouteSample, wanted?: Service
   const longitude = element.lon ?? element.center?.lon;
   if (!kind || typeof latitude !== 'number' || typeof longitude !== 'number') return undefined;
   const point = { latitude, longitude };
-  const { along, offset } = project(point, fine);
+  const { along, offset, side } = project(point, fine, maxOffset[kind]);
   // Köşe örnekleri yüzünden koridor dışına taşanları ele.
   if (offset > maxOffset[kind]) return undefined;
   const brand = kind === 'fuel' || kind === 'ev' ? brandOf(tags) : undefined;
@@ -113,6 +115,7 @@ function toService(element: OverpassElement, fine: RouteSample, wanted?: Service
     point,
     alongMeters: Math.round(along),
     offsetMeters: Math.round(offset),
+    side,
     cuisine,
     local: kind === 'food' && (localCuisine.test(tags.cuisine ?? '') || localCuisine.test(tags.name ?? '')),
     openingHours: tags.opening_hours,
@@ -134,16 +137,26 @@ function tidy(items: RoadService[]) {
  * `fromAlong`: rotada bulunduğun yer (m). Tarama oradan ileriye başlar; ilk parça kısadır, ilk sonuçlar hemen gelir.
  * Her parça gelince `onPartial` ile o ana kadarki liste verilir; yalnızca hiçbir parça gelmezse hata fırlatılır.
  */
-export async function getRoadServices(route: GeoPoint[], signal?: AbortSignal, onPartial?: (items: RoadService[]) => void, fromAlong = 0): Promise<RoadService[]> {
-  if (route.length < 2) return [];
+export async function getRoadServices(route: GeoPoint[], signal?: AbortSignal, onPartial?: (items: RoadService[]) => void, fromAlong = 0): Promise<{ items: RoadService[]; missing: number }> {
+  if (route.length < 2) return { items: [], missing: 0 };
   let collected: RoadService[] = [];
-  await walkCorridor(route, 'services', signal, (elements, sample) => {
+  const missing = await walkCorridor(route, 'services', signal, (elements, sample) => {
     const found = elements.flatMap((element) => kindsOf(element.tags ?? {})
       .flatMap((kind) => { const item = toService(element, sample, kind, true); return item ? [item] : []; }));
     collected = tidy([...collected, ...found]);
     onPartial?.(collected);
   }, { fromAlong });
-  return collected;
+  return { items: collected, missing };
+}
+
+/**
+ * Araçla gidişte yolun SOL tarafındaki tesisler elenir (kullanıcı isteği: "biz sağdan gidiyoruz, soldaki bizi
+ * ilgilendirmiyor"). Bölünmüş yolda karşı şeride geçilemez; tek şeritli yolda da sola dönüş zahmetli. Şarj
+ * noktaları kasaba içinde olabildiği için 1 km'den uzaktaki şarjlar tarafından bağımsız kalır.
+ */
+export function onDrivingSide(item: RoadService) {
+  if (item.side === undefined || item.side >= 0) return true;
+  return item.kind === 'ev' && item.offsetMeters > 1000;
 }
 
 /**
@@ -154,8 +167,8 @@ export function reprojectServices(items: RoadService[], route: GeoPoint[]) {
   if (!items.length || route.length < 2) return [];
   const fine = sampleRoute(route, 900);
   return tidy(items.flatMap((item) => {
-    const { along, offset } = project(item.point, fine);
-    return offset > maxOffset[item.kind] ? [] : [{ ...item, alongMeters: Math.round(along), offsetMeters: Math.round(offset) }];
+    const { along, offset, side } = project(item.point, fine, maxOffset[item.kind]);
+    return offset > maxOffset[item.kind] ? [] : [{ ...item, alongMeters: Math.round(along), offsetMeters: Math.round(offset), side }];
   }));
 }
 

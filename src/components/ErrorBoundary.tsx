@@ -15,7 +15,7 @@ export class ErrorBoundary extends Component<{ name: string; children: ReactNode
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    if (__DEV__) console.warn('[Veyora] ' + this.props.name + ' ekranında hata:', error.message, info.componentStack);
+    if (__DEV__) console.warn('[Orvian] ' + this.props.name + ' ekranında hata:', error.message, info.componentStack);
   }
 
   render() {

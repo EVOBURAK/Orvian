@@ -29,3 +29,9 @@ npm-debug.log*
 scripts/.turkey-places-raw.json
 scripts/.turkey-worship-facts.json
 scripts/.cache/
+
+# Rust çekirdeği derleme çıktıları (core/orvian-core)
+core/*/target/
+
+# Yerel Expo modülleri Android derleme çıktıları
+modules/*/android/build/

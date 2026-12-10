@@ -1,5 +1,14 @@
 # Navigasyon ses efektleri
 
-- Başlangıç ve rota yenileme. Woodblock-soft.wav, hollandm, CC0. Kısaltıldı ve seviyesi düşürüldü. [Freesound](https://freesound.org/people/hollandm/sounds/692828/)
-- Varış. Bell 07.2 OS, Sadiquecat, CC0. Kısaltıldı ve seviyesi düşürüldü. [Freesound](https://freesound.org/people/Sadiquecat/sounds/791487/)
-- Hız sınırı zili (speed-chime.wav), GPS geri geldi (gps-back.wav), trafik ışığı işareti (signal-tick.wav): uygulama için sentezlendi (sinüs zil, üstel sönüm; 2 Aralık 2026). Telif yok.
+Efektler Kenney’nin *Interface Sounds* 1.0 paketinden alındı. [Yayımlayanın kaynak sayfası](https://kenney.nl/assets/interface-sounds) · [Kenney’nin OpenGameArt yayını](https://opengameart.org/content/interface-sounds) · [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+
+| Uygulama dosyası | Olay | Paketteki özgün dosya | Süre |
+| --- | --- | --- | ---: |
+| `start.mp3` | Navigasyon başlangıcı | `Audio/maximize_008.ogg` | 0,23 sn |
+| `reroute.mp3` | Rota yenileme | `Audio/minimize_009.ogg` | 0,21 sn |
+| `arrival.mp3` | Varış | `Audio/confirmation_004.ogg` | 0,47 sn |
+| `speed-chime.wav` | Hız sınırı uyarısı | `Audio/glass_001.ogg` | 0,27 sn |
+| `gps-back.wav` | GPS sinyalinin geri gelmesi | `Audio/select_006.ogg` | 0,19 sn |
+| `signal-tick.wav` | Yaklaşan trafik ışığı | `Audio/tick_004.ogg` | 0,05 sn |
+
+Sessiz kenarlar kısaltıldı, ses giriş ve çıkışları yumuşatıldı, sivri frekanslar ve seviye düşürüldü. Hız uyarısı için aynı cam tınısı iki kısa vuruşa düzenlendi. Dosyalar 44,1 kHz mono olarak mevcut MP3 ve 16 bit PCM WAV biçimlerinde paketlenir.

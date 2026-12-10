@@ -28,7 +28,7 @@ const recommendations = [
 type Recommendation = (typeof recommendations)[number];
 
 const GUTTER = 18;
-const CARD_WIDTH = 151;
+const CARD_WIDTH = 161;
 const CARD_GAP = 10;
 
 function routeStats(route: RouteExample) {
@@ -41,7 +41,7 @@ export function TripRouteRecommendations({ onOpen }: { onOpen: (id: string) => v
   const { savedRouteIds, toggleSavedRoute } = useDiscovery();
   const [allOpen, setAllOpen] = useState(false);
   const routeAfterDismiss = useRef<string | null>(null);
-  const height = Math.round(109 * Math.min(Math.max(fontScale, 1), 1.5));
+  const height = Math.round(117 * Math.min(Math.max(fontScale, 1), 1.5));
 
   function openCard(id: string) {
     haptics.selection();
@@ -81,7 +81,7 @@ export function TripRouteRecommendations({ onOpen }: { onOpen: (id: string) => v
           onPress={() => { haptics.selection(); setAllOpen(true); }} hitSlop={5}
           style={({ pressed }) => [styles.allButton, pressed && styles.pressed]}>
           <Text style={styles.allText}>Tümünü Gör</Text>
-          <Ionicons name="chevron-forward" size={17} color={travel.ink} />
+          <Ionicons name="chevron-forward" size={17} color="#5F43D7" />
         </Pressable>
       </View>
 
@@ -124,8 +124,8 @@ function TripRouteCard({ item, height, saved, onOpen, onSave }: {
     <View style={[styles.card, { height }]}>
       <Pressable accessibilityRole="button" accessibilityLabel={title + ', ' + routeStats(route) + '. Haritada aç'}
         onPress={() => onOpen(route.id)} style={({ pressed }) => [styles.cardPress, pressed && styles.pressed]}>
-        {photo ? <Image source={photo.source} resizeMode="cover" style={styles.cardPhoto} accessible={false} /> : null}
-        <LinearGradient pointerEvents="none" colors={['#18121C00', '#18121C30', '#18121CF0']} locations={[0.19, 0.55, 1]}
+        {photo ? <Image source={photo.source} resizeMode="cover" style={styles.cardPhoto} accessible={false} fadeDuration={0} /> : null}
+        <LinearGradient pointerEvents="none" colors={['#1A132D00', '#1A132D25', '#1A132DE9']} locations={[0.15, 0.48, 1]}
           style={StyleSheet.absoluteFill} />
         <View style={styles.caption}>
           <View style={styles.captionTitle}>
@@ -153,15 +153,15 @@ function SaveRoute({ title, saved, onPress, overPhoto }: { title: string; saved:
 const styles = StyleSheet.create({
   section: { gap: 7 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  heading: { flex: 1, color: travel.ink, fontSize: 20, lineHeight: 25, fontWeight: '900', letterSpacing: -0.5 },
+  heading: { flex: 1, color: '#111127', fontSize: 20, lineHeight: 25, fontWeight: '900', letterSpacing: -0.5 },
   allButton: { flexDirection: 'row', alignItems: 'center', gap: 2, minHeight: 44, paddingLeft: 6 },
-  allText: { color: travel.muted, fontSize: 13, fontWeight: '600' },
+  allText: { color: '#5F43D7', fontSize: 12.5, fontWeight: '700' },
   rail: { marginHorizontal: -GUTTER },
   railContent: { paddingHorizontal: GUTTER, paddingBottom: 3, gap: CARD_GAP },
-  card: { width: CARD_WIDTH, borderRadius: 17, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: travel.night },
+  card: { width: CARD_WIDTH, borderRadius: 22, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: travel.night },
   cardPress: { flex: 1, justifyContent: 'flex-end' },
   cardPhoto: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%' },
-  caption: { paddingHorizontal: 9, paddingBottom: 8, gap: 3 },
+  caption: { paddingHorizontal: 10, paddingBottom: 10, gap: 3 },
   captionTitle: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   title: { flex: 1, color: travel.inverse, fontSize: 13, lineHeight: 16, fontWeight: '800' },
   meta: { color: '#FFFFFFE8', fontSize: 11.5, lineHeight: 14, fontWeight: '500' },

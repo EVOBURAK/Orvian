@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
 
 /**
- * Veyora tasarım dili (2 Aralık 2026, kullanıcının seçimi): Evo Console iOS paleti — mor, lavanta, turuncu.
+ * Orvian tasarım dili (2 Aralık 2026, kullanıcının seçimi): Evo Console iOS paleti — mor, lavanta, turuncu.
  * Apple HIG'ye göre: tek vurgu rengi (mor) yalnız ana eylemlerde, seçimlerde ve durum göstergelerinde; kontroller ve
  * yazı tek renk. Renkler Evo'nun iOS paketinden (3.1.4).
  * - Lavanta-beyaz zemin, beyaz yüzeyler.

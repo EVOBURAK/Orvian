@@ -1,10 +1,11 @@
 import { requireOptionalNativeModule } from 'expo';
-import { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 import { glyphFor } from '../components/navigation/navFormat';
 import type { Glyph } from '../components/navigation/navFormat';
 import type { NavProgress } from '../routing';
 import { maneuverDistance } from '../routing';
+import type { LocationFix } from './currentLocation';
+import { notifyArrivalInBackground } from './pushNotifications';
 
 /*
  * DİNAMİK ADA / KİLİT EKRANI (iOS Live Activity) — 1 Aralık 2026.
@@ -14,8 +15,7 @@ import { maneuverDistance } from '../routing';
  *   modules/veyora-live-activity  — ActivityKit köprüsü (Expo yerel modülü: başlat / güncelle / bitir)
  *   targets/navigation-activity   — SwiftUI görünümü (Dinamik Ada kompakt/genişletilmiş/minimal + kilit ekranı)
  *
- * Expo Go'da yerel modül yoktur: bu dosyadaki her şey sessizce hiçbir şey yapmaz (uygulama bozulmaz). Çalışması için
- * uygulamanın kendi derlemesi gerekir (EAS Build + Apple Developer Program; bkz. targets/navigation-activity/OKU.md).
+ * Bu modül rota oturumundan gelen durumu işler; konum ve Live Activity render döngüsünü beklemez.
  */
 
 /** Swift tarafındaki `NavStateRecord` ile aynı alanlar. */
@@ -40,19 +40,24 @@ export type LiveNavState = {
   status?: string;
 };
 
+type NavigationEvent = {
+  onNavigationLocation: LocationFix & { sessionId: string };
+  onNavigationLocationUnavailable: { sessionId: string };
+};
+
+type Subscription = { remove(): void };
+
 type NativeLiveActivity = {
   isSupported(): boolean;
-  start(destination: string, state: LiveNavState): Promise<boolean>;
-  update(state: LiveNavState): Promise<void>;
-  end(state: LiveNavState | null, immediate: boolean): Promise<void>;
+  startNavigationActivity?(sessionId: string, destination: string, state: LiveNavState): Promise<boolean>;
+  updateNavigationActivity?(sessionId: string, state: LiveNavState): Promise<void>;
+  endNavigationActivity?(sessionId: string, state: LiveNavState, immediate: boolean): Promise<void>;
+  startNavigationLocation?(sessionId: string, driving: boolean): Promise<boolean>;
+  stopNavigationLocation?(sessionId: string): Promise<void>;
+  addListener?<Event extends keyof NavigationEvent>(event: Event, listener: (event: NavigationEvent[Event]) => void): Subscription;
 };
 
 const native = Platform.OS === 'ios' ? requireOptionalNativeModule<NativeLiveActivity>('VeyoraLiveActivity') : null;
-
-/** Yerel modül var ve kullanıcı Live Activity'lere izin veriyorsa true (Expo Go'da her zaman false). */
-export function liveActivitySupported() {
-  try { return Boolean(native?.isSupported()); } catch { return false; }
-}
 
 /** Kavşak çizimi (Glyph) → SF Symbols adı. */
 export function symbolFor(glyph: Glyph): string {
@@ -110,50 +115,104 @@ export function liveStateFrom(progress: NavProgress | null, status: string | und
   };
 }
 
-/**
- * Navigasyon ekranı açıkken Live Activity'yi yaşatır: açılınca başlatır, ilerledikçe (görünen bir şey değişince,
- * en sık 1,5 sn'de bir) günceller, kapanınca bitirir. Varışta etkinlik bir dakika daha kilit ekranında kalır.
- */
-export function useNavigationLiveActivity({ destination, progress, status, walking }: {
-  destination: string; progress: NavProgress | null; status?: string; walking: boolean;
-}) {
-  const started = useRef<Promise<boolean> | null>(null);
-  const last = useRef({ key: '', at: 0 });
-  const latest = useRef<LiveNavState | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+export type NavigationActivitySession = {
+  id: string;
+  update(progress: NavProgress | null, status?: string): void;
+  stop(): void;
+};
 
-  // Başlat / bitir: ekranın ömrü boyunca bir etkinlik.
-  useEffect(() => {
-    if (!native || !liveActivitySupported()) return undefined;
-    const first = liveStateFrom(null, 'Rota başlıyor', walking);
-    started.current = native.start(destination, first).catch(() => false);
-    return () => {
-      clearTimeout(timer.current);
-      const final = latest.current;
-      const pending = started.current;
-      started.current = null;
-      void pending?.then((ok) => { if (ok) void native.end(final, !final?.arrived).catch(() => undefined); });
-    };
-    // Varış adı değişse de aynı yolculuk: etkinlik yeniden başlamaz.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+const UPDATE_INTERVAL = 1_500;
+const STATIONARY_UPDATE_INTERVAL = 22_000;
+let nextSession = 0;
 
-  // Güncelle: yalnız görünen içerik değişince; çok sık değişirse son durum 1,5 sn sonra gönderilir.
-  useEffect(() => {
-    if (!native || !started.current) return;
-    const state = liveStateFrom(progress, status, walking);
-    latest.current = state;
-    const key = [state.symbol, state.distance, state.street, state.eta, state.remaining, state.left, Math.round(state.progress * 50), state.status ?? ''].join('|');
-    if (key === last.current.key) return;
-    const send = () => {
-      const current = latest.current;
-      const pending = started.current;
-      if (!current || !pending) return;
-      last.current = { key, at: Date.now() };
-      void pending.then((ok) => { if (ok) void native.update(current).catch(() => undefined); });
-    };
-    clearTimeout(timer.current);
-    const wait = 1_500 - (Date.now() - last.current.at);
-    if (wait <= 0) send(); else timer.current = setTimeout(send, wait);
-  }, [progress, status, walking]);
+function stateKey(state: LiveNavState) {
+  return JSON.stringify([state.symbol, state.distance, state.street, state.eta, state.remaining, state.left,
+    Math.round(state.progress * 50), state.status, state.now, state.arrived]);
+}
+
+export function startNavigationActivity(destination: string, walking: boolean): NavigationActivitySession {
+  const id = `${Date.now()}-${++nextSession}`;
+  let latest = liveStateFrom(null, 'Rota başlıyor', walking);
+  let sent = { key: stateKey(latest), at: Date.now() };
+  let closed = false;
+  let arrivalNotified = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const bridge = native;
+  const started = Promise.resolve().then(() => !closed && bridge?.startNavigationActivity && bridge.isSupported()
+    ? bridge.startNavigationActivity(id, destination, latest) : false).catch(() => false);
+  let queue = Promise.resolve();
+
+  function stop() {
+    if (closed) return;
+    closed = true;
+    clearTimeout(timer);
+    const final = latest;
+    void bridge?.stopNavigationLocation?.(id).catch(() => undefined);
+    void queue.then(async () => {
+      if (await started) await bridge?.endNavigationActivity?.(id, final, !final.arrived);
+    }).catch(() => undefined);
+  }
+
+  function flush() {
+    timer = undefined;
+    if (closed) return;
+    const state = latest;
+    const key = stateKey(state);
+    const now = Date.now();
+    if (key === sent.key && now - sent.at < STATIONARY_UPDATE_INTERVAL) return;
+    sent = { key, at: now };
+    queue = queue.then(async () => {
+      if (await started && !closed) await bridge?.updateNavigationActivity?.(id, state);
+    }).catch(() => undefined);
+  }
+
+  return {
+    id,
+    update(progress, status) {
+      // Uygulama arka plandayken varınca yerel bildirim (iOS ve Android; Live Activity olmasa da).
+      if (progress?.arrived && !arrivalNotified && !closed) { arrivalNotified = true; notifyArrivalInBackground(destination); }
+      if (closed || !bridge?.startNavigationActivity) return;
+      latest = liveStateFrom(progress, progress?.arrived ? undefined : status, walking);
+      if (latest.arrived) { stop(); return; }
+      if (timer !== undefined) return;
+      const wait = UPDATE_INTERVAL - (Date.now() - sent.at);
+      if (wait > 0) timer = setTimeout(flush, wait);
+      else flush();
+    },
+    stop,
+  };
+}
+
+/** Core Location is optional for Expo Go and older binaries. A foreground watcher can take over on rejection. */
+export async function watchBackgroundNavigationLocation(
+  sessionId: string,
+  driving: boolean,
+  onFix: (fix: LocationFix) => void,
+  onUnavailable: () => void,
+): Promise<Subscription | undefined> {
+  const bridge = native;
+  if (!bridge?.startNavigationLocation || !bridge.stopNavigationLocation || !bridge.addListener) return undefined;
+
+  let started = false;
+  let lost = false;
+  const fixes = bridge.addListener('onNavigationLocation', (event) => {
+    if (event.sessionId !== sessionId || lost) return;
+    const { latitude, longitude, at, accuracy, speed, heading } = event;
+    onFix({ latitude, longitude, at, accuracy, speed, heading });
+  });
+  const unavailable = bridge.addListener('onNavigationLocationUnavailable', (event) => {
+    if (event.sessionId !== sessionId) return;
+    lost = true;
+    if (started) { remove(); onUnavailable(); }
+  });
+  function remove() {
+    fixes.remove();
+    unavailable.remove();
+    void bridge?.stopNavigationLocation?.(sessionId).catch(() => undefined);
+  }
+
+  started = await bridge.startNavigationLocation(sessionId, driving).catch(() => false);
+  if (started && !lost) return { remove };
+  remove();
+  return undefined;
 }

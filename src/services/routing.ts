@@ -4,7 +4,7 @@ import { setValhallaEndpoint } from '../routing';
 setValhallaEndpoint(process.env.EXPO_PUBLIC_VALHALLA_URL);
 
 export {
-  arrivalTime, calculateRoutes, durationDelta, findMoreRoutes, formatDistance, formatDuration, labelRoutes, stepIcon,
+  arrivalTime, calculateRoutes, durationDelta, findMoreRoutes, formatDistance, formatDuration, labelRoutes, recommendedRouteIndex, stepIcon,
 } from '../routing';
 export { osrmRoutes as calculateOSMRoutes } from '../routing';
 export type { CalculatedRoute, RouteMode, RouteStep, Lane } from '../routing';

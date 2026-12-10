@@ -1,7 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { ImageSourcePropType, NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 import type { PlacePhoto } from '../../data/placePhotos';
 import type { IconName } from '../../icons';
@@ -21,7 +21,11 @@ function photoIndex(photos: readonly GalleryPhoto[], id?: string) {
   return Math.max(0, photos.findIndex((photo) => photo.id === id));
 }
 
-export function PlaceDetailHero({ title, photos, activeId, onSelect, onOpen, icon }: PhotosProps & { onOpen: () => void; icon: IconName }) {
+export function PlaceDetailHero({ title, photos, activeId, onSelect, onOpen, icon, covered }: PhotosProps & {
+  onOpen: () => void;
+  icon: IconName;
+  covered?: boolean;
+}) {
   const index = photoIndex(photos, activeId);
   const count = photos.length;
   const firstDot = Math.max(0, Math.min(index - 3, count - 7));
@@ -29,7 +33,7 @@ export function PlaceDetailHero({ title, photos, activeId, onSelect, onOpen, ico
   return <View style={styles.heroGroup}>
     <View style={styles.hero}>
       {count ? <>
-        <PhotoPager title={title} photos={photos} activeId={activeId} onSelect={onSelect} />
+        {covered ? null : <PhotoPager title={title} photos={photos} activeId={activeId} onSelect={onSelect} />}
         <View style={styles.expand}><TravelIconButton icon="expand-outline" label="Fotoğrafı tam ekran aç" onPress={onOpen} dark floating /></View>
         <Text style={styles.count} accessibilityLabel={`${index + 1}. fotoğraf, toplam ${count}`}>
           {index + 1} / {count}
@@ -52,21 +56,31 @@ export function PlaceDetailHero({ title, photos, activeId, onSelect, onOpen, ico
 
 export function PlaceDetailThumbnails({ title, photos, activeId, onSelect, all = false, dark = false }: PhotosProps & { all?: boolean; dark?: boolean }) {
   const activeIndex = photoIndex(photos, activeId);
-  const displayed = all ? photos : photos.slice(0, 3);
-
-  const thumbnails = displayed.map((photo, index) => <Pressable key={photo.id} accessibilityRole="button"
-    accessibilityLabel={`${title}, ${index + 1}. fotoğraf`} accessibilityState={{ selected: index === activeIndex }}
-    onPress={() => onSelect(photo.id)} style={({ pressed }) => [styles.thumb, all && styles.filmThumb,
-      index === activeIndex && (dark ? styles.darkSelected : styles.thumbSelected), pressed && styles.pressed]}>
-    <GalleryImage source={photo.source} />
-  </Pressable>);
+  const thumbnail = (photo: GalleryPhoto, index: number) => (
+    <Pressable key={photo.id} accessibilityRole="button"
+      accessibilityLabel={`${title}, ${index + 1}. fotoğraf`} accessibilityState={{ selected: index === activeIndex }}
+      onPress={() => onSelect(photo.id)} style={({ pressed }) => [styles.thumb, all && styles.filmThumb,
+        index === activeIndex && (dark ? styles.darkSelected : styles.thumbSelected), pressed && styles.pressed]}>
+      <GalleryImage source={photo.source} />
+    </Pressable>
+  );
 
   if (all) {
-    return <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filmStrip}
-      contentContainerStyle={styles.filmContent}>{thumbnails}</ScrollView>;
+    return <FlatList horizontal showsHorizontalScrollIndicator={false} style={styles.filmStrip} data={photos}
+      initialNumToRender={8} maxToRenderPerBatch={8} windowSize={3}
+      initialScrollIndex={activeIndex > 0 ? activeIndex : undefined} getItemLayout={filmThumbLayout}
+      onScrollToIndexFailed={() => undefined} ItemSeparatorComponent={FilmGap}
+      keyExtractor={(photo) => photo.id} renderItem={({ item, index }) => thumbnail(item, index)} />;
   }
-  return <View style={styles.thumbnails}>{thumbnails}</View>;
+  return <View style={styles.thumbnails}>{photos.slice(0, 3).map(thumbnail)}</View>;
 }
+
+const filmThumbWidth = 62;
+const filmGap = 7;
+const filmThumbLayout = (_data: ArrayLike<GalleryPhoto> | null | undefined, index: number) =>
+  ({ index, length: filmThumbWidth, offset: index * (filmThumbWidth + filmGap) });
+
+function FilmGap() { return <View style={styles.filmGap} />; }
 
 export function PlaceDetailPhotoViewer({ title, photos, activeId, onSelect, onClose, top, bottom }: PhotosProps & {
   onClose: () => void;
@@ -125,14 +139,20 @@ function PhotoPager({ title, photos, activeId, onSelect, fullscreen = false }: P
     if (photo && photo.id !== activeId) onSelect(photo.id);
   }
 
-  return <View style={styles.pager} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
-    {width > 0 ? <ScrollView horizontal pagingEnabled ref={pager} scrollEnabled={photos.length > 1} directionalLockEnabled
+  if (photos.length === 1) {
+    return <View key="photo" style={styles.pager} accessible accessibilityRole="image" accessibilityLabel={`${title}, 1. fotoğraf`}>
+      <GalleryImage key={photos[0].id} source={photos[0].source} fullscreen={fullscreen} />
+    </View>;
+  }
+
+  return <View key="pager" style={styles.pager} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+    {width > 0 ? <ScrollView horizontal pagingEnabled disableIntervalMomentum ref={pager} scrollEnabled={photos.length > 1} directionalLockEnabled
       contentContainerStyle={styles.slides}
       showsHorizontalScrollIndicator={false} onMomentumScrollEnd={settle} onScrollEndDrag={settle}
       accessibilityLabel={`${title} fotoğraf galerisi`}>
       {photos.map((photo, offset) => <View key={photo.id} style={[styles.slide, { width }]}
         accessible accessibilityRole="image" accessibilityLabel={`${title}, ${offset + 1}. fotoğraf`}>
-        <GalleryImage source={photo.source} fullscreen={fullscreen} />
+        {Math.abs(offset - index) <= 1 ? <GalleryImage source={photo.source} fullscreen={fullscreen} /> : null}
       </View>)}
     </ScrollView> : null}
   </View>;
@@ -178,8 +198,8 @@ const styles = StyleSheet.create({
   viewerMedia: { flex: 1, minHeight: 100 },
   viewerNavigation: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 12, paddingVertical: 10 },
   filmStrip: { flex: 1 },
-  filmContent: { gap: 7 },
-  filmThumb: { width: 62, minHeight: 44 },
+  filmGap: { width: filmGap },
+  filmThumb: { width: filmThumbWidth, minHeight: 44 },
   viewerCredit: { flexGrow: 0, maxHeight: 96, marginHorizontal: 12, borderRadius: 12, backgroundColor: travel.background },
   viewerCreditContent: { paddingHorizontal: 10, paddingVertical: 5 },
 });

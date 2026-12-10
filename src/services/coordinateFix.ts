@@ -103,12 +103,16 @@ function escapeLiteral(value: string) {
 
 /** Düzeltmeleri seçki yerlerine uygular (modül düzeyindeki diziyi günceller). */
 export function applyCoordinateFixes(fixes: Record<string, Fix>) {
+  if (!Object.keys(fixes).length) return 0;
   let count = 0;
   for (const place of places) {
     const fix = fixes[place.id];
-    if (!fix) continue;
-    place.coordinateLabel = fix.latitude.toFixed(5) + ', ' + fix.longitude.toFixed(5);
-    place.verificationLabel = place.verificationLabel.replace(/konum(u)? (yaklaşık|şematik)/i, 'konum Wikidata ile doğrulandı');
+    if (!fix || !Number.isFinite(fix.latitude) || !Number.isFinite(fix.longitude)) continue;
+    const coordinate = fix.latitude.toFixed(5) + ', ' + fix.longitude.toFixed(5);
+    const verification = place.verificationLabel.replace(/konum(u)? (yaklaşık|şematik)/i, 'konum Wikidata ile doğrulandı');
+    if (coordinate === place.coordinateLabel && verification === place.verificationLabel) continue;
+    place.coordinateLabel = coordinate;
+    place.verificationLabel = verification;
     count += 1;
   }
   return count;

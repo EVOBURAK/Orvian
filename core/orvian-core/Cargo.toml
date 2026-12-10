@@ -1,0 +1,24 @@
+[package]
+name = "orvian-core"
+version = "0.1.0"
+edition = "2021"
+description = "Orvian çekirdeği: harita ve rota hesapları (mesafe, sadeleştirme, Türkiye sınırı, rotaya oturtma)"
+license = "UNLICENSED"
+publish = false
+
+[lib]
+# rlib: Rust testleri; staticlib: iOS; cdylib: Android ve Node testleri (scripts/lib/orvian-core-node.mjs).
+crate-type = ["rlib", "staticlib", "cdylib"]
+
+# Android JNI türleri (yalnız tanımlar, kod yok).
+[target.'cfg(target_os = "android")'.dependencies]
+jni-sys = "0.3"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[dependencies]
+unicode-normalization = "0.1.26"

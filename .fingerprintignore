@@ -1,0 +1,6 @@
+# Parmak izinden hariç: EAS'e yüklenmeyen (.easignore) yerel dosyalar; yoksa yerel ve EAS runtime sürümü farklı çıkar.
+android/app/debug.keystore
+android/app/.cxx/**/*
+android/.kotlin/**/*
+android/.gradle/**/*
+android/local.properties

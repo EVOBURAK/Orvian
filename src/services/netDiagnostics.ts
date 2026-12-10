@@ -100,7 +100,7 @@ export async function runNetworkDiagnostics() {
     timed('photon arama', () => raw('https://photon.komoot.io/api/?limit=5&q=' + encodeURIComponent('Ulu Camii') + '&lat=' + center.latitude.toFixed(3)
       + '&lon=' + center.longitude.toFixed(3))),
     timed('nominatim', () => raw('https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' + center.latitude.toFixed(5) + '&lon='
-      + center.longitude.toFixed(5), { headers: { 'User-Agent': 'Veyora/1.0 (travel app)', Accept: 'application/json' } })),
+      + center.longitude.toFixed(5), { headers: { 'User-Agent': 'Orvian/1.0 (travel app)', Accept: 'application/json' } })),
   ]);
   // 3) Uygulamanın kendi boru hattı (sıra, yedek sunucu, zaman aşımı dahil): ekranda gerçekte ne oluyor?
   await timed('APP yer taraması', async () => (await getOpenStreetMapPlaces({ ...area, latitude: area.latitude + 0.003 }, 'Test')).length + ' yer', 40_000);

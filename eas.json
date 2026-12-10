@@ -16,6 +16,14 @@
         "applicationArchivePath": "ios/build/Veroya-AltStore.ipa"
       }
     },
+    "apk": {
+      "distribution": "internal",
+      "channel": "production",
+      "environment": "production",
+      "android": {
+        "buildType": "apk"
+      }
+    },
     "production": {
       "channel": "production",
       "environment": "production",

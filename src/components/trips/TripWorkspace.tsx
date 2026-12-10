@@ -1,25 +1,27 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
-import { useRef } from 'react';
-import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import type { ComponentRef } from 'react';
+import { Alert, Keyboard, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { usePremium } from '../../context/PremiumContext';
 import { useDiscovery } from '../../context/DiscoveryContext';
 import type { Trip } from '../../context/DiscoveryContext';
-import { useUndo } from '../../context/UndoContext';
 import type { Place } from '../../data/places';
 import { getPlaceCoordinates } from '../../data/places';
 import { offlinePlacesIn } from '../../data/turkeyPlaces';
-import { provincePlateAt } from '../../data/provinceLocation';
+import { insideProvince, provincePlateAt } from '../../data/provinceLocation';
 import { findProvince, provinces } from '../../data/provinces';
 import { locationStatus } from '../../services/coordinateRefine';
-import { planDay } from '../../services/dayPlanner';
+import { planDay, planStopNameKey, refinePlanWithRoads } from '../../services/dayPlanner';
+import type { DayPlan } from '../../services/dayPlanner';
+import type { GeoPoint } from '../../services/geocoding';
 import { addDays, countdownLabel, parseISODate, shortDate, weekday } from '../../services/dates';
 import { haptics } from '../../services/haptics';
-import { tripPlanText, tripWaypointsGpx } from '../../services/tripExport';
+import { tripDatesLabel, tripPlanText, tripWaypointsGpx } from '../../services/tripExport';
 import { TravelButton, TravelMaterial, TravelPanel, travel } from '../TravelUI';
 import { TripActionRow } from './TripControls';
-import { formatTripDates, tripStopCount } from './TripCover';
+import { tripStopCount } from './TripCover';
 
 
 type Props = {
@@ -41,99 +43,237 @@ type Props = {
 function tripProvince(trip: Trip) {
   const plate = trip.destinationPoint ? provincePlateAt(trip.destinationPoint) : undefined;
   if (plate) return provinces.find((item) => item.plate === plate);
-  return findProvince(trip.destination.split(',')[0] ?? '');
+  return trip.destination.split(',').map(findProvince).find(Boolean);
 }
 
+type StopEdit = { day: number; index: number; id: string; showDays?: boolean };
+type AutoPlanResult = { count: number; days: number; undo: () => void };
+
+const sameStops = (left: readonly string[], right: readonly string[]) =>
+  left.length === right.length && left.every((id, index) => id === right[index]);
+const sameTripDestination = (left: Trip, right: Trip) => left.id === right.id && left.startDate === right.startDate
+  && left.destination === right.destination && left.destinationPoint?.latitude === right.destinationPoint?.latitude
+  && left.destinationPoint?.longitude === right.destinationPoint?.longitude;
+const yieldToUi = () => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+
 export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, onDelete, onPremium, onRoute, onPlace, onExploreCity }: Props) {
-  const { updateTrip, setPlannedPlaceIds, requestRoutePlan, visitedPlaceIds, registerPlaces } = useDiscovery();
-  const { showUndo } = useUndo();
+  const { updateTrip, requestTripDayRoute, visitedPlaceIds, registerPlaces } = useDiscovery();
   const { active: premium } = usePremium();
   const exporting = useRef(false);
+  const planRequest = useRef<AbortController>(undefined);
+  const refinementRequest = useRef<AbortController>(undefined);
+  const latestTrip = useRef(trip);
+  latestTrip.current = trip;
+  const [planning, setPlanning] = useState(false);
+  const [autoResult, setAutoResult] = useState<AutoPlanResult>();
+  const [stopMenu, setStopMenu] = useState<StopEdit>();
+  const dayScroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const dayWidths = useRef(0);
+  const dayLayouts = useRef(new Map<number, { x: number; width: number }>());
+  const revealDay = useCallback((index: number, animated: boolean) => {
+    const layout = dayLayouts.current.get(index);
+    if (!layout) return;
+    dayScroll.current?.scrollTo({ x: Math.max(0, layout.x - (dayWidths.current - layout.width) / 2), animated });
+  }, []);
+  useEffect(() => { revealDay(dayIndex, true); }, [dayIndex, revealDay]);
+  useEffect(() => {
+    setPlanning(false);
+    setAutoResult(undefined);
+    setStopMenu(undefined);
+    return () => {
+      planRequest.current?.abort();
+      refinementRequest.current?.abort();
+      planRequest.current = undefined;
+      refinementRequest.current = undefined;
+    };
+  }, [trip.id]);
+
   const start = parseISODate(trip.startDate);
   const day = trip.days[dayIndex];
   const selectedDate = start ? addDays(start, dayIndex) : undefined;
-  const dayPlaces = (day?.placeIds ?? []).flatMap((id) => { const place = all.get(id); return place ? [place] : []; });
+  const entries = (day?.placeIds ?? []).map((id) => {
+    const place = all.get(id);
+    return { id, place, point: place ? getPlaceCoordinates(place) : undefined };
+  });
+  const routeStops = entries.flatMap(({ place, point }) => place && point ? [{ place, point }] : []);
 
   function patch(update: (current: Trip) => Trip) {
     updateTrip(trip.id, update);
   }
 
   function editDay(update: (value: Trip['days'][number]) => Trip['days'][number]) {
-    patch((current) => ({ ...current, days: current.days.map((value, index) => index === dayIndex ? update(value) : value) }));
-  }
-
-  function moveUp(placeId: string) {
-    editDay((current) => {
-      const position = current.placeIds.indexOf(placeId);
-      if (position < 1) return current;
-      const placeIds = [...current.placeIds];
-      [placeIds[position - 1], placeIds[position]] = [placeIds[position], placeIds[position - 1]];
-      return { ...current, placeIds };
+    patch((current) => {
+      const value = current.days[dayIndex];
+      if (!value) return current;
+      const next = update(value);
+      return value === next ? current : { ...current, days: current.days.map((item, index) => index === dayIndex ? next : item) };
     });
   }
 
+  function editStop(stop: StopEdit, action: 'up' | 'down' | 'remove' | number) {
+    if (planRequest.current) return;
+    setStopMenu(undefined);
+    patch((current) => {
+      const from = current.days[stop.day];
+      if (from?.placeIds[stop.index] !== stop.id) return current;
+      const ids = [...from.placeIds];
+      const days = [...current.days];
+      if (typeof action === 'number') {
+        const to = current.days[action];
+        if (!to || action === stop.day || to.placeIds.includes(stop.id)) return current;
+        ids.splice(stop.index, 1);
+        days[action] = { ...to, placeIds: [...to.placeIds, stop.id] };
+      } else if (action === 'remove') ids.splice(stop.index, 1);
+      else {
+        const target = stop.index + (action === 'up' ? -1 : 1);
+        if (target < 0 || target >= ids.length) return current;
+        [ids[stop.index], ids[target]] = [ids[target], ids[stop.index]];
+      }
+      days[stop.day] = { ...from, placeIds: ids };
+      return { ...current, days };
+    });
+    haptics.selection();
+  }
+
   function openRoute() {
-    const ids = dayPlaces.filter((place) => getPlaceCoordinates(place)).map((place) => place.id);
-    if (!ids.length) {
-      Alert.alert('Bu gün için durak yok', 'Rotayı planlamak için konumu olan bir yer ekle.');
-      return;
-    }
-    setPlannedPlaceIds(ids);
-    requestRoutePlan();
+    if (!routeStops.length) return;
+    requestTripDayRoute(routeStops);
     haptics.success();
     onRoute();
   }
 
-  /**
-   * Günleri otomatik planla (services/dayPlanner.ts): gezinin varış noktası çevresinden her güne ~7 saatlik,
-   * en kısa sırayla dizilmiş bir program. Önceki günlere giren yer tekrar seçilmez. Geri alınabilir.
-   */
-  function autoPlan(onlyToday: boolean) {
-    const start = trip.destinationPoint
-      ?? trip.days.flatMap((value) => value.placeIds).map((id) => all.get(id)).map((place) => place && getPlaceCoordinates(place)).find(Boolean);
-    if (!start) {
+  async function autoPlan(onlyToday: boolean) {
+    if (planRequest.current) return;
+    const city = tripProvince(trip);
+    const origin = trip.destinationPoint ?? city?.point
+      ?? trip.days.flatMap(({ placeIds }) => placeIds).map((id) => {
+        const place = all.get(id);
+        return place ? getPlaceCoordinates(place) : undefined;
+      }).find(Boolean);
+    if (!origin) {
       Alert.alert('Gezinin yeri belli değil', 'Otomatik plan için geziyi düzenleyip bir varış noktası seç.');
       return;
     }
-    const targets = trip.days.flatMap((value, index) => (onlyToday ? index === dayIndex : !value.placeIds.length) ? [index] : []);
+    const targets = trip.days.flatMap((value, index) => !value.placeIds.length && (!onlyToday || index === dayIndex) ? [index] : []);
     if (!targets.length) return;
-    const used = new Set(trip.days.flatMap((value) => value.placeIds));
-    // Gezinin ili biliniyorsa yalnız o ildeki yerler (3 Aralık 2026: kutu komşu ile taşıyordu, Manisa gezisine İzmir'deki
-    // Smyrna ve İzmir Saat Kulesi giriyordu). Gömülü veri setinde her yerin gerçek ili var.
-    const tripCity = tripProvince(trip);
-    const pool = [...all.values(), ...offlinePlacesIn({ ...start, latitudeDelta: 0.9, longitudeDelta: 1.15 }, trip.destination, 3000)]
-      .filter((place) => {
-        if (!tripCity) return true;
+
+    const controller = new AbortController();
+    planRequest.current = controller;
+    refinementRequest.current?.abort();
+    setPlanning(true);
+    setStopMenu(undefined);
+    const stale = () => controller.signal.aborted || !sameTripDestination(trip, latestTrip.current);
+    try {
+      await yieldToUi();
+      if (stale()) return;
+      const offline = offlinePlacesIn({ ...origin, latitudeDelta: 0.9, longitudeDelta: 1.15 }, trip.destination, 3000);
+      // Bazı kıyı ve ada kayıtları sınırı aşar ama gömülü katalogda doğru il ile eşleştirilir.
+      const eligible = new Map<string, Place>();
+      for (const place of offline) if (!city || place.region === city.name) eligible.set(place.id, place);
+      for (const place of all.values()) {
         const point = getPlaceCoordinates(place);
-        return point ? provincePlateAt(point) === tripCity.plate : place.region === tripCity.name;
+        if (!city || (point && insideProvince(point, city.plate)) || eligible.has(place.id)) eligible.set(place.id, place);
+      }
+      const offlineById = new Map(offline.map((place) => [place.id, place]));
+      const used = new Set(trip.days.flatMap((value) => value.placeIds));
+      const usedNames = new Set<string>();
+      const usedPoints: GeoPoint[] = [];
+      for (const id of used) {
+        const place = all.get(id) ?? offlineById.get(id);
+        if (!place) continue;
+        usedNames.add(planStopNameKey(place.name));
+        const point = getPlaceCoordinates(place);
+        if (point) usedPoints.push(point);
+      }
+      const pool = [...eligible.values()].map((place) => ({ place, key: planStopNameKey(place.name) }));
+      const plans = new Map<number, DayPlan>();
+      const visited = new Set(visitedPlaceIds);
+      for (const index of targets) {
+        if (stale()) return;
+        if (latestTrip.current.days[index]?.placeIds.length !== 0) continue;
+        const plan = planDay(origin, pool.filter(({ place, key }) => !used.has(place.id) && !usedNames.has(key)).map(({ place }) => place), {
+          hours: 7, mode: 'Araç', interest: 'Karışık', visited, maxStops: 6, excludedPoints: usedPoints,
+          approximate: (place) => locationStatus(place) === 'approximate',
+        });
+        if (!plan.stops.length) break;
+        for (const { place, point } of plan.stops) {
+          used.add(place.id);
+          usedNames.add(planStopNameKey(place.name));
+          usedPoints.push(point);
+        }
+        plans.set(index, plan);
+        await yieldToUi();
+      }
+      if (stale()) return;
+      if (!plans.size) {
+        Alert.alert('Plan çıkmadı', 'Bu bölgede uygun durak bulunamadı. Haritada bölgeyi gezip tekrar dene.');
+        return;
+      }
+      const currentTrip = latestTrip.current;
+      const alreadyUsed = new Set(currentTrip.days.flatMap(({ placeIds }) => placeIds));
+      const proposed = new Map<number, string[]>();
+      const chosen: Place[] = [];
+      for (const [index, plan] of plans) {
+        if (currentTrip.days[index]?.placeIds.length !== 0) continue;
+        const places = plan.stops.map(({ place }) => place).filter((place) => !alreadyUsed.has(place.id));
+        if (!places.length) continue;
+        chosen.push(...places);
+        proposed.set(index, places.map((place) => place.id));
+      }
+      if (!chosen.length) return;
+      registerPlaces(chosen);
+      patch((current) => {
+        if (!sameTripDestination(trip, current)) return current;
+        const assigned = new Set(current.days.flatMap(({ placeIds }) => placeIds));
+        return { ...current, days: current.days.map((value, index) => {
+          const ids = proposed.get(index);
+          if (!ids || value.placeIds.length) return value;
+          const placeIds = ids.filter((id) => !assigned.has(id));
+          return placeIds.length ? { ...value, placeIds } : value;
+        }) };
       });
-    // Aynı yer farklı kaynaklardan farklı kimlikle gelebilir (Wikidata "Manisa Müzesi" + OSM müzesi): adı geçen yer
-    // ikinci kez seçilmez.
-    const nameKey = (place: Place) => place.name.toLocaleLowerCase('tr-TR').replace(/[^a-zçğıöşü0-9]/g, '');
-    const usedNames = new Set([...used].map((id) => all.get(id)).filter((place): place is Place => !!place).map(nameKey));
-    const visited = new Set(visitedPlaceIds);
-    const plans = new Map<number, string[]>();
-    const chosen: Place[] = [];
-    for (const index of targets) {
-      const plan = planDay(start, pool.filter((place) => !used.has(place.id) && !usedNames.has(nameKey(place))), {
-        hours: 7, mode: 'Araç', interest: 'Karışık', visited, maxStops: 6,
-        approximate: (place) => locationStatus(place) === 'approximate',
+      haptics.success();
+      const roadController = new AbortController();
+      refinementRequest.current = roadController;
+      setAutoResult({
+        count: chosen.length,
+        days: proposed.size,
+        undo: () => {
+          roadController.abort();
+          setAutoResult(undefined);
+          patch((current) => ({ ...current, days: current.days.map((value, index) => {
+            const added = proposed.get(index);
+            if (!added) return value;
+            const placeIds = value.placeIds.filter((id) => !added.includes(id));
+            return placeIds.length === value.placeIds.length ? value : { ...value, placeIds };
+          }) }));
+        },
       });
-      const dayNames = new Set<string>();
-      // Aynı gün içinde de bir ad bir kez (havuzda aynı yerin iki kaydı olabilir).
-      const stops = plan.stops.filter(({ place }) => { const key = nameKey(place); if (dayNames.has(key)) return false; dayNames.add(key); return true; });
-      stops.forEach(({ place }) => { used.add(place.id); usedNames.add(nameKey(place)); chosen.push(place); });
-      plans.set(index, [...(trip.days[index]?.placeIds ?? []), ...stops.map(({ place }) => place.id)]);
+      void (async () => {
+        for (const [index, ids] of proposed) {
+          const plan = plans.get(index);
+          if (roadController.signal.aborted) break;
+          if (!plan || ids.length < 2 || plan.stops.length !== ids.length) continue;
+          const better = await refinePlanWithRoads(origin, plan, { mode: 'Araç', hours: 7 }, roadController.signal).catch(() => plan);
+          if (roadController.signal.aborted) break;
+          const ordered = better.stops.map(({ place }) => place.id);
+          if (!better.roads || sameStops(ordered, ids) || new Set(ordered).size !== ids.length || ordered.some((id) => !ids.includes(id))) continue;
+          patch((current) => {
+            const value = current.days[index];
+            if (!sameTripDestination(trip, current) || !value || !sameStops(value.placeIds, ids)) return current;
+            return { ...current, days: current.days.map((item, at) => at === index ? { ...item, placeIds: ordered } : item) };
+          });
+        }
+        if (refinementRequest.current === roadController) refinementRequest.current = undefined;
+      })();
+    } catch {
+      if (!stale()) Alert.alert('Plan hazırlanamadı', 'Biraz sonra tekrar deneyebilirsin.');
+    } finally {
+      if (planRequest.current === controller) {
+        planRequest.current = undefined;
+        if (!controller.signal.aborted) setPlanning(false);
+      }
     }
-    if (!chosen.length) {
-      Alert.alert('Plan çıkmadı', 'Bu bölgede gezilecek yer bulunamadı. Haritada bölgeyi gezip yerleri yükledikten sonra tekrar dene.');
-      return;
-    }
-    const before = trip.days;
-    registerPlaces(chosen);
-    patch((current) => ({ ...current, days: current.days.map((value, index) => plans.has(index) ? { ...value, placeIds: plans.get(index)! } : value) }));
-    haptics.success();
-    showUndo(chosen.length + ' durak ' + (targets.length > 1 ? targets.length + ' güne' : 'bu güne') + ' eklendi', () => patch((current) => ({ ...current, days: before })));
   }
 
   async function shareFile(format: 'txt' | 'gpx') {
@@ -148,7 +288,7 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
     try {
       if (!await Sharing.isAvailableAsync()) throw new Error('Bu cihaz dosya paylaşımını desteklemiyor.');
       const id = trip.id.replace(/[^a-zA-Z0-9_-]/g, '-');
-      const file = new File(Paths.cache, 'Veroya-gezi-' + id + '.' + format);
+      const file = new File(Paths.cache, 'Orvian-gezi-' + id + '.' + format);
       file.create({ overwrite: true });
       file.write(content);
       await Sharing.shareAsync(file.uri, {
@@ -164,12 +304,8 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
   }
 
   async function sharePlan() {
-    const lines = trip.days.map((value, index) => {
-      const names = value.placeIds.flatMap((id) => { const place = all.get(id); return place ? [place.name] : []; });
-      return (index + 1) + '. gün · ' + (names.join(' → ') || 'Serbest gün');
-    });
     try {
-      await Share.share({ message: [trip.title, trip.destination + ' · ' + formatTripDates(trip), ...lines].join('\n') });
+      await Share.share({ title: trip.title, message: tripPlanText(trip, all) });
     } catch {
       Alert.alert('Plan paylaşılamadı', 'Tekrar deneyebilirsin.');
     }
@@ -185,7 +321,7 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
       <TravelPanel style={styles.summary}>
         <View style={styles.flex}>
           <Text accessibilityRole="header" style={styles.title}>{trip.title}</Text>
-          <Text style={styles.meta}>{[destination, formatTripDates(trip)].filter(Boolean).join(' · ')}</Text>
+          <Text style={styles.meta}>{[destination, tripDatesLabel(trip)].filter(Boolean).join(' · ')}</Text>
           <Text style={styles.status}>{[tripStatus, trip.days.length + ' gün', tripStopCount(trip) + ' durak'].filter(Boolean).join(' · ')}</Text>
         </View>
         <View style={styles.toolbar}>
@@ -210,15 +346,20 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
       {/* Sadeleştirme (3 Aralık 2026): Bavul ve Notlar sekmeleri kaldırıldı; gezi ekranı yalnız plan. */}
       <View style={styles.section}>
         {trip.days.length ? <>
-          <View style={styles.daySelector}>
+          <View style={styles.daySelector} onLayout={(event) => { dayWidths.current = event.nativeEvent.layout.width; revealDay(dayIndex, false); }}>
             <TravelMaterial />
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.days}>
+            <ScrollView ref={dayScroll} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+              onContentSizeChange={() => revealDay(dayIndex, false)} contentContainerStyle={styles.days}>
               {trip.days.map((value, index) => {
                 const date = start ? addDays(start, index) : undefined;
                 const selected = index === dayIndex;
                 return <Pressable key={index} accessibilityRole="tab" accessibilityState={{ selected }}
                   accessibilityLabel={(index + 1) + '. gün' + (date ? ', ' + shortDate(date) : '') + ', ' + value.placeIds.length + ' durak'}
-                  onPress={() => { haptics.selection(); onDay(index); }}
+                  onLayout={(event) => {
+                    dayLayouts.current.set(index, event.nativeEvent.layout);
+                    if (selected) revealDay(index, false);
+                  }}
+                  onPress={() => { if (!selected) Keyboard.dismiss(); haptics.selection(); setStopMenu(undefined); onDay(index); }}
                   style={({ pressed }) => [styles.day, selected && styles.selectedDay, pressed && styles.pressed]}>
                   <Text style={[styles.dayLabel, selected && styles.daySelectedText]}>{index + 1}. gün</Text>
                   <Text style={[styles.dayDate, selected && styles.daySelectedText]}>{date ? shortDate(date) : value.placeIds.length + ' durak'}</Text>
@@ -231,49 +372,74 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
             <View style={styles.dayHead}>
               <View style={styles.flex}>
                 <Text accessibilityRole="header" style={styles.heading}>{dayIndex + 1}. gün</Text>
-                <Text style={styles.meta}>{selectedDate ? weekday(selectedDate) + ' · ' : ''}{dayPlaces.length} durak</Text>
+                <Text style={styles.meta}>{selectedDate ? weekday(selectedDate) + ' · ' : ''}{entries.length} durak</Text>
               </View>
-              {dayPlaces.length ? <TravelButton icon="navigate-outline" title="Rotayı aç" onPress={openRoute} /> : null}
+              {routeStops.length ? <TravelButton icon="navigate-outline" title="Rotayı aç" onPress={openRoute} /> : null}
             </View>
 
-            {dayPlaces.length ? <View style={styles.list}>{dayPlaces.map((place, index) => {
-              const point = getPlaceCoordinates(place);
-              const visited = visitedPlaceIds.includes(place.id);
-              return <View key={place.id} style={[styles.stop, index < dayPlaces.length - 1 && styles.divided]}>
-                <Text accessible={false} style={styles.stopIndex}>{index + 1}</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel={place.name + (visited ? ', ziyaret edildi' : '') + (point ? ', haritada aç' : '')}
-                  accessibilityState={{ disabled: !point }} disabled={!point} onPress={() => onPlace(place)}
-                  style={({ pressed }) => [styles.stopBody, pressed && styles.pressed]}>
-                  <View style={styles.flex}>
-                    <Text style={styles.stopTitle}>{place.name}</Text>
-                    <Text style={styles.meta}>{[place.typeLabel ?? place.category, place.district].filter(Boolean).join(' · ')}</Text>
-                  </View>
-                  {visited ? <Ionicons name="checkmark-circle-outline" size={17} color={travel.ink} /> : null}
-                </Pressable>
-                {index > 0 ? <Pressable accessibilityRole="button" accessibilityLabel={place.name + ' durağını yukarı taşı'}
-                  onPress={() => moveUp(place.id)} style={({ pressed }) => [styles.smallAction, pressed && styles.pressed]}>
-                  <Ionicons name="chevron-up" size={18} color={travel.ink} />
-                </Pressable> : null}
-                <Pressable accessibilityRole="button" accessibilityLabel={place.name + ' durağını çıkar'}
-                  onPress={() => editDay((current) => ({ ...current, placeIds: current.placeIds.filter((id) => id !== place.id) }))}
-                  style={({ pressed }) => [styles.smallAction, pressed && styles.pressed]}>
-                  <Ionicons name="close" size={19} color={travel.ink} />
-                </Pressable>
-              </View>;
+            {entries.length > routeStops.length ? <Text style={styles.meta}>
+              {entries.length - routeStops.length} durağın konumu yok. Bu duraklar rotaya eklenmez.
+            </Text> : null}
+            {entries.length ? <View style={styles.list}>{entries.map(({ id, place, point }, index) => {
+              const title = place?.name ?? 'Kayıtlı durak bulunamadı';
+              const visited = visitedPlaceIds.includes(id);
+              const stop = { day: dayIndex, index, id };
+              const menu = stopMenu?.day === dayIndex && stopMenu.index === index && stopMenu.id === id ? stopMenu : undefined;
+              return <Fragment key={id + ':' + index}>
+                <View style={[styles.stop, (menu || index < entries.length - 1) && styles.divided]}>
+                  <Text accessible={false} style={styles.stopIndex}>{index + 1}</Text>
+                  <Pressable accessibilityRole="button" accessibilityLabel={title + (visited ? ', ziyaret edildi' : '') + (point ? ', haritada aç' : '')}
+                    accessibilityState={{ disabled: !point }} disabled={!point} onPress={() => { if (place) onPlace(place); }}
+                    style={({ pressed }) => [styles.stopBody, pressed && styles.pressed]}>
+                    <View style={styles.flex}>
+                      <Text style={styles.stopTitle}>{title}</Text>
+                      {place ? <Text style={styles.meta}>{[place.typeLabel ?? place.category, place.district].filter(Boolean).join(' · ')}</Text> : null}
+                    </View>
+                    {visited ? <Ionicons name="checkmark-circle-outline" size={17} color={travel.ink} /> : null}
+                  </Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel={title + ', durak seçenekleri'}
+                    accessibilityState={{ expanded: Boolean(menu), disabled: planning }} disabled={planning}
+                    onPress={() => setStopMenu(menu ? undefined : stop)} style={({ pressed }) => [styles.smallAction, pressed && styles.pressed]}>
+                    <Ionicons name="ellipsis-horizontal" size={21} color={travel.ink} />
+                  </Pressable>
+                </View>
+                {menu ? <View style={styles.stopMenu}>
+                  {menu.showDays ? <>
+                    <Text accessibilityRole="header" style={styles.stopTitle}>Taşınacak günü seç</Text>
+                    <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={styles.dayChoices}>
+                      {trip.days.map((value, target) => target === dayIndex ? null : <TravelButton key={target} secondary
+                        title={(target + 1) + '. gün' + (start ? ' · ' + shortDate(addDays(start, target)) : '') + (value.placeIds.includes(id) ? ' · Kayıtlı' : '')}
+                        disabled={value.placeIds.includes(id)} onPress={() => editStop(menu, target)} />)}
+                    </ScrollView>
+                    <TravelButton secondary title="Durak seçeneklerine dön" onPress={() => setStopMenu(stop)} />
+                  </> : <View style={styles.stopOptions}>
+                    {index > 0 ? <TravelButton secondary icon="chevron-up" title="Yukarı taşı" onPress={() => editStop(menu, 'up')} /> : null}
+                    {index < entries.length - 1 ? <TravelButton secondary icon="chevron-down" title="Aşağı taşı" onPress={() => editStop(menu, 'down')} /> : null}
+                    {trip.days.length > 1 ? <TravelButton secondary icon="calendar-outline" title="Başka güne taşı" onPress={() => setStopMenu({ ...menu, showDays: true })} /> : null}
+                    <TravelButton secondary icon="close" title="Durağı çıkar" onPress={() => editStop(menu, 'remove')} />
+                  </View>}
+                </View> : null}
+              </Fragment>;
             })}</View> : <View style={styles.emptyDay}>
               <Text style={styles.meta}>Bu güne henüz durak eklenmedi.</Text>
-              <TravelButton secondary title="Bu günü otomatik planla" onPress={() => autoPlan(true)} />
+              <TravelButton secondary title="Bu günü otomatik planla" disabled={planning} onPress={() => { void autoPlan(true); }} />
             </View>}
 
             <View style={styles.planActions}>
-              <TravelButton secondary icon="add" title="Durak ekle" onPress={onAddPlace} style={styles.planAction} />
-              {emptyDays > 1 ? <TravelButton secondary title={emptyDays + ' boş günü doldur'} onPress={() => autoPlan(false)} style={styles.planAction} /> : null}
+              <TravelButton secondary icon="add" title="Durak ekle" disabled={planning} onPress={onAddPlace} style={styles.planAction} />
+              {emptyDays > (entries.length ? 0 : 1) ? <TravelButton secondary title={emptyDays + ' boş günü doldur'} disabled={planning}
+                onPress={() => { void autoPlan(false); }} style={styles.planAction} /> : null}
             </View>
+            {planning ? <Text accessibilityLiveRegion="polite" style={styles.meta}>Otomatik plan hazırlanıyor…</Text> : null}
+            {autoResult ? <View style={styles.result} accessibilityLiveRegion="polite">
+              <Text style={[styles.meta, styles.flex]}>{autoResult.days} güne {autoResult.count} durak eklendi.</Text>
+              <TravelButton secondary title="Otomatik planı geri al" disabled={planning} onPress={autoResult.undo} />
+            </View> : null}
           </TravelPanel>
 
           <TravelPanel style={styles.noteGroup}>
             <Text style={styles.label}>Gün notu</Text>
-            <TextInput accessibilityLabel={(dayIndex + 1) + '. gün notu'} value={day?.note ?? ''} maxLength={240} multiline
+            <TextInput key={dayIndex} accessibilityLabel={(dayIndex + 1) + '. gün notu'} value={day?.note ?? ''} maxLength={240} multiline
               placeholder="Bilet saati, mola veya hatırlatma" placeholderTextColor={travel.muted}
               onChangeText={(note) => editDay((value) => ({ ...value, note }))} style={styles.note} />
           </TravelPanel>
@@ -283,7 +449,7 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
           {premium ? <>
             <TripActionRow icon="document-text-outline" title="Planı dosya olarak paylaş" divided onPress={() => { void shareFile('txt'); }} />
             <TripActionRow icon="location-outline" title="GPX duraklarını paylaş" onPress={() => { void shareFile('gpx'); }} />
-          </> : <TripActionRow icon="download-outline" title="Veroya Plus ile dosyaya aktar" onPress={onPremium} />}
+          </> : <TripActionRow icon="download-outline" title="Orvian Plus ile dosyaya aktar" onPress={onPremium} />}
         </TravelPanel>
       </View>
 
@@ -331,9 +497,13 @@ const styles = StyleSheet.create({
   stopBody: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', gap: 6, alignItems: 'center' },
   stopTitle: { color: travel.ink, fontSize: 15, lineHeight: 20, fontWeight: '700' },
   smallAction: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
+  stopMenu: { gap: 8, padding: 8, marginVertical: 5, borderRadius: 14, backgroundColor: travel.subtle },
+  stopOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  dayChoices: { gap: 6 },
   emptyDay: { gap: 8, backgroundColor: travel.subtle, borderRadius: 17, padding: 10 },
   planActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   planAction: { flexGrow: 1 },
+  result: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, borderRadius: 14, padding: 8, backgroundColor: travel.subtle },
   note: { minHeight: 84, padding: 11, color: travel.ink, fontSize: 16, lineHeight: 22, textAlignVertical: 'top',
     borderWidth: 1, borderColor: travel.line, borderRadius: 14, backgroundColor: '#FFFFFFB3' },
 });

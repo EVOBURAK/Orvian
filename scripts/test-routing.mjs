@@ -16,6 +16,10 @@ registerHooks({ resolve(spec, ctx, next) {
 } });
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
 const R = await import(pathToFileURL(path.join(root, 'src', 'routing', 'index.ts')).href);
+// Hesap çekirdeği yalnız Rust (core/orvian-core): Node'da node:ffi ile yüklenir, uygulamadakiyle aynı köprü.
+const { nodeCore } = await import(pathToFileURL(path.join(root, 'scripts', 'lib', 'orvian-core-node.mjs')).href);
+const { routingKernelsFor } = await import(pathToFileURL(path.join(root, 'src', 'core', 'routingKernels.ts')).href);
+R.setRoutingKernels(routingKernelsFor(nodeCore));
 const live = process.argv.includes('--live');
 
 // Kuzeye giden 2 km'lik düz yol (Manisa çevresi), 20 m aralıklı noktalar.
@@ -170,7 +174,81 @@ test('oturum: aynı güzergâhın tahmin farkı öneri sayılmaz', async () => {
   assert.equal(session.snapshot.fasterRoute, undefined);
 });
 
+test('oturum: rotadan çok uzaklaşınca yeniden rota 2 sn içinde (eskiden en az 5 sn)', async () => {
+  const { at, tick, calls } = drive();
+  at(line[10]); tick(1000);
+  at(east(line[12], 300)); tick(1000);
+  at(east(line[14], 300)); tick(1000);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(calls.length, 0, '1 sn sonra henüz değil');
+  at(east(line[16], 300)); tick(1000);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(calls.length, 1, '2 sn dışarıda: yeniden rota');
+});
+
+test('oturum: rotanın tersine gidince yeniden rota, gidiş yönüyle istenir', async () => {
+  const headings = [];
+  const { session, at, tick, calls } = drive({ planner: async (points, mode, avoidTolls, signal, heading) => { headings.push(heading); return [route]; } });
+  for (const i of [10, 12, 14, 16]) { at(line[i]); tick(1000); }
+  assert.equal(session.snapshot.offRoute, false);
+  for (const i of [14, 12, 10, 8]) { at(line[i], { heading: 180 }); tick(1000); }
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(calls.length, 1, 'ters yönde 2+ sn: yeniden rota');
+  assert.ok(Math.abs(headings[0] - 180) < 5, 'güneye gidiş yönü: ' + headings[0]);
+});
+
+test('oturum: rotada ileri giderken GPS yönü 0 (Android) ters yön saydırmaz', async () => {
+  // Rota güneye gidiyor, Android yönü bilmediği için 0 (kuzey) veriyor: hareket yönü esas alınır.
+  const south = [...line].reverse();
+  const back = { ...route, coordinates: south, steps: route.steps.map((step, i) => ({ ...step, location: south[[0, 50, 100][i]] })) };
+  let clock = 1_000_000;
+  let asked = 0;
+  const session = new R.NavigationSession({ route: back, destination: south[100], mode: 'Araç', avoidTolls: false, now: () => clock, planner: async () => { asked += 1; return [back]; } });
+  for (let i = 0; i <= 40; i += 2) { session.update({ ...south[i], accuracy: 8, speed: 12, heading: 0, at: clock }); clock += 1000; }
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(asked, 0);
+  assert.equal(session.snapshot.offRoute, false);
+});
+
+test('durak sırası: zikzak yerine en kısa sıra (başlangıç ve varış sabit)', () => {
+  // Doğuya giden düz bir hat üstünde 1..5. noktalar karışık eklenmiş: 0 → 4,1,5,2,3 → 6.
+  const xs = [0, 4, 1, 5, 2, 3, 6];
+  const cost = (a, b) => Math.abs(xs[a] - xs[b]) * 100;
+  const matrix = { durations: xs.map((_, a) => xs.map((__, b) => cost(a, b))), distances: xs.map((_, a) => xs.map((__, b) => cost(a, b) * 10)), snapMeters: [], roads: true };
+  const order = R.bestStopOrder(matrix, [1, 2, 3, 4, 5], 6);
+  assert.deepEqual(order.map((index) => xs[index]), [1, 2, 3, 4, 5]);
+  // 12 durak (2-opt yolu) de sıralı çıkmalı.
+  const many = [0, 7, 3, 11, 1, 9, 5, 12, 2, 10, 4, 8, 6, 13];
+  const big = { durations: many.map((a) => many.map((b) => Math.abs(a - b) * 100)), distances: many.map((a) => many.map((b) => Math.abs(a - b))), snapMeters: [], roads: true };
+  assert.deepEqual(R.bestStopOrder(big, many.slice(1, -1).map((_, i) => i + 1), many.length - 1).map((index) => many[index]), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+});
+
 if (live) {
+  test('CANLI: Manisa içi 4 durak gerçek yol süresiyle sıralanır', async () => {
+    const start = { latitude: 38.6191, longitude: 27.4289 }; // Manisa merkez
+    const finish = { latitude: 38.4891, longitude: 28.0401 }; // Sardes
+    const stops = [
+      { latitude: 38.5216, longitude: 27.7058 }, // Ahmetli yönü (doğu)
+      { latitude: 38.6145, longitude: 27.4396 }, // merkez yakını
+      { latitude: 38.5740, longitude: 27.5806 }, // arada
+      { latitude: 38.6060, longitude: 27.4700 }, // merkez doğusu
+    ];
+    const started = Date.now();
+    const ordered = await R.orderStops(start, stops, finish, 'Araç');
+    const matrix = await R.travelMatrix([start, ...stops, finish], 'Araç');
+    console.log(`    ${Date.now() - started} ms · yol ağı: ${matrix.roads} · sıra: ${ordered.map((p) => stops.indexOf(p) + 1).join(' → ')}`);
+    assert.equal(matrix.roads, true);
+    assert.deepEqual(ordered, [stops[1], stops[3], stops[2], stops[0]]);
+  });
+
+  test('CANLI: yeniden rota gidiş yönüyle (yön tutmazsa yönsüz yedek)', async () => {
+    const points = [{ latitude: 39.925, longitude: 32.65 }, { latitude: 39.9208, longitude: 32.8541 }];
+    const [east] = await R.calculateRoutes(points, 'Araç', false, undefined, { alternatives: false, heading: 100 });
+    const [west] = await R.calculateRoutes(points, 'Araç', false, undefined, { alternatives: false, heading: 280 });
+    console.log('    doğuya:', east.steps[0].instruction, '· batıya:', west.steps[0].instruction);
+    assert.ok(east.coordinates.length > 1 && west.coordinates.length > 1);
+  });
+
   test('CANLI: Manisa → Sardes araç rotası OSRM ile, alternatifler ücret bilgisiyle', async () => {
     const points = [{ latitude: 38.6148, longitude: 27.4265 }, { latitude: 38.47923, longitude: 28.03122 }];
     const routes = await R.calculateRoutes(points, 'Araç', false);

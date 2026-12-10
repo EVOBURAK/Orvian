@@ -1,6 +1,6 @@
 import { buildNav, isOffRoute, locate } from './engine';
 import type { NavModel, NavProgress } from './engine';
-import { distanceMeters } from './geo';
+import { bearingBetween, distanceMeters } from './geo';
 import type { GeoPoint } from './geo';
 import { calculateRoutes, sameCorridor } from './planner';
 import type { CalculatedRoute, RouteMode } from './types';
@@ -10,7 +10,10 @@ import type { CalculatedRoute, RouteMode } from './types';
  * Eskiden bu mantık MapScreen'de bir useEffect + bir düzine useRef olarak duruyordu; test edilemiyor, ekrandan ayrı
  * çalışamıyordu. Kararlar aynen korundu (sahada ayarlanmış eşikler):
  *  - Zayıf GPS (doğruluk > 80 m) rotadan çıkış kararı verdirmez.
- *  - Rotadan çıkış: en az 3 ölçüm VE 5 sn dışarıda; yeniden rotalar arası en az 15 sn (zorlanmadıkça).
+ *  - Rotadan çıkış (6 Aralık 2026'da hızlandı): en az 3 ölçüm VE 4 sn dışarıda; rotadan çok uzaksa ya da rotanın tersine
+ *    gidiliyorsa 2 ölçüm VE 2 sn. Yeniden rotalar arası en az 8 sn (zorlanmadıkça). Eskiden 3 ölçüm / 5 sn / 15 sn.
+ *  - Yeniden rota gidiş yönüyle istenir: servis başlangıcı karşı şeride oturtup "U dönüşü yap" demesin.
+ *  - Ters yön: araç/bisiklet rotanın tersine gidiyorsa (hareket yönü rota yönüyle >110°) rotadan çıkmış sayılır.
  *  - Kat edilen yol: araçta ≥ 8 m, yürürken ≥ 3 m adımlar; 250 m'den büyük sıçrama sayılmaz.
  * Yeni:
  *  - Radar: rotaya 45 m'den yakın hız kameraları; araçta 800 m kala uyarı (o kameranın hız sınırıyla).
@@ -46,8 +49,8 @@ export type SessionOptions = {
   stops?: GeoPoint[];
   mode: RouteMode;
   avoidTolls: boolean;
-  /** Test/özelleştirme için rota hesaplayıcı (varsayılan: planner, yalnız en iyi rota). */
-  planner?: (points: GeoPoint[], mode: RouteMode, avoidTolls: boolean, signal: AbortSignal) => Promise<CalculatedRoute[]>;
+  /** Test/özelleştirme için rota hesaplayıcı (varsayılan: planner, yalnız en iyi rota). `heading`: gidiş yönü. */
+  planner?: (points: GeoPoint[], mode: RouteMode, avoidTolls: boolean, signal: AbortSignal, heading?: number) => Promise<CalculatedRoute[]>;
   /** Test için saat. */
   now?: () => number;
   /** Daha hızlı yol kontrolü (varsayılan: araçta açık). */
@@ -56,8 +59,13 @@ export type SessionOptions = {
 
 const POOR_FIX_M = 80;
 const OFF_ROUTE_SAMPLES = 3;
-const OFF_ROUTE_MS = 5_000;
-const REROUTE_GAP_MS = 15_000;
+const OFF_ROUTE_MS = 4_000;
+const CLEAR_OFF_SAMPLES = 2;
+const CLEAR_OFF_MS = 2_000;
+const REROUTE_GAP_MS = 8_000;
+/** Hareket yönü için son iki konum arasında gereken en az yol ve en çok süre. */
+const MOVE_MIN_M = 10;
+const MOVE_MAX_MS = 10_000;
 const CAMERA_NEAR_M = 45;
 const CAMERA_WARN_M = 800;
 const FASTER_FIRST_MS = 3 * 60_000;
@@ -79,6 +87,10 @@ export class NavigationSession {
   private task: AbortController | null = null;
   private lastTripPoint?: GeoPoint;
   private lastFix?: Fix;
+  /** Hareket yönünü ölçmek için son konum (her ölçümde değil, en az MOVE_MIN_M uzaklaşınca güncellenir). */
+  private moveFrom?: Fix;
+  private travelHeading?: number;
+  private clearlyOff = false;
   private cameras: Array<SpeedCamera & { along: number }> = [];
   private rawCameras: SpeedCamera[] = [];
   private nextFasterCheck: number;
@@ -88,7 +100,7 @@ export class NavigationSession {
   constructor(options: SessionOptions) {
     this.options = options;
     this.now = options.now ?? Date.now;
-    this.plan = options.planner ?? ((points, mode, avoidTolls, signal) => calculateRoutes(points, mode, avoidTolls, signal, { alternatives: false }));
+    this.plan = options.planner ?? ((points, mode, avoidTolls, signal, heading) => calculateRoutes(points, mode, avoidTolls, signal, { alternatives: false, heading }));
     this.stops = [...(options.stops ?? [])];
     const start = this.now();
     this.nextFasterCheck = start + FASTER_FIRST_MS;
@@ -123,7 +135,16 @@ export class NavigationSession {
     this.lastFixAt = now;
     const next = locate(this.state.model, fix, this.hint, { previousAlong: previous?.along, heading: fix.heading, speed: fix.speed, seconds });
     const poorFix = (fix.accuracy ?? 0) > POOR_FIX_M;
-    const offRoute = poorFix ? this.state.offRoute : isOffRoute(next, fix.accuracy, this.walking, this.state.offRoute);
+    const moved = this.trackMovement(fix);
+    // Ters yön: hareket yönü rotanın o noktadaki yönüyle 110°'den fazla çelişiyor (yanlış yöne çıkış, bölünmüş yolun
+    // karşı şeridi). Yürürken sayılmaz (yayalar sık sık geri döner). Rotadan uzaklık küçük olsa da yeniden rota gerekir.
+    // Rotadaki ilerleme de geriye gitmeli: keskin virajın tepesinde yön bir an ters görünse de ilerleme artar.
+    const wrongWay = !this.walking && moved !== undefined && (fix.accuracy ?? 0) <= 30
+      && previous !== null && next.along < previous.along - 3
+      && Math.abs(((moved - next.bearing + 540) % 360) - 180) > 110;
+    const outside = isOffRoute(next, fix.accuracy, this.walking, this.state.offRoute);
+    const offRoute = poorFix ? this.state.offRoute : outside || wrongWay;
+    this.clearlyOff = !poorFix && (wrongWay || next.offset > (this.walking ? 90 : 140) + Math.min(60, fix.accuracy ?? 0));
     if (!offRoute) this.hint = next.segment;
 
     // Kat edilen yol (yalnız güvenilir ölçümler).
@@ -141,6 +162,9 @@ export class NavigationSession {
     const gpsHeading = fix.heading !== undefined && fix.heading >= 0 && (fix.speed ?? 0) > 2 ? fix.heading : undefined;
     const disagrees = gpsHeading !== undefined && Math.abs(((gpsHeading - next.bearing + 540) % 360) - 180) > 60;
     const heading = gpsHeading === undefined || (!offRoute && disagrees) ? next.bearing : gpsHeading;
+    // Yeniden rota için gidiş yönü: önce gerçekten kat edilen yolun yönü, yoksa (hareket hâlindeki) GPS yönü. Android'in
+    // bilinmeyen yön için verdiği 0 kullanılmaz.
+    this.travelHeading = moved ?? (gpsHeading !== undefined && gpsHeading !== 0 && (fix.speed ?? 0) > 3 ? gpsHeading : this.travelHeading);
     const progress = { ...next, offRoute };
     this.emit({ progress, offRoute, heading, travelledMeters: travelled, arrived: next.arrived, camera: this.upcomingCamera(next.along) });
     if (next.arrived) { this.cancelTasks(); return this.state; }
@@ -148,13 +172,27 @@ export class NavigationSession {
     if (offRoute && !poorFix) {
       this.offCount += 1;
       if (!this.offSince) this.offSince = now;
-      if (this.offCount >= OFF_ROUTE_SAMPLES && now - this.offSince >= OFF_ROUTE_MS) void this.reroute();
+      const [samples, wait] = this.clearlyOff ? [CLEAR_OFF_SAMPLES, CLEAR_OFF_MS] : [OFF_ROUTE_SAMPLES, OFF_ROUTE_MS];
+      if (this.offCount >= samples && now - this.offSince >= wait) void this.reroute();
     } else if (!offRoute) {
       this.offCount = 0;
       this.offSince = 0;
       this.maybeCheckFaster(progress);
     }
     return this.state;
+  }
+
+  /**
+   * Gerçek hareket yönü: son referans konumdan en az MOVE_MIN_M uzaklaşınca ölçülür (GPS'in kendi yön bilgisi düşük
+   * hızda ve Android'de güvenilmez). Uzun ara (tünel, duraklama) varsa referans sıfırlanır. Ölçüm yoksa undefined.
+   */
+  private trackMovement(fix: Fix) {
+    if ((fix.accuracy ?? 0) > 30) return undefined;
+    const from = this.moveFrom;
+    if (!from || fix.at - from.at > MOVE_MAX_MS) { this.moveFrom = fix; return undefined; }
+    if (distanceMeters(from, fix) < Math.max(MOVE_MIN_M, (fix.accuracy ?? 0) * 0.8)) return undefined;
+    this.moveFrom = fix;
+    return bearingBetween(from, fix);
   }
 
   /** Önündeki ara duraklar ve varış. */
@@ -179,7 +217,8 @@ export class NavigationSession {
     try {
       const along = this.state.progress?.along ?? 0;
       const ahead = [...this.remainingStops(along), ...extraStops];
-      const results = await this.plan([fix, ...ahead, this.options.destination], this.options.mode, this.options.avoidTolls, controller.signal);
+      const heading = this.walking ? undefined : this.travelHeading;
+      const results = await this.plan([fix, ...ahead, this.options.destination], this.options.mode, this.options.avoidTolls, controller.signal, heading);
       const route = results[0];
       if (!route || route.coordinates.length < 2 || controller.signal.aborted || this.stopped) return false;
       this.stops = ahead;
@@ -194,6 +233,17 @@ export class NavigationSession {
 
   /** Yol üstünden durak ekle (akaryakıt, mola…): yeni durakla hemen yeniden hesaplanır. */
   addStops(points: GeoPoint[]) { return this.reroute(true, points); }
+
+  /** Ara durağı çıkar (40 m içindeki durak sayılır) ve kalan duraklarla hemen yeniden hesapla. */
+  removeStop(point: GeoPoint) {
+    const before = this.stops.length;
+    this.stops = this.stops.filter((stop) => distanceMeters(stop, point) > 40);
+    if (this.stops.length === before) return Promise.resolve(false);
+    return this.reroute(true);
+  }
+
+  /** Henüz geçilmemiş ara duraklar (rota sırasıyla). */
+  get upcomingStops() { return this.remainingStops(this.state.progress?.along ?? 0); }
 
   private adopt(route: CalculatedRoute) {
     this.hint = 0;
@@ -248,7 +298,7 @@ export class NavigationSession {
     const controller = new AbortController();
     this.fasterTask = controller;
     const ahead = this.remainingStops(progress.along);
-    this.plan([fix, ...ahead, this.options.destination], this.options.mode, this.options.avoidTolls, controller.signal).then((results) => {
+    this.plan([fix, ...ahead, this.options.destination], this.options.mode, this.options.avoidTolls, controller.signal, this.travelHeading).then((results) => {
       const candidate = results[0];
       const current = this.state.progress;
       if (!candidate || !current || controller.signal.aborted || this.stopped || this.state.rerouting) return;

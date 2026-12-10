@@ -1,7 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
-import { useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import type { ImageSourcePropType } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,6 +17,8 @@ import { PlacePhotoGallery } from '../PlacePhotoGallery';
 import { TravelButton, TravelIconButton, travel } from '../TravelUI';
 import { usePlacePhoto } from '../usePlacePhoto';
 import { useUserPlacePhotos } from '../useUserPlacePhotos';
+import { useCommunityPhotos } from '../../services/social/placePhotos';
+import type { CommunityPhoto } from '../../services/social/placePhotos';
 import { GalleryPhotoCredit, PlaceDetailHero, PlaceDetailPhotoViewer, PlaceDetailThumbnails } from './PlaceDetailPhotography';
 import type { GalleryPhoto } from './PlaceDetailPhotography';
 
@@ -36,32 +38,49 @@ export type PlaceDetailSheetProps = {
   onMap: () => void;
   onDirections: () => void;
   onOpenNearby?: (place: Place) => void;
-  onShow3D?: () => void;
 };
 
 export function PlaceDetailSheet({ visible, place, onClose, onDismiss, ...actions }: PlaceDetailSheetProps) {
   const [galleryPlaceId, setGalleryPlaceId] = useState<string>();
-  const viewingPhotos = Boolean(visible && place && galleryPlaceId === place.id);
+  const [presented, setPresented] = useState(false);
+  const open = visible && Boolean(place);
+  const viewingPhotos = open && galleryPlaceId === place?.id;
   const { top, bottom } = useSafeAreaInsets();
   const { height, fontScale } = useWindowDimensions();
   const reduceMotion = useReduceMotion();
   const topGap = Math.max(top + 8, Math.round(height * 0.05));
 
-  function closeGallery() {
-    setGalleryPlaceId(undefined);
-  }
+  useEffect(() => {
+    if (!open) {
+      setPresented(false);
+      setGalleryPlaceId(undefined);
+      return undefined;
+    }
+    // Normalde yerel sunum onShow ile tamamlanır. Bu olay gelmezse içerik yine açılır.
+    const fallback = setTimeout(() => setPresented(true), 450);
+    return () => clearTimeout(fallback);
+  }, [open]);
 
-  function closeSheet() {
+  useEffect(() => {
+    if (galleryPlaceId && galleryPlaceId !== place?.id) setGalleryPlaceId(undefined);
+  }, [galleryPlaceId, place?.id]);
+
+  const closeGallery = useCallback(() => {
+    setGalleryPlaceId(undefined);
+  }, []);
+
+  const closeSheet = useCallback(() => {
     closeGallery();
     onClose();
-  }
+  }, [closeGallery, onClose]);
 
-  return <Modal visible={visible && Boolean(place)} transparent animationType={reduceMotion ? 'none' : 'slide'} presentationStyle="overFullScreen"
-    onRequestClose={viewingPhotos ? closeGallery : closeSheet} onDismiss={onDismiss} statusBarTranslucent navigationBarTranslucent>
+  return <Modal visible={open} transparent animationType={reduceMotion ? 'none' : 'slide'} presentationStyle="overFullScreen"
+    onShow={() => { if (open) setPresented(true); }} onRequestClose={viewingPhotos ? closeGallery : closeSheet}
+    onDismiss={onDismiss} statusBarTranslucent navigationBarTranslucent>
     <View style={styles.modal} accessibilityViewIsModal>
       {viewingPhotos ? <StatusBar style="light" /> : null}
       <Pressable accessible={false} importantForAccessibility="no" style={styles.scrim} onPress={closeSheet} />
-      {place && (visible || viewingPhotos) ? <PlaceDetail key={place.id} place={place}
+      {place && open ? <PlaceDetail place={place} presented={presented}
         top={top} topGap={topGap} bottom={bottom} largeText={fontScale > 1.65} viewingPhotos={viewingPhotos}
         onOpenGallery={() => setGalleryPlaceId(place.id)} onCloseGallery={closeGallery} onClose={closeSheet} {...actions} /> : null}
       {visible ? <PassportStampHost /> : null}
@@ -75,41 +94,55 @@ type DetailProps = Omit<PlaceDetailSheetProps, 'visible' | 'place' | 'onDismiss'
   bottom: number;
   topGap: number;
   largeText: boolean;
+  presented: boolean;
   viewingPhotos: boolean;
   onOpenGallery: () => void;
   onCloseGallery: () => void;
 };
 
-function PlaceDetail({ place, top, bottom, topGap, largeText, distance, saved, visited, planned, nearby, viewingPhotos, onOpenGallery,
-  onCloseGallery, onClose, onSave, onVisited, onPlan, onMap, onDirections, onOpenNearby, onShow3D }: DetailProps) {
-  const summary = usePlaceSummary(place);
-  const recommended = usePlacePhoto(place);
+function PlaceDetail({ place, top, bottom, topGap, largeText, distance, saved, visited, planned, nearby, presented, viewingPhotos, onOpenGallery,
+  onCloseGallery, onClose, onSave, onVisited, onPlan, onMap, onDirections, onOpenNearby }: DetailProps) {
+  const detailsReady = useDeferredPlaceContent(place.id, presented);
+  const recommended = usePlacePhoto(place, detailsReady);
   const localPhotos = useUserPlacePhotos(place.id);
-  const [selectedPhoto, setSelectedPhoto] = useState<string>();
+  const community = useCommunityPhotos(place.id, detailsReady);
+  const [selection, setSelection] = useState<{ placeId: string; photoId: string }>();
   const point = getPlaceCoordinates(place);
-  const gallery = getDetailGallery(place, localPhotos.map((photo) => photo.uri), recommended);
+  const credit = recommended.credit;
+  const fallbackSource = !localPhotos.length && !place.photoUri && !credit ? recommended.source : undefined;
+  const gallery = useMemo(() => getDetailGallery(place, localPhotos.map((photo) => photo.uri), { credit, source: fallbackSource }, community),
+    [place, localPhotos, credit, fallbackSource, community]);
+  const selectedPhoto = selection?.placeId === place.id ? selection.photoId : undefined;
   const activePhoto = gallery.find((photo) => photo.id === selectedPhoto) ?? gallery[0];
-  const galleryProps = { title: place.name, photos: gallery, activeId: activePhoto?.id, onSelect: setSelectedPhoto };
+  const selectPhoto = useCallback((photoId: string) => {
+    setSelection((previous) => previous?.placeId === place.id && previous.photoId === photoId ? previous : { placeId: place.id, photoId });
+  }, [place.id]);
+  const galleryProps = { title: place.name, photos: gallery, activeId: activePhoto?.id, onSelect: selectPhoto };
   const location = [place.district || place.region, distance !== undefined && Number.isFinite(distance) ? formatDistance(distance) : '']
     .filter(Boolean).join(' · ');
+  const viewerOpen = viewingPhotos && Boolean(activePhoto);
+
+  useEffect(() => {
+    if (viewingPhotos && !activePhoto) onCloseGallery();
+  }, [viewingPhotos, activePhoto, onCloseGallery]);
 
   function openPhoto(id: string) {
-    setSelectedPhoto(id);
+    selectPhoto(id);
     onOpenGallery();
   }
 
   return <>
-    <View style={[styles.sheet, { marginTop: topGap }]} accessibilityElementsHidden={viewingPhotos}
-      importantForAccessibility={viewingPhotos ? 'no-hide-descendants' : 'auto'} onAccessibilityEscape={onClose}>
+    <View style={[styles.sheet, { marginTop: topGap }]} accessibilityElementsHidden={viewerOpen}
+      pointerEvents={viewerOpen ? 'none' : 'auto'} importantForAccessibility={viewerOpen ? 'no-hide-descendants' : 'auto'} onAccessibilityEscape={onClose}>
       <LinearGradient colors={['#FCFAFF', '#F8F5FD', '#F4EFFB']} locations={[0, 0.55, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
       <View style={styles.grabber} />
       <View style={styles.toolbar}>
         <TravelIconButton icon="close" label="Yer detayını kapat" onPress={onClose} style={styles.close} />
       </View>
 
-      <ScrollView style={styles.scroll} contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(15, bottom + 7) }]}
+      <ScrollView key={place.id} style={styles.scroll} contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(15, bottom + 7) }]}
         showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-        <PlaceDetailHero {...galleryProps} icon={place.icon} onOpen={onOpenGallery} />
+        <PlaceDetailHero {...galleryProps} icon={place.icon} onOpen={onOpenGallery} covered={viewerOpen} />
 
         <View style={styles.overview}>
           <Text accessibilityRole="header" accessibilityLanguage="tr-TR" style={styles.title}>{place.name}</Text>
@@ -137,42 +170,69 @@ function PlaceDetail({ place, top, bottom, topGap, largeText, distance, saved, v
             label={visited ? 'Ziyaret işaretini kaldır' : undefined} selected={visited} onPress={onVisited} />
         </View>
 
-        {gallery.length ? <View style={styles.group}>
-          <View style={styles.groupHeader}>
-            <Text accessibilityRole="header" style={styles.groupTitle}>Fotoğraflar</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel={gallery.length === 1 ? 'Fotoğrafı gör' : `Tüm ${gallery.length} fotoğrafı gör`} onPress={onOpenGallery}
-              style={({ pressed }) => [styles.allPhotos, pressed && styles.pressed]}>
-              <Text style={styles.allPhotosLabel}>{gallery.length === 1 ? 'Fotoğrafı gör' : `Tümünü gör (${gallery.length})`}</Text>
-              <Ionicons name="chevron-forward" size={15} color={travel.muted} />
-            </Pressable>
-          </View>
-          <PlaceDetailThumbnails {...galleryProps} onSelect={openPhoto} />
-          {activePhoto?.credit || activePhoto?.attribution ? <View style={styles.photoCredit}>
-            <GalleryPhotoCredit photo={activePhoto} />
+        {detailsReady ? <>
+          {gallery.length ? <View style={styles.group}>
+            <View style={styles.groupHeader}>
+              <Text accessibilityRole="header" style={styles.groupTitle}>Fotoğraflar</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel={gallery.length === 1 ? 'Fotoğrafı gör' : `Tüm ${gallery.length} fotoğrafı gör`} onPress={onOpenGallery}
+                style={({ pressed }) => [styles.allPhotos, pressed && styles.pressed]}>
+                <Text style={styles.allPhotosLabel}>{gallery.length === 1 ? 'Fotoğrafı gör' : `Tümünü gör (${gallery.length})`}</Text>
+                <Ionicons name="chevron-forward" size={15} color={travel.muted} />
+              </Pressable>
+            </View>
+            <PlaceDetailThumbnails {...galleryProps} onSelect={openPhoto} />
+            {activePhoto?.credit || activePhoto?.attribution ? <View style={styles.photoCredit}>
+              <GalleryPhotoCredit photo={activePhoto} />
+            </View> : null}
           </View> : null}
-        </View> : null}
 
-        {point ? <PlaceMapLinks place={place} point={point} largeText={largeText} onShow3D={onShow3D} /> : null}
+          {point ? <PlaceMapLinks place={place} point={point} largeText={largeText} /> : null}
 
-        <PlacePhotoGallery placeId={place.id} photos={localPhotos} activeUri={localPhotos.find(({ uri }) => uri === activePhoto?.id)?.uri}
-          onPreview={openPhoto} />
-        <PlaceInsights appearance="minimal" place={place} summary={summary.value} summaryLoading={summary.loading} nearby={nearby}
-          onOpenNearby={onOpenNearby} mapLinks="streetView" />
+          <PlacePhotoGallery placeId={place.id} place={place} photos={localPhotos} activeUri={localPhotos.find(({ uri }) => uri === activePhoto?.id)?.uri}
+            onPreview={openPhoto} />
+          <DetailInsights place={place} nearby={nearby} onOpenNearby={onOpenNearby} />
+        </> : null}
       </ScrollView>
     </View>
 
-    {viewingPhotos && activePhoto ? <PlaceDetailPhotoViewer {...galleryProps} onClose={onCloseGallery} top={top} bottom={bottom} /> : null}
+    {viewerOpen ? <PlaceDetailPhotoViewer {...galleryProps} onClose={onCloseGallery} top={top} bottom={bottom} /> : null}
   </>;
 }
 
-function getDetailGallery(place: Place, localUris: readonly string[], main: ReturnType<typeof usePlacePhoto>): GalleryPhoto[] {
+function useDeferredPlaceContent(placeId: string, presented: boolean) {
+  const entry = useMemo(() => ({ placeId }), [placeId]);
+  const [readyEntry, setReadyEntry] = useState<typeof entry>();
+  useEffect(() => {
+    if (!presented) return undefined;
+    const prepare = () => { startTransition(() => setReadyEntry(entry)); };
+    if (typeof requestIdleCallback === 'function') {
+      const idle = requestIdleCallback(prepare, { timeout: 140 });
+      return () => cancelIdleCallback(idle);
+    }
+    const next = setTimeout(prepare, 0);
+    return () => clearTimeout(next);
+  }, [entry, presented]);
+  return presented && readyEntry === entry;
+}
+
+function DetailInsights({ place, nearby, onOpenNearby }: Pick<DetailProps, 'place' | 'nearby' | 'onOpenNearby'>) {
+  const summary = usePlaceSummary(place);
+  return <PlaceInsights appearance="minimal" place={place} summary={summary.value} summaryLoading={summary.loading} nearby={nearby}
+    onOpenNearby={onOpenNearby} mapLinks="streetView" />;
+}
+
+function getDetailGallery(place: Place, localUris: readonly string[], main: ReturnType<typeof usePlacePhoto>, community: readonly CommunityPhoto[] = []): GalleryPhoto[] {
   const gallery: GalleryPhoto[] = localUris.map((uri) => ({ id: uri, source: { uri } }));
+  // Topluluk fotoğrafları (başka gezginlerin bu yere eklediği), Wikimedia fotoğrafından önce değil sonra.
+  const mainUri = main.credit && typeof main.credit.source === 'object' && 'uri' in main.credit.source ? main.credit.source.uri : undefined;
+  const shared = community.filter((photo) => photo.url !== mainUri).map((photo): GalleryPhoto => ({ id: 'c-' + photo.id, source: { uri: photo.url }, attribution: 'Fotoğraf: ' + photo.author.name + ' · Orvian' }));
   getBundledPlaceGallery(place).forEach((credit) => gallery.push({ id: credit.attributionUrl, source: credit.source, credit }));
 
   if (main.credit) gallery.push({ id: main.credit.attributionUrl, source: main.credit.source, credit: main.credit });
   else if (place.photoUri) gallery.push({ id: place.photoUri, source: { uri: place.photoUri }, attribution: place.details?.photoCredit });
   else if (main.source && !localUris.length) gallery.push({ id: place.imageUrl || place.id, source: main.source, attribution: place.details?.photoCredit });
 
+  gallery.push(...shared);
   return Array.from(new Map(gallery.map((photo) => [photo.id, photo])).values());
 }
 
@@ -186,20 +246,18 @@ function PlaceAction({ title, label, icon, selected, onPress }: { title: string;
   </Pressable>;
 }
 
-function PlaceMapLinks({ place, point, largeText, onShow3D }: { place: Place; point: PlaceCoordinates; largeText: boolean; onShow3D?: () => void }) {
+function PlaceMapLinks({ place, point, largeText }: { place: Place; point: PlaceCoordinates; largeText: boolean }) {
   const coords = `${point.latitude},${point.longitude}`;
   const id = place.details?.googlePlaceId;
   const google = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(id ? place.name : coords)
     + (id ? '&query_place_id=' + encodeURIComponent(id) : '');
   const apple = 'https://maps.apple.com/?ll=' + coords + '&q=' + encodeURIComponent(place.name);
-  const earth = 'https://earth.google.com/web/@' + point.latitude.toFixed(6) + ',' + point.longitude.toFixed(6) + ',0a,1200d,35y,0h,60t,0r';
 
   return <View style={styles.group}>
     <Text accessibilityRole="header" style={styles.groupTitle}>Haritalarda Gör</Text>
     <View style={[styles.mapLinks, largeText && styles.stacked]}>
       <MapLink title="Google Haritalar" source={require('../../../assets/experience/auth-google.png')} onPress={() => openExternal(google)} />
       <MapLink title="Apple Haritalar" icon="logo-apple" onPress={() => openExternal(apple)} />
-      <MapLink title="3B Görünüm" icon="map-outline" onPress={onShow3D || (() => openExternal(earth))} external={!onShow3D} />
     </View>
   </View>;
 }

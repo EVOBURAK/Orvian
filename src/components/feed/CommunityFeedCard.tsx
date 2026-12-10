@@ -1,5 +1,6 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import { memo, useEffect, useRef, useState } from 'react';
+import { LinearGradient } from 'expo-linear-gradient';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { ImageSourcePropType } from 'react-native';
 import { profileInitials } from '../../context/DiscoveryContext';
@@ -33,29 +34,39 @@ export type CommunityFeedCardProps = {
   likeCount?: number;
   commentCount?: number;
   followed?: boolean;
+  /** Takip düğmesinin metni [kapalı, açık]; varsayılan "Takip et" / "Takiptesin" (arkadaşlıkta "Ekle" / "İstek gitti"). */
+  followLabels?: readonly [string, string];
   onLike: () => void;
   onSave: () => void;
   onShare: () => void;
   onComment?: () => void;
   onToggleFollow?: () => void;
   onMore?: () => void;
+  /** Yazarın adına/fotoğrafına dokununca (ör. kişinin profilini aç). */
+  onAuthorPress?: () => void;
   onOpenPlace?: () => void;
   onPhotoPress?: (index: number) => void;
+  /** Metne / başlığa dokununca gönderinin detay sayfası. */
+  onOpen?: () => void;
 };
 
 const DOUBLE_TAP_MS = 270;
 const numberFormat = new Intl.NumberFormat('tr-TR');
 const noPhotos: readonly CommunityFeedPhoto[] = [];
 const noTags: readonly string[] = [];
+const ink = '#211638';
+const muted = '#625B70';
+const accent = '#523883';
 
 export const CommunityFeedCard = memo(function CommunityFeedCard({
   author, initials, avatar, location, time, title, body, tags = noTags, photos = noPhotos, photoAspectRatio, collage = true,
-  liked, saved, likeCount, commentCount, followed, onLike, onSave, onShare, onComment, onToggleFollow, onMore, onOpenPlace, onPhotoPress,
+  liked, saved, likeCount, commentCount, followed, followLabels, onLike, onSave, onShare, onComment, onToggleFollow, onMore, onOpenPlace, onPhotoPress,
+  onAuthorPress, onOpen,
 }: CommunityFeedCardProps) {
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [failedAvatar, setFailedAvatar] = useState<ImageSourcePropType>();
   const reduceMotion = useReduceMotion();
-  const burst = useRef(new Animated.Value(0)).current;
+  const [burst] = useState(() => new Animated.Value(0));
   const latestOpenPhoto = useRef(onPhotoPress);
   latestOpenPhoto.current = onPhotoPress;
   const pendingPress = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -64,7 +75,8 @@ export const CommunityFeedCard = memo(function CommunityFeedCard({
     clearTimeout(pendingPress.current);
     burst.stopAnimation();
   }, [burst]);
-  const credits = [...new Map(photos.flatMap((photo) => photo.credit ? [[photo.credit.attributionUrl, photo.credit] as const] : [])).values()];
+  const credits = useMemo(() => [...new Map(photos.flatMap((photo) => photo.credit
+    ? [[photo.credit.attributionUrl, photo.credit] as const] : [])).values()], [photos]);
   const ratio = photoAspectRatio && photoAspectRatio > 0 ? Math.min(2.35, Math.max(1.12, photoAspectRatio)) : 1.92;
   const showCollage = collage && photos.length > 1;
 
@@ -100,30 +112,44 @@ export const CommunityFeedCard = memo(function CommunityFeedCard({
 
   return <View style={styles.card}>
     <View style={styles.header}>
-      <View style={styles.avatar}>
-        {avatar && avatar !== failedAvatar ? <Image source={avatar} style={styles.avatarImage} resizeMode="cover"
-          accessible={false} onError={() => setFailedAvatar(avatar)} />
-          : <Text style={styles.initials}>{initials || profileInitials(author) || '?'}</Text>}
-      </View>
-      <View style={styles.authorCopy}>
-        <Text style={styles.author} numberOfLines={2}>{author}</Text>
-        {location || time ? <View style={styles.byline}>
-          {location ? <Ionicons name="location-outline" size={12} color={travel.pine} /> : null}
-          <Text style={styles.bylineText} numberOfLines={1}>{[location, time].filter(Boolean).join(' · ')}</Text>
-        </View> : null}
-      </View>
+      <Pressable accessibilityRole={onAuthorPress ? 'button' : undefined} accessibilityLabel={onAuthorPress ? author + ' profilini aç' : undefined}
+        disabled={!onAuthorPress} onPress={onAuthorPress} style={({ pressed }) => [styles.authorTap, pressed && onAuthorPress && styles.pressed]}>
+        <View style={styles.avatar}>
+          {avatar && avatar !== failedAvatar ? <Image source={avatar} style={styles.avatarImage} resizeMode="cover"
+            accessible={false} onError={() => setFailedAvatar(avatar)} fadeDuration={0} /> : <>
+            <LinearGradient pointerEvents="none" colors={['#F9E8DF', '#E9DDF4']} style={StyleSheet.absoluteFill} />
+            <Text style={styles.initials}>{initials || profileInitials(author) || '?'}</Text>
+          </>}
+        </View>
+        <View style={styles.authorCopy}>
+          <Text style={styles.author} numberOfLines={2}>{author}</Text>
+          {location || time ? <View style={styles.byline}>
+            {location ? <Ionicons name="location-outline" size={13} color={accent} /> : null}
+            <Text style={styles.bylineText} numberOfLines={1}>{[location, time].filter(Boolean).join(' · ')}</Text>
+          </View> : null}
+        </View>
+      </Pressable>
       {onToggleFollow ? <Pressable accessibilityRole="button" accessibilityState={{ selected: Boolean(followed) }}
-        accessibilityLabel={author + (followed ? ' takibini bırak' : ' takip et')} onPress={onToggleFollow}
+        accessibilityLabel={followLabels ? author + ', ' + (followed ? followLabels[1] : followLabels[0]) : author + (followed ? ' takibini bırak' : ' takip et')} onPress={onToggleFollow}
         style={({ pressed }) => [styles.followTarget, pressed && styles.pressed]}>
         <View style={[styles.followPill, followed && styles.following]}>
-          <Text style={[styles.followLabel, followed && styles.followingLabel]}>{followed ? 'Takiptesin' : 'Takip et'}</Text>
+          <Text style={[styles.followLabel, followed && styles.followingLabel]}>{followed ? followLabels?.[1] ?? 'Takiptesin' : followLabels?.[0] ?? 'Takip et'}</Text>
           {followed ? <Ionicons name="checkmark" size={13} color={travel.ink} /> : null}
         </View>
       </Pressable> : null}
       {onMore ? <CardAction icon="ellipsis-horizontal" accessibilityLabel="Gönderi seçenekleri" onPress={onMore} /> : null}
     </View>
 
-    {photos.length ? <View style={[styles.media, { aspectRatio: showCollage ? 2.16 : ratio }]}>
+    {title ? <View style={styles.titleWrap}>
+      {onOpenPlace ? <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityHint="Yer detayını açar"
+        hitSlop={{ top: 6, bottom: 4, left: 2, right: 2 }} onPress={onOpenPlace}>
+        <Text style={styles.title}>{title} <Ionicons name="arrow-forward" size={16} color={accent} /></Text>
+      </Pressable> : onOpen ? <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityHint="Paylaşımın detayını açar" onPress={onOpen}>
+        <Text style={styles.title}>{title}</Text>
+      </Pressable> : <Text accessibilityRole="header" style={styles.title}>{title}</Text>}
+    </View> : null}
+
+    {photos.length ? <View style={[styles.media, { aspectRatio: showCollage ? 1.92 : ratio }]}>
       <View style={styles.mainPhoto}>{tile(0)}</View>
       {showCollage ? <View style={styles.sidePhotos}>{tile(1)}{photos.length > 2 ? tile(2) : null}</View> : null}
       <Animated.View pointerEvents="none" style={[styles.burst, {
@@ -133,13 +159,9 @@ export const CommunityFeedCard = memo(function CommunityFeedCard({
       </Animated.View>
     </View> : null}
 
-    {title || body ? <View style={styles.copy}>
-      {title ? onOpenPlace ? <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityHint="Yer detayını açar"
-        hitSlop={{ top: 10, bottom: 9, left: 1, right: 1 }} onPress={onOpenPlace}>
-        <Text style={styles.title}>{title}</Text>
-      </Pressable> : <Text accessibilityRole="header" style={styles.title}>{title}</Text> : null}
-      {body ? <Text style={styles.body}>{body}</Text> : null}
-    </View> : null}
+    {body ? onOpen ? <Pressable accessibilityRole="button" accessibilityHint="Paylaşımın detayını açar" onPress={onOpen}>
+      <Text style={styles.body} numberOfLines={6}>{body}</Text>
+    </Pressable> : <Text style={styles.body}>{body}</Text> : null}
 
     {tags.length > 0 || credits.length > 0 ? <View style={styles.metadata}>
       {tags.length ? <View style={styles.tags}>
@@ -174,7 +196,7 @@ function PhotoTile({ photo, location, remaining, position, opensPhoto, onPress, 
     accessibilityLabel={opensPhoto ? label + ', fotoğrafı aç' : undefined} onAccessibilityTap={onAccessibleOpen}
     onPress={onPress} style={styles.tile}>
     {failed !== photo.source ? <Image source={photo.source} style={styles.fullImage} resizeMode="cover"
-      accessible={!opensPhoto} accessibilityLabel={label} onError={() => setFailed(photo.source)} />
+      accessible={!opensPhoto} accessibilityLabel={label} onError={() => setFailed(photo.source)} fadeDuration={0} />
       : <Ionicons name="image-outline" size={23} color={travel.faint} />}
     {location ? <View pointerEvents="none" style={styles.photoLocation}>
       <Ionicons name="location" size={12} color={travel.inverse} />
@@ -193,57 +215,59 @@ function CardAction({ icon, count, selected, accessibilityLabel, onPress }: {
   const countText = count === undefined ? undefined : numberFormat.format(count);
   return <Pressable accessibilityRole="button" accessibilityLabel={countText === undefined ? accessibilityLabel : accessibilityLabel + ', ' + countText}
     accessibilityState={selected === undefined ? undefined : { selected }} onPress={onPress}
-    style={({ pressed }) => [styles.action, pressed && styles.pressed]}>
-    <Ionicons name={icon} size={22} color={selected ? travel.pine : travel.ink} />
+    style={({ pressed }) => [styles.action, selected && styles.actionSelected, pressed && styles.pressed]}>
+    <Ionicons name={icon} size={21} color={selected ? accent : ink} />
     {countText !== undefined ? <Text style={styles.count}>{countText}</Text> : null}
   </Pressable>;
 }
 
 const styles = StyleSheet.create({
-  card: { width: '100%', borderRadius: 21, borderCurve: 'continuous', padding: 10, paddingBottom: 5, gap: 7,
-    backgroundColor: '#FBF9FF', borderWidth: 1, borderColor: '#FFFFFFEB', boxShadow: '0px 6px 24px #27194314' },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 44 },
+  card: { width: '100%', borderRadius: 22, borderCurve: 'continuous', paddingVertical: 9, gap: 9,
+    backgroundColor: '#FFFDFC', borderWidth: StyleSheet.hairlineWidth, borderColor: '#DCD2E6' },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 44, marginHorizontal: 11 },
+  authorTap: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 },
   authorCopy: { flex: 1, minWidth: 0, marginLeft: 2, gap: 2 },
-  avatar: { width: 37, height: 37, borderRadius: 19, overflow: 'hidden', backgroundColor: travel.mint,
+  avatar: { width: 38, height: 38, borderRadius: 13, overflow: 'hidden', backgroundColor: '#EADFF2',
     alignItems: 'center', justifyContent: 'center' },
   avatarImage: { width: '100%', height: '100%' },
-  initials: { color: travel.pine, fontSize: 13, fontWeight: '900' },
-  author: { color: travel.ink, fontSize: 14, lineHeight: 17, fontWeight: '900' },
+  initials: { color: accent, fontSize: 14, fontWeight: '900' },
+  author: { color: ink, fontSize: 15, lineHeight: 19, fontWeight: '900' },
   byline: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  bylineText: { flex: 1, minWidth: 0, color: travel.muted, fontSize: 11.5, lineHeight: 15, fontWeight: '500' },
+  bylineText: { flex: 1, minWidth: 0, color: muted, fontSize: 11.5, lineHeight: 15, fontWeight: '600' },
   followTarget: { minHeight: 44, justifyContent: 'center', alignItems: 'center' },
-  followPill: { borderRadius: 18, backgroundColor: '#EEE5FC', borderWidth: 1, borderColor: '#EEE5FC', flexDirection: 'row',
-    alignItems: 'center', justifyContent: 'center', gap: 3, paddingHorizontal: 9, paddingVertical: 6 },
-  following: { backgroundColor: '#FFFFFF8C', borderColor: travel.line },
-  followLabel: { color: travel.pine, fontSize: 11.5, fontWeight: '800' },
-  followingLabel: { color: travel.ink },
-  media: { width: '100%', flexDirection: 'row', gap: 4, overflow: 'hidden' },
-  mainPhoto: { flex: 2.55, minWidth: 0, minHeight: 0 },
-  sidePhotos: { flex: 1, minWidth: 0, minHeight: 0, gap: 4 },
-  tile: { flex: 1, overflow: 'hidden', borderRadius: 12, borderCurve: 'continuous', backgroundColor: travel.subtle,
+  followPill: { borderRadius: 12, backgroundColor: '#EEE5F4', borderWidth: 1, borderColor: '#EEE5F4', flexDirection: 'row',
+    alignItems: 'center', justifyContent: 'center', gap: 3, paddingHorizontal: 10, paddingVertical: 6 },
+  following: { backgroundColor: '#FFFFFFA6', borderColor: '#E3DCF1' },
+  followLabel: { color: accent, fontSize: 11.5, fontWeight: '800' },
+  followingLabel: { color: ink },
+  media: { flexDirection: 'row', gap: 3, marginHorizontal: 5, alignSelf: 'stretch', overflow: 'hidden', borderRadius: 17, borderCurve: 'continuous' },
+  mainPhoto: { flex: 2.6, minWidth: 0, minHeight: 0 },
+  sidePhotos: { flex: 1, minWidth: 0, minHeight: 0, gap: 3 },
+  tile: { flex: 1, overflow: 'hidden', backgroundColor: '#EEE7FC',
     justifyContent: 'center', alignItems: 'center' },
   fullImage: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' },
-  photoLocation: { position: 'absolute', bottom: 6, left: 6, maxWidth: '92%', paddingVertical: 3, paddingHorizontal: 6, gap: 3,
-    borderRadius: 10, backgroundColor: '#15101DA9', flexDirection: 'row', alignItems: 'center' },
+  photoLocation: { position: 'absolute', bottom: 8, left: 8, maxWidth: '90%', paddingVertical: 5, paddingHorizontal: 8, gap: 4,
+    borderRadius: 15, backgroundColor: '#161027C0', flexDirection: 'row', alignItems: 'center' },
   photoLocationText: { flexShrink: 1, color: travel.inverse, fontSize: 10, lineHeight: 13, fontWeight: '800' },
   remaining: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center', backgroundColor: '#17102483' },
   remainingText: { color: travel.inverse, fontSize: 18, fontWeight: '900' },
   position: { position: 'absolute', top: 7, right: 7, overflow: 'hidden', borderRadius: 11, paddingVertical: 4, paddingHorizontal: 9,
     color: travel.inverse, backgroundColor: '#171024B8', fontSize: 11, fontWeight: '800' },
   burst: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center' },
-  copy: { gap: 3, paddingHorizontal: 1 },
-  title: { color: travel.ink, fontSize: 16.5, lineHeight: 20, fontWeight: '900', letterSpacing: -0.32 },
-  body: { color: travel.ink, fontSize: 13.2, lineHeight: 18 },
-  metadata: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', rowGap: 2, columnGap: 6 },
+  titleWrap: { paddingHorizontal: 13, paddingVertical: 1 },
+  title: { color: ink, fontSize: 20, lineHeight: 24, fontWeight: '900', letterSpacing: -0.42 },
+  body: { paddingHorizontal: 13, color: '#342941', fontSize: 14.5, lineHeight: 21 },
+  metadata: { paddingHorizontal: 13, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', rowGap: 2, columnGap: 6 },
   tags: { flexGrow: 1, flexShrink: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
-  tag: { overflow: 'hidden', color: travel.pine, fontSize: 10.5, lineHeight: 14, fontWeight: '800',
-    paddingHorizontal: 7, paddingVertical: 3, borderRadius: 10, backgroundColor: '#EEE6FA' },
-  creditButton: { minHeight: 31, justifyContent: 'center', alignItems: 'center', flexDirection: 'row', gap: 2, marginLeft: 'auto' },
-  creditLabel: { color: travel.muted, fontSize: 10.5, fontWeight: '600' },
-  credits: { paddingHorizontal: 5, paddingVertical: 3, borderRadius: 9, backgroundColor: '#F4EEFC' },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  action: { minWidth: 44, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
-  count: { color: travel.ink, fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  tag: { overflow: 'hidden', color: accent, fontSize: 11, lineHeight: 15, fontWeight: '800',
+    paddingHorizontal: 7, paddingVertical: 3, borderRadius: 7, backgroundColor: '#F0E8F4' },
+  creditButton: { minHeight: 44, justifyContent: 'center', alignItems: 'center', flexDirection: 'row', gap: 3, marginLeft: 'auto' },
+  creditLabel: { color: muted, fontSize: 11, fontWeight: '700' },
+  credits: { marginHorizontal: 10, paddingHorizontal: 5, paddingVertical: 3, borderRadius: 9, backgroundColor: '#F4EEFC' },
+  actions: { marginHorizontal: 10, paddingTop: 3, flexDirection: 'row', alignItems: 'center', gap: 5, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#E2D8E9' },
+  action: { minWidth: 44, minHeight: 44, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
+  actionSelected: { backgroundColor: '#EEE3F2' },
+  count: { color: ink, fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] },
   spacer: { flex: 1 },
   pressed: { opacity: 0.68 },
 });

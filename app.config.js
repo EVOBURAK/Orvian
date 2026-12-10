@@ -17,9 +17,26 @@ module.exports = ({ config }) => {
     },
   ]);
 
+  // Google ile giriş: iOS'ta Google'ın dönüş adresi için ters çevrilmiş iOS istemci kimliği URL şeması olarak eklenir
+  // (123-abc.apps.googleusercontent.com → com.googleusercontent.apps.123-abc). Kimlik yoksa eklenti eklenmez.
+  const googleIosClientId = (process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID ?? '').trim();
+  const googleIosMatch = /^([\w-]+)\.apps\.googleusercontent\.com$/.exec(googleIosClientId);
+  const withoutGoogle = plugins.filter((plugin) => (Array.isArray(plugin) ? plugin[0] : plugin) !== '@react-native-google-signin/google-signin');
+  plugins.length = 0;
+  plugins.push(...withoutGoogle);
+  if (googleIosMatch) {
+    plugins.push(['@react-native-google-signin/google-signin', { iosUrlScheme: 'com.googleusercontent.apps.' + googleIosMatch[1] }]);
+  }
+
+  // Eski bir derlemeye OTA göndermek için (yalnız `eas update` sırasında): ORVIAN_OTA_RUNTIME=<o derlemenin runtime'ı>.
+  // Yalnız JS'in o derlemenin native koduyla uyumlu olduğu biliniyorsa kullan (ör. yeni native modül isteğe bağlıysa).
+  // Verilmezse hiçbir şey değişmez: runtime parmak izinden hesaplanır.
+  const otaRuntime = (process.env.ORVIAN_OTA_RUNTIME ?? '').trim();
+
   return {
     ...mergedConfig,
-    ios: { ...mergedConfig.ios, bundleIdentifier: 'com.roamly.discovery' },
+    ...(otaRuntime ? { runtimeVersion: otaRuntime } : {}),
+    ios: { ...mergedConfig.ios, bundleIdentifier: 'dev.evocorp.orvian' },
     android: { ...mergedConfig.android, package: 'com.roamly.discovery' },
     plugins,
     extra: {

@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { deletePhoto, storePhoto } from './localPhotos';
+import { deletePhoto, relinkPhotoUris, storePhoto } from './localPhotos';
 
 export type UserPlacePhoto = { uri: string; addedAt: number };
 type PhotoCollection = Record<string, UserPlacePhoto[]>;
@@ -16,7 +16,7 @@ function loadCollection() {
     if (!raw) return;
     let saved: unknown;
     try {
-      saved = JSON.parse(raw);
+      saved = JSON.parse(relinkPhotoUris(raw));
     } catch {
       return;
     }

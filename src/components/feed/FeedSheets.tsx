@@ -17,10 +17,32 @@ const composeOptions: ReadonlyArray<{ mode: FeedComposerMode; icon: IconName; ti
   { mode: 'post', icon: 'create-outline', title: 'Gönderi paylaş', detail: 'Bir fotoğraf, konum veya keşif notu ekle.' },
 ];
 
-export function FeedComposeOptions({ visible, onClose, onDismiss, onChoose }: {
+export type FeedVisibility = 'public' | 'friends';
+const audiences: ReadonlyArray<{ id: FeedVisibility; label: string; icon: IconName }> = [
+  { id: 'public', label: 'Herkes', icon: 'earth-outline' },
+  { id: 'friends', label: 'Arkadaşlar', icon: 'people-outline' },
+];
+
+export function FeedComposeOptions({ visible, onClose, onDismiss, onChoose, visibility, onVisibility }: {
   visible: boolean; onClose: () => void; onDismiss: () => void; onChoose: (mode: FeedComposerMode) => void;
+  /** Topluluk açıksa: paylaşımı kimler görsün. Verilmezse seçim gösterilmez (paylaşım yalnız cihazda). */
+  visibility?: FeedVisibility; onVisibility?: (value: FeedVisibility) => void;
 }) {
   return <Sheet title="Paylaş" visible={visible} onClose={onClose} onDismiss={onDismiss} appearance="minimal" swipeToClose>
+    {visibility && onVisibility ? <View style={styles.audience}>
+      <Text style={styles.detail}>Kimler görsün?</Text>
+      <View style={styles.audienceRow} accessibilityRole="radiogroup">
+        {audiences.map(({ id, label, icon }) => {
+          const selected = visibility === id;
+          return <Pressable key={id} accessibilityRole="radio" accessibilityState={{ selected }} accessibilityLabel={label}
+            onPress={() => { haptics.selection(); onVisibility(id); }}
+            style={({ pressed }) => [styles.audienceChip, selected && styles.audienceChipOn, pressed && styles.pressed]}>
+            <Ionicons name={icon} size={16} color={selected ? travel.inverse : travel.ink} />
+            <Text style={[styles.audienceText, selected && styles.audienceTextOn]}>{label}</Text>
+          </Pressable>;
+        })}
+      </View>
+    </View> : null}
     <View style={styles.group}>
       <TravelMaterial radius={23} />
       {composeOptions.map(({ mode, icon, title, detail }, index) => <Pressable key={mode} accessibilityRole="button"
@@ -136,4 +158,11 @@ const styles = StyleSheet.create({
   galleryControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   navSpacer: { width: 44, height: 44 },
   pressed: { opacity: 0.68 },
+  audience: { gap: 7, marginBottom: 12 },
+  audienceRow: { flexDirection: 'row', gap: 8 },
+  audienceChip: { flex: 1, minHeight: 44, borderRadius: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    backgroundColor: '#FFFFFFD9', borderWidth: 1, borderColor: travel.line },
+  audienceChipOn: { backgroundColor: travel.pine, borderColor: travel.pine },
+  audienceText: { color: travel.ink, fontSize: 14, fontWeight: '700' },
+  audienceTextOn: { color: travel.inverse },
 });

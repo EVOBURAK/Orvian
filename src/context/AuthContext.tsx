@@ -1,19 +1,40 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { relinkPhotoUris } from '../services/localPhotos';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { PropsWithChildren } from 'react';
 import { Platform } from 'react-native';
+import { googleSignInAvailable, revokeGoogle, signInWithGoogle as authenticateGoogle, signOutOfGoogle } from '../services/googleSignIn';
+import { apiEnabled, ApiError } from '../services/social/api';
+import { finishPasswordReset, loginEmail, registerEmail, requestPasswordReset } from '../services/social/emailAccount';
+import type { EmailAuthResult } from '../services/social/emailAccount';
+import { readSocialSession, setPendingAppleToken, writeSocialSession } from '../services/social/session';
 
 /**
- * Hesaplar yalnızca bu cihazda tutulur (sunucu yok):
- *  - Apple ile Giriş: Apple'ın verdiği sabit kullanıcı kimliği saklanır; şifre yok.
+ * Orvian hesabı ve oturumu bu cihazda tutulur.
+ *  - Apple ve Google: doğrulama sağlayıcıda yapılır; Orvian sabit kullanıcı kimliğini saklar.
+ *  - Google, Google'ın doğruladığı e-posta bu cihazdaki bir hesabınkiyle aynıysa o hesaba bağlanır (`googleSub`):
+ *    gezi verisi ve topluluk profili aynı kalır, e-posta şifresi de çalışmaya devam eder.
  *  - E-posta: şifre asla düz metin saklanmaz; rastgele tuzla SHA-256 (çok turlu) özeti iOS Anahtar Zinciri /
  *    Android Keystore'da (expo-secure-store) durur.
  * Hesap oturumu AsyncStorage'da tutulur.
+ *  - E-posta hesabı ayrıca Orvian sunucusuna bağlanır (9 Aralık 2026): şifre sunucuda da PBKDF2 özetiyle durur, böylece
+ *    başka cihazdan e-postayla girilir, şifre unutulunca e-postaya gelen kodla sıfırlanır. Sunucuya ulaşılamazsa hesap
+ *    yalnız cihazda açılır; sonraki girişte bağlanır.
  */
-export type Account = { id: string; name: string; email?: string; provider: 'apple' | 'email'; createdAt: string };
+export type Account = {
+  id: string; name: string; email?: string; provider: 'apple' | 'email' | 'google'; createdAt: string;
+  /** Bu hesaba bağlı Google hesabının kimliği (`sub`). Google ile açılan hesaplarda da dolu. */
+  googleSub?: string;
+  /** Sağlayıcıdan gelen profil fotoğrafı adresi (Google). */
+  photo?: string;
+  /** E-posta hesabı: sunucuya bağlı mı (başka cihazdan giriş ve şifre sıfırlama bununla çalışır). */
+  serverLinked?: boolean;
+  /** E-posta hesabı: adres koda doğrulandı mı. */
+  emailVerified?: boolean;
+};
 type StoredAccount = Account & { salt?: string; hash?: string };
 type Session = { mode: 'account'; accountId: string };
 type StoredSession = Session | { mode: 'guest' };
@@ -26,7 +47,7 @@ const HASH_ROUNDS = 120;
 async function readAccounts(): Promise<StoredAccount[]> {
   try {
     const raw = await SecureStore.getItemAsync(ACCOUNTS_KEY);
-    const parsed = raw ? JSON.parse(raw) as StoredAccount[] : [];
+    const parsed = raw ? JSON.parse(relinkPhotoUris(raw)) as StoredAccount[] : [];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
@@ -74,9 +95,19 @@ type AuthValue = {
   status: AuthStatus;
   account: Account | null;
   appleAvailable: boolean;
+  googleAvailable: boolean;
   signUpWithEmail: (input: { name: string; email: string; password: string }) => Promise<Account>;
   signInWithEmail: (email: string, password: string) => Promise<Account>;
   signInWithApple: () => Promise<Account | null>;
+  signInWithGoogle: () => Promise<Account | null>;
+  /** Şifre sıfırlama kodunu e-postaya gönderir. */
+  requestPasswordReset: (email: string) => Promise<void>;
+  /** Koddan sonra yeni şifreyle oturum açar (hesap bu cihazda yoksa sunucudan gelir). */
+  resetPassword: (email: string, code: string, password: string) => Promise<Account>;
+  /** Cihazdaki e-posta hesabını sunucuya bağlar (eski hesaplar için; şifre ister). */
+  linkEmailAccount: (password: string) => Promise<void>;
+  /** Hesabın e-posta durumunu günceller (doğrulandı / bağlandı). */
+  markEmail: (patch: { verified?: boolean; linked?: boolean }) => Promise<void>;
   signOut: () => Promise<void>;
   /** Hesabı ve şifre özetini bu cihazdan kalıcı olarak siler (App Store: hesap silme zorunlu). */
   deleteAccount: () => Promise<void>;
@@ -91,9 +122,14 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     let active = true;
+    // E-posta ve Google oturumları, Apple düğmesinin durumunu beklemez.
+    const appleAvailability = Platform.OS === 'ios'
+      ? Promise.resolve().then(() => AppleAuthentication.isAvailableAsync()).catch(() => false)
+      : Promise.resolve(false);
+    void appleAvailability.then((available) => {
+      if (active) setAppleAvailable(available && process.env.EXPO_PUBLIC_VEROYA_DISABLE_NATIVE_APPLE_SIGN_IN !== 'true');
+    });
     (async () => {
-      const available = Platform.OS === 'ios' ? await AppleAuthentication.isAvailableAsync().catch(() => false) : false;
-      if (active) setAppleAvailable(available);
       try {
         const raw = await AsyncStorage.getItem(SESSION_KEY);
         if (!active) return;
@@ -107,7 +143,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
         const found = (await readAccounts()).find((item) => item.id === session.accountId);
         if (!found) { if (active) setStatus('signedOut'); return; }
         // Apple hesabıyla girişin iptal edilip edilmediğini sistemden sor.
-        if (found.provider === 'apple' && available) {
+        const verifyApple = found.provider === 'apple' && await appleAvailability;
+        if (!active) return;
+        if (verifyApple) {
           const state = await AppleAuthentication.getCredentialStateAsync(found.id.replace(/^apple:/, '')).catch(() => null);
           if (state === AppleAuthentication.AppleAuthenticationCredentialState.REVOKED
             || state === AppleAuthentication.AppleAuthenticationCredentialState.NOT_FOUND) {
@@ -139,23 +177,135 @@ export function AuthProvider({ children }: PropsWithChildren) {
     if (password.length < 8) throw new Error('Şifre en az 8 karakter olmalı.');
     const accounts = await readAccounts();
     if (accounts.some((item) => item.provider === 'email' && item.email === address)) throw new Error('Bu e-postayla bu cihazda zaten bir hesap var. Giriş yap.');
+    if (accounts.some((item) => item.provider === 'google' && item.email === address)) throw new Error('Bu e-posta bu cihazda Google hesabınla açılmış. Google ile giriş yap.');
+    // Önce sunucu: e-posta orada başka bir hesaba aitse burada durulur. Hesap açılışında e-posta kodu zorunlu
+    // (11 Aralık 2026), kod sunucudan geldiği için sunucuya ulaşılamazsa hesap açılmaz.
+    let server: EmailAuthResult | undefined;
+    if (apiEnabled) {
+      try {
+        server = await registerEmail({ email: address, password, name: name.trim() });
+      } catch (error) {
+        if (error instanceof ApiError && error.status > 0 && error.status < 500) throw new Error(error.message);
+        throw new Error('Sunucuya ulaşılamadı. Hesap açmak için doğrulama kodu gerekiyor; internetini kontrol edip tekrar dene.');
+      }
+    }
     const salt = hex(Crypto.getRandomBytes(16));
     const created: StoredAccount = {
       id: 'email:' + Crypto.randomUUID(), name: name.trim(), email: address, provider: 'email',
       createdAt: new Date().toISOString(), salt, hash: await hashPassword(password, salt),
+      serverLinked: Boolean(server), emailVerified: server?.verified ?? false,
     };
+    if (server?.token) await writeSocialSession(created.id, { token: server.token, user: server.user });
     await writeAccounts([...accounts, created]);
     return startSession(created);
   }, [startSession]);
+
+  /** Sunucudan gelen e-posta oturumunu bu cihazdaki hesaba yazar (yoksa hesabı açar) ve oturumu başlatır. */
+  const adoptServerLogin = useCallback(async (address: string, password: string, result: EmailAuthResult & { token: string }) => {
+    const accounts = await readAccounts();
+    const found = accounts.find((item) => item.provider === 'email' && item.email === address);
+    const salt = hex(Crypto.getRandomBytes(16));
+    const next: StoredAccount = {
+      ...(found ?? { id: 'email:' + Crypto.randomUUID(), name: result.user.name, email: address, provider: 'email' as const, createdAt: new Date().toISOString() }),
+      salt, hash: await hashPassword(password, salt), serverLinked: true, emailVerified: result.verified,
+    };
+    const previous = found ? await readSocialSession(found.id) : undefined;
+    await writeSocialSession(next.id, { ...previous, token: result.token, user: result.user, avatarSource: previous?.user.id === result.user.id ? previous.avatarSource : undefined });
+    await writeAccounts([...accounts.filter((item) => item.id !== next.id), next]);
+    return startSession(next);
+  }, [startSession]);
+
+  /** Cihazdaki hesabı sunucuya bağlar: var olan topluluk profiline e-posta + şifre eklenir. */
+  const linkToServer = useCallback(async (found: StoredAccount, password: string) => {
+    if (!apiEnabled || !found.email) return found;
+    const session = await readSocialSession(found.id);
+    const result = await registerEmail({ email: found.email, password, name: found.name }, session?.token);
+    if (result.token) await writeSocialSession(found.id, { ...session, token: result.token, user: result.user, avatarSource: undefined });
+    const next = { ...found, serverLinked: true, emailVerified: result.verified };
+    const accounts = await readAccounts();
+    await writeAccounts(accounts.map((item) => (item.id === next.id ? next : item)));
+    return next;
+  }, []);
 
   const signInWithEmail = useCallback(async (email: string, password: string) => {
     const address = normalizeEmail(email);
     const found = (await readAccounts()).find((item) => item.provider === 'email' && item.email === address);
     // Hesap yok / şifre yanlış ayrımı yapılmaz: hangi e-postaların kayıtlı olduğu sızmasın.
-    if (!found?.salt || !found.hash || !safeEqual(await hashPassword(password, found.salt), found.hash)) {
+    if (found?.salt && found.hash && safeEqual(await hashPassword(password, found.salt), found.hash)) {
+      // Eski (yalnız cihazdaki) hesap: girişte sunucuya bağla. En çok 6 sn beklenir; olmazsa sonraki girişte.
+      if (apiEnabled && !found.serverLinked) {
+        const linked = await Promise.race([
+          linkToServer(found, password).catch(() => found),
+          new Promise<StoredAccount>((resolve) => { setTimeout(() => resolve(found), 6_000); }),
+        ]);
+        return startSession(linked);
+      }
+      return startSession(found);
+    }
+    // Bu cihazda yok ya da şifre başka cihazda değişmiş: sunucuya sor.
+    if (!apiEnabled) throw new Error('E-posta veya şifre hatalı.');
+    try {
+      return await adoptServerLogin(address, password, await loginEmail(address, password));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 0) throw new Error('Sunucuya ulaşılamadı. İnternetini kontrol edip tekrar dene.');
+      if (error instanceof ApiError && error.status === 429) throw new Error(error.message);
       throw new Error('E-posta veya şifre hatalı.');
     }
-    return startSession(found);
+  }, [adoptServerLogin, linkToServer, startSession]);
+
+  const sendPasswordReset = useCallback(async (email: string) => {
+    const address = normalizeEmail(email);
+    if (!isValidEmail(address)) throw new Error('Geçerli bir e-posta adresi yaz.');
+    if (!apiEnabled) throw new Error('Şifre sıfırlama için sunucu bağlantısı gerekiyor.');
+    try {
+      await requestPasswordReset(address);
+    } catch (error) {
+      throw new Error(error instanceof ApiError && error.status === 0 ? 'Sunucuya ulaşılamadı. İnternetini kontrol edip tekrar dene.' : (error as Error).message);
+    }
+  }, []);
+
+  const resetPassword = useCallback(async (email: string, code: string, password: string) => {
+    const address = normalizeEmail(email);
+    if (password.length < 8) throw new Error('Şifre en az 8 karakter olmalı.');
+    try {
+      return await adoptServerLogin(address, password, await finishPasswordReset(address, code.trim(), password));
+    } catch (error) {
+      throw new Error(error instanceof ApiError && error.status === 0 ? 'Sunucuya ulaşılamadı. İnternetini kontrol edip tekrar dene.' : (error as Error).message);
+    }
+  }, [adoptServerLogin]);
+
+  const markEmail = useCallback(async (patch: { verified?: boolean; linked?: boolean }) => {
+    if (!account) return;
+    const accounts = await readAccounts();
+    const found = accounts.find((item) => item.id === account.id);
+    if (!found) return;
+    const next = { ...found, ...(patch.verified === undefined ? {} : { emailVerified: patch.verified }), ...(patch.linked === undefined ? {} : { serverLinked: patch.linked }) };
+    await writeAccounts(accounts.map((item) => (item.id === next.id ? next : item)));
+    setAccount(publicAccount(next));
+  }, [account]);
+
+  const linkEmailAccount = useCallback(async (password: string) => {
+    if (!account || account.provider !== 'email') return;
+    const found = (await readAccounts()).find((item) => item.id === account.id);
+    if (!found?.salt || !found.hash || !safeEqual(await hashPassword(password, found.salt), found.hash)) throw new Error('Şifre hatalı.');
+    try {
+      setAccount(publicAccount(await linkToServer(found, password)));
+    } catch (error) {
+      throw new Error(error instanceof ApiError && error.status === 0 ? 'Sunucuya ulaşılamadı. İnternetini kontrol edip tekrar dene.' : (error as Error).message);
+    }
+  }, [account, linkToServer]);
+
+  const signInWithProvider = useCallback(async (provider: 'apple' | 'google', { subject, name, email }: {
+    subject: string; name?: string; email?: string;
+  }) => {
+    const id = provider + ':' + subject;
+    const accounts = await readAccounts();
+    const existing = accounts.find((item) => item.id === id);
+    const next: StoredAccount = existing
+      ? { ...existing, name: name || existing.name, email: email ?? existing.email }
+      : { id, name: name || 'Gezgin', email, provider, createdAt: new Date().toISOString() };
+    await writeAccounts([...accounts.filter((item) => item.id !== id), next]);
+    return startSession(next);
   }, [startSession]);
 
   const signInWithApple = useCallback(async () => {
@@ -163,29 +313,46 @@ export function AuthProvider({ children }: PropsWithChildren) {
       const credential = await AppleAuthentication.signInAsync({
         requestedScopes: [AppleAuthentication.AppleAuthenticationScope.FULL_NAME, AppleAuthentication.AppleAuthenticationScope.EMAIL],
       });
-      const id = 'apple:' + credential.user;
-      const accounts = await readAccounts();
-      const existing = accounts.find((item) => item.id === id);
       // Apple, ad ve e-postayı yalnızca ilk girişte verir; sonraki girişlerde saklanan bilgi kullanılır.
       const given = [credential.fullName?.givenName, credential.fullName?.familyName].filter(Boolean).join(' ');
-      const next: StoredAccount = existing
-        ? { ...existing, name: given || existing.name, email: credential.email ?? existing.email }
-        : { id, name: given || 'Gezgin', email: credential.email ?? undefined, provider: 'apple', createdAt: new Date().toISOString() };
-      await writeAccounts([...accounts.filter((item) => item.id !== id), next]);
-      return startSession(next);
+      // Kimlik belgesi topluluk profilini Apple kimliğine bağlamak için bir kez kullanılır (yeni cihazda aynı profil + yedek).
+      setPendingAppleToken(credential.user, credential.identityToken);
+      return await signInWithProvider('apple', { subject: credential.user, name: given, email: credential.email ?? undefined });
     } catch (error) {
       if (error && typeof error === 'object' && 'code' in error && (error as { code?: string }).code === 'ERR_REQUEST_CANCELED') return null;
       throw new Error('Apple ile giriş tamamlanamadı. Tekrar dene.');
     }
+  }, [signInWithProvider]);
+
+  const signInWithGoogle = useCallback(async () => {
+    const identity = await authenticateGoogle();
+    if (!identity) return null;
+    const { subject, name, email, emailVerified, photo } = identity;
+    const accounts = await readAccounts();
+    // Önce bu Google hesabına bağlı hesap, yoksa Google'ın doğruladığı aynı e-postalı hesap (e-posta hesabı öncelikli).
+    const linked = accounts.find((item) => item.id === 'google:' + subject || item.googleSub === subject);
+    const sameEmail = !linked && email && emailVerified
+      ? accounts.filter((item) => item.email === email && !item.googleSub)
+        .sort((a, b) => Number(b.provider === 'email') - Number(a.provider === 'email'))[0]
+      : undefined;
+    const existing = linked ?? sameEmail;
+    const next: StoredAccount = existing
+      ? { ...existing, googleSub: subject, name: existing.name || name || 'Gezgin', email: existing.email ?? email, photo: photo ?? existing.photo }
+      : { id: 'google:' + subject, name: name || 'Gezgin', email, provider: 'google', googleSub: subject, photo, createdAt: new Date().toISOString() };
+    await writeAccounts([...accounts.filter((item) => item.id !== next.id), next]);
+    return startSession(next);
   }, [startSession]);
 
   const signOut = useCallback(async () => {
+    if (account?.googleSub) await signOutOfGoogle();
     await AsyncStorage.removeItem(SESSION_KEY);
     setAccount(null);
     setStatus('signedOut');
-  }, []);
+  }, [account?.googleSub]);
 
   const deleteAccount = useCallback(async () => {
+    // Google izni de geri alınır: bir sonraki Google girişi sıfırdan izin ister.
+    if (account?.googleSub) await revokeGoogle();
     if (account) await writeAccounts((await readAccounts()).filter((item) => item.id !== account.id));
     await AsyncStorage.removeItem(SESSION_KEY);
     setAccount(null);
@@ -193,8 +360,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, [account]);
 
   const value = useMemo<AuthValue>(() => ({
-    status, account, appleAvailable, signUpWithEmail, signInWithEmail, signInWithApple, signOut, deleteAccount,
-  }), [status, account, appleAvailable, signUpWithEmail, signInWithEmail, signInWithApple, signOut, deleteAccount]);
+    status, account, appleAvailable, googleAvailable: googleSignInAvailable, signUpWithEmail, signInWithEmail,
+    signInWithApple, signInWithGoogle, requestPasswordReset: sendPasswordReset, resetPassword, linkEmailAccount, markEmail, signOut, deleteAccount,
+  }), [status, account, appleAvailable, signUpWithEmail, signInWithEmail, signInWithApple, signInWithGoogle, sendPasswordReset, resetPassword,
+    linkEmailAccount, markEmail, signOut, deleteAccount]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

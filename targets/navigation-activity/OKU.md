@@ -1,32 +1,21 @@
-# Dinamik Ada / kilit ekranı navigasyonu (iOS Live Activity)
+# iPhone’da arka plan navigasyonu ve Dinamik Ada
 
-Hazırlandı: 1 Aralık 2026. **Expo Go'da çalışmaz**; kod orada sessizce kapalıdır (uygulama bozulmaz).
-Telefonda görmek için uygulamanın kendi derlemesi gerekir.
+iPhone’da uygulama açıkken rota navigasyonunu başlat. Veroya, yalnızca bu yolculuk süresince Core Location’dan arka planda konum alır. Aynı navigasyon oturumu bu ölçümlerle ilerler ve manevra, mesafe ile tahmini varış ActivityKit üzerinden güncellenir. Konum iznini **Uygulamayı Kullanırken** ver. iOS arka planda konum kullanıldığını gösterir.
 
-## Parçalar
+Konum güncellemeleri kesilirse canlı etkinlik eski manevranın yerine **GPS bekleniyor** gösterir. Yolculuk bittiğinde arka plan konumu kapanır. Varış bildirimi kilit ekranında yaklaşık bir dakika kalabilir. Uygulama iOS görev değiştiricisinden kapatılırsa veya sistem süreci sonlandırırsa açık yolculuk devam etmez.
 
-| Parça | Yer | Görev |
-|---|---|---|
-| JS köprüsü | `src/services/liveActivity.ts` | Navigasyon ekranı (`NavigationHUD`) açılınca başlatır, ilerledikçe günceller (görünen bir şey değişince, en sık 1,5 sn), kapanınca bitirir. Manevra → SF Symbols oku. |
-| Yerel modül | `modules/veyora-live-activity/` | Expo yerel modülü (otomatik bağlanır): ActivityKit `start / update / end`. |
-| Görünüm | `targets/navigation-activity/` | SwiftUI: Dinamik Ada (kompakt, minimal, genişletilmiş) + kilit ekranı. |
-| İzin | `app.json` → `ios.infoPlist.NSSupportsLiveActivities: true` | Eklendi. |
+## Yerel derleme ve imza
 
-`VeyoraNavigationAttributes.swift` iki yerde var (modül ve widget). **İkisi birebir aynı kalmalı.**
+- Ana uygulamanın `Info.plist` dosyasında `UIBackgroundModes` içinde `location`, konum kullanım açıklaması ve `NSSupportsLiveActivities` etkin olmalı. `app.json` bunları Expo yapılandırmasına ekler.
+- `@bacons/apple-targets`, `targets/navigation-activity` klasöründen ayrı WidgetKit hedefini üretir. Yerel konum ve ActivityKit köprüsü `modules/veyora-live-activity` içinden otomatik bağlanır. İki hedefteki `VeyoraNavigationAttributes.swift` alanlarını eş tut.
+- iPhone’a kurulacak `.ipa` dosyasında uygulamanın `PlugIns` dizininde WidgetKit `.appex` bulunmalı. Doğrudan imzalı dağıtımda ana uygulama ve uzantı aynı Apple ekibiyle, ayrı App ID ve uygun profillerle imzalanır. AltStore ile kurulumda uzantıları koru ve uzantı için kullanılabilir bir App ID bulunduğunu doğrula. [AltStore App IDs](https://github.com/altstoreio/FAQ/blob/main/altstore-world/app-ids.md)
+- Canlı etkinlik ve yerel arka plan köprüsü için yeni bir iOS uygulama derlemesi gerekir. Expo Go veya JavaScript güncellemesi, yüklenmiş uygulamaya bu yerel bileşenleri ekleyemez. Dinamik Ada olmayan desteklenen iPhone’larda canlı etkinlik kilit ekranında görünür.
 
-## Derlemeden önce yapılacaklar
+## iPhone doğrulaması
 
-1. ~~Widget hedefini Xcode projesine ekleyen eklenti~~ — `@bacons/apple-targets` 5.0.0 kuruldu ve `app.json` →
-   `expo.plugins` listesine eklendi (1 Aralık 2026). `npx expo config --type prebuild` hatasız çözülüyor.
-2. `app.json` → `expo.ios.appleTeamId`: Apple Developer hesabındaki Team ID (10 karakter).
-3. EAS ile geliştirme derlemesi (Mac gerekmez, Apple Developer Program üyeliği gerekir — 99 $/yıl):
-   ```
-   npx eas-cli build --profile development --platform ios
-   ```
-4. iPhone'da: Ayarlar → Veyora → Canlı Etkinlikler açık olmalı.
+1. Uygulamanın konum erişimini ve Canlı Etkinlikler ayarını aç. Bir rota hesapla ve adım adım navigasyonu başlat.
+2. Ana ekrana dön, Dinamik Ada’yı aç ve ardından telefonu kilitle. Pozisyon ilerlerken sıradaki manevranın ve kalan mesafenin değiştiğini doğrula. Uygulama tekrar açıldığında aynı yolculuk sürmeli.
+3. Konum güncellemesi kesildiğinde eski dönüşün yerine GPS durumu görünmeli. Konum geri geldiğinde manevra bilgisi dönmeli.
+4. Rotayı durdurunca etkinlik kapanmalı. Hedefe ulaşınca kısa süreli varış durumu görünmeli ve arka plan konum göstergesi kapanmalı.
 
-## Bilinen sınır
-
-Güncellemeler uygulamanın içinden gelir (push yok). Uygulama arka planda askıya alınırsa ada son durumda kalır;
-2 dakika güncellenmeyen içerik iOS'ta "bayat" görünür. Arka planda da canlı kalması için navigasyon sırasında
-arka plan konumu (`UIBackgroundModes: location` + "Her zaman" izni) gerekir — bu ayrı bir karar.
+[Apple Core Location arka plan konumu](https://developer.apple.com/documentation/corelocation/cllocationmanager/allowsbackgroundlocationupdates) · [Apple ActivityKit](https://developer.apple.com/documentation/activitykit/activity)

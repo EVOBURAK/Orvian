@@ -1,22 +1,30 @@
 import type { Trip } from '../context/DiscoveryContext';
 import { getPlaceCoordinates } from '../data/places';
 import type { Place } from '../data/places';
-import { addDays, parseISODate, shortDate } from './dates';
+import { addDays, dateRange, parseISODate, shortDate } from './dates';
+
+export function tripDatesLabel(trip: Trip) {
+  const start = parseISODate(trip.startDate);
+  if (!start) return 'Tarih belirtilmedi';
+  return dateRange(start, trip.days.length, true);
+}
 
 export function tripPlanText(trip: Trip, places: ReadonlyMap<string, Place>) {
   const start = parseISODate(trip.startDate);
+  const note = trip.notes?.trim();
   const days = trip.days.map((day, index) => {
     const date = start ? ' · ' + shortDate(addDays(start, index)) : '';
-    const stops = day.placeIds.map((id) => places.get(id)?.name).filter(Boolean);
+    const stops = day.placeIds.map((id) => places.get(id)?.name ?? 'Kayıtlı durak bulunamadı');
     return [(index + 1) + '. gün' + date,
       ...(stops.length ? stops.map((stop) => '• ' + stop) : ['Serbest gün']),
       ...(day.note.trim() ? [day.note.trim()] : []),
     ].join('\n');
   });
   return [
-    trip.title + '\n' + trip.destination,
+    [trip.title, trip.destination, tripDatesLabel(trip)].filter(Boolean).join('\n'),
+    ...(note ? [note] : []),
     ...days,
-    'Veroya ile hazırlandı',
+    'Orvian ile hazırlandı',
   ].join('\n\n') + '\n';
 }
 
@@ -37,7 +45,7 @@ export function tripWaypointsGpx(trip: Trip, places: ReadonlyMap<string, Place>)
   if (!items.length) return undefined;
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    '<gpx version="1.1" creator="Veroya" xmlns="http://www.topografix.com/GPX/1/1">',
+    '<gpx version="1.1" creator="Orvian" xmlns="http://www.topografix.com/GPX/1/1">',
     '  <metadata><name>' + xmlText(trip.title) + '</name></metadata>',
     ...items,
     '</gpx>',

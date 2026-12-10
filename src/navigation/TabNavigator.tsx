@@ -1,79 +1,170 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import type { BottomTabNavigationOptions } from '@react-navigation/bottom-tabs';
+import type { BottomTabBarProps, BottomTabNavigationOptions } from '@react-navigation/bottom-tabs';
 import { useIsFocused } from '@react-navigation/native';
-import type { ComponentType } from 'react';
-import { Easing } from 'react-native';
+import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { ComponentType, PropsWithChildren } from 'react';
+import { ActivityIndicator, Easing, I18nManager, Platform, StyleSheet, View } from 'react-native';
 import { travel } from '../components/TravelUI';
 import { withErrorBoundary } from '../components/ErrorBoundary';
 import { useReduceMotion } from '../components/motion';
 import { FreezeDiscovery } from '../context/DiscoveryContext';
-import { FeedScreen } from '../screens/FeedScreen';
-import { DiscoverScreen } from '../screens/DiscoverScreen';
-import { MapScreen } from '../screens/MapScreen';
+import { useAppForeground } from '../services/appForeground';
 import { withPerfProbe } from '../services/perfProbe';
-import { ProfileScreen } from '../screens/ProfileScreen';
-import { TripsScreen } from '../screens/TripsScreen';
 import { colors } from '../theme';
+import { useNavigationRunning } from './chrome';
 import { TravelTabBar } from './TravelTabBar';
 import type { RootTabParamList } from './types';
 
-type SceneInterpolator = NonNullable<BottomTabNavigationOptions['sceneStyleInterpolator']>;
-
-/**
- * Görünmeyen sekme bağlam güncellemelerinde yeniden çizilmez (bkz. FreezeDiscovery). Bu sarmalayıcı bağlamı kendisi
- * okumaz; yalnız odak değişince çizilir, ekran öğesi de aynı kaldığı için bağlam değişiminde ekran uyanmaz.
- * HARİTA sarılmaz: navigasyon oturumu ve konum takibi arka planda da güncel veriyle çalışmalı.
- */
-function freezeWhenBlurred<P extends object>(Screen: ComponentType<P>): ComponentType<P> {
-  return function FrozenWhenBlurred(props: P) {
-    const focused = useIsFocused();
-    return <FreezeDiscovery active={focused}><Screen {...props} /></FreezeDiscovery>;
-  };
+function TabDiscovery({ children }: PropsWithChildren) {
+  return <FreezeDiscovery active={useIsFocused()}>{children}</FreezeDiscovery>;
 }
 
-// Keşfet sekmesi: sıfırdan tasarlanan yeni ekran (eski HomeScreen dosyası duruyor ama kullanılmıyor).
-// Geliştirmede çizim/JS donma ölçümü Metro terminaline yazılır (services/perfProbe.tsx).
-const SafeHome = withErrorBoundary(withPerfProbe(freezeWhenBlurred(DiscoverScreen), 'Keşfet'), 'Keşfet');
-const SafeMap = withErrorBoundary(withPerfProbe(MapScreen, 'Harita'), 'Harita');
-const SafeTrips = withErrorBoundary(withPerfProbe(freezeWhenBlurred(TripsScreen), 'Geziler'), 'Geziler');
-const SafeFeed = withErrorBoundary(withPerfProbe(freezeWhenBlurred(FeedScreen), 'Akış'), 'Akış');
-const SafeProfile = withErrorBoundary(withPerfProbe(freezeWhenBlurred(ProfileScreen), 'Profil'), 'Profil');
+function MapDiscovery({ children }: PropsWithChildren) {
+  const focused = useIsFocused();
+  const navigating = useNavigationRunning();
+  return <FreezeDiscovery active={focused || navigating}>{children}</FreezeDiscovery>;
+}
+
+function deferredTab<P extends object>(
+  load: () => ComponentType<P>, label: string, DiscoveryBoundary = TabDiscovery, immediate = false,
+) {
+  let Screen: ComponentType<P> | undefined;
+  function prepare() {
+    Screen ??= load();
+    return Screen;
+  }
+  const ScreenContent = memo(function ScreenContent(props: P) {
+    const Content = prepare();
+    return <Content {...props} />;
+  });
+  function DeferredScreen(props: P) {
+    const focused = useIsFocused();
+    const [ready, setReady] = useState(immediate);
+    const shown = useRef(immediate);
+    const showContent = ready && (focused || shown.current);
+    useLayoutEffect(() => {
+      if (showContent) shown.current = true;
+    }, [showContent]);
+    useEffect(() => {
+      if (ready || !focused) return;
+      let secondFrame: number | undefined;
+      // Önce sekme seçimini ekrana bas, ağır ekranın ilk çizimini sonraki kareye bırak.
+      const firstFrame = requestAnimationFrame(() => {
+        secondFrame = requestAnimationFrame(() => startTransition(() => setReady(true)));
+      });
+      return () => {
+        cancelAnimationFrame(firstFrame);
+        if (secondFrame !== undefined) cancelAnimationFrame(secondFrame);
+      };
+    }, [ready, focused]);
+    if (!showContent) return <TabLoading label={label} focused={focused} />;
+    return <DiscoveryBoundary><ScreenContent {...props} /></DiscoveryBoundary>;
+  }
+  return { component: withErrorBoundary(withPerfProbe(DeferredScreen, label), label), prepare };
+}
+
+function TabLoading({ label, focused }: { label: string; focused: boolean }) {
+  const [showIndicator, setShowIndicator] = useState(false);
+  useEffect(() => {
+    if (!focused) {
+      setShowIndicator(false);
+      return;
+    }
+    const timer = setTimeout(() => setShowIndicator(true), 180);
+    return () => clearTimeout(timer);
+  }, [focused]);
+  return <View style={styles.loading} accessibilityRole="progressbar" accessibilityState={{ busy: true }}
+    accessibilityLabel={label + ' yükleniyor'}>
+    {focused && showIndicator ? <ActivityIndicator color={travel.pine} /> : null}
+  </View>;
+}
+
+// Sekmeler ilk açılışa yük bindirmez. Ekran modülleri daha sonra, boş karelerde hazırlanabilir.
+const SafeHome = deferredTab(() => (require('../screens/DiscoverScreen') as typeof import('../screens/DiscoverScreen')).DiscoverScreen, 'Keşfet', TabDiscovery, true);
+const SafeMap = deferredTab(() => (require('../screens/MapScreen') as typeof import('../screens/MapScreen')).MapScreen, 'Harita', MapDiscovery);
+const SafeTrips = deferredTab(() => (require('../screens/TripsScreen') as typeof import('../screens/TripsScreen')).TripsScreen, 'Geziler');
+const SafeFeed = deferredTab(() => (require('../screens/FeedScreen') as typeof import('../screens/FeedScreen')).FeedScreen, 'Akış');
+const SafeProfile = deferredTab(() => (require('../screens/ProfileScreen') as typeof import('../screens/ProfileScreen')).ProfileScreen, 'Profil');
 const Tab = createBottomTabNavigator<RootTabParamList>();
+const deferredModules = [SafeMap.prepare, SafeFeed.prepare, SafeTrips.prepare, SafeProfile.prepare];
 
-const forFade: SceneInterpolator = ({ current }) => ({
-  sceneStyle: { opacity: current.progress.interpolate({ inputRange: [-1, 0, 1], outputRange: [0, 1, 0], extrapolate: 'clamp' }) },
-});
-
-const forSlide: SceneInterpolator = (props) => ({
-  sceneStyle: {
-    ...forFade(props).sceneStyle,
-    transform: [{ translateX: props.current.progress.interpolate({ inputRange: [-1, 0, 1], outputRange: [-18, 0, 18], extrapolate: 'clamp' }) }],
-  },
-});
-
-const slideTransition: BottomTabNavigationOptions['transitionSpec'] = {
+const tabTransition: BottomTabNavigationOptions['transitionSpec'] = {
   animation: 'timing',
-  config: { duration: 240, easing: Easing.bezier(0.22, 0.61, 0.36, 1) },
+  config: { duration: 150, easing: Easing.out(Easing.cubic) },
 };
 
-function JsTabs() {
+const iosTabSlide: NonNullable<BottomTabNavigationOptions['sceneStyleInterpolator']> = ({ current }) => {
+  // Liquid Glass ilk kez yarı saydam bir üst görünüm altında çizilirse görünmez kalabilir.
+  const offset = I18nManager.isRTL ? -9 : 9;
+  return { sceneStyle: { transform: [{ translateX: current.progress.interpolate({
+    inputRange: [-1, 0, 1], outputRange: [-offset, 0, offset], extrapolate: 'clamp',
+  }) }] } };
+};
+
+function renderTabBar(props: BottomTabBarProps) {
+  return <TravelTabBar {...props} />;
+}
+
+function usePrepareTabModules() {
+  const foreground = useAppForeground();
+  const navigating = useNavigationRunning();
+  const next = useRef(0);
+  const lastSwitch = useRef(0);
+  useEffect(() => {
+    if (!foreground || navigating || next.current === deferredModules.length) return;
+    let timer: ReturnType<typeof setTimeout>;
+    let idle: number | undefined;
+    function schedule(delay: number) {
+      timer = setTimeout(() => {
+        if (typeof requestIdleCallback === 'function') {
+          idle = requestIdleCallback((deadline) => {
+            idle = undefined;
+            if (deadline.timeRemaining() < 6) schedule(240);
+            else prepare();
+          });
+        } else prepare();
+      }, delay);
+    }
+    function prepare() {
+      if (Date.now() - lastSwitch.current < 850) {
+        schedule(850);
+        return;
+      }
+      try { deferredModules[next.current++](); } catch { /* Sekmenin kendi hata sınırı açılışta gösterir. */ }
+      if (next.current < deferredModules.length) schedule(320);
+    }
+    schedule(1_100);
+    return () => {
+      clearTimeout(timer);
+      if (idle !== undefined) cancelIdleCallback(idle);
+    };
+  }, [foreground, navigating]);
+  return useCallback(() => { lastSwitch.current = Date.now(); }, []);
+}
+
+export function TabNavigator() {
   const reduceMotion = useReduceMotion();
+  const rememberTabSwitch = usePrepareTabModules();
   return (
-    <Tab.Navigator initialRouteName="Ana Menü" tabBar={(props) => <TravelTabBar {...props} />} screenOptions={({ route }) => ({
+    <Tab.Navigator initialRouteName="Ana Menü" tabBar={renderTabBar} screenListeners={{ focus: rememberTabSwitch }} screenOptions={({ route }) => ({
       headerShown: false,
+      freezeOnBlur: route.name !== 'Harita',
       sceneStyle: { backgroundColor: route.name === 'Harita' ? colors.background : travel.background },
-      ...(reduceMotion ? { animation: 'none' } : { sceneStyleInterpolator: forSlide, transitionSpec: slideTransition }),
+      ...(reduceMotion ? { animation: 'none' } : {
+        animation: 'fade', transitionSpec: tabTransition,
+        sceneStyleInterpolator: Platform.OS === 'ios' ? iosTabSlide : undefined,
+      }),
     })}>
-      <Tab.Screen name="Ana Menü" component={SafeHome} />
-      <Tab.Screen name="Harita" component={SafeMap} options={reduceMotion ? undefined : { sceneStyleInterpolator: forFade }} />
-      <Tab.Screen name="Geziler" component={SafeTrips} />
-      <Tab.Screen name="Akış" component={SafeFeed} />
-      <Tab.Screen name="Profil" component={SafeProfile} />
+      <Tab.Screen name="Ana Menü" component={SafeHome.component} />
+      <Tab.Screen name="Harita" component={SafeMap.component} />
+      <Tab.Screen name="Akış" component={SafeFeed.component} />
+      <Tab.Screen name="Geziler" component={SafeTrips.component} />
+      <Tab.Screen name="Profil" component={SafeProfile.component} />
     </Tab.Navigator>
   );
 }
 
-export function TabNavigator() {
-  return <JsTabs />;
-}
+const styles = StyleSheet.create({
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+});
 

@@ -29,6 +29,7 @@ const filters: Record<CorridorLayer, readonly string[]> = {
 // Işıklar yolun üstündedir; sorgu çizgisi seyrek örneklendiği için 120 m pay, sonra rotaya 18 m ile süzülür (trafficSignals.ts).
 const radiusMeters: Record<CorridorLayer, number> = { fuel: 700, ev: 4_000, rest: 1100, food: 950, services: 1000, scenic: 1500, signals: 120 };
 const segmentCache = new Map<string, { expiresAt: number; items: OverpassElement[] }>();
+const corridorSamples = new WeakMap<GeoPoint[], RouteSample>();
 
 export function sampleRoute(route: GeoPoint[], count: number): RouteSample {
   if (!route.length) return { points: [], along: [], total: 0 };
@@ -51,28 +52,36 @@ function longitudeOffset(delta: number) {
 }
 
 /** Project onto line segments, since a road or a highway can have very sparse shape points. */
-export function projectOnRoute(point: GeoPoint, sample: RouteSample) {
-  if (sample.points.length === 1) return { along: 0, offset: distanceMeters(point, sample.points[0]) };
+export function projectOnRoute(point: GeoPoint, sample: RouteSample, maxOffset = Number.POSITIVE_INFINITY) {
+  if (sample.points.length === 1) return { along: 0, offset: distanceMeters(point, sample.points[0]), side: 0 };
   const scaleX = 111_320 * Math.cos(point.latitude * Math.PI / 180);
   const scaleY = 110_540;
   let nearestDistance = Number.POSITIVE_INFINITY;
   let nearestAlong = 0;
+  let nearestCross = 0;
   for (let index = 1; index < sample.points.length; index += 1) {
     const a = sample.points[index - 1];
     const b = sample.points[index];
-    const x = longitudeOffset(point.longitude - a.longitude) * scaleX;
     const y = (point.latitude - a.latitude) * scaleY;
-    const dx = longitudeOffset(b.longitude - a.longitude) * scaleX;
     const dy = (b.latitude - a.latitude) * scaleY;
+    if (y < Math.min(0, dy) - maxOffset || y > Math.max(0, dy) + maxOffset) continue;
+    const x = longitudeOffset(point.longitude - a.longitude) * scaleX;
+    const dx = longitudeOffset(b.longitude - a.longitude) * scaleX;
+    if (x < Math.min(0, dx) - maxOffset || x > Math.max(0, dx) + maxOffset) continue;
     const lengthSquared = dx * dx + dy * dy;
     const ratio = lengthSquared ? Math.max(0, Math.min(1, (x * dx + y * dy) / lengthSquared)) : 0;
     const distance = (x - dx * ratio) ** 2 + (y - dy * ratio) ** 2;
     if (distance < nearestDistance) {
       nearestDistance = distance;
       nearestAlong = sample.along[index - 1] + ratio * (sample.along[index] - sample.along[index - 1]);
+      // Gidiş yönüne göre taraf: vektörel çarpım > 0 → solda, < 0 → sağda (x doğu, y kuzey).
+      nearestCross = dx * y - dy * x;
     }
   }
-  return { along: nearestAlong, offset: Math.sqrt(nearestDistance) };
+  const offset = Math.sqrt(nearestDistance);
+  /** 1: yolun sağı, -1: solu, 0: tam üstünde (taraf belirsiz). */
+  const side = offset < 12 ? 0 : nearestCross < 0 ? 1 : -1;
+  return { along: nearestAlong, offset, side };
 }
 
 function pointAt(sample: RouteSample, meters: number) {
@@ -123,7 +132,9 @@ async function fetchSegment(points: GeoPoint[], layer: CorridorLayer, signal?: A
   const radiusOf = (filter: string) => (filter.includes('charging_station') ? 4_000 : radiusMeters[layer]);
   const query = '[out:json][timeout:18];' + selectWithCoordinates(filters[layer].map((filter) => (layer === 'signals' ? 'node' : 'nwr') + filter + around(radiusOf(filter)) + ';').join(''),
     layer === 'signals' ? 1500 : layer === 'services' ? 400 : 250);
-  const regional = layer === 'fuel' || layer === 'signals' ? await getEuropeanFuel(points, query, signal, layer === 'signals') : undefined;
+  // Yol üstü hizmetler de hızlı Avrupa/Türkiye sunucusundan (6 Aralık'a kadar yalnız akaryakıt ve ışıklar oradan geliyordu;
+  // hizmetler cevap vermeyen genel sunuculara gidip "yüklenemedi" kalıyordu). Boş cevap da cevaptır (kırsal yol).
+  const regional = layer !== 'scenic' ? await getEuropeanFuel(points, query, signal, layer !== 'fuel') : undefined;
   const response = regional ?? await overpassQuery(query, signal, 20_000, 3_000, { background });
   const items = response.elements ?? [];
   segmentCache.set(key, { expiresAt: Date.now() + 30 * 60_000, items });
@@ -142,8 +153,9 @@ async function fetchSegment(points: GeoPoint[], layer: CorridorLayer, signal?: A
 export async function walkCorridor(route: GeoPoint[], layer: CorridorLayer, signal: AbortSignal | undefined,
   onSegment: (elements: OverpassElement[], sample: RouteSample) => void, options: { background?: boolean; fromAlong?: number } = {}) {
   const background = options.background ?? layer === 'scenic';
-  const fine = sampleRoute(route, 1300);
-  if (fine.points.length < 2 || !fine.total) return;
+  const fine = corridorSamples.get(route) ?? sampleRoute(route, 1300);
+  corridorSamples.set(route, fine);
+  if (fine.points.length < 2 || !fine.total) return 0;
   const segments: GeoPoint[][] = [];
   const segmentLength = layer === 'scenic' ? 34_000 : layer === 'signals' ? 12_000 : layer === 'services' || layer === 'food' ? 20_000 : 26_000;
   const firstLength = layer === 'scenic' ? 22_000 : layer === 'signals' ? 4_000 : 8_000;
@@ -198,6 +210,8 @@ export async function walkCorridor(route: GeoPoint[], layer: CorridorLayer, sign
   await Promise.all([worker(), worker()]);
   if (signal?.aborted) throw new Error('İstek iptal edildi.');
   if (!successes) throw new Error('Rota çevresi yüklenemedi.');
+  /** Yüklenemeyen parça sayısı (0: rota boyunca tamam). */
+  return segments.length - Math.min(segments.length, successes);
 }
 
 /** Rota boyunca manzara ve tarih noktaları. */
@@ -209,7 +223,7 @@ export async function getScenicAlongRoute(route: GeoPoint[], signal?: AbortSigna
       const tags = element.tags ?? {};
       const latitude = element.lat ?? element.center?.lat;
       const longitude = element.lon ?? element.center?.lon;
-      if (typeof latitude !== 'number' || typeof longitude !== 'number' || projectOnRoute({ latitude, longitude }, sample).offset > 1700) continue;
+      if (typeof latitude !== 'number' || typeof longitude !== 'number' || projectOnRoute({ latitude, longitude }, sample, 1_700).offset > 1_700) continue;
       const named = tags.name || tags['name:tr'] ? element : { ...element, tags: { ...tags, name: 'Yol kenarı seyir noktası' } };
       const place = makePlace(named, 'Rota üstü');
       if (place) byId.set(place.id, { ...place, district: tags['addr:city'] || tags['addr:town'] || tags['addr:village'] || 'Rota üstü' });

@@ -1,0 +1,1774 @@
+import mailHero from './mail/hero.jpg';
+import mailLogo from './mail/logo.png';
+import mailHeroes from './mail/heroes.js';
+import iconPinCool from './mail/i-pin-cool.gif';
+import iconRouteCool from './mail/i-route-cool.gif';
+import iconStampCool from './mail/i-stamp-cool.gif';
+import iconPinWarm from './mail/i-pin-warm.gif';
+import iconRouteWarm from './mail/i-route-warm.gif';
+import iconStampWarm from './mail/i-stamp-warm.gif';
+
+/** Postadaki hareketli ikonlar (GIF; Outlook ilk kareyi gösterir). */
+const mailIcons = {
+  'i-pin-cool.gif': iconPinCool, 'i-route-cool.gif': iconRouteCool, 'i-stamp-cool.gif': iconStampCool,
+  'i-pin-warm.gif': iconPinWarm, 'i-route-warm.gif': iconRouteWarm, 'i-stamp-warm.gif': iconStampWarm,
+};
+// Orvian ortak sunucusu (Cloudflare Worker + D1). Uygulama tarafı: src/services/social/*, src/services/roadReports.ts.
+//
+// Kimlik: hesap uygulamada açılır (Apple / e-posta, cihazda). Sunucuya ilk bağlanışta POST /v1/users ile bir profil
+// açılır ve rastgele bir erişim anahtarı (token) döner; sunucu yalnız anahtarın SHA-256 özetini saklar. Sonraki her
+// istek `Authorization: Bearer <token>`. Şifre, e-posta, cihaz kimliği sunucuya gitmez.
+// Google ile giriş: uygulama Google ID token'ını gönderir; imza Google'ın JWKS anahtarlarıyla, `aud` GOOGLE_CLIENT_IDS
+// listesiyle, `iss`/`exp` ayrıca doğrulanır. Saklanan yalnız Google hesap kimliği (`sub`, identities tablosu); e-posta,
+// ad gibi Google bilgileri sunucuda tutulmaz. Aynı Google hesabıyla başka cihazdan girilirse aynı profile ek bir
+// anahtar (tokens tablosu) verilir, eski cihazın anahtarı geçerli kalır.
+//
+// Uç noktalar (JSON):
+//   POST   /v1/users                 { name, handle? }            → { user, token }
+//   POST   /v1/auth/google           { idToken, name? }  [Bearer isteğe bağlı] → { user, token?, restored? }
+//          Google kimliği bir profile bağlıysa: o profil + yeni anahtar (restored: true; aynı profilse anahtarsız).
+//          Bağlı değilse ve Bearer varsa: o profile bağlanır (anahtarsız). İkisi de değilse: yeni profil + anahtar.
+//   POST   /v1/auth/apple            { identityToken, name? } [Bearer isteğe bağlı] → Google ile aynı (aud = paket kimliği)
+//   POST   /v1/auth/email/register   { email, password, name } [Bearer: var olan profile bağla] → { user, token?, verified }
+//   POST   /v1/auth/email/login      { email, password } → { user, token, verified }
+//   POST   /v1/auth/email/reset      { email } → kod e-postası · { email, code, password } → { user, token }
+//   GET    /v1/auth/email · POST /v1/auth/email/verify {} → kod gönder · { code } → doğrula
+//   GET    /v1/backup/info · GET|PUT|DELETE /v1/backup (JSON, gzip'li saklanır) · PUT /v1/backup/photos/:ad · POST /v1/backup/photos/prune
+//   GET    /v1/me · PATCH /v1/me { name?, handle?, bio?, avatar? } · DELETE /v1/me (hesap ve bütün içerik silinir)
+//   GET    /v1/users/search?q=        kişi arama (ad / kullanıcı adı)
+//   GET    /v1/users/:id              profil + ilişki + sayılar
+//   GET    /v1/friends                { friends, incoming, outgoing }
+//   POST   /v1/friends/:id            istek gönder / gelen isteği kabul et
+//   DELETE /v1/friends/:id            arkadaşlıktan çıkar / isteği geri çek / reddet
+//   GET    /v1/messages               son mesajlaşmalar (yalnız arkadaşlar)
+//   GET    /v1/messages/:id?before=&after=&limit=   bir arkadaşla özel mesajlar
+//   POST   /v1/messages/:id            { text, clientId } → { message }
+//   POST   /v1/messages/:id/photo      { text, clientId, photo: { base64, mimeType, width, height } } → { message }
+//   GET    /v1/messages/:id/:messageId/photo   yetkili arkadaşlar için ham JPEG
+//   POST|DELETE /v1/blocks/:id        engelle / engeli kaldır
+//   POST   /v1/media                  ham JPEG/PNG/WebP (≤6 MB, 1,5 MB'lık parçalarla saklanır) → { id, url }      GET /m/:id
+//   GET    /v1/feed?scope=all|friends|mine|user&user=&before=&limit=
+//   POST   /v1/posts · GET|DELETE /v1/posts/:id · POST|DELETE /v1/posts/:id/like
+//   GET|POST /v1/posts/:id/comments · DELETE /v1/comments/:id
+//   POST   /v1/flags { target: 'post:<id>'|'comment:<id>'|'user:<id>', reason }  (3 şikâyette gönderi gizlenir)
+//   GET    /v1/road-reports?bbox=güney,batı,kuzey,doğu · POST /v1/road-reports · POST /v1/road-reports/:id/vote
+//   POST   /v1/photos { places: [{ key, id, name, file, wikidata, wiki, lat, lon }] }   toplu yer fotoğrafı (30 gün önbellek)
+//   GET    /v1/places/:id/photos · POST /v1/places/:id/photos { media, name, lat, lon } · DELETE /v1/place-photos/:id
+//   GET    /v1/notifications          arkadaşlık istekleri/kabuller, beğeniler, yorumlar (son 30 gün)
+//   POST   /v1/push-tokens { token, platform }   cihazın Expo push anahtarını hesaba bağla
+//   DELETE /v1/push-tokens { token? }            anahtarı (yoksa hesabın bütün anahtarlarını) sil
+//   POST   /v1/push-tokens/test                  kendine deneme bildirimi
+// Push: arkadaşlık isteği/kabulü, beğeni ve yorum olunca Expo Push API ile telefona bildirim (uygulama kapalıyken de).
+// Paylaşım sayfaları (HTML, uygulama yüklü olmasa da açılır):
+//   GET /p?ll=enlem,boylam&n=ad&s=alt başlık&i=görsel    yer
+//   GET /r?from=enlem,boylam&to=enlem,boylam&n=varış&m=Araç  rota
+//   GET /s/:postId                                        herkese açık gönderi
+//
+// App Store 1.2 (kullanıcı içeriği): şikâyet, engelleme, uygunsuz ifade süzgeci ve hesabı silme burada.
+
+const DAY = 86_400_000;
+const STORY_MS = DAY;
+const MAX_MEDIA = 6_000_000;
+const MEDIA_PART = 1_500_000;
+const MAX_DIRECT_MESSAGE = 1_000;
+const MAX_DIRECT_MESSAGE_BODY = 8_192;
+const MAX_DIRECT_PHOTO_BYTES = 900_000;
+const MAX_DIRECT_PHOTO_BASE64 = 4 * Math.ceil(MAX_DIRECT_PHOTO_BYTES / 3);
+const MAX_DIRECT_PHOTO_SIDE = 8_192;
+const MAX_DIRECT_PHOTO_PIXELS = 32_000_000;
+const REPORT_KINDS = {
+  accident: 60, police: 90, roadwork: 360, damaged: 3 * 1440, ice: 360, snow: 240, fog: 120, hazard: 60,
+  stopped: 45, jam: 30, flood: 240, animal: 45,
+};
+
+// ---------- yardımcılar
+const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE', 'Access-Control-Allow-Headers': 'Content-Type, Authorization' };
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors } });
+const fail = (status, message) => json({ error: message }, status);
+const newId = () => crypto.randomUUID().replace(/-/g, '').slice(0, 20);
+
+async function sha256(value) {
+  const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : value;
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+function randomToken() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** Türkçe harfleri sadeleştirip küçült: "Şükrü Öztürk" → "sukru ozturk". Arama ve süzgeç için. */
+function fold(text) {
+  return String(text ?? '').toLocaleLowerCase('tr-TR')
+    .replace(/ı/g, 'i').replace(/ğ/g, 'g').replace(/ü/g, 'u').replace(/ş/g, 's').replace(/ö/g, 'o').replace(/ç/g, 'c')
+    .normalize('NFD').replace(/[̀-ͯ]/g, '');
+}
+
+// Uygunsuz ifade süzgeci (kaba; App Store kullanıcı içeriği şartı). Kelime sınırıyla, sadeleştirilmiş metinde.
+const BANNED = ['amk', 'amq', 'aq', 'orospu', 'orosbu', 'pic', 'sikerim', 'sikim', 'siktir', 'yarrak', 'yarak', 'amcik', 'got veren',
+  'ibne', 'kahpe', 'fuck', 'fucking', 'shit', 'bitch', 'cunt', 'nigger', 'whore'];
+const bannedPattern = new RegExp('(^|[^a-z0-9])(' + BANNED.map((w) => w.replace(/ /g, '\\s+')).join('|') + ')($|[^a-z0-9])');
+const offensive = (text) => bannedPattern.test(fold(text));
+
+function cleanText(value, max) {
+  if (value === undefined || value === null) return null;
+  const text = String(value).replace(/\s+\n/g, '\n').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').trim().slice(0, max);
+  return text || null;
+}
+function cleanNumber(value, min, max) {
+  if (value === null || value === undefined || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) && number >= min && number <= max ? number : null;
+}
+
+async function readMessageBody(request, limit = MAX_DIRECT_MESSAGE_BODY) {
+  if (!request.body) return null;
+  if (Number(request.headers.get('content-length')) > limit) throw new RangeError('Mesaj çok uzun');
+  const reader = request.body.getReader();
+  const buffer = new Uint8Array(limit);
+  let length = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (length + value.byteLength > buffer.length) {
+        void reader.cancel().catch(() => undefined);
+        throw new RangeError('Mesaj çok uzun');
+      }
+      buffer.set(value, length);
+      length += value.byteLength;
+    }
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, length)));
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+const CHAT_ALLOWED = `SELECT 1 FROM friendships WHERE a = ?1 AND b = ?2 AND status = 'accepted'
+  AND NOT EXISTS (SELECT 1 FROM blocks WHERE user = ?1 AND blocked = ?2)
+  AND NOT EXISTS (SELECT 1 FROM blocks WHERE user = ?2 AND blocked = ?1)`;
+const chatForbidden = () => fail(403, 'Yalnızca mevcut arkadaşlarınla mesajlaşabilirsin.');
+const validChatUser = (member, other) => member !== other && /^[A-Za-z0-9-]{1,64}$/.test(other);
+const validMessageId = (id) => /^[a-f0-9]{20}$/.test(id);
+
+function messageView(row, includePhoto) {
+  const photo = includePhoto && row.width != null ? { width: row.width, height: row.height } : undefined;
+  return { id: row.id, senderId: row.sender, text: photo && !row.has_caption ? '' : row.body, createdAt: row.created_at,
+    ...(photo && { photo }) };
+}
+
+function decodePhoto(base64) {
+  if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(base64);
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function jpegSize(bytes) {
+  if (bytes.length < 16 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes.at(-2) !== 0xff || bytes.at(-1) !== 0xd9) return null;
+  let size = null;
+  let at = 2;
+  while (at + 3 < bytes.length && bytes[at] === 0xff) {
+    do { at++; } while (bytes[at] === 0xff);
+    const marker = bytes[at++];
+    const length = (bytes[at] << 8) | bytes[at + 1];
+    if (length < 2 || at + length >= bytes.length) return null;
+    if (marker === 0xda) return size;
+    if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+      const channels = bytes[at + 7];
+      if (size || ![1, 3, 4].includes(channels) || length !== 8 + channels * 3) return null;
+      size = { width: (bytes[at + 5] << 8) | bytes[at + 6], height: (bytes[at + 3] << 8) | bytes[at + 4] };
+    }
+    at += length;
+  }
+  return null;
+}
+
+async function readFriendMessages(db, url, a, b) {
+  const before = url.searchParams.get('before');
+  const after = url.searchParams.get('after');
+  const cursor = before ?? after;
+  if ((before !== null && after !== null) || (cursor !== null && !validMessageId(cursor))) return fail(400, 'Geçersiz mesaj sayfası');
+  const limit = Math.floor(cleanNumber(url.searchParams.get('limit'), 1, 50) ?? 40);
+  const order = after !== null ? 'ASC' : 'DESC';
+  const compare = after !== null ? '>' : '<';
+  const includePhotos = url.searchParams.get('photos') === '1';
+  // Erişim ve mesajlar aynı sorguda değerlendirilir. Boş geçerli konuşma için LEFT JOIN bir satır döndürür.
+  const { results } = await db.prepare(`WITH allowed AS (${CHAT_ALLOWED}), page AS (
+    SELECT seq, id, sender, body, created_at FROM direct_messages
+    WHERE a = ?1 AND b = ?2 AND EXISTS (SELECT 1 FROM allowed)
+      AND (?3 IS NULL OR seq ${compare} (SELECT seq FROM direct_messages WHERE id = ?3 AND a = ?1 AND b = ?2))
+    ORDER BY seq ${order} LIMIT ?4
+  ) SELECT page.*, p.width, p.height, p.has_caption FROM allowed LEFT JOIN page ON TRUE
+    LEFT JOIN direct_message_photos p ON p.message_id = page.id ORDER BY page.seq ${order}`).bind(a, b, cursor, limit + 1).all();
+  if (!results.length) return chatForbidden();
+  const messages = results[0].id ? results.slice(0, limit).map((row) => messageView(row, includePhotos)) : [];
+  return json({ messages: order === 'DESC' ? messages.reverse() : messages, hasMore: results.length > limit });
+}
+
+async function readFriendMessagePhoto(db, a, b, id) {
+  if (!validMessageId(id)) return fail(404, 'Fotoğraf bulunamadı.');
+  const row = await db.prepare(`SELECT p.data_base64 FROM direct_messages m JOIN direct_message_photos p ON p.message_id = m.id
+    WHERE m.a = ?1 AND m.b = ?2 AND m.id = ?3 AND EXISTS (${CHAT_ALLOWED})`).bind(a, b, id).first();
+  if (!row) return fail(404, 'Fotoğraf bulunamadı.');
+  const bytes = decodePhoto(row.data_base64);
+  return new Response(bytes, { headers: { ...cors, 'Content-Type': 'image/jpeg', 'Content-Length': String(bytes.length),
+    'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', Vary: 'Authorization' } });
+}
+
+async function writeFriendMessage(request, env, a, b, member, now, withPhoto, includePhoto) {
+  const db = env.DB;
+  if (withPhoto && !await db.prepare(CHAT_ALLOWED).bind(a, b).first()) return chatForbidden();
+  let data;
+  try {
+    data = await readMessageBody(request, (withPhoto ? MAX_DIRECT_PHOTO_BASE64 : 0) + MAX_DIRECT_MESSAGE_BODY);
+  } catch (error) {
+    return error instanceof RangeError ? fail(413, withPhoto ? 'Fotoğraf en fazla 900 KB olabilir.' : 'Mesaj çok uzun.') : fail(400, 'Mesaj okunamadı.');
+  }
+  const text = withPhoto ? data?.text ?? '' : data?.text;
+  if (typeof text !== 'string' || text.length > MAX_DIRECT_MESSAGE) return fail(400, 'Mesaj en fazla 1000 karakter olabilir.');
+  const caption = cleanText(text, MAX_DIRECT_MESSAGE);
+  if (!caption && !withPhoto) return fail(400, 'Mesaj yaz.');
+  if (caption && offensive(caption)) return fail(400, 'Mesajda uygunsuz ifade var.');
+  const clientId = data?.clientId;
+  if (typeof clientId !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(clientId)) return fail(400, 'Geçersiz mesaj kimliği');
+
+  let photo = null;
+  if (withPhoto) {
+    const { base64, mimeType, width, height } = data.photo ?? {};
+    if (typeof base64 !== 'string' || !base64.length || mimeType !== 'image/jpeg') return fail(415, 'JPEG fotoğraf seç.');
+    if (base64.length > MAX_DIRECT_PHOTO_BASE64) return fail(413, 'Fotoğraf en fazla 900 KB olabilir.');
+    let bytes;
+    try { bytes = decodePhoto(base64); } catch { return fail(415, 'JPEG fotoğraf okunamadı.'); }
+    if (bytes.length > MAX_DIRECT_PHOTO_BYTES) return fail(413, 'Fotoğraf en fazla 900 KB olabilir.');
+    const size = jpegSize(bytes);
+    if (!size) return fail(415, 'JPEG fotoğraf okunamadı.');
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1
+        || Math.max(width, height) > MAX_DIRECT_PHOTO_SIDE || width * height > MAX_DIRECT_PHOTO_PIXELS) {
+      return fail(400, 'Fotoğrafın boyutları desteklenmiyor. Daha küçük bir fotoğraf seç.');
+    }
+    if (!(width === size.width && height === size.height) && !(height === size.width && width === size.height)) return fail(400, 'Fotoğrafın ölçüleri geçersiz.');
+    photo = { base64, width, height, content_hash: await sha256(bytes), has_caption: caption ? 1 : 0 };
+  }
+
+  // Boş fotoğraf açıklaması eski istemcilerde de okunabilir bir mesaj olarak görünür.
+  const body = caption ?? 'Fotoğraf';
+  const findPrevious = () => db.prepare(`WITH allowed AS (${CHAT_ALLOWED})
+    SELECT m.id, m.sender, m.body, m.created_at, p.width, p.height, p.content_hash, p.has_caption
+    FROM allowed LEFT JOIN direct_messages m ON m.a = ?1 AND m.b = ?2 AND m.sender = ?3 AND m.client_id = ?4
+    LEFT JOIN direct_message_photos p ON p.message_id = m.id`).bind(a, b, member, clientId).first();
+  function duplicate(row) {
+    if (!row) return chatForbidden();
+    const samePhoto = photo ? row.content_hash === photo.content_hash && row.width === photo.width
+      && row.height === photo.height && row.has_caption === photo.has_caption : row.content_hash == null;
+    if (!row.id || row.body !== body || !samePhoto) return fail(409, 'Mesaj kimliği daha önce kullanılmış.');
+    return json({ message: messageView(row, includePhoto) });
+  }
+  const previous = await findPrevious();
+  if (!previous) return chatForbidden();
+  if (previous.id) return duplicate(previous);
+  if (await limited(env, 'message', member, 30, 60_000)) return fail(429, 'Çok hızlı mesaj gönderdin. Biraz sonra tekrar dene.');
+  if (photo && await limited(env, 'message-photo', member, 20, 3_600_000)) return fail(429, 'Fotoğraf gönderme sınırına ulaştın. Daha sonra tekrar dene.');
+
+  const id = newId();
+  const message = db.prepare(`INSERT INTO direct_messages (id, a, b, sender, client_id, body, created_at)
+    SELECT ?3, ?1, ?2, ?4, ?5, ?6, ?7 WHERE EXISTS (${CHAT_ALLOWED})
+    ON CONFLICT(sender, client_id) DO NOTHING`).bind(a, b, id, member, clientId, body, now);
+  const [sent] = photo ? await db.batch([message, db.prepare(`INSERT INTO direct_message_photos
+    (message_id, width, height, has_caption, content_hash, data_base64)
+    SELECT id, ?2, ?3, ?4, ?5, ?6 FROM direct_messages WHERE id = ?1`)
+    .bind(id, photo.width, photo.height, photo.has_caption, photo.content_hash, photo.base64)]) : [await message.run()];
+  if (sent.meta.changes) return json({ message: messageView({ id, sender: member, body, created_at: now, ...photo }, includePhoto) }, 201);
+  return duplicate(await findPrevious());
+}
+
+async function who(request, env) {
+  return (await sha256((env.SALT ?? 'orvian') + (request.headers.get('cf-connecting-ip') ?? 'yok'))).slice(0, 24);
+}
+
+/** true: sınır aşıldı. `windowMs` dilimi içinde en çok `max` işlem. */
+async function limited(env, action, subject, max, windowMs) {
+  const slot = Math.floor(Date.now() / windowMs);
+  const row = await env.DB.prepare('INSERT INTO rate (key, count, until) VALUES (?1, 1, ?2) ON CONFLICT(key) DO UPDATE SET count = count + 1 RETURNING count')
+    .bind(action + ':' + subject + ':' + slot, (slot + 1) * windowMs).first();
+  return (row?.count ?? 0) > max;
+}
+
+async function authenticate(request, env) {
+  const header = request.headers.get('Authorization') ?? '';
+  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  if (token.length < 20) return null;
+  const hash = await sha256(token);
+  let user = await env.DB.prepare('SELECT * FROM users WHERE token_hash = ?1').bind(hash).first();
+  // Ek cihaz anahtarları (Google ile başka cihazdan giriş). Tablo henüz kurulmadıysa yok sayılır.
+  if (!user) user = await env.DB.prepare('SELECT u.* FROM tokens t JOIN users u ON u.id = t.user WHERE t.hash = ?1').bind(hash).first().catch(() => null);
+  if (user && (!user.seen_at || Date.now() - user.seen_at > 3_600_000)) {
+    await env.DB.prepare('UPDATE users SET seen_at = ?2 WHERE id = ?1').bind(user.id, Date.now()).run();
+  }
+  return user;
+}
+
+// ---------- Google ID token doğrulaması (https://developers.google.com/identity/sign-in/ios/backend-auth)
+const GOOGLE_ISSUERS = new Set(['accounts.google.com', 'https://accounts.google.com']);
+const GOOGLE_CERTS = 'https://www.googleapis.com/oauth2/v3/certs';
+let googleKeys = { until: 0, fetched: 0, keys: new Map() };
+
+function base64UrlBytes(text) {
+  const binary = atob(text.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (text.length % 4)) % 4));
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+const base64UrlJson = (text) => JSON.parse(new TextDecoder().decode(base64UrlBytes(text)));
+
+/** Google'ın imza anahtarı (kid). Anahtarlar Cache-Control süresince bellekte; bilinmeyen kid en çok dakikada bir yeniden çekilir. */
+async function googleKey(kid) {
+  const now = Date.now();
+  if (now > googleKeys.until || (!googleKeys.keys.has(kid) && now - googleKeys.fetched > 60_000)) {
+    const response = await fetch(GOOGLE_CERTS);
+    if (!response.ok) throw new Error('Google anahtarları alınamadı: ' + response.status);
+    const { keys } = await response.json();
+    const maxAge = Number(/max-age=(\d+)/.exec(response.headers.get('cache-control') ?? '')?.[1] ?? 3600);
+    const map = new Map();
+    for (const jwk of Array.isArray(keys) ? keys : []) {
+      if (jwk?.kty !== 'RSA' || typeof jwk.kid !== 'string') continue;
+      map.set(jwk.kid, await crypto.subtle.importKey('jwk', { kty: 'RSA', n: jwk.n, e: jwk.e, alg: 'RS256', ext: true },
+        { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']));
+    }
+    googleKeys = { until: now + Math.min(Math.max(maxAge, 60), 86_400) * 1000, fetched: now, keys: map };
+  }
+  return googleKeys.keys.get(kid);
+}
+
+/** Geçerli bir Google ID token'ının gövdesi; geçersizse null. `audiences`: kabul edilen OAuth istemci kimlikleri. */
+async function verifyGoogleToken(token, audiences) {
+  if (typeof token !== 'string' || token.length > 4096) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const header = base64UrlJson(parts[0]);
+    const claims = base64UrlJson(parts[1]);
+    if (header.alg !== 'RS256' || typeof header.kid !== 'string') return null;
+    const key = await googleKey(header.kid);
+    if (!key) return null;
+    const valid = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, base64UrlBytes(parts[2]), new TextEncoder().encode(parts[0] + '.' + parts[1]));
+    if (!valid) return null;
+    const now = Date.now() / 1000;
+    const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+    if (!GOOGLE_ISSUERS.has(claims.iss)) return null;
+    if (!aud.some((value) => audiences.includes(value))) return null;
+    if (typeof claims.exp !== 'number' || claims.exp < now - 60) return null;
+    if (typeof claims.iat === 'number' && claims.iat > now + 300) return null;
+    if (typeof claims.sub !== 'string' || !/^\d{1,64}$/.test(claims.sub)) return null;
+    return claims;
+  } catch (error) {
+    if (String(error?.message ?? '').startsWith('Google anahtarları')) throw error;
+    return null;
+  }
+}
+
+/** Bir profile yeni cihaz anahtarı verir; profil başına en yeni 10 anahtar tutulur. */
+async function issueToken(env, userId) {
+  const token = randomToken();
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO tokens (hash, user, created_at) VALUES (?1, ?2, ?3)').bind(await sha256(token), userId, Date.now()),
+    env.DB.prepare('DELETE FROM tokens WHERE user = ?1 AND hash NOT IN (SELECT hash FROM tokens WHERE user = ?1 ORDER BY created_at DESC LIMIT 10)').bind(userId),
+  ]);
+  return token;
+}
+
+// ---------- Apple ile giriş (https://developer.apple.com/documentation/sign_in_with_apple/verifying_a_user)
+const APPLE_KEYS_URL = 'https://appleid.apple.com/auth/keys';
+let appleKeys = { until: 0, fetched: 0, keys: new Map() };
+
+async function appleKey(kid) {
+  const now = Date.now();
+  if (now > appleKeys.until || (!appleKeys.keys.has(kid) && now - appleKeys.fetched > 60_000)) {
+    const response = await fetch(APPLE_KEYS_URL);
+    if (!response.ok) throw new Error('Apple anahtarları alınamadı: ' + response.status);
+    const { keys } = await response.json();
+    const map = new Map();
+    for (const jwk of Array.isArray(keys) ? keys : []) {
+      if (jwk?.kty !== 'RSA' || typeof jwk.kid !== 'string') continue;
+      map.set(jwk.kid, await crypto.subtle.importKey('jwk', { kty: 'RSA', n: jwk.n, e: jwk.e, alg: 'RS256', ext: true },
+        { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']));
+    }
+    appleKeys = { until: now + 6 * 3_600_000, fetched: now, keys: map };
+  }
+  return appleKeys.keys.get(kid);
+}
+
+/** Apple identityToken'ı doğrular; `aud` uygulamanın paket kimliği (APPLE_AUDIENCES, yoksa dev.evocorp.orvian). */
+async function verifyAppleToken(token, audiences) {
+  if (typeof token !== 'string' || token.length > 4096) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const header = base64UrlJson(parts[0]);
+    const claims = base64UrlJson(parts[1]);
+    if (header.alg !== 'RS256' || typeof header.kid !== 'string') return null;
+    const key = await appleKey(header.kid);
+    if (!key) return null;
+    const valid = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, base64UrlBytes(parts[2]), new TextEncoder().encode(parts[0] + '.' + parts[1]));
+    if (!valid) return null;
+    const now = Date.now() / 1000;
+    const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+    if (claims.iss !== 'https://appleid.apple.com') return null;
+    if (!aud.some((value) => audiences.includes(value))) return null;
+    if (typeof claims.exp !== 'number' || claims.exp < now - 60) return null;
+    if (typeof claims.sub !== 'string' || !/^[\w.]{6,128}$/.test(claims.sub)) return null;
+    return claims;
+  } catch (error) {
+    if (String(error?.message ?? '').startsWith('Apple anahtarları')) throw error;
+    return null;
+  }
+}
+
+// ---------- e-posta hesabı: şifre özeti, tek kullanımlık kodlar, posta gönderimi
+// Şifre PBKDF2-SHA256 (Workers'ın izin verdiği en çok 100.000 tur) + hesaba özel rastgele tuzla saklanır.
+const PBKDF2_ROUNDS = 100_000;
+const CODE_MS = 15 * 60_000;
+const normalizeEmail = (value) => String(value ?? '').trim().toLocaleLowerCase('en-US');
+const validEmail = (value) => value.length <= 160 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value);
+const hexOf = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+async function passwordHash(password, salt) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(salt), iterations: PBKDF2_ROUNDS }, key, 256);
+  return hexOf(bits);
+}
+function sameText(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+function validPassword(password) {
+  return typeof password === 'string' && password.length >= 8 && password.length <= 200;
+}
+
+/**
+ * Posta gönderimi. RESEND_API_KEY sırrı varsa Resend (ücretsiz: ayda 3.000, günde 100 posta; alan adı evocorp.dev
+ * Resend'de doğrulanmış olmalı). Yoksa Cloudflare Email Sending bağı (EMAIL; ücretsiz planda yalnız doğrulanmış
+ * adreslere gider). İkisi de yoksa (yerel deneme) posta konsola yazılır. Hata olursa fırlatır.
+ */
+async function sendMail(env, to, subject, text, html) {
+  const from = env.MAIL_FROM ?? 'noreply@evocorp.dev';
+  if (env.RESEND_API_KEY) {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: 'Orvian <' + from + '>', to: [to], subject, text, html, reply_to: env.MAIL_REPLY_TO ?? 'iletisim@evocorp.dev' }),
+    });
+    if (!response.ok) throw new Error('Resend ' + response.status + ': ' + (await response.text()).slice(0, 300));
+    return true;
+  }
+  if (!env.EMAIL?.send) { console.log('posta (gönderici yok)', to, subject, text); return false; }
+  await env.EMAIL.send({ from: { name: 'Orvian', email: from }, to, subject, text, html });
+  return true;
+}
+
+const MAIL_ORIGIN = 'https://orvian-api.burakhusta.workers.dev';
+const escapeMail = (text) => String(text ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/** Kod postası. kind: welcome (yeni hesap), verify (yeniden doğrulama), reset (şifre sıfırlama).
+ *  Her postada afişlerden biri rastgele seçilir; renkler afişin gökyüzüne göre (serin mavi ya da sıcak şeftali). */
+function codeMail(env, code, kind, name, pick = Math.random()) {
+  const origin = env.PUBLIC_URL ?? MAIL_ORIGIN;
+  const hello = name && name !== 'Gezgin' ? escapeMail(name.split(' ')[0]) : '';
+  const welcome = kind === 'welcome';
+  const copy = {
+    welcome: {
+      subject: `Orvian'a hoş geldin! Kodun: ${code}`,
+      title: hello ? `Selam ${hello}, yolun açık olsun` : 'Yolun açık olsun',
+      lead: 'Hesabını açmak için son bir adım kaldı. Aşağıdaki kodu uygulamaya yaz, keşfe başla.',
+    },
+    verify: {
+      subject: `E-posta doğrulama kodun: ${code}`,
+      title: 'E-postanı doğrula',
+      lead: 'Orvian hesabındaki e-posta adresinin sana ait olduğunu doğrulamak için bu kodu uygulamaya yaz.',
+    },
+    reset: {
+      subject: `Şifre sıfırlama kodun: ${code}`,
+      title: 'Şifreni yenileyelim',
+      lead: 'Bu kodu uygulamaya yaz, ardından yeni şifreni belirle. Kayıtlı yerlerin ve gezilerin yerinde kalır.',
+    },
+  }[kind] ?? { subject: 'Orvian kodun: ' + code, title: 'Kodun', lead: 'Bu kodu uygulamaya yaz.' };
+
+  const index = mailHeroes.length ? Math.floor(pick * mailHeroes.length) % mailHeroes.length : -1;
+  const hero = index >= 0 ? mailHeroes[index] : null;
+  const sky = hero?.sky ?? '#BFE6F8';
+  const warm = parseInt(sky.slice(1, 3), 16) > parseInt(sky.slice(5, 7), 16);
+  const t = warm
+    ? { page: '#FBF4EE', soft: '#F7EDE6', cell: '#FFFFFF', line: '#EFE2D8', ink: '#3A1F4A', body: '#6B5A72', mute: '#A1909F', accent: '#E07A4F' }
+    : { page: '#EEF6FB', soft: '#E6F2FA', cell: '#FFFFFF', line: '#DCEAF3', ink: '#0F1E3D', body: '#55657A', mute: '#94A2B3', accent: '#1F9D7A' };
+  const font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Helvetica,Arial,sans-serif";
+  const digits = code.split('').map((digit) =>
+    `<td style="padding:0 4px"><div style="width:44px;height:58px;line-height:58px;border-radius:16px;background:${t.cell};border:1px solid ${t.line};box-shadow:0 2px 0 ${t.line};font-family:${font};font-size:28px;font-weight:700;color:${t.ink};text-align:center">${digit}</div></td>`).join('');
+
+  const top = welcome && hero
+    ? `<tr><td style="padding:0;font-size:0;line-height:0"><img src="${origin}/mail/w${index + 1}.jpg" width="560" alt="Orvian’a hoş geldin" style="display:block;border:0;width:100%;max-width:560px;height:auto"></td></tr>`
+    : `<tr><td style="padding:26px 30px 0"><img src="${origin}/mail/logo.png" width="112" alt="Orvian" style="display:block;border:0;width:112px;height:auto"></td></tr>`
+      + (hero ? `<tr><td align="center" style="padding:18px 30px 0"><img src="${origin}/mail/c${index + 1}.jpg" width="200" alt="" style="display:block;border:0;width:200px;height:auto;border-radius:28px"></td></tr>` : '');
+
+  const perks = welcome ? `<tr><td style="padding:10px 26px 4px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${t.soft};border-radius:22px"><tr><td style="padding:18px 20px">
+${[
+    ['Türkiye’de 16.000’den fazla yer', 'Antik kentler, şelaleler, saklı koylar haritada seni bekliyor.'],
+    ['Rotanı çiz, sesle git', 'Duraklarını ekle, sesli navigasyonla yola çık.'],
+    ['Gittiğin her yer pasaportuna', 'Gezdiğin yerleri işaretle, damgaları topla.'],
+  ].map(([head, body], i) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+<td width="62" valign="middle" style="padding:${i ? 14 : 0}px 0 0"><img src="${origin}/mail/i-${['pin', 'route', 'stamp'][i]}-${warm ? 'warm' : 'cool'}.gif" width="48" height="48" alt="" style="display:block;border:0;width:48px;height:48px;border-radius:14px"></td>
+<td valign="middle" style="padding:${i ? 14 : 0}px 0 0;font-family:${font}"><div style="font-size:15px;line-height:1.35;font-weight:700;color:${t.ink}">${head}</div><div style="font-size:13.5px;line-height:1.45;color:${t.body}">${body}</div></td></tr></table>`).join('\n')}
+</td></tr></table></td></tr>` : '';
+
+  const spaced = code.slice(0, 3) + ' ' + code.slice(3);
+  const text = `${copy.title.replace(/’/g, "'")}\n\n${copy.lead}\n\nKodun: ${spaced}\n\nKod 15 dakika geçerli. Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin; hesabında bir şey değişmez.\n\nOrvian · Beyond the Known.\nEvo Corp`;
+  const html = `<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only"><title>${escapeMail(copy.title)}</title></head>
+<body style="margin:0;padding:0;background:${t.page};-webkit-text-size-adjust:100%">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">Kodun: ${spaced} · 15 dakika geçerli</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${t.page}"><tr><td align="center" style="padding:28px 12px 36px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#FFFFFF;border-radius:32px;overflow:hidden;box-shadow:0 18px 50px rgba(15,30,61,0.08);font-family:${font}">
+${top}
+<tr><td style="padding:${welcome ? 26 : 20}px 30px 0">
+<h1 style="margin:0 0 8px;font-family:${font};font-size:26px;line-height:1.2;font-weight:800;letter-spacing:-0.4px;color:${t.ink}">${copy.title}</h1>
+<p style="margin:0;font-size:16px;line-height:1.55;color:${t.body}">${copy.lead}</p></td></tr>
+<tr><td style="padding:22px 26px 4px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${t.soft};border-radius:24px"><tr><td align="center" style="padding:20px 10px 18px">
+<div style="font-size:12px;letter-spacing:1.4px;text-transform:uppercase;font-weight:700;color:${t.accent};margin-bottom:12px">${kind === 'reset' ? 'Sıfırlama kodun' : 'Giriş kodun'}</div>
+<table role="presentation" cellpadding="0" cellspacing="0"><tr>${digits}</tr></table>
+<div style="margin-top:14px;font-size:13px;line-height:1.4;color:${t.mute}">15 dakika geçerli · Kimseyle paylaşma</div>
+</td></tr></table></td></tr>
+${perks}
+<tr><td style="padding:22px 30px 28px">
+<div style="border-top:1px solid ${t.line};padding-top:18px;font-size:12.5px;line-height:1.6;color:${t.mute}">
+Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin; hesabında bir şey değişmez.<br>
+<span style="color:${t.ink};font-weight:700">Orvian</span> · Beyond the Known. · Evo Corp</div></td></tr>
+</table></td></tr></table></body></html>`;
+  return { subject: copy.subject, text, html };
+}
+
+/** 6 haneli kod üretir, özetini saklar ve gönderir. Aynı amaç için önceki kod geçersiz olur. */
+async function sendCode(env, email, purpose, user, options = {}) {
+  const code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+  const hash = await sha256((env.SALT ?? 'orvian') + ':' + purpose + ':' + email + ':' + code);
+  await env.DB.prepare('INSERT INTO email_codes (email, purpose, hash, user, expires, tries) VALUES (?1, ?2, ?3, ?4, ?5, 0) ON CONFLICT(email, purpose) DO UPDATE SET hash = ?3, user = ?4, expires = ?5, tries = 0')
+    .bind(email, purpose, hash, user ?? null, Date.now() + CODE_MS).run();
+  const mail = codeMail(env, code, options.welcome ? 'welcome' : purpose, options.name);
+  return sendMail(env, email, mail.subject, mail.text, mail.html);
+}
+
+/** Kod doğruysa kaydı siler ve true döner. En çok 5 deneme. */
+async function useCode(env, email, purpose, code) {
+  const row = await env.DB.prepare('SELECT * FROM email_codes WHERE email = ?1 AND purpose = ?2').bind(email, purpose).first();
+  if (!row || row.expires < Date.now() || row.tries >= 5) return false;
+  const hash = await sha256((env.SALT ?? 'orvian') + ':' + purpose + ':' + email + ':' + String(code ?? '').replace(/\D/g, ''));
+  if (!sameText(hash, row.hash)) {
+    await env.DB.prepare('UPDATE email_codes SET tries = tries + 1 WHERE email = ?1 AND purpose = ?2').bind(email, purpose).run();
+    return false;
+  }
+  await env.DB.prepare('DELETE FROM email_codes WHERE email = ?1 AND purpose = ?2').bind(email, purpose).run();
+  return true;
+}
+
+// ---------- bulut yedeği: JSON gzip'lenip 1,5 MB'lık parçalarla saklanır (D1 satır sınırı 2 MB)
+const MAX_BACKUP = 24_000_000;
+const MAX_BACKUP_PHOTOS = 400;
+
+async function gzip(bytes) {
+  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+}
+async function gunzip(bytes) {
+  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+}
+
+const mediaUrl = (origin, id) => (id ? origin + '/m/' + id : null);
+const userView = (origin, row) => ({ id: row.id, name: row.name, handle: row.handle, avatar: mediaUrl(origin, row.avatar), bio: row.bio ?? null });
+
+function handleFrom(text) {
+  const base = fold(text).replace(/[^a-z0-9_.]+/g, '').replace(/^[._]+|[._]+$/g, '').slice(0, 18);
+  return base.length >= 3 ? base : (base + 'gezgin').slice(0, 18);
+}
+async function uniqueHandle(env, wanted, selfId) {
+  const base = handleFrom(wanted);
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const handle = attempt ? (base.slice(0, 14) + Math.floor(100 + Math.random() * 9900)) : base;
+    const taken = await env.DB.prepare('SELECT id FROM users WHERE handle = ?1').bind(handle).first();
+    if (!taken || taken.id === selfId) return handle;
+  }
+  return base.slice(0, 10) + newId().slice(0, 8);
+}
+
+const pair = (x, y) => (x < y ? [x, y] : [y, x]);
+const FRIENDS_OF = "SELECT CASE WHEN a = ?1 THEN b ELSE a END FROM friendships WHERE (a = ?1 OR b = ?1) AND status = 'accepted'";
+const NOT_BLOCKED = '%COL% NOT IN (SELECT blocked FROM blocks WHERE user = ?1) AND %COL% NOT IN (SELECT user FROM blocks WHERE blocked = ?1)';
+const notBlocked = (column) => NOT_BLOCKED.replaceAll('%COL%', column);
+
+async function relation(env, me, other) {
+  if (me === other) return 'self';
+  const [a, b] = pair(me, other);
+  const row = await env.DB.prepare('SELECT status, requested_by FROM friendships WHERE a = ?1 AND b = ?2').bind(a, b).first();
+  if (!row) return 'none';
+  if (row.status === 'accepted') return 'friend';
+  return row.requested_by === me ? 'outgoing' : 'incoming';
+}
+
+function postView(origin, row) {
+  return {
+    id: row.id,
+    author: { id: row.author, name: row.name, handle: row.handle, avatar: mediaUrl(origin, row.avatar) },
+    title: row.title, text: row.text ?? '', location: row.location, kind: row.kind,
+    tags: row.tags ? JSON.parse(row.tags) : [],
+    point: row.lat === null || row.lat === undefined ? null : { latitude: row.lat, longitude: row.lon },
+    photo: mediaUrl(origin, row.media), aspect: row.aspect,
+    visibility: row.visibility, story: Boolean(row.story), createdAt: row.created_at,
+    likes: row.like_count ?? 0, comments: row.comment_count ?? 0, liked: Boolean(row.liked),
+  };
+}
+
+const POST_SELECT = `SELECT p.*, u.name, u.handle, u.avatar,
+  (SELECT COUNT(*) FROM likes l WHERE l.post = p.id) AS like_count,
+  (SELECT COUNT(*) FROM comments c WHERE c.post = p.id) AS comment_count,
+  EXISTS (SELECT 1 FROM likes l WHERE l.post = p.id AND l.user = ?1) AS liked
+  FROM posts p JOIN users u ON u.id = p.author`;
+
+async function canSee(env, me, post) {
+  if (!post || post.flags >= 3) return false;
+  if (post.author === me) return true;
+  const blocked = await env.DB.prepare('SELECT 1 FROM blocks WHERE (user = ?1 AND blocked = ?2) OR (user = ?2 AND blocked = ?1)').bind(me, post.author).first();
+  if (blocked) return false;
+  return post.visibility === 'public' || (await relation(env, me, post.author)) === 'friend';
+}
+
+// ---------- paylaşım sayfaları
+const escapeHtml = (text) => String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function parsePoint(text) {
+  const [lat, lon] = String(text ?? '').split(',').map(Number);
+  return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : null;
+}
+function page(env, { title, subtitle, body = '', image, buttons, url, noindex = false, eyebrow = 'ORVIAN İLE PAYLAŞILDI', openInApp = false }) {
+  const app = env.APP_URL ? `<a class="ghost" href="${escapeHtml(env.APP_URL)}">Orvian’ı edin</a>` : '';
+  // Evrensel bağlantı çalışmadıysa (uygulama içi tarayıcı, adres çubuğuna yapıştırma) aynı yol orvian:// şemasıyla uygulamada açılır.
+  let open = '';
+  if (openInApp) {
+    const target = new URL(url);
+    open = `<a class="primary" href="${escapeHtml('orvian://' + target.pathname.replace(/^\/+/, '') + target.search)}">Orvian’da aç</a>`;
+  }
+  return new Response(`<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>${escapeHtml(title)} · Orvian</title>
+<meta property="og:title" content="${escapeHtml(title)}"><meta property="og:description" content="${escapeHtml(subtitle || 'Orvian ile paylaşıldı')}">
+<meta property="og:site_name" content="Orvian"><meta property="og:url" content="${escapeHtml(url)}">
+${image ? `<meta property="og:image" content="${escapeHtml(image)}"><meta name="twitter:card" content="summary_large_image">` : ''}
+${noindex ? '<meta name="robots" content="noindex">' : ''}<meta name="theme-color" content="#1C1035">
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#fff;
+background:linear-gradient(180deg,#1C1035 0%,#3B1F73 60%,#5B2DB8 100%);display:flex;justify-content:center}
+main{width:100%;max-width:480px;padding:28px 22px 40px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;letter-spacing:.3px;opacity:.9}
+.dot{width:26px;height:26px;border-radius:9px;background:#fff;color:#3B1F73;display:grid;place-items:center;font-weight:900}
+.card{margin-top:22px;border-radius:26px;background:#ffffff14;border:1px solid #ffffff2e;overflow:hidden}
+.card img{width:100%;display:block;max-height:340px;object-fit:cover}
+.inner{padding:20px}
+.eyebrow{color:#F4C577;font-size:12px;font-weight:700;letter-spacing:1.3px}
+h1{font-family:Georgia,serif;font-size:30px;line-height:1.15;margin:8px 0 6px}
+p{color:#ffffffcc;line-height:1.45;margin:6px 0}
+.meta{color:#ffffffaa;font-size:14px}
+.buttons{display:grid;gap:10px;margin-top:22px}
+a{display:flex;align-items:center;justify-content:center;gap:8px;height:52px;border-radius:999px;text-decoration:none;font-weight:600;font-size:16px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:16px;border-radius:14px;overflow:hidden}.grid img{width:100%;aspect-ratio:1;object-fit:cover;max-height:none}.card img.avatar{width:84px;height:84px;border-radius:50%;object-fit:cover;border:3px solid #ffffff55;display:block}.stats{display:flex;gap:18px;margin-top:10px;color:#ffffffcc;font-size:14px}.stats b{color:#fff;font-size:17px;display:block}.primary{background:#fff;color:#3B1F73}.secondary{background:#ffffff1f;color:#fff;border:1px solid #ffffff33}.ghost{color:#ffffffcc;height:44px}
+</style></head><body><main>
+<div class="brand"><div class="dot">O</div>Orvian</div>
+<div class="card">${image ? `<img src="${escapeHtml(image)}" alt="">` : ''}<div class="inner">
+<div class="eyebrow">${escapeHtml(eyebrow)}</div><h1>${escapeHtml(title)}</h1>${subtitle ? `<p class="meta">${escapeHtml(subtitle)}</p>` : ''}${body}
+</div></div>
+<div class="buttons">${open}${buttons.map(([label, href, kind]) => `<a class="${open && kind === 'primary' ? 'secondary' : kind}" href="${escapeHtml(href)}">${escapeHtml(label)}</a>`).join('')}${app}</div>
+</main></body></html>`, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
+}
+function placeButtons(point, name) {
+  const ll = point.lat + ',' + point.lon;
+  return [
+    ['Yol tarifi al', 'https://maps.apple.com/?daddr=' + ll + '&dirflg=d', 'primary'],
+    ['Apple Haritalar’da aç', 'https://maps.apple.com/?ll=' + ll + '&q=' + encodeURIComponent(name || 'Konum'), 'secondary'],
+    ['Google Haritalar’da aç', 'https://www.google.com/maps/search/?api=1&query=' + ll, 'secondary'],
+  ];
+}
+
+// ---------- yer fotoğrafları (8 Aralık 2026)
+// Uygulama her yer için Wikimedia'ya 2–5 ardışık istek atıyordu (Commons dosyası → Wikidata P18 → Vikipedi görseli →
+// yakındaki makaleler); kuyruk 2 eşzamanlıydı, sonuç yalnız bellekte tutuluyordu. Şimdi uygulama 30 yere kadar TEK
+// istek atar; sunucu Wikimedia'nın toplu uçlarını (tek imageinfo, tek SPARQL, dil başına tek pageimages) kullanır ve
+// sonucu D1'de 30 gün saklar. Kullanıcıların yerlere yüklediği fotoğraflar (place_photos) Wikimedia yoksa kullanılır.
+const WIKI_HEADERS = { 'User-Agent': 'Orvian/1.0 (https://orvian-api.burakhusta.workers.dev; travel app)', Accept: 'application/json' };
+const FREE_LICENSE = /^(CC BY(?:-SA)?(?:\s|$)|CC0|Public domain)/i;
+const NATURE = /yayla|şelale|selale|göl|gol|dağ|dag|tepe|kanyon|vadi|mağara|magara|plaj|koy|orman|seyir|manzara|milli park|tabiat|ada|kaplıca|kaplica|baraj/i;
+
+const plainText = (value) => String(value ?? '').replace(/<[^>]*>/g, '').replace(/&(?:nbsp|amp|quot|#39);/g, (e) => ({ '&nbsp;': ' ', '&amp;': '&', '&quot;': '"', '&#39;': "'" }[e] ?? '')).replace(/\s+/g, ' ').trim();
+const foldName = (text) => fold(text).replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+function sameName(candidate, name) {
+  const expected = foldName(name), actual = foldName(candidate);
+  return actual === expected || (expected.length >= 6 && (' ' + actual + ' ').includes(' ' + expected + ' '))
+    || (actual.length >= 6 && (' ' + expected + ' ').includes(' ' + actual + ' '));
+}
+
+// Bir çözümleme sırasında Wikimedia'ya giden isteklerden biri düşerse "bulunamadı" uzun süre saklanmaz.
+let upstreamFailures = 0;
+async function wikiJson(url, timeoutMs = 6_000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, { headers: WIKI_HEADERS, signal: controller.signal, cf: { cacheTtl: 86_400, cacheEverything: true } });
+    const data = response.ok ? await response.json() : null;
+    // Wikimedia sınırı aşılınca 200 ile { error } döner: bu da hata sayılır.
+    if (!data || data.error) { upstreamFailures += 1; return null; }
+    return data;
+  } catch { upstreamFailures += 1; return null; } finally { clearTimeout(timer); }
+}
+const mw = (host, params) => wikiJson('https://' + host + '/w/api.php?' + new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', ...params }));
+
+/** Commons dosyaları → lisansı uygun 640 px küçük görseller. Tek istekte 50 dosya. */
+async function commonsInfo(files) {
+  const out = new Map();
+  const unique = [...new Set(files.filter(Boolean))];
+  for (let i = 0; i < unique.length; i += 50) {
+    const chunk = unique.slice(i, i + 50);
+    const body = await mw('commons.wikimedia.org', { prop: 'imageinfo', iiprop: 'url|mime|extmetadata', iiurlwidth: '640', redirects: '1',
+      iiextmetadatafilter: 'Artist|Credit|LicenseShortName|LicenseUrl', titles: chunk.map((f) => 'File:' + f.replace(/^File:/i, '')).join('|') });
+    const alias = new Map();
+    for (const n of body?.query?.normalized ?? []) alias.set(n.to, n.from);
+    for (const r of body?.query?.redirects ?? []) alias.set(r.to, alias.get(r.from) ?? r.from);
+    for (const page of body?.query?.pages ?? []) {
+      const image = page.imageinfo?.[0];
+      const meta = image?.extmetadata ?? {};
+      const license = plainText(meta.LicenseShortName?.value);
+      const author = plainText(meta.Artist?.value) || plainText(meta.Credit?.value);
+      const url = image?.thumburl ?? image?.url;
+      if (!url || !FREE_LICENSE.test(license) || !/^image\/(jpeg|png|webp)$/i.test(image?.mime ?? '') || (!author && /^CC BY/i.test(license))) continue;
+      const original = (alias.get(page.title) ?? page.title).replace(/^File:/i, '');
+      const photo = { url: url.replace(/\?.*$/, ''), author: author.slice(0, 120) || 'Wikimedia Commons', license,
+        licenseUrl: /^https:\/\/creativecommons\.org\//.test(meta.LicenseUrl?.value ?? '') ? meta.LicenseUrl.value : image.descriptionurl, page: image.descriptionurl };
+      out.set(original, photo);
+      out.set(original.replace(/_/g, ' '), photo);
+    }
+  }
+  return out;
+}
+
+async function resolvePhotos(env, origin, items) {
+  const db = env.DB;
+  const now = Date.now();
+  const result = {};
+  const failuresAtStart = upstreamFailures;
+  const keys = await Promise.all(items.map((item) => sha256(item.key).then((h) => h.slice(0, 32))));
+  // 1) önbellek
+  const cached = new Map();
+  for (let i = 0; i < keys.length; i += 90) {
+    const part = keys.slice(i, i + 90);
+    const { results } = await db.prepare(`SELECT key, data FROM photo_cache WHERE expires > ?1 AND key IN (${part.map((_, n) => '?' + (n + 2)).join(',')})`).bind(now, ...part).all();
+    for (const row of results) cached.set(row.key, row.data ? JSON.parse(row.data) : null);
+  }
+  // 2) kullanıcı fotoğrafları (yer kimliğine göre)
+  const ids = [...new Set(items.map((item) => item.id).filter(Boolean))];
+  const userPhotos = new Map();
+  if (ids.length) {
+    const { results } = await db.prepare(`SELECT pp.place, pp.media, u.name FROM place_photos pp JOIN users u ON u.id = pp.owner
+      WHERE pp.flags < 3 AND pp.place IN (${ids.map((_, n) => '?' + (n + 1)).join(',')}) ORDER BY pp.created_at DESC`).bind(...ids).all();
+    for (const row of results) if (!userPhotos.has(row.place)) userPhotos.set(row.place, { url: mediaUrl(origin, row.media), author: row.name, license: 'Orvian topluluğu', user: true });
+  }
+  const todo = [];
+  items.forEach((item, index) => {
+    if (cached.has(keys[index])) { result[item.key] = cached.get(keys[index]) ?? userPhotos.get(item.id) ?? null; return; }
+    todo.push({ ...item, hash: keys[index], files: item.file ? [item.file] : [] });
+  });
+  if (todo.length) {
+    // 3) Wikidata görseli: pageprops.page_image_free (P18'den; 50 öğe tek istekte ~0,2 sn — SPARQL 1–7 sn sürüyordu)
+    const needWd = todo.filter((t) => /^Q\d{1,12}$/.test(t.wikidata ?? ''));
+    for (let i = 0; i < needWd.length; i += 50) {
+      const part = needWd.slice(i, i + 50);
+      const body = await mw('www.wikidata.org', { prop: 'pageprops', ppprop: 'page_image_free', titles: [...new Set(part.map((t) => t.wikidata))].join('|') });
+      for (const page of body?.query?.pages ?? []) {
+        const file = page.pageprops?.page_image_free;
+        if (!file || /\.svg$/i.test(file)) continue;
+        for (const t of part) if (t.wikidata === page.title && !t.files.includes(file)) t.files.push(file);
+      }
+    }
+    // 4) Vikipedi makale görseli (dil başına tek istek)
+    const byLang = new Map();
+    for (const t of todo) {
+      const m = /^([a-z-]{2,12}):(.+)$/.exec(t.wiki ?? '');
+      if (m) { if (!byLang.has(m[1])) byLang.set(m[1], []); byLang.get(m[1]).push([t, m[2].replace(/_/g, ' ')]); }
+    }
+    for (const [lang, list] of byLang) {
+      const body = await mw(lang + '.wikipedia.org', { prop: 'pageimages', piprop: 'name', pilicense: 'free', redirects: '1', titles: list.map(([, title]) => title).slice(0, 50).join('|') });
+      const alias = new Map();
+      for (const n of [...(body?.query?.normalized ?? []), ...(body?.query?.redirects ?? [])]) alias.set(n.to, alias.get(n.from) ?? n.from);
+      for (const page of body?.query?.pages ?? []) {
+        if (!page.pageimage) continue;
+        const asked = alias.get(page.title) ?? page.title;
+        for (const [t, title] of list) if (title === asked || title === page.title) t.files.push(page.pageimage);
+      }
+    }
+    let info = await commonsInfo(todo.flatMap((t) => t.files));
+    const photoOf = (t) => { for (const f of t.files) { const p = info.get(f) ?? info.get(f.replace(/_/g, ' ')); if (p) return p; } return null; };
+    // 5) Bulunamayanlar: yakındaki aynı adlı Vikipedi makalesi; doğa yerlerinde (yayla, şelale, göl…) yakındaki Commons fotoğrafı.
+    const missing = todo.filter((t) => !photoOf(t) && Number.isFinite(t.lat) && Number.isFinite(t.lon)).slice(0, 8);
+    const extra = [];
+    // Aynı anda en çok 3 yer (Wikimedia ani yükte boş/hata dönüyor).
+    const lookups = missing.map((t) => async () => {
+      const coord = t.lat.toFixed(4) + '|' + t.lon.toFixed(4);
+      const articles = await mw('tr.wikipedia.org', { generator: 'geosearch', ggscoord: coord, ggsradius: '1500', ggslimit: '10', ggsnamespace: '0', prop: 'pageimages', piprop: 'name', pilicense: 'free' });
+      const match = (articles?.query?.pages ?? []).find((p) => p.pageimage && sameName(p.title, t.name ?? ''));
+      if (match) { t.files.push(match.pageimage); extra.push(match.pageimage); return; }
+      if (!NATURE.test((t.name ?? '') + ' ' + (t.type ?? ''))) return;
+      const near = await mw('commons.wikimedia.org', { list: 'geosearch', gscoord: coord, gsradius: '1200', gslimit: '12', gsnamespace: '6' });
+      const files = (near?.query?.geosearch ?? []).map((g) => g.title.replace(/^File:/, '')).filter((f) => /\.(jpe?g|png|webp)$/i.test(f) && !/map|harita|logo|plan|diagram|svg/i.test(f));
+      const named = files.filter((f) => sameName(f.replace(/\.[a-z]+$/i, '').replace(/[_-]/g, ' '), t.name ?? ''));
+      for (const f of [...named, ...files].slice(0, 4)) { t.files.push(f); extra.push(f); }
+    });
+    for (let i = 0; i < lookups.length; i += 3) await Promise.all(lookups.slice(i, i + 3).map((run) => run()));
+    if (extra.length) { const more = await commonsInfo(extra); for (const [k, v] of more) info.set(k, v); }
+    const writes = [];
+    const shaky = upstreamFailures !== failuresAtStart;
+    for (const t of todo) {
+      const photo = photoOf(t);
+      result[t.key] = photo ?? userPhotos.get(t.id) ?? null;
+      writes.push(db.prepare('INSERT OR REPLACE INTO photo_cache (key, data, expires) VALUES (?1, ?2, ?3)')
+        .bind(t.hash, photo ? JSON.stringify(photo) : null, now + (photo ? 30 * DAY : shaky ? 3_600_000 : 3 * DAY)));
+    }
+    if (writes.length) await db.batch(writes);
+  }
+  return result;
+}
+
+function placePhotoView(origin, row, meId) {
+  return { id: row.id, place: row.place, url: mediaUrl(origin, row.media), createdAt: row.created_at, mine: row.owner === meId,
+    author: { id: row.owner, name: row.name, handle: row.handle, avatar: mediaUrl(origin, row.avatar) } };
+}
+
+// ---------- push bildirimleri (Expo Push API → APNs / FCM)
+// İstek yanıtı beklemez: gönderim ctx.waitUntil ile arka planda biter. Engellenmiş kişiden bildirim gitmez.
+// EXPO_ACCESS_TOKEN (isteğe bağlı sır): Expo hesabında "Enhanced push security" açıksa gerekir.
+// EXPO_PUSH_URL (isteğe bağlı): yerel denemede sahte sunucu adresi.
+/** Kullanıcının kapatabildiği sunucu bildirim türleri. */
+const PUSH_TOPICS = ['friend_post', 'milestone', 'digest'];
+const PUSH_TOKEN = /^Expo(nent)?PushToken\[[A-Za-z0-9_-]{10,200}\]$/;
+const clip = (text, max) => { const value = String(text ?? '').replace(/\s+/g, ' ').trim(); return value.length > max ? value.slice(0, max - 1) + '…' : value; };
+
+async function sendPush(env, messages) {
+  if (!messages.length) return;
+  const headers = { 'Content-Type': 'application/json', Accept: 'application/json', 'Accept-Encoding': 'gzip, deflate' };
+  if (env.EXPO_ACCESS_TOKEN) headers.Authorization = 'Bearer ' + env.EXPO_ACCESS_TOKEN;
+  for (let i = 0; i < messages.length; i += 100) {
+    const chunk = messages.slice(i, i + 100);
+    try {
+      const response = await fetch(env.EXPO_PUSH_URL || 'https://exp.host/--/api/v2/push/send', { method: 'POST', headers, body: JSON.stringify(chunk) });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) { console.error('push', response.status, JSON.stringify(body)?.slice(0, 300)); continue; }
+      // Uygulaması silinmiş / izni kapatılmış cihazın anahtarı düşer.
+      const dead = (body?.data ?? []).flatMap((ticket, index) => ticket?.details?.error === 'DeviceNotRegistered' ? [chunk[index].to] : []);
+      if (dead.length) await env.DB.batch(dead.map((token) => env.DB.prepare('DELETE FROM push_tokens WHERE token = ?1').bind(token)));
+    } catch (error) { console.error('push', String(error)); }
+  }
+}
+
+/**
+ * `to` kullanıcısının bütün cihazlarına bildirim. `from` engelliyse ya da kendisiyse gönderilmez.
+ * `topic`: kullanıcının Ayarlar'dan kapatabildiği tür (push_tokens.mute, virgüllü liste). Konusuz bildirim her zaman gider.
+ */
+async function notifyUser(env, ctx, { to, from, title, body, data, topic }) {
+  if (!to || to === from) return;
+  const job = (async () => {
+    if (from) {
+      const blocked = await env.DB.prepare('SELECT 1 FROM blocks WHERE (user = ?1 AND blocked = ?2) OR (user = ?2 AND blocked = ?1)').bind(to, from).first();
+      if (blocked) return;
+    }
+    const { results } = await env.DB.prepare(`SELECT token FROM push_tokens WHERE user = ?1
+      AND (?2 = '' OR mute IS NULL OR instr(',' || mute || ',', ',' || ?2 || ',') = 0) ORDER BY updated_at DESC LIMIT 10`).bind(to, topic ?? '').all();
+    await sendPush(env, results.map((row) => ({ to: row.token, title, body, data, sound: 'default', priority: 'high', channelId: 'social' })));
+  })().catch((error) => console.error('push', String(error)));
+  if (ctx?.waitUntil) ctx.waitUntil(job); else await job;
+}
+
+/** Akşam özeti: son 24 saatte arkadaşları paylaşım yapan herkese tek bildirim + dünkü yanıtlanmamış istekler. */
+async function eveningDigest(env, now) {
+  const db = env.DB;
+  const { results: users } = await db.prepare('SELECT DISTINCT user FROM push_tokens').all();
+  for (const { user } of users) {
+    try {
+      if (await limited(env, 'push-digest', user, 1, 20 * 3_600_000)) continue;
+      const { results: authors } = await db.prepare(`SELECT u.name, COUNT(*) AS n FROM posts p JOIN users u ON u.id = p.author
+        WHERE p.created_at > ?2 AND p.flags < 3 AND p.author IN (${FRIENDS_OF}) GROUP BY p.author ORDER BY n DESC LIMIT 5`).bind(user, now - DAY).all();
+      if (authors.length) {
+        const total = authors.reduce((sum, row) => sum + row.n, 0);
+        const names = authors.map((row) => row.name.split(' ')[0]);
+        const who = names.length === 1 ? names[0] : names.length === 2 ? names[0] + ' ve ' + names[1] : names[0] + ', ' + names[1] + ' ve ' + (names.length - 2) + ' kişi daha';
+        await notifyUser(env, null, { to: user, topic: 'digest', title: 'Bugün arkadaşların ' + total + ' paylaşım yaptı',
+          body: who + ' yeni yerler paylaştı. Akışa bir göz at.', data: { type: 'digest' } });
+      }
+      // İstek 20–44 saat önce geldiyse ve hâlâ bekliyorsa bir kez hatırlat.
+      const pending = await db.prepare(`SELECT u.name FROM friendships f JOIN users u ON u.id = f.requested_by
+        WHERE (f.a = ?1 OR f.b = ?1) AND f.requested_by != ?1 AND f.status = 'pending' AND f.created_at BETWEEN ?2 AND ?3 LIMIT 3`)
+        .bind(user, now - 44 * 3_600_000, now - 20 * 3_600_000).all();
+      if (pending.results.length) {
+        const first = pending.results[0].name;
+        await notifyUser(env, null, { to: user, topic: 'digest', title: 'Arkadaşlık isteği bekliyor',
+          body: pending.results.length === 1 ? first + ' seni arkadaş olarak eklemek istiyor.' : first + ' ve ' + (pending.results.length - 1) + ' kişi daha seni eklemek istiyor.',
+          data: { type: 'friend_request' } });
+      }
+    } catch (error) { console.error('digest', String(error)); }
+  }
+}
+
+// ---------- uç noktalar
+async function route(request, env, ctx) {
+  const url = new URL(request.url);
+  const origin = url.origin;
+  const path = url.pathname.replace(/\/+$/, '') || '/';
+  const method = request.method;
+  const now = Date.now();
+  const db = env.DB;
+  const segments = path.split('/').filter(Boolean);
+
+  if (method === 'OPTIONS') return new Response(null, { headers: cors });
+
+  // --- sayfalar
+  if (method === 'GET' && path === '/') return page(env, { title: 'Orvian', subtitle: 'Keşfet, yol bul, paylaş.', buttons: [], url: url.href });
+  // E-posta görselleri (kod postaları bunları adresle gösterir).
+  if (method === 'GET' && (path === '/mail/hero.jpg' || path === '/mail/logo.png')) {
+    const jpg = path.endsWith('.jpg');
+    return new Response(jpg ? mailHero : mailLogo, { headers: { 'Content-Type': jpg ? 'image/jpeg' : 'image/png', 'Cache-Control': 'public, max-age=604800', ...cors } });
+  }
+  // Hoş geldin afişleri: /mail/w<n>.jpg (yazılı afiş), /mail/c<n>.jpg (yazısız kırpım).
+  if (method === 'GET' && path.startsWith('/mail/i-') && mailIcons[path.slice(6)]) {
+    return new Response(mailIcons[path.slice(6)], { headers: { 'Content-Type': 'image/gif', 'Cache-Control': 'public, max-age=2592000, immutable', ...cors } });
+  }
+  const heroMatch = method === 'GET' ? /^\/mail\/([wc])(\d+)\.jpg$/.exec(path) : null;
+  if (heroMatch) {
+    const hero = mailHeroes[Number(heroMatch[2]) - 1];
+    if (!hero) return new Response('Not found', { status: 404, headers: cors });
+    return new Response(heroMatch[1] === 'w' ? hero.wide : hero.crop, { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=2592000, immutable', ...cors } });
+  }
+  // Evrensel bağlantılar: /p, /r, /s/… uygulama yüklüyse uygulamada açılır (iOS associatedDomains, Android App Links).
+  if (method === 'GET' && (path === '/.well-known/apple-app-site-association' || path === '/apple-app-site-association')) {
+    const appId = (env.APPLE_TEAM_ID ?? 'FG2GTV3JLB') + '.' + (env.APPLE_BUNDLE_ID ?? 'dev.evocorp.orvian');
+    return new Response(JSON.stringify({ applinks: { details: [{ appIDs: [appId],
+      components: [{ '/': '/p', comment: 'yer' }, { '/': '/r', comment: 'rota' }, { '/': '/s/*', comment: 'gönderi' }, { '/': '/u/*', comment: 'profil' }] }] } }),
+    { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' } });
+  }
+  if (method === 'GET' && path === '/.well-known/assetlinks.json') {
+    const prints = String(env.ANDROID_CERT_SHA256 ?? 'FA:1E:23:0E:CD:CD:19:B5:B2:F9:D6:93:BD:12:9E:0B:F0:CC:28:73:16:E3:CD:6D:DA:B0:88:C8:08:1D:40:C4').split(',').map((v) => v.trim());
+    return new Response(JSON.stringify([{ relation: ['delegate_permission/common.handle_all_urls'],
+      target: { namespace: 'android_app', package_name: env.ANDROID_PACKAGE ?? 'com.roamly.discovery', sha256_cert_fingerprints: prints } }]),
+    { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' } });
+  }
+  if (method === 'GET' && path === '/p') {
+    const point = parsePoint(url.searchParams.get('ll'));
+    if (!point) return fail(400, 'konum');
+    const name = cleanText(url.searchParams.get('n'), 120) ?? 'Paylaşılan konum';
+    const image = url.searchParams.get('i');
+    return page(env, { title: name, subtitle: cleanText(url.searchParams.get('s'), 200) ?? point.lat.toFixed(5) + ', ' + point.lon.toFixed(5),
+      image: image && /^https:\/\//.test(image) ? image : undefined, buttons: placeButtons(point, name), url: url.href, openInApp: true });
+  }
+  if (method === 'GET' && path === '/r') {
+    const to = parsePoint(url.searchParams.get('to'));
+    if (!to) return fail(400, 'varış');
+    const from = parsePoint(url.searchParams.get('from'));
+    const name = cleanText(url.searchParams.get('n'), 120) ?? 'Varış';
+    const mode = url.searchParams.get('m') === 'Yaya' ? 'w' : 'd';
+    const saddr = from ? '&saddr=' + from.lat + ',' + from.lon : '';
+    return page(env, { title: name + ' rotası', subtitle: cleanText(url.searchParams.get('s'), 200) ?? undefined, url: url.href, openInApp: true, buttons: [
+      ['Rotayı Apple Haritalar’da aç', 'https://maps.apple.com/?daddr=' + to.lat + ',' + to.lon + saddr + '&dirflg=' + mode, 'primary'],
+      ['Google Haritalar’da aç', 'https://www.google.com/maps/dir/?api=1&destination=' + to.lat + ',' + to.lon + (from ? '&origin=' + from.lat + ',' + from.lon : '') + '&travelmode=' + (mode === 'w' ? 'walking' : 'driving'), 'secondary'],
+    ] });
+  }
+  // Herkese açık profil (9 Aralık 2026): /u/<kullanıcı adı>. Yalnız uygulamada zaten herkese açık olanlar: ad, foto,
+  // tanıtım, herkese açık paylaşım sayısı ve son 6 herkese açık fotoğraf. Arkadaş listesi ve konum gösterilmez; noindex.
+  if (method === 'GET' && segments[0] === 'u' && segments[1]) {
+    const handle = fold(decodeURIComponent(segments[1])).replace(/^@/, '').slice(0, 24);
+    const row = await db.prepare('SELECT * FROM users WHERE handle = ?1').bind(handle).first();
+    if (!row) return page(env, { title: 'Profil bulunamadı', subtitle: 'Kullanıcı adı değişmiş ya da hesap silinmiş olabilir.', buttons: [], url: url.href, noindex: true });
+    const counts = await db.prepare(`SELECT (SELECT COUNT(*) FROM posts WHERE author = ?1 AND visibility = 'public' AND flags < 3 AND story = 0) AS posts,
+      (SELECT COUNT(*) FROM friendships WHERE (a = ?1 OR b = ?1) AND status = 'accepted') AS friends`).bind(row.id).first();
+    const { results } = await db.prepare(`SELECT id, media FROM posts WHERE author = ?1 AND visibility = 'public' AND flags < 3 AND story = 0 AND media IS NOT NULL
+      ORDER BY created_at DESC LIMIT 6`).bind(row.id).all();
+    const avatar = mediaUrl(origin, row.avatar);
+    const photos = results.map((post) => `<a href="${escapeHtml(origin + '/s/' + post.id)}" style="height:auto;border-radius:0"><img src="${escapeHtml(mediaUrl(origin, post.media))}" alt=""></a>`).join('');
+    const body = (avatar ? `<img class="avatar" src="${escapeHtml(avatar)}" alt="">` : '')
+      + (row.bio ? `<p>${escapeHtml(row.bio)}</p>` : '')
+      + `<div class="stats"><span><b>${counts.posts}</b>paylaşım</span><span><b>${counts.friends}</b>arkadaş</span></div>`
+      + (photos ? `<div class="grid">${photos}</div>` : '');
+    return page(env, { title: row.name, subtitle: '@' + row.handle + ' · Orvian gezgini', eyebrow: 'ORVIAN PROFİLİ', body, url: url.href, noindex: true, openInApp: true,
+      image: avatar ?? (results[0] ? mediaUrl(origin, results[0].media) : undefined), buttons: [] });
+  }
+  if (method === 'GET' && segments[0] === 's' && segments[1]) {
+    const row = await db.prepare('SELECT p.*, u.name FROM posts p JOIN users u ON u.id = p.author WHERE p.id = ?1').bind(segments[1]).first();
+    if (!row || row.visibility !== 'public' || row.flags >= 3) return page(env, { title: 'Paylaşım bulunamadı', subtitle: 'Silinmiş ya da yalnız arkadaşlara açık olabilir.', buttons: [], url: url.href });
+    const point = row.lat === null ? null : { lat: row.lat, lon: row.lon };
+    return page(env, { title: row.title || row.location || row.name + ' bir keşif paylaştı', subtitle: [row.name, row.location].filter(Boolean).join(' · '),
+      body: row.text ? `<p>${escapeHtml(row.text)}</p>` : '', image: mediaUrl(origin, row.media) ?? undefined, url: url.href, openInApp: true,
+      buttons: point ? placeButtons(point, row.title || row.location) : [] });
+  }
+  if (method === 'GET' && segments[0] === 'm' && segments[1]) {
+    const row = await db.prepare('SELECT type, size FROM media WHERE id = ?1').bind(segments[1]).first();
+    if (!row) return new Response('yok', { status: 404 });
+    const { results } = await db.prepare('SELECT data FROM media_parts WHERE id = ?1 ORDER BY part').bind(segments[1]).all();
+    const bytes = new Uint8Array(row.size);
+    let offset = 0;
+    for (const part of results) { const chunk = new Uint8Array(part.data); bytes.set(chunk, offset); offset += chunk.byteLength; }
+    return new Response(bytes, { headers: { 'Content-Type': row.type, 'Cache-Control': 'public, max-age=31536000, immutable', ...cors } });
+  }
+
+  // --- yol bildirimleri (anonim; IP özetiyle sınırlı)
+  if (segments[0] === 'v1' && segments[1] === 'road-reports') {
+    if (method === 'GET' && segments.length === 2) {
+      const box = (url.searchParams.get('bbox') ?? '').split(',').map(Number);
+      if (box.length !== 4 || box.some((v) => !Number.isFinite(v))) return fail(400, 'bbox');
+      const [south, west, north, east] = box;
+      if (north - south > 1.6 || east - west > 1.6 || north < south || east < west) return fail(400, 'kutu çok büyük');
+      const { results } = await db.prepare('SELECT id, kind, lat, lon, heading, at, expires_at, yes FROM road_reports WHERE lat BETWEEN ?1 AND ?2 AND lon BETWEEN ?3 AND ?4 AND expires_at > ?5 AND no < 2 LIMIT 500')
+        .bind(south, north, west, east, now).all();
+      return json({ reports: results.map((r) => ({ id: r.id, kind: r.kind, lat: r.lat, lon: r.lon, heading: r.heading ?? undefined, at: r.at, expiresAt: r.expires_at, confirmations: r.yes })) });
+    }
+    const ip = await who(request, env);
+    if (method === 'POST' && segments.length === 2) {
+      const body = await request.json().catch(() => null);
+      const lat = cleanNumber(body?.lat, 35.5, 42.5), lon = cleanNumber(body?.lon, 25.5, 45);
+      const life = REPORT_KINDS[body?.kind];
+      if (!life || lat === null || lon === null) return fail(400, 'geçersiz bildirim');
+      if (await limited(env, 'report', ip, 12, 600_000)) return fail(429, 'çok sık');
+      const heading = Number.isFinite(Number(body.heading)) ? ((Math.round(Number(body.heading)) % 360) + 360) % 360 : null;
+      // 150 m içinde aynı türden canlı bildirim varsa yenisi açılmaz, o uzatılır.
+      const twin = await db.prepare('SELECT * FROM road_reports WHERE kind = ?1 AND lat BETWEEN ?2 AND ?3 AND lon BETWEEN ?4 AND ?5 AND expires_at > ?6 AND no < 2 LIMIT 1')
+        .bind(body.kind, lat - 0.0014, lat + 0.0014, lon - 0.0018, lon + 0.0018, now).first();
+      if (twin) {
+        const expiresAt = Math.max(twin.expires_at, now + life * 60_000);
+        await db.prepare('UPDATE road_reports SET expires_at = ?2, yes = yes + 1 WHERE id = ?1').bind(twin.id, expiresAt).run();
+        return json({ id: twin.id, kind: twin.kind, lat: twin.lat, lon: twin.lon, heading: twin.heading ?? undefined, at: twin.at, expiresAt, confirmations: twin.yes + 1 });
+      }
+      const report = { id: newId(), kind: body.kind, lat: Math.round(lat * 1e5) / 1e5, lon: Math.round(lon * 1e5) / 1e5, heading, at: now, expiresAt: now + life * 60_000 };
+      await db.prepare('INSERT INTO road_reports (id, kind, lat, lon, heading, at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)')
+        .bind(report.id, report.kind, report.lat, report.lon, report.heading, report.at, report.expiresAt).run();
+      return json({ ...report, heading: heading ?? undefined, confirmations: 0 }, 201);
+    }
+    if (method === 'POST' && segments[3] === 'vote') {
+      const body = await request.json().catch(() => null);
+      if (typeof body?.still !== 'boolean') return fail(400, 'geçersiz oy');
+      if (await limited(env, 'vote', ip, 30, 600_000)) return fail(429, 'çok sık');
+      const row = await db.prepare('SELECT kind, expires_at FROM road_reports WHERE id = ?1').bind(segments[2]).first();
+      if (row) {
+        if (body.still) await db.prepare('UPDATE road_reports SET yes = yes + 1, expires_at = MAX(expires_at, ?2) WHERE id = ?1').bind(segments[2], now + (REPORT_KINDS[row.kind] ?? 60) * 30_000).run();
+        else await db.prepare('UPDATE road_reports SET no = no + 1 WHERE id = ?1').bind(segments[2]).run();
+      }
+      return json({ ok: true });
+    }
+    return fail(404, 'bulunamadı');
+  }
+
+  // --- yer fotoğrafları (kimliksiz okunur)
+  if (method === 'POST' && path === '/v1/photos') {
+    const body = await request.json().catch(() => null);
+    const items = Array.isArray(body?.places) ? body.places.slice(0, 30).flatMap((p) => {
+      const key = cleanText(p?.key, 400);
+      if (!key) return [];
+      return [{ key, id: cleanText(p.id, 120), name: cleanText(p.name, 160), file: cleanText(p.file, 240), wikidata: cleanText(p.wikidata, 16),
+        wiki: cleanText(p.wiki, 260), type: cleanText(p.type, 60), lat: cleanNumber(p.lat, -90, 90) ?? undefined, lon: cleanNumber(p.lon, -180, 180) ?? undefined }];
+    }) : [];
+    if (!items.length) return json({ photos: {} });
+    if (await limited(env, 'photos', await who(request, env), 900, 3_600_000)) return fail(429, 'çok sık');
+    return json({ photos: await resolvePhotos(env, origin, items) });
+  }
+  if (method === 'GET' && segments[0] === 'v1' && segments[1] === 'places' && segments[2] && segments[3] === 'photos') {
+    const viewer = await authenticate(request, env);
+    const { results } = await db.prepare(`SELECT pp.*, u.name, u.handle, u.avatar FROM place_photos pp JOIN users u ON u.id = pp.owner
+      WHERE pp.place = ?1 AND pp.flags < 3 ${viewer ? 'AND ' + notBlocked('pp.owner').replaceAll('?1', '?2') : ''} ORDER BY pp.created_at DESC LIMIT 60`)
+      .bind(decodeURIComponent(segments[2]), ...(viewer ? [viewer.id] : [])).all();
+    return json({ photos: results.map((row) => placePhotoView(origin, row, viewer?.id)) });
+  }
+
+  if (segments[0] !== 'v1') return fail(404, 'bulunamadı');
+
+  // --- hesap açma (kimliksiz)
+  // --- Google ile giriş (Bearer isteğe bağlı)
+  if (method === 'POST' && path === '/v1/auth/google') {
+    const audiences = String(env.GOOGLE_CLIENT_IDS ?? '').split(',').map((value) => value.trim()).filter(Boolean);
+    if (!audiences.length) return fail(503, 'Google ile giriş sunucuda ayarlanmadı.');
+    const body = await request.json().catch(() => null);
+    if (await limited(env, 'google', await who(request, env), 40, 3_600_000)) return fail(429, 'çok sık');
+    const claims = await verifyGoogleToken(body?.idToken, audiences);
+    if (!claims) return fail(401, 'Google kimliği doğrulanamadı.');
+    const current = await authenticate(request, env);
+    const linked = await db.prepare("SELECT u.* FROM identities i JOIN users u ON u.id = i.user WHERE i.provider = 'google' AND i.subject = ?1")
+      .bind(claims.sub).first();
+    if (linked) {
+      if (current?.id === linked.id) return json({ user: userView(origin, linked) });
+      return json({ user: userView(origin, linked), token: await issueToken(env, linked.id), restored: true });
+    }
+    if (current) {
+      await db.prepare("INSERT INTO identities (provider, subject, user, created_at) VALUES ('google', ?1, ?2, ?3)").bind(claims.sub, current.id, now).run();
+      return json({ user: userView(origin, current) });
+    }
+    if (await limited(env, 'signup', await who(request, env), Number(env.SIGNUP_LIMIT ?? 6), 3_600_000)) return fail(429, 'çok sık');
+    let name = cleanText(body?.name, 40) ?? cleanText(claims.name, 40);
+    if (!name || name.length < 2 || offensive(name)) name = 'Gezgin';
+    const token = randomToken();
+    const id = newId();
+    const handle = await uniqueHandle(env, name);
+    await db.batch([
+      db.prepare('INSERT INTO users (id, token_hash, name, handle, search, created_at, seen_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)')
+        .bind(id, await sha256(token), name, handle, fold(name + ' ' + handle), now),
+      db.prepare("INSERT INTO identities (provider, subject, user, created_at) VALUES ('google', ?1, ?2, ?3)").bind(claims.sub, id, now),
+    ]);
+    return json({ user: { id, name, handle, avatar: null, bio: null }, token }, 201);
+  }
+
+  // --- Apple ile giriş (Bearer isteğe bağlı; Google ile aynı kurallar)
+  if (method === 'POST' && path === '/v1/auth/apple') {
+    const audiences = String(env.APPLE_AUDIENCES ?? 'dev.evocorp.orvian').split(',').map((value) => value.trim()).filter(Boolean);
+    const body = await request.json().catch(() => null);
+    if (await limited(env, 'apple', await who(request, env), 40, 3_600_000)) return fail(429, 'çok sık');
+    const claims = await verifyAppleToken(body?.identityToken, audiences);
+    if (!claims) return fail(401, 'Apple kimliği doğrulanamadı.');
+    const current = await authenticate(request, env);
+    const linked = await db.prepare("SELECT u.* FROM identities i JOIN users u ON u.id = i.user WHERE i.provider = 'apple' AND i.subject = ?1")
+      .bind(claims.sub).first();
+    if (linked) {
+      if (current?.id === linked.id) return json({ user: userView(origin, linked) });
+      return json({ user: userView(origin, linked), token: await issueToken(env, linked.id), restored: true });
+    }
+    if (current) {
+      await db.prepare("INSERT INTO identities (provider, subject, user, created_at) VALUES ('apple', ?1, ?2, ?3)").bind(claims.sub, current.id, now).run();
+      return json({ user: userView(origin, current) });
+    }
+    if (await limited(env, 'signup', await who(request, env), Number(env.SIGNUP_LIMIT ?? 6), 3_600_000)) return fail(429, 'çok sık');
+    let name = cleanText(body?.name, 40);
+    if (!name || name.length < 2 || offensive(name)) name = 'Gezgin';
+    const token = randomToken();
+    const id = newId();
+    const handle = await uniqueHandle(env, name);
+    await db.batch([
+      db.prepare('INSERT INTO users (id, token_hash, name, handle, search, created_at, seen_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)')
+        .bind(id, await sha256(token), name, handle, fold(name + ' ' + handle), now),
+      db.prepare("INSERT INTO identities (provider, subject, user, created_at) VALUES ('apple', ?1, ?2, ?3)").bind(claims.sub, id, now),
+    ]);
+    return json({ user: { id, name, handle, avatar: null, bio: null }, token }, 201);
+  }
+
+  // --- e-posta + şifre (kimliksiz uçlar). Hangi e-postaların kayıtlı olduğu dışarı sızmaz.
+  if (method === 'POST' && segments[1] === 'auth' && segments[2] === 'email' && ['register', 'login', 'reset'].includes(segments[3])) {
+    const body = await request.json().catch(() => null);
+    const email = normalizeEmail(body?.email);
+    if (!validEmail(email)) return fail(400, 'Geçerli bir e-posta adresi yaz.');
+    const ip = await who(request, env);
+    if (await limited(env, 'email-ip', ip, 30, 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
+    if (await limited(env, 'email', await sha256(email), 12, 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
+    const login = await db.prepare('SELECT * FROM email_logins WHERE email = ?1').bind(email).first();
+
+    if (segments[3] === 'register') {
+      if (!validPassword(body?.password)) return fail(400, 'Şifre en az 8 karakter olmalı.');
+      const current = await authenticate(request, env);
+      if (login) {
+        if (current?.id === login.user) return json({ user: userView(origin, current), verified: Boolean(login.verified) });
+        // Aynı e-posta + doğru şifre: giriş say (ör. uygulama silinip kurulmuş).
+        if (sameText(await passwordHash(body.password, login.salt), login.hash)) {
+          const user = await db.prepare('SELECT * FROM users WHERE id = ?1').bind(login.user).first();
+          if (user) return json({ user: userView(origin, user), token: await issueToken(env, user.id), restored: true, verified: Boolean(login.verified) });
+        }
+        return fail(409, 'Bu e-postayla bir Orvian hesabı var. Giriş yap ya da şifreni sıfırla.');
+      }
+      const salt = randomToken().slice(0, 22);
+      const hash = await passwordHash(body.password, salt);
+      if (current) {
+        await db.batch([
+          db.prepare('DELETE FROM email_logins WHERE user = ?1').bind(current.id),
+          db.prepare('INSERT INTO email_logins (email, user, hash, salt, verified, created_at) VALUES (?1, ?2, ?3, ?4, 0, ?5)').bind(email, current.id, hash, salt, now),
+        ]);
+        ctx.waitUntil(sendCode(env, email, 'verify', current.id, { welcome: true, name: current.name }).catch((error) => console.error('verify mail', String(error))));
+        return json({ user: userView(origin, current), verified: false });
+      }
+      if (await limited(env, 'signup', ip, Number(env.SIGNUP_LIMIT ?? 6), 3_600_000)) return fail(429, 'çok sık');
+      let name = cleanText(body?.name, 40);
+      if (!name || name.length < 2 || offensive(name)) name = 'Gezgin';
+      const token = randomToken();
+      const id = newId();
+      const handle = await uniqueHandle(env, name);
+      await db.batch([
+        db.prepare('INSERT INTO users (id, token_hash, name, handle, search, created_at, seen_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)')
+          .bind(id, await sha256(token), name, handle, fold(name + ' ' + handle), now),
+        db.prepare('INSERT INTO email_logins (email, user, hash, salt, verified, created_at) VALUES (?1, ?2, ?3, ?4, 0, ?5)').bind(email, id, hash, salt, now),
+      ]);
+      ctx.waitUntil(sendCode(env, email, 'verify', id, { welcome: true, name }).catch((error) => console.error('verify mail', String(error))));
+      return json({ user: { id, name, handle, avatar: null, bio: null }, token, verified: false }, 201);
+    }
+
+    if (segments[3] === 'login') {
+      const ok = login && typeof body?.password === 'string' && sameText(await passwordHash(body.password, login.salt), login.hash);
+      const user = ok ? await db.prepare('SELECT * FROM users WHERE id = ?1').bind(login.user).first() : null;
+      if (!user) return fail(401, 'E-posta veya şifre hatalı.');
+      return json({ user: userView(origin, user), token: await issueToken(env, user.id), verified: Boolean(login.verified) });
+    }
+
+    // reset: { email } → kod gönder · { email, code, password } → yeni şifre + oturum
+    if (body?.code === undefined) {
+      if (login) ctx.waitUntil(sendCode(env, email, 'reset', login.user).catch((error) => console.error('reset mail', String(error))));
+      return json({ ok: true });
+    }
+    if (!validPassword(body?.password)) return fail(400, 'Şifre en az 8 karakter olmalı.');
+    if (!login || !(await useCode(env, email, 'reset', body.code))) return fail(400, 'Kod hatalı ya da süresi geçmiş.');
+    const user = await db.prepare('SELECT * FROM users WHERE id = ?1').bind(login.user).first();
+    if (!user) return fail(404, 'Hesap bulunamadı.');
+    const salt = randomToken().slice(0, 22);
+    await db.prepare('UPDATE email_logins SET hash = ?2, salt = ?3, verified = 1 WHERE email = ?1').bind(email, await passwordHash(body.password, salt), salt).run();
+    return json({ user: userView(origin, user), token: await issueToken(env, user.id), verified: true });
+  }
+
+  if (method === 'POST' && path === '/v1/users') {
+    const body = await request.json().catch(() => null);
+    const name = cleanText(body?.name, 40);
+    if (!name || name.length < 2) return fail(400, 'Ad en az 2 harf olmalı.');
+    if (offensive(name)) return fail(400, 'Bu ad kullanılamaz.');
+    if (await limited(env, 'signup', await who(request, env), Number(env.SIGNUP_LIMIT ?? 6), 3_600_000)) return fail(429, 'çok sık');
+    const token = randomToken();
+    const id = newId();
+    const handle = await uniqueHandle(env, cleanText(body?.handle, 24) ?? name);
+    await db.prepare('INSERT INTO users (id, token_hash, name, handle, search, created_at, seen_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)')
+      .bind(id, await sha256(token), name, handle, fold(name + ' ' + handle), now).run();
+    return json({ user: { id, name, handle, avatar: null, bio: null }, token }, 201);
+  }
+
+  const me = await authenticate(request, env);
+  if (!me) return fail(401, 'Oturum geçersiz');
+  const meId = me.id;
+
+  if (path === '/v1/messages' && method === 'GET') {
+    const includePhotos = url.searchParams.get('photos') === '1';
+    const { results } = await db.prepare(`SELECT u.id, u.name, u.handle, u.avatar, u.bio,
+      m.id AS message_id, m.sender, m.body, m.created_at AS message_created_at, p.width, p.height, p.has_caption
+      FROM friendships f JOIN users u ON u.id = CASE WHEN f.a = ?1 THEN f.b ELSE f.a END
+      JOIN direct_messages m ON m.seq = (SELECT seq FROM direct_messages WHERE a = f.a AND b = f.b ORDER BY seq DESC LIMIT 1)
+      LEFT JOIN direct_message_photos p ON p.message_id = m.id
+      WHERE (f.a = ?1 OR f.b = ?1) AND f.status = 'accepted' AND ${notBlocked('u.id')}
+      ORDER BY m.seq DESC LIMIT 60`).bind(meId).all();
+    return json({ conversations: results.map((row) => ({ friend: userView(origin, row), lastMessage: messageView({
+      ...row, id: row.message_id, created_at: row.message_created_at,
+    }, includePhotos) })) });
+  }
+  if (segments[0] === 'v1' && segments[1] === 'messages' && segments.length >= 3) {
+    const other = segments[2];
+    if (!validChatUser(meId, other)) return fail(400, 'Geçersiz kişi');
+    const [a, b] = pair(meId, other);
+    if (segments.length === 3) {
+      if (method === 'GET') return readFriendMessages(db, url, a, b);
+      if (method === 'POST') return writeFriendMessage(request, env, a, b, meId, now, false, false);
+      return fail(405, 'Bu yöntem desteklenmiyor');
+    }
+    if (segments.length === 4 && segments[3] === 'photo' && method === 'POST') {
+      return writeFriendMessage(request, env, a, b, meId, now, true, true);
+    }
+    if (segments.length === 5 && segments[4] === 'photo' && method === 'GET') {
+      return readFriendMessagePhoto(db, a, b, segments[3]);
+    }
+    return fail(404, 'Mesaj yolu bulunamadı.');
+  }
+
+  if (path === '/v1/me') {
+    if (method === 'GET') return json({ user: userView(origin, me) });
+    if (method === 'PATCH') {
+      const body = await request.json().catch(() => ({}));
+      const name = body.name === undefined ? me.name : cleanText(body.name, 40);
+      if (!name || name.length < 2 || offensive(name)) return fail(400, 'Bu ad kullanılamaz.');
+      const bio = body.bio === undefined ? me.bio : cleanText(body.bio, 160);
+      if (bio && offensive(bio)) return fail(400, 'Uygunsuz ifade');
+      const handle = body.handle === undefined ? me.handle : await uniqueHandle(env, body.handle, meId);
+      const avatar = body.avatar === undefined ? me.avatar : (body.avatar ? String(body.avatar).replace(/^.*\/m\//, '') : null);
+      await db.prepare('UPDATE users SET name = ?2, handle = ?3, bio = ?4, avatar = ?5, search = ?6 WHERE id = ?1')
+        .bind(meId, name, handle, bio, avatar, fold(name + ' ' + handle)).run();
+      return json({ user: userView(origin, { ...me, name, handle, bio, avatar }) });
+    }
+    if (method === 'DELETE') {
+      await db.batch([
+        db.prepare('DELETE FROM likes WHERE user = ?1 OR post IN (SELECT id FROM posts WHERE author = ?1)').bind(meId),
+        db.prepare('DELETE FROM comments WHERE author = ?1 OR post IN (SELECT id FROM posts WHERE author = ?1)').bind(meId),
+        db.prepare('DELETE FROM posts WHERE author = ?1').bind(meId),
+        db.prepare('DELETE FROM place_photos WHERE owner = ?1').bind(meId),
+        db.prepare('DELETE FROM media_parts WHERE id IN (SELECT id FROM media WHERE owner = ?1)').bind(meId),
+        db.prepare('DELETE FROM media WHERE owner = ?1').bind(meId),
+        db.prepare('DELETE FROM friendships WHERE a = ?1 OR b = ?1').bind(meId),
+        db.prepare('DELETE FROM blocks WHERE user = ?1 OR blocked = ?1').bind(meId),
+        db.prepare('DELETE FROM flags WHERE reporter = ?1').bind(meId),
+        db.prepare('DELETE FROM push_tokens WHERE user = ?1').bind(meId),
+        db.prepare('DELETE FROM identities WHERE user = ?1').bind(meId),
+        db.prepare('DELETE FROM media_parts WHERE id IN (SELECT media FROM backup_photos WHERE user = ?1)').bind(meId),
+        db.prepare('DELETE FROM backup_photos WHERE user = ?1').bind(meId),
+        db.prepare('DELETE FROM backup_parts WHERE user = ?1').bind(meId),
+        db.prepare('DELETE FROM backups WHERE user = ?1').bind(meId),
+        db.prepare('DELETE FROM email_codes WHERE email IN (SELECT email FROM email_logins WHERE user = ?1)').bind(meId),
+        db.prepare('DELETE FROM email_logins WHERE user = ?1').bind(meId),
+        db.prepare('DELETE FROM tokens WHERE user = ?1').bind(meId),
+        db.prepare('DELETE FROM users WHERE id = ?1').bind(meId),
+      ]);
+      return json({ ok: true });
+    }
+  }
+
+  if (method === 'GET' && path === '/v1/users/search') {
+    const words = fold(url.searchParams.get('q') ?? '').replace(/^@/, '').split(/\s+/).filter(Boolean).slice(0, 4);
+    if (!words.length || words.join('').length < 2) return json({ users: [] });
+    const clauses = words.map((_, index) => 'u.search LIKE ?' + (index + 2));
+    const { results } = await db.prepare(`SELECT u.*, f.status, f.requested_by FROM users u
+      LEFT JOIN friendships f ON (f.a = MIN(u.id, ?1) AND f.b = MAX(u.id, ?1))
+      WHERE u.id != ?1 AND ${clauses.join(' AND ')} AND ${notBlocked('u.id')}
+      ORDER BY (f.status = 'accepted') DESC, u.seen_at DESC LIMIT 25`)
+      .bind(meId, ...words.map((word) => '%' + word + '%')).all();
+    return json({ users: results.map((row) => ({ ...userView(origin, row),
+      relation: !row.status ? 'none' : row.status === 'accepted' ? 'friend' : row.requested_by === meId ? 'outgoing' : 'incoming' })) });
+  }
+
+  if (method === 'GET' && segments[1] === 'users' && segments[2]) {
+    // /v1/users/@kullanıcıadı: profil linkinden (/u/<ad>) uygulamada açarken.
+    const byHandle = decodeURIComponent(segments[2]).startsWith('@');
+    const row = byHandle
+      ? await db.prepare('SELECT * FROM users WHERE handle = ?1').bind(fold(decodeURIComponent(segments[2]).slice(1)).slice(0, 24)).first()
+      : await db.prepare('SELECT * FROM users WHERE id = ?1').bind(segments[2]).first();
+    const blocked = row && await db.prepare('SELECT 1 FROM blocks WHERE (user = ?1 AND blocked = ?2) OR (user = ?2 AND blocked = ?1)').bind(meId, row.id).first();
+    if (!row || blocked) return fail(404, 'Kişi bulunamadı');
+    const counts = await db.prepare(`SELECT (SELECT COUNT(*) FROM posts WHERE author = ?1 AND flags < 3) AS posts,
+      (SELECT COUNT(*) FROM friendships WHERE (a = ?1 OR b = ?1) AND status = 'accepted') AS friends`).bind(row.id).first();
+    return json({ user: { ...userView(origin, row), relation: await relation(env, meId, row.id), posts: counts.posts, friends: counts.friends } });
+  }
+
+  // --- arkadaşlar
+  if (path === '/v1/friends' && method === 'GET') {
+    const { results } = await db.prepare(`SELECT u.*, f.status, f.requested_by, f.created_at AS since FROM friendships f
+      JOIN users u ON u.id = CASE WHEN f.a = ?1 THEN f.b ELSE f.a END WHERE (f.a = ?1 OR f.b = ?1) ORDER BY f.created_at DESC`).bind(meId).all();
+    const view = (row) => ({ ...userView(origin, row), since: row.since });
+    return json({
+      friends: results.filter((r) => r.status === 'accepted').map(view),
+      incoming: results.filter((r) => r.status === 'pending' && r.requested_by !== meId).map(view),
+      outgoing: results.filter((r) => r.status === 'pending' && r.requested_by === meId).map(view),
+    });
+  }
+  if (segments[1] === 'friends' && segments[2]) {
+    const other = segments[2];
+    if (other === meId) return fail(400, 'kendin');
+    const [a, b] = pair(meId, other);
+    if (method === 'POST') {
+      const exists = await db.prepare('SELECT 1 FROM users WHERE id = ?1').bind(other).first();
+      const blocked = await db.prepare('SELECT 1 FROM blocks WHERE (user = ?1 AND blocked = ?2) OR (user = ?2 AND blocked = ?1)').bind(meId, other).first();
+      if (!exists || blocked) return fail(404, 'Kişi bulunamadı');
+      const current = await relation(env, meId, other);
+      if (current === 'incoming') {
+        await db.prepare("UPDATE friendships SET status = 'accepted', created_at = ?3 WHERE a = ?1 AND b = ?2").bind(a, b, now).run();
+        await notifyUser(env, ctx, { to: other, from: meId, title: 'Yeni arkadaş', body: me.name + ' arkadaşlık isteğini kabul etti.',
+          data: { type: 'friend_accepted', userId: meId } });
+      } else if (current === 'none') {
+        if (await limited(env, 'friend', meId, 60, 3_600_000)) return fail(429, 'çok sık');
+        await db.prepare("INSERT INTO friendships (a, b, status, requested_by, created_at) VALUES (?1, ?2, 'pending', ?3, ?4)").bind(a, b, meId, now).run();
+        // İstek geri çekilip yeniden gönderilirse aynı kişiye saatte bir bildirim.
+        if (!(await limited(env, 'push-friend', meId + ':' + other, 1, 3_600_000))) {
+          await notifyUser(env, ctx, { to: other, from: meId, title: 'Arkadaşlık isteği', body: me.name + ' (@' + me.handle + ') sana arkadaşlık isteği gönderdi.',
+            data: { type: 'friend_request', userId: meId } });
+        }
+      }
+      return json({ relation: await relation(env, meId, other) });
+    }
+    if (method === 'DELETE') {
+      await db.prepare('DELETE FROM friendships WHERE a = ?1 AND b = ?2').bind(a, b).run();
+      return json({ relation: 'none' });
+    }
+  }
+
+  if (segments[1] === 'blocks' && segments[2] && segments[2] !== meId) {
+    if (method === 'POST') {
+      const [a, b] = pair(meId, segments[2]);
+      await db.batch([
+        db.prepare('INSERT OR IGNORE INTO blocks (user, blocked) VALUES (?1, ?2)').bind(meId, segments[2]),
+        db.prepare('DELETE FROM friendships WHERE a = ?1 AND b = ?2').bind(a, b),
+      ]);
+      return json({ ok: true });
+    }
+    if (method === 'DELETE') {
+      await db.prepare('DELETE FROM blocks WHERE user = ?1 AND blocked = ?2').bind(meId, segments[2]).run();
+      return json({ ok: true });
+    }
+  }
+
+  // --- e-posta doğrulama (oturumlu)
+  if (segments[1] === 'auth' && segments[2] === 'email' && !segments[3]) {
+    const login = await db.prepare('SELECT email, verified FROM email_logins WHERE user = ?1').bind(meId).first();
+    if (method === 'GET') return json({ email: login?.email ?? null, verified: Boolean(login?.verified) });
+  }
+  if (method === 'POST' && path === '/v1/auth/email/verify') {
+    const login = await db.prepare('SELECT email, verified FROM email_logins WHERE user = ?1').bind(meId).first();
+    if (!login) return fail(404, 'Bu hesaba bağlı e-posta yok.');
+    if (login.verified) return json({ verified: true });
+    const body = await request.json().catch(() => ({}));
+    if (body?.code === undefined) {
+      if (await limited(env, 'verify-mail', meId, 6, 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
+      try {
+        const sent = await sendCode(env, login.email, 'verify', meId);
+        return json({ verified: false, sent });
+      } catch (error) {
+        console.error('verify mail', String(error));
+        return fail(503, 'Şu an e-posta gönderilemiyor. Biraz sonra tekrar dene.');
+      }
+    }
+    if (!(await useCode(env, login.email, 'verify', body.code))) return fail(400, 'Kod hatalı ya da süresi geçmiş.');
+    await db.prepare('UPDATE email_logins SET verified = 1 WHERE user = ?1').bind(meId).run();
+    return json({ verified: true });
+  }
+
+  // --- bulut yedeği
+  if (segments[1] === 'backup') {
+    if (path === '/v1/backup/info' && method === 'GET') {
+      const row = await db.prepare('SELECT size, updated_at, device FROM backups WHERE user = ?1').bind(meId).first();
+      const photos = await db.prepare('SELECT COUNT(*) AS n FROM backup_photos WHERE user = ?1').bind(meId).first();
+      return json({ backup: row ? { size: row.size, updatedAt: row.updated_at, device: row.device ?? null, photos: photos?.n ?? 0 } : null });
+    }
+    if (path === '/v1/backup' && method === 'GET') {
+      const row = await db.prepare('SELECT size, updated_at, device FROM backups WHERE user = ?1').bind(meId).first();
+      if (!row) return fail(404, 'Yedek yok');
+      const { results } = await db.prepare('SELECT data FROM backup_parts WHERE user = ?1 ORDER BY part').bind(meId).all();
+      // D1 BLOB'u dizi olarak döndürebilir: önce baytlara çevir.
+      const chunks = results.map((part) => new Uint8Array(part.data));
+      const packed = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0));
+      let offset = 0;
+      for (const chunk of chunks) { packed.set(chunk, offset); offset += chunk.byteLength; }
+      const text = new TextDecoder().decode(await gunzip(packed));
+      const photos = await db.prepare('SELECT name, media FROM backup_photos WHERE user = ?1').bind(meId).all();
+      const head = JSON.stringify({ updatedAt: row.updated_at, device: row.device ?? null, photos: photos.results.map((p) => ({ name: p.name, url: mediaUrl(origin, p.media) })) });
+      return new Response(head.slice(0, -1) + ',"data":' + text + '}', { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors } });
+    }
+    if (path === '/v1/backup' && method === 'PUT') {
+      if (await limited(env, 'backup', meId, 40, 3_600_000)) return fail(429, 'çok sık');
+      const raw = new Uint8Array(await request.arrayBuffer());
+      if (!raw.byteLength || raw.byteLength > MAX_BACKUP) return fail(413, 'Yedek çok büyük');
+      try { JSON.parse(new TextDecoder().decode(raw)); } catch { return fail(400, 'Yedek bozuk'); }
+      const packed = await gzip(raw);
+      const device = cleanText(request.headers.get('X-Device'), 60);
+      const statements = [
+        db.prepare('DELETE FROM backup_parts WHERE user = ?1').bind(meId),
+        db.prepare('INSERT INTO backups (user, size, updated_at, device) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(user) DO UPDATE SET size = ?2, updated_at = ?3, device = ?4')
+          .bind(meId, raw.byteLength, now, device),
+      ];
+      for (let at = 0, part = 0; at < packed.byteLength; at += MEDIA_PART, part += 1) {
+        statements.push(db.prepare('INSERT INTO backup_parts (user, part, data) VALUES (?1, ?2, ?3)').bind(meId, part, packed.slice(at, at + MEDIA_PART)));
+      }
+      await db.batch(statements);
+      return json({ updatedAt: now, size: raw.byteLength, stored: packed.byteLength });
+    }
+    if (path === '/v1/backup' && method === 'DELETE') {
+      await db.batch([
+        db.prepare('DELETE FROM media_parts WHERE id IN (SELECT media FROM backup_photos WHERE user = ?1)').bind(meId),
+        db.prepare('DELETE FROM media WHERE id IN (SELECT media FROM backup_photos WHERE user = ?1)').bind(meId),
+        db.prepare('DELETE FROM backup_photos WHERE user = ?1').bind(meId),
+        db.prepare('DELETE FROM backup_parts WHERE user = ?1').bind(meId),
+        db.prepare('DELETE FROM backups WHERE user = ?1').bind(meId),
+      ]);
+      return json({ ok: true });
+    }
+    // Yedek fotoğrafları: PUT /v1/backup/photos/<dosya adı> (ham görüntü) · POST /v1/backup/photos/prune { keep: [ad] }
+    if (segments[2] === 'photos' && segments[3] === 'prune' && method === 'POST') {
+      const body = await request.json().catch(() => null);
+      const keep = new Set(Array.isArray(body?.keep) ? body.keep.map(String) : []);
+      const { results } = await db.prepare('SELECT name, media FROM backup_photos WHERE user = ?1').bind(meId).all();
+      const gone = results.filter((row) => !keep.has(row.name));
+      const statements = gone.flatMap((row) => [
+        db.prepare('DELETE FROM media_parts WHERE id = ?1').bind(row.media),
+        db.prepare('DELETE FROM media WHERE id = ?1 AND owner = ?2').bind(row.media, meId),
+        db.prepare('DELETE FROM backup_photos WHERE user = ?1 AND name = ?2').bind(meId, row.name),
+      ]);
+      if (statements.length) await db.batch(statements);
+      return json({ removed: gone.length });
+    }
+    if (segments[2] === 'photos' && segments[3] && method === 'PUT') {
+      const name = decodeURIComponent(segments[3]);
+      if (!/^[\w.-]{1,100}$/.test(name)) return fail(400, 'Dosya adı');
+      const existing = await db.prepare('SELECT media FROM backup_photos WHERE user = ?1 AND name = ?2').bind(meId, name).first();
+      if (existing) return json({ name, url: mediaUrl(origin, existing.media) });
+      const count = await db.prepare('SELECT COUNT(*) AS n FROM backup_photos WHERE user = ?1').bind(meId).first();
+      if ((count?.n ?? 0) >= MAX_BACKUP_PHOTOS) return fail(507, 'Yedek fotoğraf sınırı doldu');
+      if (await limited(env, 'backup-photo', meId, 400, 3_600_000)) return fail(429, 'çok sık');
+      const data = await request.arrayBuffer();
+      if (!data.byteLength || data.byteLength > MAX_MEDIA) return fail(413, 'Fotoğraf çok büyük');
+      const head = new Uint8Array(data, 0, Math.min(12, data.byteLength));
+      const type = head[0] === 0xFF && head[1] === 0xD8 ? 'image/jpeg'
+        : head[0] === 0x89 && head[1] === 0x50 ? 'image/png'
+          : String.fromCharCode(...head.slice(8, 12)) === 'WEBP' ? 'image/webp' : null;
+      if (!type) return fail(415, 'Yalnız JPEG, PNG ya da WebP');
+      const id = newId();
+      const statements = [
+        db.prepare('INSERT INTO media (id, owner, type, size, created_at) VALUES (?1, ?2, ?3, ?4, ?5)').bind(id, meId, type, data.byteLength, now),
+        db.prepare('INSERT INTO backup_photos (user, name, media, created_at) VALUES (?1, ?2, ?3, ?4)').bind(meId, name, id, now),
+      ];
+      for (let offset = 0, part = 0; offset < data.byteLength; offset += MEDIA_PART, part += 1) {
+        statements.push(db.prepare('INSERT INTO media_parts (id, part, data) VALUES (?1, ?2, ?3)').bind(id, part, data.slice(offset, offset + MEDIA_PART)));
+      }
+      await db.batch(statements);
+      return json({ name, url: mediaUrl(origin, id) }, 201);
+    }
+    return fail(404, 'bulunamadı');
+  }
+
+  // --- fotoğraflar
+  if (method === 'POST' && path === '/v1/media') {
+    if (await limited(env, 'media', meId, 40, 3_600_000)) return fail(429, 'çok sık');
+    const data = await request.arrayBuffer();
+    if (!data.byteLength || data.byteLength > MAX_MEDIA) return fail(413, 'Fotoğraf çok büyük');
+    // Tür dosyanın ilk baytlarından (Android'in yükleyicisi Content-Type'ı boş ya da octet-stream gönderebiliyor).
+    const head = new Uint8Array(data, 0, Math.min(12, data.byteLength));
+    const sniffed = head[0] === 0xFF && head[1] === 0xD8 ? 'image/jpeg'
+      : head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4E && head[3] === 0x47 ? 'image/png'
+        : String.fromCharCode(...head.slice(0, 4)) === 'RIFF' && String.fromCharCode(...head.slice(8, 12)) === 'WEBP' ? 'image/webp' : null;
+    const type = sniffed ?? (request.headers.get('Content-Type') ?? '').split(';')[0];
+    if (!/^image\/(jpeg|png|webp)$/.test(type)) return fail(415, 'Yalnız JPEG, PNG ya da WebP');
+    const id = newId();
+    const statements = [db.prepare('INSERT INTO media (id, owner, type, size, created_at) VALUES (?1, ?2, ?3, ?4, ?5)').bind(id, meId, type, data.byteLength, now)];
+    for (let offset = 0, part = 0; offset < data.byteLength; offset += MEDIA_PART, part += 1) {
+      statements.push(db.prepare('INSERT INTO media_parts (id, part, data) VALUES (?1, ?2, ?3)').bind(id, part, data.slice(offset, offset + MEDIA_PART)));
+    }
+    await db.batch(statements);
+    return json({ id, url: mediaUrl(origin, id) }, 201);
+  }
+
+  // --- akış
+  if (method === 'GET' && path === '/v1/feed') {
+    const scope = url.searchParams.get('scope') ?? 'all';
+    const before = cleanNumber(url.searchParams.get('before'), 0, 1e15) ?? now + 60_000;
+    const limit = Math.round(cleanNumber(url.searchParams.get('limit'), 1, 50) ?? 20);
+    const visible = `(p.visibility = 'public' OR p.author = ?1 OR p.author IN (${FRIENDS_OF}))`;
+    const filter = scope === 'friends' ? `p.author IN (${FRIENDS_OF})`
+      : scope === 'mine' ? 'p.author = ?1'
+        : scope === 'user' ? 'p.author = ?4 AND ' + visible : visible;
+    const sql = `${POST_SELECT} WHERE p.created_at < ?2 AND p.flags < 3 AND ${notBlocked('p.author')}
+      AND (p.story = 0 OR p.created_at > ?5) AND ${filter} ORDER BY p.created_at DESC LIMIT ?3`;
+    const { results } = await db.prepare(sql).bind(meId, before, limit, url.searchParams.get('user') ?? '', now - STORY_MS).all();
+    return json({ posts: results.map((row) => postView(origin, row)), more: results.length === limit });
+  }
+  if (method === 'POST' && path === '/v1/posts') {
+    const body = await request.json().catch(() => null);
+    if (!body) return fail(400, 'boş');
+    const title = cleanText(body.title, 120), text = cleanText(body.text, 2_000) ?? '', location = cleanText(body.location, 120);
+    const media = body.media ? String(body.media).replace(/^.*\/m\//, '') : null;
+    if (!title && !text && !media) return fail(400, 'Paylaşım boş');
+    if ([title, text, location].some((value) => value && offensive(value))) return fail(400, 'Paylaşımda uygunsuz bir ifade var.');
+    if (await limited(env, 'post', meId, 30, 3_600_000)) return fail(429, 'Çok sık paylaşım');
+    if (media && !(await db.prepare('SELECT 1 FROM media WHERE id = ?1 AND owner = ?2').bind(media, meId).first())) return fail(400, 'Fotoğraf bulunamadı');
+    const lat = cleanNumber(body.lat, -90, 90), lon = cleanNumber(body.lon, -180, 180);
+    const tags = Array.isArray(body.tags) ? body.tags.map((tag) => cleanText(tag, 30)).filter(Boolean).slice(0, 6) : [];
+    // Çift gönderim koruması (11 Aralık 2026): aynı kişi aynı içeriği 2 dk içinde yeniden gönderirse (ağ tekrarı, çift dokunuş)
+    // yeni kayıt açılmaz, var olan gönderi döner.
+    const twin = await db.prepare(`${POST_SELECT} WHERE p.author = ?1 AND p.created_at > ?2 AND p.text = ?3 AND COALESCE(p.title, '') = ?4
+      AND COALESCE(p.media, '') = ?5 AND p.story = ?6 ORDER BY p.created_at DESC LIMIT 1`)
+      .bind(meId, now - 120_000, text, title ?? '', media ?? '', body.story ? 1 : 0).first();
+    if (twin) return json({ post: postView(origin, twin) });
+    const id = newId();
+    await db.prepare(`INSERT INTO posts (id, author, title, text, location, kind, tags, lat, lon, media, aspect, visibility, story, created_at)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`)
+      .bind(id, meId, title, text, location, cleanText(body.kind, 40), JSON.stringify(tags), lat === null || lon === null ? null : lat, lat === null || lon === null ? null : lon,
+        media, cleanNumber(body.aspect, 0.2, 5), body.visibility === 'friends' ? 'friends' : 'public', body.story ? 1 : 0, now).run();
+    const row = await db.prepare(POST_SELECT + ' WHERE p.id = ?2').bind(meId, id).first();
+    // Arkadaşlara haber: kişi başına 3 saatte en çok bir bildirim (art arda paylaşım yağdırmasın).
+    ctx?.waitUntil?.((async () => {
+      const { results: friends } = await db.prepare(FRIENDS_OF).bind(meId).all();
+      const subject = title || location;
+      for (const friend of friends) {
+        const to = Object.values(friend)[0];
+        if (await limited(env, 'push-fpost', meId + ':' + to, 1, 3 * 3_600_000)) continue;
+        await notifyUser(env, null, { to, from: meId, topic: 'friend_post',
+          title: body.story ? me.name + ' hikâye paylaştı' : me.name + ' yeni bir paylaşım yaptı',
+          body: subject ? clip(subject, 90) + (text ? ' · ' + clip(text, 60) : '') : text ? clip(text, 120) : 'Görmek için dokun.',
+          data: { type: 'friend_post', postId: id } });
+      }
+    })().catch((error) => console.error('push', String(error))));
+    return json({ post: postView(origin, row) }, 201);
+  }
+  if (segments[1] === 'posts' && segments[2]) {
+    const post = await db.prepare('SELECT * FROM posts WHERE id = ?1').bind(segments[2]).first();
+    if (method === 'DELETE' && segments.length === 3) {
+      if (!post || post.author !== meId) return fail(404, 'bulunamadı');
+      await db.batch([
+        db.prepare('DELETE FROM likes WHERE post = ?1').bind(post.id),
+        db.prepare('DELETE FROM comments WHERE post = ?1').bind(post.id),
+        db.prepare('DELETE FROM media_parts WHERE id = ?1 AND EXISTS (SELECT 1 FROM media WHERE id = ?1 AND owner = ?2)').bind(post.media ?? '', meId),
+        db.prepare('DELETE FROM media WHERE id = ?1 AND owner = ?2').bind(post.media ?? '', meId),
+        db.prepare('DELETE FROM posts WHERE id = ?1').bind(post.id),
+      ]);
+      return json({ ok: true });
+    }
+    if (!(await canSee(env, meId, post))) return fail(404, 'bulunamadı');
+    // Tek gönderi (bildirime dokununca uygulama açar).
+    if (method === 'GET' && segments.length === 3) {
+      const row = await db.prepare(POST_SELECT + ' WHERE p.id = ?2').bind(meId, post.id).first();
+      return json({ post: postView(origin, row) });
+    }
+    if (segments[3] === 'like') {
+      if (method === 'POST') {
+        const added = await db.prepare('INSERT OR IGNORE INTO likes (post, user, created_at) VALUES (?1, ?2, ?3)').bind(post.id, meId, now).run();
+        // Beğen-geri al-beğen bildirimi yağdırmasın: aynı gönderi için kişi başına günde bir.
+        if (added.meta.changes && post.author !== meId && !(await limited(env, 'push-like', meId + ':' + post.id, 1, DAY))) {
+          const subject = post.title || post.location;
+          await notifyUser(env, ctx, { to: post.author, from: meId, title: me.name,
+            body: subject ? '“' + clip(subject, 60) + '” gönderini beğendi.' : 'Gönderini beğendi.', data: { type: 'like', postId: post.id } });
+        }
+      } else if (method === 'DELETE') await db.prepare('DELETE FROM likes WHERE post = ?1 AND user = ?2').bind(post.id, meId).run();
+      const count = await db.prepare('SELECT COUNT(*) AS n FROM likes WHERE post = ?1').bind(post.id).first();
+      // Eşik kutlaması (5, 10, 25, 50, 100 beğeni) gönderi başına bir kez.
+      if (method === 'POST' && [5, 10, 25, 50, 100].includes(count.n) && !(await limited(env, 'push-milestone', post.id + ':' + count.n, 1, 365 * DAY))) {
+        const subject = post.title || post.location;
+        await notifyUser(env, ctx, { to: post.author, topic: 'milestone', title: count.n + ' beğeni 🎉',
+          body: (subject ? '“' + clip(subject, 60) + '”' : 'Paylaşımın') + ' ' + count.n + ' kişinin beğenisini topladı.', data: { type: 'like', postId: post.id } });
+      }
+      return json({ likes: count.n, liked: method === 'POST' });
+    }
+    if (segments[3] === 'comments') {
+      if (method === 'GET') {
+        const { results } = await db.prepare(`SELECT c.*, u.name, u.handle, u.avatar FROM comments c JOIN users u ON u.id = c.author
+          WHERE c.post = ?2 AND ${notBlocked('c.author')} ORDER BY c.created_at LIMIT 200`).bind(meId, post.id).all();
+        return json({ comments: results.map((row) => ({ id: row.id, text: row.text, createdAt: row.created_at,
+          author: { id: row.author, name: row.name, handle: row.handle, avatar: mediaUrl(origin, row.avatar) }, mine: row.author === meId })) });
+      }
+      if (method === 'POST') {
+        const body = await request.json().catch(() => null);
+        const text = cleanText(body?.text, 600);
+        if (!text) return fail(400, 'Yorum boş');
+        if (offensive(text)) return fail(400, 'Yorumda uygunsuz bir ifade var.');
+        if (await limited(env, 'comment', meId, 60, 3_600_000)) return fail(429, 'Çok sık yorum');
+        const id = newId();
+        await db.prepare('INSERT INTO comments (id, post, author, text, created_at) VALUES (?1, ?2, ?3, ?4, ?5)').bind(id, post.id, meId, text, now).run();
+        await notifyUser(env, ctx, { to: post.author, from: meId, title: me.name + ' yorum yaptı', body: clip(text, 160),
+          data: { type: 'comment', postId: post.id } });
+        return json({ comment: { id, text, createdAt: now, author: { id: meId, name: me.name, handle: me.handle, avatar: mediaUrl(origin, me.avatar) }, mine: true } }, 201);
+      }
+    }
+  }
+  if (method === 'DELETE' && segments[1] === 'comments' && segments[2]) {
+    const row = await db.prepare('SELECT c.id, c.author, p.author AS owner FROM comments c JOIN posts p ON p.id = c.post WHERE c.id = ?1').bind(segments[2]).first();
+    if (!row || (row.author !== meId && row.owner !== meId)) return fail(404, 'bulunamadı');
+    await db.prepare('DELETE FROM comments WHERE id = ?1').bind(row.id).run();
+    return json({ ok: true });
+  }
+
+  // --- yere fotoğraf ekle / sil (önce POST /v1/media)
+  if (method === 'POST' && segments[1] === 'places' && segments[2] && segments[3] === 'photos') {
+    const body = await request.json().catch(() => null);
+    const place = cleanText(decodeURIComponent(segments[2]), 120);
+    const media = body?.media ? String(body.media).replace(/^.*\/m\//, '') : null;
+    if (!place || !media) return fail(400, 'eksik');
+    if (await limited(env, 'place-photo', meId, 30, 3_600_000)) return fail(429, 'Çok sık fotoğraf');
+    if (!(await db.prepare('SELECT 1 FROM media WHERE id = ?1 AND owner = ?2').bind(media, meId).first())) return fail(400, 'Fotoğraf bulunamadı');
+    const id = newId();
+    await db.prepare('INSERT INTO place_photos (id, place, owner, media, name, lat, lon, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)')
+      .bind(id, place, meId, media, cleanText(body.name, 160), cleanNumber(body.lat, -90, 90), cleanNumber(body.lon, -180, 180), now).run();
+    const row = await db.prepare('SELECT pp.*, u.name, u.handle, u.avatar FROM place_photos pp JOIN users u ON u.id = pp.owner WHERE pp.id = ?1').bind(id).first();
+    return json({ photo: placePhotoView(origin, row, meId) }, 201);
+  }
+  if (method === 'DELETE' && segments[1] === 'place-photos' && segments[2]) {
+    const row = await db.prepare('SELECT * FROM place_photos WHERE id = ?1 AND owner = ?2').bind(segments[2], meId).first();
+    if (!row) return fail(404, 'bulunamadı');
+    await db.batch([
+      db.prepare('DELETE FROM place_photos WHERE id = ?1').bind(row.id),
+      db.prepare('DELETE FROM media_parts WHERE id = ?1').bind(row.media),
+      db.prepare('DELETE FROM media WHERE id = ?1 AND owner = ?2').bind(row.media, meId),
+    ]);
+    return json({ ok: true });
+  }
+
+  // --- push anahtarları
+  if (path === '/v1/push-tokens') {
+    const body = await request.json().catch(() => ({}));
+    if (method === 'POST') {
+      const token = String(body?.token ?? '').trim();
+      if (!PUSH_TOKEN.test(token)) return fail(400, 'Geçersiz bildirim anahtarı');
+      if (await limited(env, 'push-token', meId, 30, 3_600_000)) return fail(429, 'çok sık');
+      const platform = body.platform === 'ios' || body.platform === 'android' ? body.platform : null;
+      const mute = Array.isArray(body.mute) ? body.mute.filter((topic) => PUSH_TOPICS.includes(topic)).join(',') || null : null;
+      // Cihaz başka bir hesaba bağlıysa (aynı telefonda hesap değişti) bu hesaba geçer.
+      await db.prepare(`INSERT INTO push_tokens (token, user, platform, created_at, updated_at, mute) VALUES (?1, ?2, ?3, ?4, ?4, ?5)
+        ON CONFLICT(token) DO UPDATE SET user = ?2, platform = ?3, updated_at = ?4, mute = ?5`).bind(token, meId, platform, now, mute).run();
+      // Hesap başına en çok 10 cihaz: eskiler düşer.
+      await db.prepare('DELETE FROM push_tokens WHERE user = ?1 AND token NOT IN (SELECT token FROM push_tokens WHERE user = ?1 ORDER BY updated_at DESC LIMIT 10)').bind(meId).run();
+      return json({ ok: true });
+    }
+    if (method === 'DELETE') {
+      const token = cleanText(body?.token, 260);
+      if (token) await db.prepare('DELETE FROM push_tokens WHERE token = ?1 AND user = ?2').bind(token, meId).run();
+      else await db.prepare('DELETE FROM push_tokens WHERE user = ?1').bind(meId).run();
+      return json({ ok: true });
+    }
+  }
+  if (method === 'POST' && path === '/v1/push-tokens/test') {
+    if (await limited(env, 'push-test', meId, 5, 3_600_000)) return fail(429, 'Çok sık deneme');
+    const row = await db.prepare('SELECT COUNT(*) AS n FROM push_tokens WHERE user = ?1').bind(meId).first();
+    if (!row?.n) return fail(404, 'Bu hesapta kayıtlı cihaz yok');
+    await notifyUser(env, ctx, { to: meId, title: 'Orvian', body: 'Bildirimler açık. Arkadaşlık istekleri, beğeniler ve yorumlar buraya gelecek.',
+      data: { type: 'test' } });
+    return json({ ok: true, devices: row.n });
+  }
+
+  // --- bildirimler: arkadaşlık istekleri, kabuller, beğeniler, yorumlar, fotoğraflarına gelenler (son 30 gün)
+  if (method === 'GET' && path === '/v1/notifications') {
+    const since = now - 30 * DAY;
+    const person = (row) => ({ id: row.uid, name: row.name, handle: row.handle, avatar: mediaUrl(origin, row.avatar) });
+    const postInfo = (row) => ({ id: row.pid, title: row.title || row.location || null, photo: mediaUrl(origin, row.media) });
+    const [requests, accepted, liked, commented] = await Promise.all([
+      db.prepare(`SELECT u.id AS uid, u.name, u.handle, u.avatar, f.created_at AS at FROM friendships f JOIN users u ON u.id = f.requested_by
+        WHERE (f.a = ?1 OR f.b = ?1) AND f.status = 'pending' AND f.requested_by != ?1 ORDER BY f.created_at DESC LIMIT 50`).bind(meId).all(),
+      db.prepare(`SELECT u.id AS uid, u.name, u.handle, u.avatar, f.created_at AS at FROM friendships f
+        JOIN users u ON u.id = CASE WHEN f.a = ?1 THEN f.b ELSE f.a END
+        WHERE (f.a = ?1 OR f.b = ?1) AND f.status = 'accepted' AND f.requested_by = ?1 AND f.created_at > ?2 ORDER BY f.created_at DESC LIMIT 30`).bind(meId, since).all(),
+      db.prepare(`SELECT u.id AS uid, u.name, u.handle, u.avatar, l.created_at AS at, p.id AS pid, p.title, p.location, p.media FROM likes l
+        JOIN posts p ON p.id = l.post JOIN users u ON u.id = l.user
+        WHERE p.author = ?1 AND l.user != ?1 AND l.created_at > ?2 AND ${notBlocked('l.user')} ORDER BY l.created_at DESC LIMIT 60`).bind(meId, since).all(),
+      db.prepare(`SELECT u.id AS uid, u.name, u.handle, u.avatar, c.created_at AS at, c.text, c.id AS cid, p.id AS pid, p.title, p.location, p.media FROM comments c
+        JOIN posts p ON p.id = c.post JOIN users u ON u.id = c.author
+        WHERE p.author = ?1 AND c.author != ?1 AND c.created_at > ?2 AND ${notBlocked('c.author')} ORDER BY c.created_at DESC LIMIT 60`).bind(meId, since).all(),
+    ]);
+    const items = [
+      ...requests.results.map((r) => ({ id: 'fr-' + r.uid, type: 'friend_request', at: r.at, user: person(r) })),
+      ...accepted.results.map((r) => ({ id: 'fa-' + r.uid, type: 'friend_accepted', at: r.at, user: person(r) })),
+      ...liked.results.map((r) => ({ id: 'lk-' + r.pid + '-' + r.uid, type: 'like', at: r.at, user: person(r), post: postInfo(r) })),
+      ...commented.results.map((r) => ({ id: 'cm-' + r.cid, type: 'comment', at: r.at, user: person(r), post: postInfo(r), text: r.text.slice(0, 160) })),
+    ].sort((a, b) => b.at - a.at).slice(0, 80);
+    return json({ notifications: items, now });
+  }
+
+  // --- şikâyet
+  if (method === 'POST' && path === '/v1/flags') {
+    const body = await request.json().catch(() => null);
+    const target = String(body?.target ?? '');
+    if (!/^(post|comment|user|photo):[A-Za-z0-9]+$/.test(target)) return fail(400, 'hedef');
+    const inserted = await db.prepare('INSERT OR IGNORE INTO flags (target, reporter, reason, created_at) VALUES (?1, ?2, ?3, ?4)')
+      .bind(target, meId, cleanText(body.reason, 200), now).run();
+    if (inserted.meta.changes && target.startsWith('post:')) await db.prepare('UPDATE posts SET flags = flags + 1 WHERE id = ?1').bind(target.slice(5)).run();
+    if (inserted.meta.changes && target.startsWith('comment:')) {
+      const count = await db.prepare('SELECT COUNT(*) AS n FROM flags WHERE target = ?1').bind(target).first();
+      if (count.n >= 3) await db.prepare('DELETE FROM comments WHERE id = ?1').bind(target.slice(8)).run();
+    }
+    if (inserted.meta.changes && target.startsWith('photo:')) await db.prepare('UPDATE place_photos SET flags = flags + 1 WHERE id = ?1').bind(target.slice(6)).run();
+    return json({ ok: true });
+  }
+
+  return fail(404, 'bulunamadı');
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    try {
+      return await route(request, env, ctx);
+    } catch (error) {
+      console.error(error);
+      return fail(500, 'Sunucu hatası');
+    }
+  },
+  // Yarım saatte bir: süresi dolan yol bildirimlerini ve sınır sayaçlarını temizle.
+  // Her gün 18.00'de (Türkiye, UTC+3): arkadaş özeti ve bekleyen arkadaşlık isteği hatırlatması.
+  async scheduled(event, env) {
+    const now = Date.now();
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM road_reports WHERE expires_at < ?1 OR no >= 2').bind(now),
+      env.DB.prepare("DELETE FROM rate WHERE until < ?1 AND key NOT LIKE 'push-milestone:%'").bind(now),
+    ]);
+    const at = new Date(event?.scheduledTime ?? now);
+    if (at.getUTCHours() === 15 && at.getUTCMinutes() < 30) await eveningDigest(env, now);
+  },
+};

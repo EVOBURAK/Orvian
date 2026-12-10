@@ -1,0 +1,26 @@
+# Orvian ortak sunucusu — Cloudflare Worker + D1. Kurulum: README.md
+name = "orvian-api"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# E-posta görselleri Worker'a gömülü (worker.js içe aktarır).
+[[rules]]
+type = "Data"
+globs = ["**/*.jpg", "**/*.png", "**/*.gif"]
+fallthrough = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "orvian"
+database_id = "e785c29e-073f-43f1-a83f-3df9798e7eb8"
+
+# Cloudflare Email Sending (evocorp.dev): doğrulama ve şifre sıfırlama kodları noreply@evocorp.dev adresinden.
+[[send_email]]
+name = "EMAIL"
+
+[triggers]
+crons = ["*/30 * * * *"]
+
+# İsteğe bağlı: paylaşım sayfalarındaki "Orvian'ı edin" düğmesi (App Store / TestFlight bağlantısı).
+# [vars]
+# APP_URL = "https://apps.apple.com/app/id6843623811"

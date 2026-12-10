@@ -37,7 +37,9 @@ export function arrivalTime(seconds: number, from = new Date()) {
 
 /** Alternatifin önerilene göre farkı: "+6 dk", "−3 dk", "aynı". */
 export function durationDelta(seconds: number, baseline: number) {
-  const minutes = Math.round((seconds - baseline) / 60);
+  // Kartlarda yazan dakikalar üzerinden: 4 dk 20 sn ile 4 dk 45 sn "4 dk" ve "5 dk" görünürken "aynı süre" yazıyordu.
+  const displayed = (value: number) => Math.max(1, Math.round(value / 60));
+  const minutes = displayed(seconds) - displayed(baseline);
   if (minutes === 0) return 'aynı süre';
   return (minutes > 0 ? '+' : '−') + formatDuration(Math.abs(minutes) * 60);
 }

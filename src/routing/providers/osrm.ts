@@ -1,8 +1,9 @@
 import type { CalculatedRoute, GeoPoint, Lane, RouteMode, RouteStep } from '../types';
+import { decodePolyline6 } from '../geo';
 import { requestJson } from '../http';
 import { keepSideOf, navigationPhrases, osrmManeuverCue } from '../maneuvers';
 import type { NavigationCue } from '../maneuvers';
-import { routeCache, waitForRouteSlot } from '../queue';
+import { requestRoutes } from '../queue';
 
 /** FOSSGIS OSRM (routing.openstreetmap.de): araç, bisiklet, yürüyüş profilleri. Şerit + tabela + çıkış bilgisi verir. */
 
@@ -15,7 +16,7 @@ type OSRMStep = {
 };
 type OSRMResponse = {
   code?: string;
-  routes?: Array<{ distance: number; duration: number; geometry?: { coordinates?: number[][] }; legs?: Array<{ steps?: OSRMStep[] }> }>;
+  routes?: Array<{ distance: number; duration: number; geometry?: string | { coordinates?: number[][] }; legs?: Array<{ steps?: OSRMStep[] }> }>;
 };
 
 /** Talimat cümle başı büyük harfle: "hafif sağa dön." kartta küçük harfle görünüyordu (2 Aralık). */
@@ -63,26 +64,34 @@ function lanesOf(step: OSRMStep): Lane[] | undefined {
   return valid > 0 && valid < parsed.length ? parsed : undefined;
 }
 
-export async function osrmRoutes(points: GeoPoint[], mode: RouteMode, signal?: AbortSignal, alternatives = true): Promise<CalculatedRoute[]> {
+/**
+ * `startHeading`: gidiş yönü (derece). Verilirse başlangıç yalnız o yöne giden yola oturtulur (±60°). Yönsüz istekte
+ * bölünmüş yolda/otoyolda başlangıç karşı şeride oturabiliyor, yeniden rota "U dönüşü yap" diye başlıyordu.
+ */
+export async function osrmRoutes(points: GeoPoint[], mode: RouteMode, signal?: AbortSignal, alternatives = true, timeoutMs = 12_000, startHeading?: number): Promise<CalculatedRoute[]> {
   if (points.length < 2) throw new Error('Başlangıç ve varış konumlarını seç.');
-  const key = 'osrm:' + mode + ':' + (alternatives ? 'alt:' : 'one:') + points.map((point) => point.latitude.toFixed(5) + ',' + point.longitude.toFixed(5)).join(';');
-  const cached = routeCache.get(key);
-  if (cached && cached.expiresAt > Date.now()) return cached.routes;
-
-  await waitForRouteSlot(signal);
-  if (signal?.aborted) throw new Error('İptal edildi');
-  const profile = mode === 'Araç' ? 'routed-car' : mode === 'Bisiklet' ? 'routed-bike' : 'routed-foot';
+  const useAlternatives = alternatives && points.length === 2;
   const path = points.map((point) => point.longitude.toFixed(6) + ',' + point.latitude.toFixed(6)).join(';');
+  const heading = startHeading === undefined ? undefined : Math.round(((startHeading % 360) + 360) % 360);
+  const bearings = heading === undefined ? '' : '&bearings=' + heading + ',60' + ';'.repeat(points.length - 1);
+  const key = 'osrm:' + mode + ':' + useAlternatives + ':' + path + bearings;
+  return requestRoutes(key, timeoutMs, signal, (active) => fetchRoutes(path + '?', bearings, mode, useAlternatives, active, timeoutMs));
+}
+
+async function fetchRoutes(path: string, bearings: string, mode: RouteMode, alternatives: boolean, signal: AbortSignal, timeoutMs: number) {
+  const profile = mode === 'Araç' ? 'routed-car' : mode === 'Bisiklet' ? 'routed-bike' : 'routed-foot';
   const url = 'https://routing.openstreetmap.de/' + profile + '/route/v1/driving/' + path
-    + '?alternatives=' + (alternatives && points.length === 2 ? '3' : 'false') + '&steps=true&overview=full&geometries=geojson';
-  const body = await requestJson<OSRMResponse>(url, { signal, headers: { Accept: 'application/json', 'User-Agent': 'Roamly-Discovery/1.0' } }, 12_000);
+    + 'alternatives=' + (alternatives ? '3' : 'false') + '&steps=true&overview=full&geometries=polyline6' + bearings;
+  const body = await requestJson<OSRMResponse>(url, { signal, headers: { Accept: 'application/json', 'User-Agent': 'Roamly-Discovery/1.0' } }, timeoutMs);
+  if (signal?.aborted) throw new Error('İptal edildi');
   if (body.code !== 'Ok' || !body.routes?.length) throw new Error('Bu noktalar arasında rota bulunamadı.');
-  const routes = body.routes.map((item, index): CalculatedRoute => ({
+  return body.routes.map((item, index): CalculatedRoute => ({
     id: 'route-' + index,
     label: index === 0 ? 'Önerilen' : 'Alternatif ' + index,
     distanceMeters: item.distance,
     durationSeconds: item.duration,
-    coordinates: (item.geometry?.coordinates ?? []).map(([longitude, latitude]) => ({ latitude, longitude })),
+    coordinates: typeof item.geometry === 'string' ? decodePolyline6(item.geometry)
+      : (item.geometry?.coordinates ?? []).map(([longitude, latitude]) => ({ latitude, longitude })),
     steps: (item.legs ?? []).flatMap((leg, legIndex, legs) => (leg.steps ?? []).map((step, stepIndex, steps): RouteStep => {
       const cue = osrmManeuverCue(step.maneuver, step.mode, steps[stepIndex - 1]?.mode);
       const position = step.maneuver?.location;
@@ -102,6 +111,4 @@ export async function osrmRoutes(points: GeoPoint[], mode: RouteMode, signal?: A
       };
     })),
   }));
-  routeCache.set(key, { expiresAt: Date.now() + 5 * 60 * 1000, routes });
-  return routes;
 }

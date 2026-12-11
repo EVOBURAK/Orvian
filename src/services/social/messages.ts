@@ -9,7 +9,10 @@ export const friendMessagePhotoMaxPixels = 32_000_000;
 type PhotoSize = { width: number; height: number };
 export type FriendMessagePhotoUpload = PhotoSize & { base64: string; mimeType: 'image/jpeg' };
 export type FriendMessage = { id: string; senderId: string; text: string; createdAt: number; photo?: PhotoSize };
-export type FriendConversation = { friend: SocialUser; lastMessage: FriendMessage };
+export type FriendConversation = { friend: SocialUser; lastMessage: FriendMessage; unread?: number };
+/** Sohbet sayfası: mesajlar + arkadaşın okuduğu an, "yazıyor…" ve kalpler (11 Aralık 2026; eski sunucuda yok). */
+export type FriendMessagePage = { messages: FriendMessage[]; hasMore: boolean; friendReadAt?: number; friendTyping?: boolean;
+  hearts?: Record<string, string[]> };
 type MessageRequest = { signal: AbortSignal; bearer: string };
 const chatPath = (friendId: string) => '/v1/messages/' + encodeURIComponent(friendId);
 
@@ -18,10 +21,25 @@ export async function listFriendConversations(request: MessageRequest) {
   return data.conversations;
 }
 
-export function listFriendMessages(friendId: string, request: MessageRequest, cursor?: { direction: 'before' | 'after'; id: string }) {
-  const query = cursor ? '&' + cursor.direction + '=' + encodeURIComponent(cursor.id) : '';
-  return api<{ messages: FriendMessage[]; hasMore: boolean }>(chatPath(friendId) + '?photos=1' + query, request);
+export function listFriendMessages(friendId: string, request: MessageRequest, cursor?: { direction: 'before' | 'after'; id: string }, read?: boolean) {
+  const query = (cursor ? '&' + cursor.direction + '=' + encodeURIComponent(cursor.id) : '') + (read ? '&read=1' : '');
+  return api<FriendMessagePage>(chatPath(friendId) + '?photos=1' + query, request);
 }
+
+/** "Yazıyor…" sinyali (çağıran en çok 4 sn'de bir gönderir). Hata yutulur. */
+export function sendTyping(friendId: string, bearer: string) {
+  return api(chatPath(friendId) + '/typing', { bearer, method: 'POST', body: {} }).catch(() => undefined);
+}
+
+/** Mesaja kalp koy / kaldır. */
+export function setMessageHeart(friendId: string, messageId: string, on: boolean, bearer: string) {
+  return api(chatPath(friendId) + '/' + encodeURIComponent(messageId) + '/heart', { bearer, method: 'POST', body: { on } });
+}
+
+/** Ekranda açık sohbetin arkadaşı: o kişiden gelen mesaj bildirimi ön planda afiş göstermez. */
+let openChatFriend: string | undefined;
+export function setOpenChat(friendId: string | undefined) { openChatFriend = friendId; }
+export function isChatOpen(friendId: string | undefined) { return Boolean(friendId) && friendId === openChatFriend; }
 
 export async function sendFriendMessage(friendId: string, text: string, clientId: string, request: MessageRequest, photo?: FriendMessagePhotoUpload) {
   const data = await api<{ message: FriendMessage }>(chatPath(friendId) + (photo ? '/photo' : ''), {

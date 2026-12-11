@@ -25,12 +25,14 @@ const mailIcons = {
 //
 // Uç noktalar (JSON):
 //   POST   /v1/users                 { name, handle? }            → { user, token }
+//   POST   /v1/auth/google/code      { idToken } → 202 kod e-postaya · { idToken, code } → { ok }  (her Google girişinde)
 //   POST   /v1/auth/google           { idToken, name? }  [Bearer isteğe bağlı] → { user, token?, restored? }
 //          Google kimliği bir profile bağlıysa: o profil + yeni anahtar (restored: true; aynı profilse anahtarsız).
 //          Bağlı değilse ve Bearer varsa: o profile bağlanır (anahtarsız). İkisi de değilse: yeni profil + anahtar.
 //   POST   /v1/auth/apple            { identityToken, name? } [Bearer isteğe bağlı] → Google ile aynı (aud = paket kimliği)
 //   POST   /v1/auth/email/register   { email, password, name } [Bearer: var olan profile bağla] → { user, token?, verified }
-//   POST   /v1/auth/email/login      { email, password } → { user, token, verified }
+//   POST   /v1/auth/email/login      { email, password } → 202 { codeRequired } (giriş kodu e-postaya)
+//                                     { email, password, code } → { user, token, verified }   (11 Aralık 2026: her girişte kod)
 //   POST   /v1/auth/email/reset      { email } → kod e-postası · { email, code, password } → { user, token }
 //   GET    /v1/auth/email · POST /v1/auth/email/verify {} → kod gönder · { code } → doğrula
 //   GET    /v1/backup/info · GET|PUT|DELETE /v1/backup (JSON, gzip'li saklanır) · PUT /v1/backup/photos/:ad · POST /v1/backup/photos/prune
@@ -45,6 +47,9 @@ const mailIcons = {
 //   POST   /v1/messages/:id            { text, clientId } → { message }
 //   POST   /v1/messages/:id/photo      { text, clientId, photo: { base64, mimeType, width, height } } → { message }
 //   GET    /v1/messages/:id/:messageId/photo   yetkili arkadaşlar için ham JPEG
+//   (GET /v1/messages/:id yanıtında ayrıca friendReadAt, friendTyping, hearts; ?read=1 okundu işaretler)
+//   POST   /v1/messages/:id/typing     "yazıyor…" (en çok 7 sn geçerli)
+//   POST   /v1/messages/:id/:messageId/heart   { on } mesaja kalp koy / kaldır
 //   POST|DELETE /v1/blocks/:id        engelle / engeli kaldır
 //   POST   /v1/media                  ham JPEG/PNG/WebP (≤6 MB, 1,5 MB'lık parçalarla saklanır) → { id, url }      GET /m/:id
 //   GET    /v1/feed?scope=all|friends|mine|user&user=&before=&limit=
@@ -185,7 +190,7 @@ function jpegSize(bytes) {
   return null;
 }
 
-async function readFriendMessages(db, url, a, b) {
+async function readFriendMessages(db, url, a, b, meId, other, now) {
   const before = url.searchParams.get('before');
   const after = url.searchParams.get('after');
   const cursor = before ?? after;
@@ -204,7 +209,21 @@ async function readFriendMessages(db, url, a, b) {
     LEFT JOIN direct_message_photos p ON p.message_id = page.id ORDER BY page.seq ${order}`).bind(a, b, cursor, limit + 1).all();
   if (!results.length) return chatForbidden();
   const messages = results[0].id ? results.slice(0, limit).map((row) => messageView(row, includePhotos)) : [];
-  return json({ messages: order === 'DESC' ? messages.reverse() : messages, hasMore: results.length > limit });
+  // Sohbet durumu: arkadaşın en son okuduğu/yazdığı an ve son 200 mesajdaki kalpler. Tablolar yoksa (şema eski) boş geçer.
+  const [state, hearts] = await Promise.all([
+    db.prepare('SELECT read_at, typing_at FROM chat_state WHERE member = ?1 AND other = ?2').bind(other, meId).first().catch(() => null),
+    db.prepare(`SELECT h.message_id, h.member FROM direct_message_hearts h JOIN direct_messages m ON m.id = h.message_id
+      WHERE m.a = ?1 AND m.b = ?2 AND m.seq > coalesce((SELECT seq FROM direct_messages WHERE a = ?1 AND b = ?2 ORDER BY seq DESC LIMIT 1 OFFSET 200), 0)`)
+      .bind(a, b).all().then((r) => r.results).catch(() => []),
+  ]);
+  if (url.searchParams.get('read') === '1') {
+    await db.prepare(`INSERT INTO chat_state (member, other, read_at) VALUES (?1, ?2, ?3)
+      ON CONFLICT(member, other) DO UPDATE SET read_at = excluded.read_at`).bind(meId, other, now).run().catch(() => null);
+  }
+  const heartMap = {};
+  for (const row of hearts) (heartMap[row.message_id] ??= []).push(row.member);
+  return json({ messages: order === 'DESC' ? messages.reverse() : messages, hasMore: results.length > limit,
+    friendReadAt: state?.read_at ?? 0, friendTyping: Boolean(state && now - state.typing_at < 7_000), hearts: heartMap });
 }
 
 async function readFriendMessagePhoto(db, a, b, id) {
@@ -217,7 +236,7 @@ async function readFriendMessagePhoto(db, a, b, id) {
     'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', Vary: 'Authorization' } });
 }
 
-async function writeFriendMessage(request, env, a, b, member, now, withPhoto, includePhoto) {
+async function writeFriendMessage(request, env, a, b, member, now, withPhoto, includePhoto, ctx, sender) {
   const db = env.DB;
   if (withPhoto && !await db.prepare(CHAT_ALLOWED).bind(a, b).first()) return chatForbidden();
   let data;
@@ -279,7 +298,16 @@ async function writeFriendMessage(request, env, a, b, member, now, withPhoto, in
     (message_id, width, height, has_caption, content_hash, data_base64)
     SELECT id, ?2, ?3, ?4, ?5, ?6 FROM direct_messages WHERE id = ?1`)
     .bind(id, photo.width, photo.height, photo.has_caption, photo.content_hash, photo.base64)]) : [await message.run()];
-  if (sent.meta.changes) return json({ message: messageView({ id, sender: member, body, created_at: now, ...photo }, includePhoto) }, 201);
+  if (sent.meta.changes) {
+    const other = member === a ? b : a;
+    // Gönderen yazmayı bitirdi; alıcıya bildirim (aynı kişiden dakikada en çok 4).
+    await db.prepare('UPDATE chat_state SET typing_at = 0 WHERE member = ?1 AND other = ?2').bind(member, other).run().catch(() => null);
+    if (sender && !await limited(env, 'push-message', member + ':' + other, 4, 60_000)) {
+      await notifyUser(env, ctx, { to: other, from: member, topic: 'message', title: sender.name,
+        body: clip(photo ? '📷 ' + (caption ?? 'Fotoğraf') : body, 140), data: { type: 'message', userId: member } });
+    }
+    return json({ message: messageView({ id, sender: member, body, created_at: now, ...photo }, includePhoto) }, 201);
+  }
   return duplicate(await findPrevious());
 }
 
@@ -486,6 +514,11 @@ function codeMail(env, code, kind, name, pick = Math.random()) {
       subject: `E-posta doğrulama kodun: ${code}`,
       title: 'E-postanı doğrula',
       lead: 'Orvian hesabındaki e-posta adresinin sana ait olduğunu doğrulamak için bu kodu uygulamaya yaz.',
+    },
+    login: {
+      subject: `Orvian giriş kodun: ${code}`,
+      title: hello ? `Selam ${hello}, giriş yapıyorsun` : 'Giriş yapıyorsun',
+      lead: 'Orvian hesabına girmek için bu kodu uygulamaya yaz. Giriş yapan sen değilsen şifreni hemen değiştir.',
     },
     reset: {
       subject: `Şifre sıfırlama kodun: ${code}`,
@@ -850,7 +883,7 @@ function placePhotoView(origin, row, meId) {
 // EXPO_ACCESS_TOKEN (isteğe bağlı sır): Expo hesabında "Enhanced push security" açıksa gerekir.
 // EXPO_PUSH_URL (isteğe bağlı): yerel denemede sahte sunucu adresi.
 /** Kullanıcının kapatabildiği sunucu bildirim türleri. */
-const PUSH_TOPICS = ['friend_post', 'milestone', 'digest'];
+const PUSH_TOPICS = ['friend_post', 'milestone', 'digest', 'message'];
 const PUSH_TOKEN = /^Expo(nent)?PushToken\[[A-Za-z0-9_-]{10,200}\]$/;
 const clip = (text, max) => { const value = String(text ?? '').replace(/\s+/g, ' ').trim(); return value.length > max ? value.slice(0, max - 1) + '…' : value; };
 
@@ -1089,6 +1122,27 @@ async function route(request, env, ctx) {
 
   // --- hesap açma (kimliksiz)
   // --- Google ile giriş (Bearer isteğe bağlı)
+  // --- Google ile girişte e-posta kodu (11 Aralık 2026, her girişte): { idToken } → kod Google'ın doğruladığı adrese,
+  //     { idToken, code } → { ok }. Kod 'login' amacıyla e-postaya bağlı (e-posta girişiyle aynı tablo).
+  if (method === 'POST' && path === '/v1/auth/google/code') {
+    const audiences = String(env.GOOGLE_CLIENT_IDS ?? '').split(',').map((value) => value.trim()).filter(Boolean);
+    if (!audiences.length) return fail(503, 'Google ile giriş sunucuda ayarlanmadı.');
+    const body = await request.json().catch(() => null);
+    if (await limited(env, 'google-code', await who(request, env), 30, 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
+    const claims = await verifyGoogleToken(body?.idToken, audiences);
+    if (!claims) return fail(401, 'Google kimliği doğrulanamadı.');
+    const email = normalizeEmail(claims.email);
+    if (!validEmail(email) || claims.email_verified === false || claims.email_verified === 'false') return fail(400, 'Google hesabında doğrulanmış e-posta yok.');
+    if (await limited(env, 'email', await sha256(email), 12, 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
+    const code = body?.code;
+    if (code === undefined || code === null || code === '') {
+      ctx.waitUntil(sendCode(env, email, 'login', null, { name: cleanText(claims.name, 40) }).catch((error) => console.error('google code mail', String(error))));
+      return json({ codeRequired: true, email }, 202);
+    }
+    if (!(await useCode(env, email, 'login', code))) return fail(400, 'Kod hatalı ya da süresi geçmiş. Yeni kod iste.');
+    return json({ ok: true, email });
+  }
+
   if (method === 'POST' && path === '/v1/auth/google') {
     const audiences = String(env.GOOGLE_CLIENT_IDS ?? '').split(',').map((value) => value.trim()).filter(Boolean);
     if (!audiences.length) return fail(503, 'Google ile giriş sunucuda ayarlanmadı.');
@@ -1162,16 +1216,29 @@ async function route(request, env, ctx) {
     if (await limited(env, 'email-ip', ip, 30, 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
     if (await limited(env, 'email', await sha256(email), 12, 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
     const login = await db.prepare('SELECT * FROM email_logins WHERE email = ?1').bind(email).first();
+    // HER GİRİŞTE E-POSTA KODU (11 Aralık 2026, istisnasız): şifre doğru olsa da oturum anahtarı ancak e-postaya
+    // giden 6 haneli kodla verilir. Kodsuz istek kodu gönderir (202), kodlu istek doğrular. Kod doğrulanınca e-posta
+    // da doğrulanmış sayılır.
+    const loginWithCode = async (user, restored) => {
+      const code = body?.code;
+      if (code === undefined || code === null || code === '') {
+        ctx.waitUntil(sendCode(env, email, 'login', user.id, { name: user.name }).catch((error) => console.error('login mail', String(error))));
+        return json({ codeRequired: true }, 202);
+      }
+      if (!(await useCode(env, email, 'login', code))) return fail(400, 'Kod hatalı ya da süresi geçmiş. Yeni kod iste.');
+      if (!login.verified) await db.prepare('UPDATE email_logins SET verified = 1 WHERE email = ?1').bind(email).run();
+      return json({ user: userView(origin, user), token: await issueToken(env, user.id), verified: true, ...(restored ? { restored: true } : {}) });
+    };
 
     if (segments[3] === 'register') {
       if (!validPassword(body?.password)) return fail(400, 'Şifre en az 8 karakter olmalı.');
       const current = await authenticate(request, env);
       if (login) {
         if (current?.id === login.user) return json({ user: userView(origin, current), verified: Boolean(login.verified) });
-        // Aynı e-posta + doğru şifre: giriş say (ör. uygulama silinip kurulmuş).
+        // Aynı e-posta + doğru şifre: giriş say (ör. uygulama silinip kurulmuş). Girişte olduğu gibi önce e-posta kodu.
         if (sameText(await passwordHash(body.password, login.salt), login.hash)) {
           const user = await db.prepare('SELECT * FROM users WHERE id = ?1').bind(login.user).first();
-          if (user) return json({ user: userView(origin, user), token: await issueToken(env, user.id), restored: true, verified: Boolean(login.verified) });
+          if (user) return loginWithCode(user, true);
         }
         return fail(409, 'Bu e-postayla bir Orvian hesabı var. Giriş yap ya da şifreni sıfırla.');
       }
@@ -1204,7 +1271,7 @@ async function route(request, env, ctx) {
       const ok = login && typeof body?.password === 'string' && sameText(await passwordHash(body.password, login.salt), login.hash);
       const user = ok ? await db.prepare('SELECT * FROM users WHERE id = ?1').bind(login.user).first() : null;
       if (!user) return fail(401, 'E-posta veya şifre hatalı.');
-      return json({ user: userView(origin, user), token: await issueToken(env, user.id), verified: Boolean(login.verified) });
+      return loginWithCode(user, false);
     }
 
     // reset: { email } → kod gönder · { email, code, password } → yeni şifre + oturum
@@ -1242,13 +1309,15 @@ async function route(request, env, ctx) {
   if (path === '/v1/messages' && method === 'GET') {
     const includePhotos = url.searchParams.get('photos') === '1';
     const { results } = await db.prepare(`SELECT u.id, u.name, u.handle, u.avatar, u.bio,
-      m.id AS message_id, m.sender, m.body, m.created_at AS message_created_at, p.width, p.height, p.has_caption
+      m.id AS message_id, m.sender, m.body, m.created_at AS message_created_at, p.width, p.height, p.has_caption,
+      (SELECT count(*) FROM direct_messages d WHERE d.a = f.a AND d.b = f.b AND d.sender = u.id
+        AND d.created_at > coalesce((SELECT read_at FROM chat_state s WHERE s.member = ?1 AND s.other = u.id), 0)) AS unread
       FROM friendships f JOIN users u ON u.id = CASE WHEN f.a = ?1 THEN f.b ELSE f.a END
       JOIN direct_messages m ON m.seq = (SELECT seq FROM direct_messages WHERE a = f.a AND b = f.b ORDER BY seq DESC LIMIT 1)
       LEFT JOIN direct_message_photos p ON p.message_id = m.id
       WHERE (f.a = ?1 OR f.b = ?1) AND f.status = 'accepted' AND ${notBlocked('u.id')}
       ORDER BY m.seq DESC LIMIT 60`).bind(meId).all();
-    return json({ conversations: results.map((row) => ({ friend: userView(origin, row), lastMessage: messageView({
+    return json({ conversations: results.map((row) => ({ friend: userView(origin, row), unread: Math.min(99, row.unread ?? 0), lastMessage: messageView({
       ...row, id: row.message_id, created_at: row.message_created_at,
     }, includePhotos) })) });
   }
@@ -1257,12 +1326,28 @@ async function route(request, env, ctx) {
     if (!validChatUser(meId, other)) return fail(400, 'Geçersiz kişi');
     const [a, b] = pair(meId, other);
     if (segments.length === 3) {
-      if (method === 'GET') return readFriendMessages(db, url, a, b);
-      if (method === 'POST') return writeFriendMessage(request, env, a, b, meId, now, false, false);
+      if (method === 'GET') return readFriendMessages(db, url, a, b, meId, other, now);
+      if (method === 'POST') return writeFriendMessage(request, env, a, b, meId, now, false, false, ctx, me);
       return fail(405, 'Bu yöntem desteklenmiyor');
     }
     if (segments.length === 4 && segments[3] === 'photo' && method === 'POST') {
-      return writeFriendMessage(request, env, a, b, meId, now, true, true);
+      return writeFriendMessage(request, env, a, b, meId, now, true, true, ctx, me);
+    }
+    if (segments.length === 4 && segments[3] === 'typing' && method === 'POST') {
+      if (!await db.prepare(CHAT_ALLOWED).bind(a, b).first()) return chatForbidden();
+      await db.prepare(`INSERT INTO chat_state (member, other, typing_at) VALUES (?1, ?2, ?3)
+        ON CONFLICT(member, other) DO UPDATE SET typing_at = excluded.typing_at`).bind(meId, other, now).run();
+      return json({ ok: true });
+    }
+    if (segments.length === 5 && segments[4] === 'heart' && method === 'POST') {
+      const messageId = segments[3];
+      if (!validMessageId(messageId)) return fail(404, 'Mesaj bulunamadı.');
+      const body = await request.json().catch(() => null);
+      const found = await db.prepare(`SELECT 1 FROM direct_messages WHERE id = ?3 AND a = ?1 AND b = ?2 AND EXISTS (${CHAT_ALLOWED})`).bind(a, b, messageId).first();
+      if (!found) return fail(404, 'Mesaj bulunamadı.');
+      if (body?.on === false) await db.prepare('DELETE FROM direct_message_hearts WHERE message_id = ?1 AND member = ?2').bind(messageId, meId).run();
+      else await db.prepare('INSERT OR IGNORE INTO direct_message_hearts (message_id, member, created_at) VALUES (?1, ?2, ?3)').bind(messageId, meId, now).run();
+      return json({ ok: true });
     }
     if (segments.length === 5 && segments[4] === 'photo' && method === 'GET') {
       return readFriendMessagePhoto(db, a, b, segments[3]);

@@ -40,11 +40,11 @@ let suspended = false;
 /* ── Karo belleği (2 Aralık 2026) ──
  * Bütün OpenFreeMap karoları 'vcache://' üzerinden geçer: önce bellekte aranır, yoksa ağdan alınıp saklanır.
  * Navigasyon önündeki 5 km'nin karolarını 'prefetch' ile önceden indirir; bunlar sabitlenir (silinmez). Pencere ileri
- * kayınca geride kalanların sabiti kalkar, sıradan karolar gibi en eski olan önce silinir (en çok ~140 karo). */
+ * kayınca geride kalanların sabiti kalkar, sıradan karolar gibi en eski olan önce silinir (en çok ~240 karo). */
 const tileMemory = new Map();
 const pinned = new Set();
 let tileBase = null;
-const MEMORY_LIMIT = 140;
+const MEMORY_LIMIT = 240;
 const BACKGROUND_MEMORY_LIMIT = 32;
 function trimTileMemory() {
   const limit = (suspended ? BACKGROUND_MEMORY_LIMIT : MEMORY_LIMIT) + pinned.size;
@@ -98,7 +98,7 @@ function flushPrefetch() {
       done += 1;
     }
   };
-  Promise.all([worker(), worker(), worker()]).then(() => {
+  Promise.all([worker(), worker(), worker(), worker()]).then(() => {
     if (prefetchTask !== controller) return;
     prefetchTask = null;
     if (DEBUG) send({ type: 'log', message: 'önündeki yol: ' + ok + '/' + done + ' karo indirildi, bellekte ' + tileMemory.size });
@@ -112,7 +112,9 @@ const map = new maplibregl.Map({
   maxBounds: ${JSON.stringify(MAP_LIMITS.bounds)}, minZoom: ${MAP_LIMITS.minZoom},
   // Parmakla eğme kapalı (3B bakış kaldırıldı); navigasyon kamerası eğimi kendisi verir.
   maxPitch: 70, dragRotate: true, touchPitch: false, pitchWithRotate: false, fadeDuration: 180,
-  localIdeographFontFamily: false, maxTileCacheSize: 400, cancelPendingTileRequestsWhileZooming: true,
+  // cancelPendingTileRequestsWhileZooming KAPALI (11 Aralık 2026): navigasyonda kamera her saniye kayıp kavşakta
+  // yakınlaşırken bekleyen karo istekleri iptal ediliyor, haritanın parçaları boş kalıp geç geliyordu.
+  localIdeographFontFamily: false, maxTileCacheSize: 600, cancelPendingTileRequestsWhileZooming: false,
 });
 map.touchZoomRotate.enableRotation();
 

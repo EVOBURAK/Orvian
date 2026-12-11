@@ -52,14 +52,19 @@ const signedInApp = <SignedInApp />;
 function AccountData({ children }: { children: React.ReactNode }) {
   const { status, account } = useAuth();
   const accountId = status === 'signedIn' ? account?.id : undefined;
-  return <DiscoveryProvider key={accountId ?? 'oturum-yok'} accountId={accountId}>{children}</DiscoveryProvider>;
+  return <DiscoveryProvider key={accountId ?? 'oturum-yok'} accountId={accountId} accountName={accountId ? account?.name : undefined}>{children}</DiscoveryProvider>;
 }
 
 function Root({ fontsReady }: { fontsReady: boolean }) {
   const { hydrated, onboarded } = useDiscoveryStartup();
-  const { status, account } = useAuth();
+  const { status, account, loginChallenge } = useAuth();
   if (!hydrated || status === 'loading') return <StatusBar style="dark" />;
   if (status !== 'signedIn' || !account) {
+    // E-postayla girişte kod bekleniyor (her girişte, 11 Aralık 2026).
+    if (loginChallenge) {
+      const { LoginCodeGate } = require('./src/components/account/LoginCodeGate') as typeof import('./src/components/account/LoginCodeGate');
+      return <><StatusBar style="dark" /><LoginCodeGate /></>;
+    }
     const { AuthFlow } = require('./src/screens/auth/AuthFlow') as typeof import('./src/screens/auth/AuthFlow');
     return <><StatusBar style="dark" /><AuthFlow /></>;
   }

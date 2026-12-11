@@ -9,12 +9,12 @@ export type ReleaseNote = { icon: IconName; title: string; detail: string };
 export type Release = { id: string; title: string; notes: ReleaseNote[] };
 
 export const currentRelease: Release = {
-  id: '2026-12-11-hesaplar',
-  title: 'Bu sürümde neler var',
+  id: '2026-12-11-mesajlar-1',
+  title: 'Yenilikler',
   notes: [
-    { icon: 'people-outline', title: 'Her hesap kendi verisiyle', detail: 'Aynı telefonda başka hesapla girince geziler ve profil ayrı kalır.' },
-    { icon: 'mail-unread-outline', title: 'E-posta doğrulama kodu', detail: 'Yeni hesaplar e-postaya gelen 6 haneli kodla açılır.' },
-    { icon: 'newspaper-outline', title: 'Paylaşım detay sayfası', detail: 'Gönderiye dokun: fotoğraf, metin, beğeni ve yorumlar tek sayfada. Çift paylaşım düzeldi.' },
-    { icon: 'chatbubbles-outline', title: 'Mesajlar tam ekran', detail: 'Sohbetler kendi sayfasında; profil linkleri Orvian’da açılır.' },
+    { icon: 'chatbubbles-outline', title: 'Yeni mesajlaşma', detail: 'Görüldü, yazıyor…, kalp ve anında gönderim.' },
+    { icon: 'swap-vertical-outline', title: 'Kaydırılan rota paneli', detail: 'Apple Haritalar gibi üç kademede durur.' },
+    { icon: 'map-outline', title: 'Navigasyon haritası hızlı', detail: 'Önündeki yol önceden yükleniyor, boşluk kalmıyor.' },
+    { icon: 'sparkles-outline', title: 'Akıcı animasyonlar', detail: 'Kartlar ve bölümler yaylanarak beliriyor.' },
   ],
 };

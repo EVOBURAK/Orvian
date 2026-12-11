@@ -5,16 +5,17 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PropsWithChildren } from 'react';
-import { ActivityIndicator, Animated, Easing, FlatList, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, SectionList, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Alert, Animated, Easing, FlatList, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, SectionList, Share, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import type { FlatListProps } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSocial } from '../../context/SocialContext';
 import { useAppForeground } from '../../services/appForeground';
+import { SpringPressable, useReduceMotion } from '../motion';
 import { haptics } from '../../services/haptics';
 import { ApiError, apiToken } from '../../services/social/api';
 import type { SocialPerson } from '../../services/social/api';
 import { friendMessagePhotoMaxBytes, friendMessagePhotoMaxPixels, friendMessagePhotoMaxSide, listFriendConversations, listFriendMessages,
-  loadFriendMessagePhoto, messageMaxLength, sendFriendMessage } from '../../services/social/messages';
+  loadFriendMessagePhoto, messageMaxLength, sendFriendMessage, sendTyping, setMessageHeart, setOpenChat } from '../../services/social/messages';
 import type { FriendConversation, FriendMessage, FriendMessagePhotoUpload } from '../../services/social/messages';
 import { ChatMark } from './ChatMark';
 import { PersonAvatar } from './PeopleSheet';
@@ -24,7 +25,7 @@ const dateFormat = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'lo
 const shortDate = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short' });
 const retainPosition = { minIndexForVisible: 0, autoscrollToTopThreshold: 48 };
 const viewability = { itemVisiblePercentThreshold: 15, minimumViewTime: 80 };
-const POLL_MS = 6_000;
+const POLL_MS = 3_000;
 const INBOX_POLL_MS = 15_000;
 const emptyMessages = { history: [] as FriendMessage[], delivered: [] as FriendMessage[] };
 const ink = '#211638';
@@ -66,6 +67,7 @@ function ChatThreadView({ visible, friend, onBack, back }: { visible: boolean; f
   const openPhoto = useCallback((uri: string) => { Keyboard.dismiss(); setViewer({ uri, owner }); }, [owner]);
   const closePhoto = useCallback(() => setViewer(undefined), []);
   const foreground = useAppForeground();
+  const [typing, setTyping] = useState(false);
   const image = visible && foreground && bearer && viewer?.owner === owner ? viewer.uri : undefined;
   useEffect(() => { if (!visible || !bearer || !foreground) closePhoto(); }, [bearer, closePhoto, foreground, visible]);
   return <View style={styles.chatColumn}>
@@ -74,11 +76,11 @@ function ChatThreadView({ visible, friend, onBack, back }: { visible: boolean; f
       <PersonAvatar name={friend.name} avatar={friend.avatar} size={46} />
       <View style={styles.spread}>
         <Text accessibilityRole="header" style={styles.chatTitle} numberOfLines={1}>{friend.name}</Text>
-        <Text style={styles.meta} numberOfLines={1}>@{friend.handle}</Text>
+        <Text style={[styles.meta, typing && styles.typingMeta]} numberOfLines={1}>{typing ? 'yazıyor…' : '@' + friend.handle}</Text>
       </View>
       {back === 'close' ? <ChatIcon icon="close" label="Sohbeti kapat" onPress={onBack} /> : null}
     </View>
-    <Thread key={owner} visible={visible} friendId={friend.id} meId={me?.id} bearer={bearer} onViewPhoto={openPhoto} onRevoke={closePhoto} />
+    <Thread key={owner} visible={visible} friendId={friend.id} meId={me?.id} bearer={bearer} onViewPhoto={openPhoto} onRevoke={closePhoto} onTyping={setTyping} />
     {image ? <View style={styles.viewer} accessibilityViewIsModal>
       <StatusBar style="light" />
       <View style={styles.viewerControls}><ChatIcon icon="close" label="Fotoğrafı kapat" onPress={closePhoto} light /></View>
@@ -112,11 +114,29 @@ function ChatIcon({ icon, label, onPress, disabled, light }: {
   </Pressable>;
 }
 
-function Thread({ visible, friendId, meId, bearer, onViewPhoto, onRevoke }: {
+/** Gönderilmeyi bekleyen mesaj: ekranda hemen görünür, sırayla gönderilir; olmazsa "Tekrar dene". */
+type Outgoing = { clientId: string; text: string; photo?: PhotoDraft; createdAt: number; status: 'sending' | 'failed'; error?: string };
+/** Listede bir satır: sunucudaki mesaj ya da bekleyen mesaj. */
+type ChatRow = { key: string; message: FriendMessage; outgoing?: Outgoing };
+
+const GROUP_MS = 5 * 60_000;
+const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
+function dayLabel(time: number) {
+  const now = Date.now();
+  if (sameDay(time, now)) return 'Bugün';
+  if (sameDay(time, now - 86_400_000)) return 'Dün';
+  return dateFormat.format(time);
+}
+const quickStarts = ['Selam 👋', 'Nasılsın?', 'Bir yere gidelim mi? 🗺️'];
+
+function Thread({ visible, friendId, meId, bearer, onViewPhoto, onRevoke, onTyping }: {
   visible: boolean; friendId: string; meId?: string; bearer?: string; onViewPhoto: (uri: string) => void; onRevoke: () => void;
+  onTyping: (typing: boolean) => void;
 }) {
   const foreground = useAppForeground();
+  const reduceMotion = useReduceMotion();
   const [{ history, delivered }, setMessages] = useState(emptyMessages);
+  const [outbox, setOutbox] = useState<Outgoing[]>([]);
   const [draft, setDraft] = useState('');
   const [photo, setPhoto] = useState<PhotoDraft>();
   const [picking, setPicking] = useState(false);
@@ -124,37 +144,57 @@ function Thread({ visible, friendId, meId, bearer, onViewPhoto, onRevoke }: {
   const [loading, setLoading] = useState(true);
   const [more, setMore] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<string>();
-  const [sendFailure, setSendFailure] = useState<string>();
+  const [pickFailure, setPickFailure] = useState<string>();
   const [forbidden, setForbidden] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const [friendReadAt, setFriendReadAt] = useState(0);
+  const [friendTyping, setFriendTyping] = useState(false);
+  const [hearts, setHearts] = useState<Record<string, string[]>>({});
   const cursor = useRef<string | undefined>(undefined);
   const revoked = useRef(false);
   const previousRequest = useRef<AbortController | undefined>(undefined);
   const outgoingRequest = useRef<AbortController | undefined>(undefined);
-  const resend = useRef<{ text: string; clientId: string; photo?: PhotoDraft } | undefined>(undefined);
   const pickerRequest = useRef<object | undefined>(undefined);
-  const onViewableItemsChanged = useRef<NonNullable<FlatListProps<FriendMessage>['onViewableItemsChanged']>>(({ viewableItems }) => {
-    setActivePhotoIds(new Set(viewableItems.filter(({ item }) => item.photo).map(({ item }) => item.id)));
+  const queue = useRef<Outgoing[]>([]);
+  const pumping = useRef(false);
+  const needsRead = useRef(true);
+  const lastTyping = useRef(0);
+  const heartLock = useRef(0);
+  // Sunucu mesajı bekleyen mesajın yerini alınca satır anahtarı değişmesin (yeniden canlanmasın).
+  const keyOf = useRef(new Map<string, string>());
+  // İlk yüklemeden sonra gelen mesajlar canlanarak girer.
+  const fresh = useRef(new Set<string>());
+  const loaded = useRef(false);
+  const onViewableItemsChanged = useRef<NonNullable<FlatListProps<ChatRow>['onViewableItemsChanged']>>(({ viewableItems }) => {
+    setActivePhotoIds(new Set(viewableItems.filter(({ item }) => item.message.photo && !item.outgoing).map(({ item }) => item.message.id)));
   }).current;
+
+  const syncQueue = useCallback(() => setOutbox([...queue.current]), []);
+  useEffect(() => { onTyping(friendTyping); }, [friendTyping, onTyping]);
+  useEffect(() => {
+    if (!visible || !foreground) return undefined;
+    setOpenChat(friendId);
+    return () => setOpenChat(undefined);
+  }, [foreground, friendId, visible]);
 
   const revoke = useCallback((problem: unknown) => {
     revoked.current = true;
     cursor.current = undefined;
-    resend.current = undefined;
     pickerRequest.current = undefined;
+    queue.current = [];
     previousRequest.current?.abort();
     outgoingRequest.current?.abort();
     setMessages(emptyMessages);
+    setOutbox([]);
     setDraft('');
     setPhoto(undefined);
     setPicking(false);
     setMore(false);
     setLoading(false);
     setLoadingOlder(false);
-    setSending(false);
-    setSendFailure(undefined);
+    setPickFailure(undefined);
+    setFriendTyping(false);
     setFailure(messageError(problem, 'Sohbet artık erişilebilir değil.'));
     setForbidden(true);
     onRevoke();
@@ -167,21 +207,31 @@ function Thread({ visible, friendId, meId, bearer, onViewPhoto, onRevoke }: {
     let poll: ReturnType<typeof setTimeout> | undefined;
     async function fetchNext() {
       const after = cursor.current;
+      const read = needsRead.current;
       let wait = POLL_MS;
       try {
         if (controller.signal.aborted || revoked.current) return;
-        const page = await listFriendMessages(friendId, request, after ? { direction: 'after', id: after } : undefined);
+        const page = await listFriendMessages(friendId, request, after ? { direction: 'after', id: after } : undefined, read);
         if (controller.signal.aborted || revoked.current) return;
+        if (read) needsRead.current = false;
         if (!after) setMore(page.hasMore);
         if (page.messages.length) {
           cursor.current = page.messages.at(-1)?.id;
+          if (loaded.current) for (const message of page.messages) if (!keyOf.current.has(message.id)) fresh.current.add(message.id);
           const confirmedIds = new Set(page.messages.map((message) => message.id));
           setMessages((current) => ({
             history: appendMessages(current.history, page.messages),
             delivered: current.delivered.filter((message) => !confirmedIds.has(message.id)),
           }));
+          // Okunmadan gelen mesaj: hemen bir sonraki istekte okundu işaretlenir.
+          if (!read && page.messages.some((message) => message.senderId !== meId)) { needsRead.current = true; wait = 250; }
+          if (loaded.current && page.messages.some((message) => message.senderId !== meId)) haptics.light();
         }
-        if (after && page.hasMore) wait = 800;
+        loaded.current = true;
+        if (page.friendReadAt !== undefined) setFriendReadAt((value) => Math.max(value, page.friendReadAt ?? 0));
+        setFriendTyping(Boolean(page.friendTyping));
+        if (page.hearts && Date.now() - heartLock.current > 2_500) setHearts(page.hearts);
+        if (after && page.hasMore) wait = 600;
         setFailure(undefined);
       } catch (problem) {
         if (controller.signal.aborted || revoked.current) return;
@@ -201,11 +251,9 @@ function Thread({ visible, friendId, meId, bearer, onViewPhoto, onRevoke }: {
 
   useEffect(() => {
     if (!visible || !bearer) {
-      setSending(false);
       setLoadingOlder(false);
       setPicking(false);
       setPhoto(undefined);
-      resend.current = undefined;
     }
     return () => {
       previousRequest.current?.abort();
@@ -238,73 +286,130 @@ function Thread({ visible, friendId, meId, bearer, onViewPhoto, onRevoke }: {
   }
 
   async function pickPhoto() {
-    if (!visible || !bearer || revoked.current || pickerRequest.current || outgoingRequest.current) return;
+    if (!visible || !bearer || revoked.current || pickerRequest.current) return;
     const request = {};
     pickerRequest.current = request;
     Keyboard.dismiss();
     setPicking(true);
-    setSendFailure(undefined);
+    setPickFailure(undefined);
     try {
       const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: 0.38 });
       if (pickerRequest.current !== request || result.canceled || revoked.current) return;
       const selected = result.assets[0];
       if (!selected?.base64?.startsWith('/9j/')) {
-        setSendFailure('Fotoğraf okunamadı. Başka bir fotoğraf seç.');
+        setPickFailure('Fotoğraf okunamadı. Başka bir fotoğraf seç.');
         return;
       }
       const { base64, width, height, uri } = selected;
       const size = Math.floor(base64.length * 3 / 4) - (base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0);
       if (size > friendMessagePhotoMaxBytes || Math.max(width, height) > friendMessagePhotoMaxSide || width * height > friendMessagePhotoMaxPixels) {
-        setSendFailure('Bu fotoğraf çok büyük. Daha küçük bir fotoğraf seç.');
+        setPickFailure('Bu fotoğraf çok büyük. Daha küçük bir fotoğraf seç.');
         return;
       }
       if (!(width > 0 && height > 0)) {
-        setSendFailure('Fotoğraf okunamadı. Başka bir fotoğraf seç.');
+        setPickFailure('Fotoğraf okunamadı. Başka bir fotoğraf seç.');
         return;
       }
       setPhoto({ localUri: uri, upload: { base64, width, height, mimeType: 'image/jpeg' } });
     } catch {
-      if (pickerRequest.current === request) setSendFailure('Fotoğraf seçilemedi. Tekrar dene.');
+      if (pickerRequest.current === request) setPickFailure('Fotoğraf seçilemedi. Tekrar dene.');
     } finally {
       if (pickerRequest.current === request) { pickerRequest.current = undefined; setPicking(false); }
     }
   }
 
-  async function send() {
-    const text = draft.trim();
-    if (!bearer || (!text && !photo) || text.length > messageMaxLength || revoked.current || outgoingRequest.current || pickerRequest.current) return;
-    const pending = resend.current;
-    const attempt = pending?.text === text && pending.photo === photo ? pending : { text, clientId: randomUUID(), photo };
-    resend.current = attempt;
-    const controller = new AbortController();
-    outgoingRequest.current = controller;
-    setSending(true);
-    setSendFailure(undefined);
+  /** Bekleyen mesajları sırayla gönderir (aynı anda tek istek; sıra korunur). */
+  async function pump() {
+    if (pumping.current || !bearer) return;
+    pumping.current = true;
     try {
-      const message = await sendFriendMessage(friendId, text, attempt.clientId, { bearer, signal: controller.signal }, photo?.upload);
-      if (controller.signal.aborted || revoked.current) return;
-      setMessages((current) => current.history.some((item) => item.id === message.id)
-        ? current : { ...current, delivered: appendMessages(current.delivered, [message]) });
-      resend.current = undefined;
-      setDraft('');
-      setPhoto(undefined);
-      haptics.selection();
-      setRefresh((value) => value + 1);
-    } catch (problem) {
-      if (controller.signal.aborted || revoked.current) return;
-      if (endsAccess(problem)) revoke(problem);
-      else if (photo && problem instanceof ApiError && problem.status === 404) setSendFailure('Fotoğraf gönderimi bu sunucuda henüz kullanılamıyor.');
-      else setSendFailure(messageError(problem, 'Mesaj gönderilemedi. Tekrar dene.'));
+      for (let next = queue.current.find((item) => item.status === 'sending'); next && !revoked.current;
+        next = queue.current.find((item) => item.status === 'sending')) {
+        const item = next;
+        const controller = new AbortController();
+        outgoingRequest.current = controller;
+        try {
+          const message = await sendFriendMessage(friendId, item.text, item.clientId, { bearer, signal: controller.signal }, item.photo?.upload);
+          if (controller.signal.aborted || revoked.current) return;
+          keyOf.current.set(message.id, item.clientId);
+          queue.current = queue.current.filter((entry) => entry !== item);
+          setMessages((current) => current.history.some((entry) => entry.id === message.id)
+            ? current : { ...current, delivered: appendMessages(current.delivered, [message]) });
+          syncQueue();
+        } catch (problem) {
+          if (controller.signal.aborted || revoked.current) return;
+          if (endsAccess(problem)) { revoke(problem); return; }
+          const error = item.photo && problem instanceof ApiError && problem.status === 404
+            ? 'Fotoğraf gönderimi bu sunucuda henüz kullanılamıyor.' : messageError(problem, 'Gönderilemedi.');
+          queue.current = queue.current.map((entry) => entry === item ? { ...entry, status: 'failed', error } : entry);
+          syncQueue();
+          haptics.error();
+        } finally {
+          if (outgoingRequest.current === controller) outgoingRequest.current = undefined;
+        }
+      }
     } finally {
-      if (outgoingRequest.current === controller) { outgoingRequest.current = undefined; setSending(false); }
+      pumping.current = false;
     }
   }
 
-  const rows = useMemo(() => [...appendMessages(history, delivered)].reverse(), [history, delivered]);
+  function enqueue(text: string, attachment?: PhotoDraft) {
+    if (!bearer || revoked.current || (!text && !attachment) || text.length > messageMaxLength) return;
+    const item: Outgoing = { clientId: randomUUID(), text, photo: attachment, createdAt: Date.now(), status: 'sending' };
+    fresh.current.add(item.clientId);
+    queue.current = [...queue.current, item];
+    syncQueue();
+    haptics.selection();
+    lastTyping.current = 0;
+    void pump();
+  }
+  function send() {
+    if (pickerRequest.current) return;
+    enqueue(draft.trim(), photo);
+    setDraft('');
+    setPhoto(undefined);
+    setPickFailure(undefined);
+  }
+  function retry(item: Outgoing) {
+    queue.current = queue.current.map((entry) => entry.clientId === item.clientId ? { ...entry, status: 'sending', error: undefined } : entry);
+    syncQueue();
+    void pump();
+  }
+  function discard(item: Outgoing) {
+    queue.current = queue.current.filter((entry) => entry.clientId !== item.clientId);
+    syncQueue();
+  }
+  function typed(value: string) {
+    setDraft(value);
+    const now = Date.now();
+    if (bearer && value.trim() && now - lastTyping.current > 4_000) { lastTyping.current = now; void sendTyping(friendId, bearer); }
+  }
+  const toggleHeart = useCallback((message: FriendMessage) => {
+    if (!bearer || !meId) return;
+    const on = !(hearts[message.id] ?? []).includes(meId);
+    heartLock.current = Date.now();
+    setHearts((current) => {
+      const list = (current[message.id] ?? []).filter((id) => id !== meId);
+      return { ...current, [message.id]: on ? [...list, meId] : list };
+    });
+    if (on) haptics.light(); else haptics.selection();
+    void setMessageHeart(friendId, message.id, on, bearer).catch(() => { heartLock.current = 0; });
+  }, [bearer, friendId, hearts, meId]);
+
+  const rows = useMemo<ChatRow[]>(() => {
+    const sent = appendMessages(history, delivered).map((message) => ({ key: keyOf.current.get(message.id) ?? message.id, message }));
+    const waiting = outbox.map((item) => ({ key: item.clientId, outgoing: item, message: {
+      id: 'local-' + item.clientId, senderId: meId ?? '', text: item.text, createdAt: item.createdAt,
+      photo: item.photo ? { width: item.photo.upload.width, height: item.photo.upload.height } : undefined,
+    } }));
+    return [...sent, ...waiting].reverse();
+  }, [delivered, history, meId, outbox]);
+  // "Görüldü / Gönderildi" yalnız en yeni (gönderilmiş) mesajımın altında.
+  const lastMine = rows.find((row) => !row.outgoing && row.message.senderId === meId)?.message.id;
   const ready = Boolean(meId && bearer && !forbidden);
-  const canCompose = ready && !loading && !sending && !picking && (!failure || rows.length > 0);
+  const canCompose = ready && !loading && !picking && (!failure || rows.length > 0);
   const canSend = canCompose && Boolean(draft.trim() || photo);
-  const retry = () => {
+  const reload = () => {
     revoked.current = false;
     setForbidden(false);
     setFailure(undefined);
@@ -313,63 +418,184 @@ function Thread({ visible, friendId, meId, bearer, onViewPhoto, onRevoke }: {
   };
 
   return <>
-    <FlatList data={ready ? rows : []} inverted keyExtractor={(message) => message.id}
+    <FlatList data={ready ? rows : []} inverted keyExtractor={(row) => row.key}
       style={styles.messageList} contentContainerStyle={styles.messageContent}
       maintainVisibleContentPosition={retainPosition} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-      viewabilityConfig={viewability} onViewableItemsChanged={onViewableItemsChanged} windowSize={7} initialNumToRender={10} maxToRenderPerBatch={6}
-      renderItem={({ item, index }) => <MessageBubble message={item} mine={item.senderId === meId}
-        friendId={friendId} bearer={visible && foreground && activePhotoIds.has(item.id) ? bearer : undefined}
-        onOpen={onViewPhoto} onRevoke={revoke}
-        showDate={!rows[index + 1] || new Date(item.createdAt).toDateString() !== new Date(rows[index + 1].createdAt).toDateString()} />}
+      viewabilityConfig={viewability} onViewableItemsChanged={onViewableItemsChanged} windowSize={7} initialNumToRender={12} maxToRenderPerBatch={8}
+      ListHeaderComponent={ready && friendTyping ? <TypingBubble reduceMotion={reduceMotion} /> : undefined}
+      renderItem={({ item, index }) => {
+        const { message } = item;
+        const older = rows[index + 1]?.message;
+        const newer = rows[index - 1]?.message;
+        const joinsOlder = Boolean(older && older.senderId === message.senderId && sameDay(older.createdAt, message.createdAt) && message.createdAt - older.createdAt < GROUP_MS);
+        const joinsNewer = Boolean(newer && newer.senderId === message.senderId && sameDay(newer.createdAt, message.createdAt) && newer.createdAt - message.createdAt < GROUP_MS);
+        const mine = message.senderId === meId;
+        const status = item.outgoing ? item.outgoing.status
+          : mine && message.id === lastMine ? (friendReadAt >= message.createdAt ? 'seen' : 'sent') : undefined;
+        return <MessageBubble message={message} mine={mine} dayLabel={!older || !sameDay(older.createdAt, message.createdAt) ? dayLabel(message.createdAt) : undefined}
+          joinsOlder={joinsOlder} joinsNewer={joinsNewer} status={status} error={item.outgoing?.error}
+          localPhoto={item.outgoing?.photo?.localUri} hearts={hearts[message.id]} meId={meId}
+          animate={!reduceMotion && fresh.current.has(item.key)} onShown={() => fresh.current.delete(item.key)}
+          friendId={friendId} bearer={!item.outgoing && visible && foreground && activePhotoIds.has(message.id) ? bearer : undefined}
+          onOpen={onViewPhoto} onRevoke={revoke}
+          onHeart={item.outgoing ? undefined : toggleHeart}
+          onRetry={item.outgoing?.status === 'failed' ? () => retry(item.outgoing as Outgoing) : undefined}
+          onDiscard={item.outgoing?.status === 'failed' ? () => discard(item.outgoing as Outgoing) : undefined} />;
+      }}
       ListFooterComponent={ready && more ? <Pressable accessibilityRole="button" onPress={() => { void loadEarlier(); }} disabled={loadingOlder} style={styles.textButton}>
         {loadingOlder ? <ActivityIndicator color={accent} /> : <Text style={styles.link}>Önceki mesajlar</Text>}
       </Pressable> : undefined}
       ListEmptyComponent={<View style={styles.empty}>
         {loading && ready ? <ActivityIndicator color={accent} /> : <View style={styles.emptyMark}><ChatMark size={33} /></View>}
         <Text style={styles.emptyTitle}>{forbidden ? 'Sohbet açılamadı' : !ready ? 'Oturum bekleniyor' : loading ? 'Mesajlar yükleniyor' : failure ? 'Mesajlar açılamadı' : 'Henüz mesaj yok'}</Text>
-        {!failure && ready && !loading ? <Text style={styles.emptyHint}>Bir mesaj veya fotoğraf gönder.</Text> : null}
+        {!failure && ready && !loading ? <>
+          <Text style={styles.emptyHint}>İlk mesajı sen gönder. Çift dokunarak mesaja kalp bırakabilirsin.</Text>
+          <View style={styles.quickRow}>
+            {quickStarts.map((text) => <SpringPressable key={text} accessibilityRole="button" accessibilityLabel={text + ' gönder'}
+              onPress={() => enqueue(text)} style={styles.quickChip}>
+              <Text style={styles.quickText}>{text}</Text>
+            </SpringPressable>)}
+          </View>
+        </> : null}
       </View>}
     />
-    {failure ? <Notice text={failure} onRetry={bearer ? retry : undefined} /> : null}
-    {sendFailure ? <Notice text={sendFailure} onRetry={canSend && Boolean(resend.current) ? () => { void send(); } : undefined} /> : null}
+    {failure ? <Notice text={failure} onRetry={bearer ? reload : undefined} /> : null}
+    {pickFailure ? <Notice text={pickFailure} /> : null}
     {photo ? <View style={styles.attachmentDraft}>
       <Image source={{ uri: photo.localUri }} resizeMode="cover" style={styles.draftImage} accessibilityLabel="Gönderilecek fotoğraf" />
       <View style={styles.spread}>
         <Text style={styles.friendName}>Fotoğraf hazır</Text>
         <Text style={styles.meta}>İstersen bir açıklama yaz.</Text>
       </View>
-      <ChatIcon icon="close" label="Fotoğrafı kaldır" disabled={sending || picking} onPress={() => {
-        setPhoto(undefined); setSendFailure(undefined); resend.current = undefined;
-      }} />
+      <ChatIcon icon="close" label="Fotoğrafı kaldır" disabled={picking} onPress={() => { setPhoto(undefined); setPickFailure(undefined); }} />
     </View> : null}
     <View style={styles.composer}>
       {picking ? <View style={styles.iconButton}><ActivityIndicator color={accent} accessibilityLabel="Fotoğraf seçiliyor" /></View>
         : <ChatIcon icon="image-outline" label="Galeriden fotoğraf ekle" onPress={() => { void pickPhoto(); }} disabled={!canCompose} />}
       <TextInput accessibilityLabel={photo ? 'Fotoğraf açıklaması' : 'Mesaj'} placeholder={photo ? 'Açıklama yaz' : 'Mesaj yaz'} placeholderTextColor={muted}
-        multiline maxLength={messageMaxLength} value={draft} editable={ready && !sending} onChangeText={(value) => { setDraft(value); setSendFailure(undefined); }}
+        multiline maxLength={messageMaxLength} value={draft} editable={ready} onChangeText={typed}
         style={styles.input} />
-      <Pressable accessibilityRole="button" accessibilityLabel={sending ? 'Mesaj gönderiliyor' : 'Mesajı gönder'}
-        accessibilityState={{ disabled: !canSend, busy: sending }} disabled={!canSend} onPress={() => { void send(); }}
-        style={({ pressed }) => [styles.send, !canSend && styles.sendDisabled, pressed && styles.pressed]}>
-        {sending ? <ActivityIndicator color="#FFFFFF" /> : <Ionicons name="arrow-up" size={24} color="#FFFFFF" />}
-      </Pressable>
+      <SendButton enabled={canSend} onPress={send} />
     </View>
   </>;
 }
 
-function MessageBubble({ message, mine, showDate, bearer, friendId, onOpen, onRevoke }: {
-  message: FriendMessage; mine: boolean; showDate: boolean; bearer?: string; friendId: string;
-  onOpen: (uri: string) => void; onRevoke: (problem: unknown) => void;
+/** Gönder düğmesi: yazınca yaylanarak belirginleşir. */
+function SendButton({ enabled, onPress }: { enabled: boolean; onPress: () => void }) {
+  const [scale] = useState(() => new Animated.Value(enabled ? 1 : 0.82));
+  useEffect(() => {
+    Animated.spring(scale, { toValue: enabled ? 1 : 0.82, damping: 13, stiffness: 320, mass: 0.6, useNativeDriver: true }).start();
+  }, [enabled, scale]);
+  return <Animated.View style={{ transform: [{ scale }] }}>
+    <Pressable accessibilityRole="button" accessibilityLabel="Mesajı gönder" accessibilityState={{ disabled: !enabled }} disabled={!enabled}
+      onPress={onPress} style={({ pressed }) => [styles.send, !enabled && styles.sendDisabled, pressed && styles.pressed]}>
+      <Ionicons name="arrow-up" size={24} color="#FFFFFF" />
+    </Pressable>
+  </Animated.View>;
+}
+
+/** "Yazıyor…": üç nokta sırayla zıplar. */
+function TypingBubble({ reduceMotion }: { reduceMotion: boolean }) {
+  const [dots] = useState(() => [0, 1, 2].map(() => new Animated.Value(0)));
+  const [enter] = useState(() => new Animated.Value(reduceMotion ? 1 : 0));
+  useEffect(() => {
+    Animated.spring(enter, { toValue: 1, damping: 16, stiffness: 260, useNativeDriver: true }).start();
+    if (reduceMotion) return undefined;
+    const loop = Animated.loop(Animated.stagger(140, dots.map((dot) => Animated.sequence([
+      Animated.timing(dot, { toValue: 1, duration: 260, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+      Animated.timing(dot, { toValue: 0, duration: 260, easing: Easing.in(Easing.quad), useNativeDriver: true }),
+    ]))));
+    loop.start();
+    return () => loop.stop();
+  }, [dots, enter, reduceMotion]);
+  return <Animated.View accessibilityLabel="Yazıyor" accessibilityLiveRegion="polite"
+    style={[styles.bubble, styles.theirs, styles.typing, { opacity: enter, transform: [{ scale: enter.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1] }) }] }]}>
+    {dots.map((dot, index) => <Animated.View key={index} style={[styles.typingDot, {
+      opacity: dot.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }),
+      transform: [{ translateY: dot.interpolate({ inputRange: [0, 1], outputRange: [0, -4] }) }],
+    }]} />)}
+  </Animated.View>;
+}
+
+function MessageBubble({ message, mine, dayLabel: day, joinsOlder, joinsNewer, status, error, localPhoto, hearts, meId, animate, onShown,
+  bearer, friendId, onOpen, onRevoke, onHeart, onRetry, onDiscard }: {
+  message: FriendMessage; mine: boolean; dayLabel?: string; joinsOlder: boolean; joinsNewer: boolean;
+  status?: 'sending' | 'failed' | 'sent' | 'seen'; error?: string; localPhoto?: string; hearts?: string[]; meId?: string;
+  animate: boolean; onShown: () => void; bearer?: string; friendId: string;
+  onOpen: (uri: string) => void; onRevoke: (problem: unknown) => void; onHeart?: (message: FriendMessage) => void;
+  onRetry?: () => void; onDiscard?: () => void;
 }) {
-  return <>
-    {showDate ? <Text style={styles.date}>{dateFormat.format(message.createdAt)}</Text> : null}
-    <View style={[styles.bubble, mine ? styles.mine : styles.theirs, Boolean(message.photo) && styles.withPhoto]}>
-      {message.photo ? <PrivatePhoto {...message.photo} friendId={friendId} messageId={message.id} bearer={bearer}
-        onOpen={onOpen} onRevoke={onRevoke} /> : null}
-      {message.text ? <Text style={[styles.body, Boolean(message.photo) && styles.caption]} selectable>{message.text}</Text> : null}
-      <Text style={[styles.clock, mine && styles.mineClock]}>{timeFormat.format(message.createdAt)}</Text>
-    </View>
-  </>;
+  const [enter] = useState(() => new Animated.Value(animate ? 0 : 1));
+  useEffect(() => {
+    if (!animate) return;
+    Animated.spring(enter, { toValue: 1, damping: 15, stiffness: 240, mass: 0.7, useNativeDriver: true }).start(onShown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const lastTap = useRef(0);
+  const heartCount = hearts?.length ?? 0;
+  const heartedByMe = Boolean(meId && hearts?.includes(meId));
+  function tap() {
+    if (onRetry) { onRetry(); return; }
+    const now = Date.now();
+    if (onHeart && now - lastTap.current < 300) { lastTap.current = 0; onHeart(message); return; }
+    lastTap.current = now;
+  }
+  function menu() {
+    haptics.medium();
+    if (onRetry) {
+      Alert.alert('Mesaj gönderilemedi', error, [
+        { text: 'Tekrar gönder', onPress: onRetry },
+        { text: 'Sil', style: 'destructive', onPress: onDiscard },
+        { text: 'Vazgeç', style: 'cancel' },
+      ]);
+      return;
+    }
+    Alert.alert(message.text ? message.text.slice(0, 80) : 'Fotoğraf', undefined, [
+      ...(onHeart ? [{ text: heartedByMe ? 'Kalbi kaldır' : 'Kalp bırak ❤️', onPress: () => onHeart(message) }] : []),
+      ...(message.text ? [{ text: 'Paylaş', onPress: () => { void Share.share({ message: message.text }); } }] : []),
+      { text: 'Vazgeç', style: 'cancel' as const },
+    ]);
+  }
+  const statusText = status === 'sending' ? 'Gönderiliyor…' : status === 'failed' ? 'Gönderilmedi · Tekrar dene'
+    : status === 'seen' ? 'Görüldü' : status === 'sent' ? 'Gönderildi' : undefined;
+  return <View>
+    {day ? <Text style={styles.date}>{day}</Text> : null}
+    <Animated.View style={[mine ? styles.mineRow : styles.theirsRow, joinsNewer ? styles.grouped : styles.groupEnd, heartCount > 0 && styles.heartSpace, {
+      opacity: enter,
+      transform: [
+        { translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) },
+        { scale: enter.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] }) },
+      ],
+    }]}>
+      <Pressable onPress={tap} onLongPress={menu} delayLongPress={320} accessibilityHint={onHeart ? 'Çift dokun: kalp bırak. Basılı tut: seçenekler.' : undefined}
+        style={[styles.bubble, mine ? styles.mine : styles.theirs, Boolean(message.photo) && styles.withPhoto,
+          joinsOlder && (mine ? styles.mineJoinTop : styles.theirsJoinTop), joinsNewer && (mine ? styles.mineJoinBottom : styles.theirsJoinBottom),
+          status === 'sending' && styles.pending, status === 'failed' && styles.failed]}>
+        {localPhoto ? <View style={[styles.messagePhoto, { aspectRatio: Math.max(0.82, Math.min(1.7, (message.photo?.width ?? 1) / (message.photo?.height ?? 1))) }]}>
+          <Image accessible={false} source={{ uri: localPhoto }} style={styles.messageImage} resizeMode="cover" fadeDuration={0} />
+        </View> : message.photo ? <PrivatePhoto {...message.photo} friendId={friendId} messageId={message.id} bearer={bearer}
+          onOpen={onOpen} onRevoke={onRevoke} /> : null}
+        {message.text ? <Text style={[styles.body, mine && styles.mineBody, Boolean(message.photo) && styles.caption]}>{message.text}</Text> : null}
+        {!joinsNewer ? <Text style={[styles.clock, mine && styles.mineClock]}>{timeFormat.format(message.createdAt)}</Text> : null}
+        {heartCount ? <HeartBadge count={heartCount} mine={mine} /> : null}
+      </Pressable>
+    </Animated.View>
+    {statusText ? <Text style={[styles.status, status === 'failed' && styles.statusFailed, status === 'seen' && styles.statusSeen]}
+      onPress={onRetry} accessibilityRole={onRetry ? 'button' : undefined}>{statusText}</Text> : null}
+  </View>;
+}
+
+/** Baloncuğun köşesindeki kalp: belirirken yaylanır. */
+function HeartBadge({ count, mine }: { count: number; mine: boolean }) {
+  const [pop] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    pop.setValue(0);
+    Animated.spring(pop, { toValue: 1, damping: 9, stiffness: 300, mass: 0.6, useNativeDriver: true }).start();
+  }, [count, pop]);
+  return <Animated.View accessibilityLabel={count + ' kalp'} style={[styles.heart, mine ? styles.heartMine : styles.heartTheirs, { transform: [{ scale: pop }] }]}>
+    <Ionicons name="heart" size={13} color="#E5484D" />
+    {count > 1 ? <Text style={styles.heartCount}>{count}</Text> : null}
+  </Animated.View>;
 }
 
 function PrivatePhoto({ width, height, friendId, messageId, bearer, onOpen, onRevoke }: {
@@ -413,7 +639,7 @@ function Notice({ text, onRetry }: { text: string; onRetry?: () => void }) {
   </View>;
 }
 
-export function FriendInboxSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+export function FriendInboxSheet({ visible, onClose, openChat }: { visible: boolean; onClose: () => void; openChat?: { id: string; request: number } }) {
   const { status, enabled, me, friends, connect } = useSocial();
   const meId = me?.id;
   const foreground = useAppForeground();
@@ -467,8 +693,8 @@ export function FriendInboxSheet({ visible, onClose }: { visible: boolean; onClo
   const filtered = friends.filter((friend) => term
     ? (friend.name + ' @' + friend.handle).toLocaleLowerCase('tr-TR').includes(term) : !active.has(friend.id));
   const sections = [
-    ...(!term && conversations.length ? [{ title: 'Son sohbetler', data: conversations.map(({ friend, lastMessage }) => ({
-      friend,
+    ...(!term && conversations.length ? [{ title: 'Son sohbetler', data: conversations.map(({ friend, lastMessage, unread }) => ({
+      friend, unread,
       preview: (lastMessage.senderId === meId ? 'Sen: ' : '') + (lastMessage.photo ? 'Fotoğraf' + (lastMessage.text ? ' · ' + lastMessage.text : '') : lastMessage.text),
       time: lastMessage.createdAt,
     })) }] : []),
@@ -482,6 +708,17 @@ export function FriendInboxSheet({ visible, onClose }: { visible: boolean; onClo
     slide.setValue(1);
     Animated.timing(slide, { toValue: 0, duration: 280, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
   }
+
+  // Bildirimden gelen istek: arkadaş listesi hazır olunca sohbet açılır (her istek bir kez).
+  const handledChat = useRef(0);
+  useEffect(() => {
+    if (!visible || !openChat || handledChat.current === openChat.request) return;
+    const friend = friends.find((item) => item.id === openChat.id);
+    if (!friend) return;
+    handledChat.current = openChat.request;
+    open(friend);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [friends, openChat, visible]);
 
   return <>
     <ChatWindow visible={visible} onClose={thread ? closeThread : onClose}>
@@ -522,19 +759,22 @@ export function FriendInboxSheet({ visible, onClose }: { visible: boolean; onClo
   </>;
 }
 
-type InboxRow = { friend: SocialPerson; preview?: string; time?: number };
+type InboxRow = { friend: SocialPerson; preview?: string; time?: number; unread?: number };
 
-function ConversationRow({ friend, preview, time, onOpen }: InboxRow & { onOpen: (friend: SocialPerson) => void }) {
+function ConversationRow({ friend, preview, time, unread, onOpen }: InboxRow & { onOpen: (friend: SocialPerson) => void }) {
   const today = time && new Date(time).toDateString() === new Date().toDateString();
-  return <Pressable accessibilityRole="button" accessibilityLabel={friend.name + ' ile sohbet aç'} onPress={() => onOpen(friend)}
-    style={({ pressed }) => [styles.conversation, pressed && styles.pressed]}>
+  return <SpringPressable accessibilityRole="button" accessibilityLabel={friend.name + ' ile sohbet aç' + (unread ? ', ' + unread + ' okunmamış' : '')} onPress={() => onOpen(friend)}
+    scaleTo={0.97} style={[styles.conversation, Boolean(unread) && styles.unreadRow]}>
     <PersonAvatar name={friend.name} avatar={friend.avatar} size={46} />
     <View style={styles.spread}>
       <Text style={styles.friendName} numberOfLines={1}>{friend.name}</Text>
-      <Text numberOfLines={1} style={styles.meta}>{preview ?? '@' + friend.handle}</Text>
+      <Text numberOfLines={1} style={[styles.meta, Boolean(unread) && styles.unreadPreview]}>{preview ?? '@' + friend.handle}</Text>
     </View>
-    {time !== undefined ? <Text style={styles.rowTime}>{today ? timeFormat.format(time) : shortDate.format(time)}</Text> : <Ionicons name="chevron-forward" size={18} color={accent} />}
-  </Pressable>;
+    {time !== undefined ? <View style={styles.rowEnd}>
+      <Text style={[styles.rowTime, Boolean(unread) && styles.unreadTime]}>{today ? timeFormat.format(time) : shortDate.format(time)}</Text>
+      {unread ? <View style={styles.unreadBadge}><Text style={styles.unreadText}>{unread > 9 ? '9+' : unread}</Text></View> : null}
+    </View> : <Ionicons name="chevron-forward" size={18} color={accent} />}
+  </SpringPressable>;
 }
 
 const styles = StyleSheet.create({
@@ -553,12 +793,39 @@ const styles = StyleSheet.create({
   messageContent: { flexGrow: 1, paddingHorizontal: 16, paddingVertical: 12 },
   date: { color: muted, backgroundColor: '#F0EAEF', alignSelf: 'center', borderRadius: 12, paddingHorizontal: 11, paddingVertical: 4,
     overflow: 'hidden', fontSize: 12, textAlign: 'center', fontWeight: '700', marginTop: 6, marginBottom: 11 },
-  bubble: { maxWidth: '85%', paddingHorizontal: 13, paddingVertical: 8, borderRadius: 19, borderCurve: 'continuous', marginBottom: 7, gap: 4 },
-  mine: { alignSelf: 'flex-end', backgroundColor: '#EDE4FF', borderBottomRightRadius: 5 },
-  theirs: { alignSelf: 'flex-start', backgroundColor: '#FFFFFF', borderColor: '#ECE4E1', borderWidth: StyleSheet.hairlineWidth, borderBottomLeftRadius: 5 },
+  bubble: { maxWidth: '82%', paddingHorizontal: 13, paddingVertical: 8, borderRadius: 20, borderCurve: 'continuous', gap: 3 },
+  mineRow: { alignItems: 'flex-end' },
+  theirsRow: { alignItems: 'flex-start' },
+  grouped: { marginBottom: 2 },
+  groupEnd: { marginBottom: 10 },
+  mine: { backgroundColor: accent, borderBottomRightRadius: 6 },
+  theirs: { backgroundColor: '#FFFFFF', borderColor: '#ECE4E1', borderWidth: StyleSheet.hairlineWidth, borderBottomLeftRadius: 6 },
+  mineJoinTop: { borderTopRightRadius: 7 },
+  mineJoinBottom: { borderBottomRightRadius: 7 },
+  theirsJoinTop: { borderTopLeftRadius: 7 },
+  theirsJoinBottom: { borderBottomLeftRadius: 7 },
+  pending: { opacity: 0.7 },
+  failed: { backgroundColor: '#B8433C' },
   body: { fontSize: 16, lineHeight: 22, color: ink },
+  mineBody: { color: '#FFFFFF' },
   clock: { color: muted, textAlign: 'right', fontSize: 11, paddingHorizontal: 2, fontVariant: ['tabular-nums'] },
-  mineClock: { color: '#635081' },
+  mineClock: { color: '#FFFFFFB8' },
+  status: { color: muted, fontSize: 11, fontWeight: '700', textAlign: 'right', marginTop: -6, marginBottom: 10, paddingRight: 4 },
+  statusSeen: { color: accent },
+  statusFailed: { color: '#B8433C' },
+  heart: { position: 'absolute', bottom: -10, flexDirection: 'row', alignItems: 'center', gap: 2, minWidth: 22, height: 20, paddingHorizontal: 4,
+    justifyContent: 'center', borderRadius: 10, backgroundColor: '#FFFFFF', borderWidth: StyleSheet.hairlineWidth, borderColor: '#E7DBE2' },
+  heartSpace: { marginBottom: 15 },
+  heartMine: { left: -6 },
+  heartTheirs: { right: -6 },
+  heartCount: { color: ink, fontSize: 11, fontWeight: '800' },
+  typing: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', paddingVertical: 14, paddingHorizontal: 15, marginBottom: 10 },
+  typingDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#8D82A0' },
+  typingMeta: { color: accent, fontWeight: '700' },
+  quickRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 12 },
+  quickChip: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, borderCurve: 'continuous', backgroundColor: '#FFFFFF',
+    borderWidth: 1, borderColor: '#E7DBF2' },
+  quickText: { color: accent, fontWeight: '700', fontSize: 14 },
   withPhoto: { paddingHorizontal: 5, paddingVertical: 5, width: 238 },
   caption: { paddingHorizontal: 8 },
   messagePhoto: { width: '100%', minHeight: 111, justifyContent: 'center', alignItems: 'center', gap: 5,
@@ -599,5 +866,11 @@ const styles = StyleSheet.create({
     borderColor: '#ECE4EF', backgroundColor: '#FFFFFF', paddingHorizontal: 11, paddingVertical: 8, alignItems: 'center', flexDirection: 'row', gap: 10 },
   friendName: { color: ink, fontSize: 16, fontWeight: '800' },
   rowTime: { color: muted, fontSize: 11, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  rowEnd: { alignItems: 'flex-end', gap: 5 },
+  unreadRow: { borderColor: '#D9C9F5', backgroundColor: '#FBF8FF' },
+  unreadPreview: { color: ink, fontWeight: '700' },
+  unreadTime: { color: accent, fontWeight: '800' },
+  unreadBadge: { minWidth: 21, height: 21, borderRadius: 11, paddingHorizontal: 6, backgroundColor: accent, alignItems: 'center', justifyContent: 'center' },
+  unreadText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800', fontVariant: ['tabular-nums'] },
   pressed: { opacity: 0.67 },
 });

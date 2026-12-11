@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { isRunningInExpoGo, requireOptionalNativeModule } from 'expo';
 import { AppState, Linking, Platform } from 'react-native';
+import { isChatOpen } from './social/messages';
 
 /*
  * PUSH VE YEREL BİLDİRİMLER (8 Aralık 2026) — expo-notifications.
@@ -19,6 +20,7 @@ type NotificationsModule = typeof import('expo-notifications');
 /** Bildirime gömülen veri (sunucu `data` alanı ve yerel bildirimler). */
 export type NotificationPayload =
   | { type: 'friend_request' | 'friend_accepted'; userId?: string }
+  | { type: 'message'; userId?: string }
   | { type: 'like' | 'comment'; postId?: string }
   | { type: 'arrival' }
   | { type: 'test' }
@@ -82,7 +84,9 @@ export function configureNotifications() {
   N.setNotificationHandler({
     handleNotification: async (notification) => {
       const data = notification.request.content.data as Partial<NotificationPayload> | undefined;
-      const social = data?.type === 'friend_request' || data?.type === 'friend_accepted' || data?.type === 'like' || data?.type === 'comment';
+      const social = data?.type === 'friend_request' || data?.type === 'friend_accepted' || data?.type === 'like' || data?.type === 'comment'
+        // Açık sohbetin kişisinden gelen mesaj zaten ekranda.
+        || (data?.type === 'message' && isChatOpen(data.userId));
       return { shouldShowBanner: !social, shouldShowList: true, shouldPlaySound: !social, shouldSetBadge: false };
     },
   });

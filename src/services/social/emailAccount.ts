@@ -7,14 +7,21 @@ import type { SocialUser } from './api';
  * girilebilir ve şifre unutulunca sıfırlanabilir.
  */
 export type EmailAuthResult = { user: SocialUser; token?: string; verified: boolean; restored?: boolean };
+/** Şifre doğru ama giriş kodu gerekiyor (kod e-postaya gönderildi). 11 Aralık 2026'dan beri her girişte. */
+export type CodeRequired = { codeRequired: true };
+export const needsCode = (value: unknown): value is CodeRequired => Boolean(value && (value as CodeRequired).codeRequired);
 
 /** Yeni hesap ya da (Bearer verilirse) var olan profile e-posta bağlama. */
 export function registerEmail(input: { email: string; password: string; name: string }, bearer?: string) {
-  return api<EmailAuthResult>('/v1/auth/email/register', { method: 'POST', body: input, auth: Boolean(bearer), bearer, timeoutMs: 15_000 });
+  return api<EmailAuthResult | CodeRequired>('/v1/auth/email/register', { method: 'POST', body: input, auth: Boolean(bearer), bearer, timeoutMs: 15_000 });
 }
 
-export function loginEmail(email: string, password: string) {
-  return api<EmailAuthResult & { token: string }>('/v1/auth/email/login', { method: 'POST', body: { email, password }, auth: false, timeoutMs: 15_000 });
+/** Kodsuz: şifreyi denetler ve giriş kodunu e-postaya gönderir. Kodla: oturum anahtarını verir. */
+export function loginEmail(email: string, password: string): Promise<CodeRequired>;
+export function loginEmail(email: string, password: string, code: string): Promise<EmailAuthResult & { token: string }>;
+export function loginEmail(email: string, password: string, code?: string) {
+  return api<(EmailAuthResult & { token: string }) | CodeRequired>('/v1/auth/email/login',
+    { method: 'POST', body: code === undefined ? { email, password } : { email, password, code }, auth: false, timeoutMs: 15_000 });
 }
 
 /** Sıfırlama kodu gönderir (e-posta kayıtlı değilse de "gönderildi" döner). */

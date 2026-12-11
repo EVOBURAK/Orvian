@@ -84,6 +84,8 @@ export function NotificationCenter() {
     if (data.type === 'friend_request' || data.type === 'friend_accepted') {
       current.closeNotifications();
       setPeopleOpen(true);
+    } else if (data.type === 'message') {
+      if (data.userId) nav.navigate('Akış', { openChat: { id: data.userId, request: Date.now() } });
     } else if (data.type === 'like' || data.type === 'comment') {
       nav.navigate('Akış', data.postId ? { openPost: { id: data.postId, request: Date.now() } } : undefined);
     } else if (data.type === 'arrival' || data.type === 'planned') {

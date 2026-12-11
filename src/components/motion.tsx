@@ -1,5 +1,5 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
-import type { PropsWithChildren } from 'react';
+import { Children, createContext, isValidElement, useContext, useEffect, useRef, useState } from 'react';
+import type { PropsWithChildren, ReactNode } from 'react';
 import { AccessibilityInfo, Animated, Platform, Pressable } from 'react-native';
 import type { PressableProps, StyleProp, ViewStyle } from 'react-native';
 import { springs } from '../theme';
@@ -73,4 +73,46 @@ export function Rise({ children, delay = 0, style }: PropsWithChildren<{ delay?:
     return <Animated.View style={[style, { transform: [{ translateY }, { scale }] }]}>{children}</Animated.View>;
   }
   return <Animated.View style={[style, { opacity: progress, transform: [{ translateY }] }]}>{children}</Animated.View>;
+}
+
+/* ── Giriş animasyonları (11 Aralık 2026) ──
+ * Bölümler ve liste satırları ilk görünüşte sırayla yaylanarak yükselir. iOS'ta saydamlık kullanılmaz: Liquid Glass,
+ * saydamlığı 1'in altında bir ebeveynde ilk kez çizilirse görünmez kalıyor. "Hareketi azalt" açıksa hiçbiri oynamaz. */
+const enterSpring = { stiffness: 170, damping: 19, mass: 1 };
+
+function EnterView({ children, delay }: { children: ReactNode; delay: number }) {
+  const progress = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const animation = Animated.spring(progress, { toValue: 1, delay, useNativeDriver: true, isInteraction: false, ...enterSpring });
+    animation.start();
+    return () => animation.stop();
+    // Yalnız ilk görünüşte.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const transform = [
+    { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [24, 0] }) },
+    { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [0.965, 1] }) },
+  ];
+  return <Animated.View style={Platform.OS === 'ios' ? { transform } : { transform, opacity: progress }}>{children}</Animated.View>;
+}
+
+/** Ekran ilk açılırken alt bölümler sırayla yükselir; ekran açıldıktan sonra beliren bölüm beklemeden kendi girişini yapar. */
+export function Stagger({ children, step = 55 }: { children: ReactNode; step?: number }) {
+  const reduce = useReduceMotion();
+  const born = useRef(Date.now()).current;
+  if (reduce) return <>{children}</>;
+  let order = 0;
+  return <>{Children.map(children, (child) => {
+    if (!isValidElement(child)) return child;
+    const index = order++;
+    return <EnterView delay={Date.now() - born < 700 ? Math.min(index, 7) * step : 0}>{child}</EnterView>;
+  })}</>;
+}
+
+/** Liste ilk açıldığında `since` anına yakın çizilen satırlar sırayla yükselir; sonradan kaydırılıp gelenler düz çizilir. */
+export function EnterRow({ index, since, children }: { index: number; since: number; children: ReactNode }) {
+  const reduce = useReduceMotion();
+  const [animate] = useState(() => !reduce && Date.now() - since < 1_200);
+  if (!animate) return <>{children}</>;
+  return <EnterView delay={Math.min(index, 6) * 60}>{children}</EnterView>;
 }

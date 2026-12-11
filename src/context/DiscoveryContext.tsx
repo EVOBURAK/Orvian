@@ -278,7 +278,7 @@ export function profileInitials(name: string) {
 }
 
 /** `accountId` yoksa (oturum açılmadı) veri okunmaz ve yazılmaz. Hesap değişince sağlayıcı `key` ile yeniden kurulur. */
-export function DiscoveryProvider({ children, accountId }: PropsWithChildren<{ accountId?: string }>) {
+export function DiscoveryProvider({ children, accountId, accountName }: PropsWithChildren<{ accountId?: string; accountName?: string }>) {
   const [state, setState] = useState(defaults);
   const [storedFields] = useState<StoredFields>(() => new Map());
   const [writer] = useState(() => createDiscoveryWriter((snapshot: PersistedState) =>
@@ -332,13 +332,17 @@ export function DiscoveryProvider({ children, accountId }: PropsWithChildren<{ a
     let cancelled = false;
     // Okuma başarısız olursa boş başlangıç durumunu eski kayıtların üstüne yazma.
     if (!accountId) { setHydrated(true); return undefined; }
+    // Hesabın adı: giriş ekranı adı oturum açılmadan (hesapsız veri katmanında) yazıyordu ve kayboluyordu.
+    // Profilde ad yoksa ("Gezgin") hesabın adı kullanılır (11 Aralık 2026).
+    const named = (current: PersistedState) => accountName?.trim() && (!current.profileName || current.profileName === 'Gezgin')
+      ? { ...current, profileName: accountName.trim() } : current;
     void readAccountState(accountId).catch(() => cancelled ? null : readAccountState(accountId)).then((raw) => {
       if (cancelled) return;
       canPersist.current = true;
-      if (!raw) return;
+      if (!raw) { setState((current) => named(current)); return; }
       const saved = JSON.parse(relinkPhotoUris(raw)) as Partial<PersistedState> | null;
       if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return;
-      const restored = sanitize(saved);
+      const restored = named(sanitize(saved));
       lastQueuedState.current = restored;
       setState(restored);
       if (restored.memberSince !== saved.memberSince) writer.enqueue(restored);

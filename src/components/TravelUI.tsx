@@ -9,6 +9,9 @@ import type { IconName } from '../icons';
 import { haptics } from '../services/haptics';
 import { Glass, useGlassMode } from './Glass';
 
+/** Liquid Glass içerik kartlarının tonu: yazılar okunur kalsın diye hafif beyaz. */
+export const glassTint = '#FFFFFF59';
+
 export const travel = {
   // Evo moru (2 Aralık 2026, kullanıcının seçimi; theme.ts ile aynı). Beyaz üstünde (ölçülen): ink 17,9:1 · muted 7,0:1 · faint 5,7:1.
   background: '#F8F5FE',
@@ -44,6 +47,13 @@ export const TravelMaterial = memo(function TravelMaterial({ style, radius = 24,
 }) {
   const mode = useGlassMode();
   const shape = { borderRadius: radius, borderCurve: 'continuous' as const };
+  // 11 Aralık 2026 (kullanıcı kararı: "bütün uygulama Liquid Glass"): iOS 26'da içerik kartları da gerçek cam.
+  // Hafif beyaz ton okunabilirliği korur. Eski iOS / Android / "Saydamlığı azalt" açıkken eskisi gibi opak yüzey.
+  if (!floating && mode === 'liquid') {
+    return <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, styles.clip, shape, style]}>
+      <Glass pointerEvents="none" radius={radius} dark={dark} tint={dark ? undefined : glassTint} style={[StyleSheet.absoluteFill, shape]} />
+    </View>;
+  }
   if (!floating) {
     return <View pointerEvents="none" importantForAccessibility="no-hide-descendants"
       style={[StyleSheet.absoluteFill, shape, dark ? styles.solidDark : styles.solid, style]} />;
@@ -59,6 +69,13 @@ export const TravelMaterial = memo(function TravelMaterial({ style, radius = 24,
 
 export function TravelPanel({ style, dark = false, children }: PropsWithChildren<{ style?: StyleProp<ViewStyle>; dark?: boolean }>) {
   const { borderRadius = 30 } = StyleSheet.flatten(style) ?? {};
+  const liquid = useGlassMode() === 'liquid';
+  if (liquid) {
+    return <View style={[styles.panel, styles.glassSurface, style, styles.glassSurface]}>
+      <TravelMaterial radius={typeof borderRadius === 'number' ? borderRadius : 30} dark={dark} />
+      {children}
+    </View>;
+  }
   return <View style={[styles.panel, dark && styles.panelDark, style]}>
     <LinearGradient pointerEvents="none" colors={dark ? ['#3E2F58', travel.night] : ['#FFFFFFF0', '#F2F8F5CC']}
       start={{ x: 0.12, y: 0 }} end={{ x: 0.85, y: 1 }} style={[StyleSheet.absoluteFill, { borderRadius, borderCurve: 'continuous' }]} />
@@ -70,7 +87,9 @@ export function TravelTabs<T extends string>({ values, value, onChange, icons, l
   values: readonly T[]; value: T; onChange: (next: T) => void;
   icons?: Partial<Record<T, IconName>>; labels?: Partial<Record<T, string>>; disabled?: boolean;
 }) {
-  return <View style={styles.tabs} accessibilityRole="tablist">
+  const liquid = useGlassMode() === 'liquid';
+  return <View style={[styles.tabs, liquid && styles.glassSurface]} accessibilityRole="tablist">
+    {liquid ? <TravelMaterial radius={27} /> : null}
     {values.map((option) => {
       const selected = value === option;
       const icon = icons?.[option];
@@ -176,6 +195,8 @@ const styles = StyleSheet.create({
   panel: { borderRadius: 30, borderCurve: 'continuous', backgroundColor: '#F6FAF7', borderWidth: 1, borderColor: '#FFFFFFC4',
     boxShadow: '0px 8px 24px #2E234012' },
   panelDark: { borderColor: '#FFFFFF30', backgroundColor: travel.night },
+  // Cam yüzeyli kap: kendi zemini ve çizgisi yok (camın arkasını görsün).
+  glassSurface: { backgroundColor: 'transparent', borderWidth: 0 },
   column: { width: '100%', maxWidth: 740, alignSelf: 'center', paddingHorizontal: 18, paddingTop: 16 },
   bar: { position: 'absolute', left: 16, right: 16 },
   barContent: { width: '100%', maxWidth: 704, minHeight: 54, alignSelf: 'center', flexDirection: 'row', alignItems: 'center',

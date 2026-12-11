@@ -32,7 +32,11 @@ export function arrivalTime(seconds: number, from = new Date()) {
   const arrival = new Date(from.getTime() + seconds * 1000);
   const sameDay = arrival.toDateString() === from.toDateString();
   const time = String(arrival.getHours()).padStart(2, '0') + ':' + String(arrival.getMinutes()).padStart(2, '0');
-  return sameDay ? time : time + ' (+' + Math.round((arrival.getTime() - from.getTime()) / 86_400_000) + ' gün)';
+  if (sameDay) return time;
+  // Takvim günü farkı (eskiden süre/24 sa yuvarlanıyordu: gece yarısını geçen 8 saatlik yolda "+0 gün" çıkıyordu).
+  const days = Math.round((new Date(arrival.getFullYear(), arrival.getMonth(), arrival.getDate()).getTime()
+    - new Date(from.getFullYear(), from.getMonth(), from.getDate()).getTime()) / 86_400_000);
+  return time + (days === 1 ? ' (yarın)' : ' (+' + days + ' gün)');
 }
 
 /** Alternatifin önerilene göre farkı: "+6 dk", "−3 dk", "aynı". */

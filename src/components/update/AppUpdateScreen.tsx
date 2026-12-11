@@ -8,7 +8,9 @@ import { FullWindowOverlay } from 'react-native-screens';
 import type { Release, ReleaseNote } from '../../data/releaseNotes';
 import type { IconName } from '../../icons';
 import type { StoreRelease } from '../../services/storeVersion';
+import { useGlassMode } from '../Glass';
 import { SpringPressable, useReduceMotion } from '../motion';
+import { TravelMaterial } from '../TravelUI';
 
 export type UpdateScreenKind = 'update' | 'store' | 'whatsNew';
 
@@ -63,7 +65,10 @@ export function AppUpdateScreen({ kind, release, store, installing, downloaded =
   const storeError = shown === 'store' && error;
   const canDismiss = shown === 'whatsNew' && !installing;
   const compact = height < 720 || fontScale > 1.4;
-  const artworkHeight = Math.min(compact ? 160 : 218, Math.max(108, Math.round(height * (compact ? 0.23 : 0.27))));
+  // Yenilikler ekranında görsel küçük: liste ekrana sığsın, kaydırmadan okunsun (11 Aralık 2026).
+  const artworkHeight = shown === 'whatsNew'
+    ? Math.min(compact ? 112 : 150, Math.max(96, Math.round(height * 0.17)))
+    : Math.min(compact ? 160 : 218, Math.max(108, Math.round(height * (compact ? 0.23 : 0.27))));
   const content: Record<UpdateScreenKind, { title: string; body?: string; primary: string; icon: IconName; sceneIcon: IconName }> = {
     update: {
       title: downloading ? 'Orvian güncelleniyor' : downloaded ? 'Güncelleme indirildi' : 'Yeni güncelleme hazır',
@@ -82,6 +87,7 @@ export function AppUpdateScreen({ kind, release, store, installing, downloaded =
     },
     whatsNew: {
       title: release.title,
+      body: release.notes.length + ' yenilik · Orvian güncellendi',
       primary: 'Keşfe devam',
       icon: 'arrow-forward-outline',
       sceneIcon: 'checkmark-outline',
@@ -114,7 +120,7 @@ export function AppUpdateScreen({ kind, release, store, installing, downloaded =
             <Text style={styles.title} accessibilityRole="header">{copy.title}</Text>
             {copy.body ? <Text style={styles.body}>{copy.body}</Text> : null}
           </View>
-          {notes.length > 0 ? <UpdateNotes notes={notes} /> : null}
+          {notes.length > 0 ? <UpdateNotes notes={notes} separate={shown === 'whatsNew'} /> : null}
         </View>
       </ScrollView>
       <View style={[styles.footer, { paddingBottom: Math.max(bottom, 16) + 6 }]}>
@@ -169,7 +175,27 @@ function UpdateArtwork({ height, icon, largeText, readyToExplore }: {
   </View>;
 }
 
-function UpdateNotes({ notes }: { notes: ReleaseNote[] }) {
+function UpdateNotes({ notes, separate }: { notes: ReleaseNote[]; separate?: boolean }) {
+  const liquid = useGlassMode() === 'liquid';
+  // Yenilikler: her madde ayrı, kısa cam kart (başlık tek satır, açıklama en çok iki satır).
+  if (separate) {
+    return <View style={styles.noteList}>
+      {notes.map(({ icon, title, detail }, index) => {
+        const tint = accentTints[index % accentTints.length];
+        return <View key={index + '-' + title} style={[styles.noteCard, liquid && styles.glassSurface]}>
+          <TravelMaterial radius={20} />
+          <View style={[styles.noteIcon, { backgroundColor: tint.background }]} accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants">
+            <Ionicons name={icon} size={18} color={tint.ink} />
+          </View>
+          <View style={styles.rowText}>
+            <Text style={styles.noteTitle} numberOfLines={1}>{title}</Text>
+            {detail ? <Text style={styles.noteDetail} numberOfLines={2}>{detail}</Text> : null}
+          </View>
+        </View>;
+      })}
+    </View>;
+  }
   return <View style={styles.card}>
     {notes.map(({ icon, title, detail }, index) => {
       const tint = accentTints[index % accentTints.length];
@@ -246,7 +272,7 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
   compactArtBadge: { width: 36, height: 36 },
   heading: { gap: 7, paddingHorizontal: 5 },
-  title: { color: ink, fontWeight: '900', fontSize: 34, lineHeight: 39, letterSpacing: -1.3, textAlign: 'center' },
+  title: { color: ink, fontWeight: '900', fontSize: 30, lineHeight: 35, letterSpacing: -1.1, textAlign: 'center' },
   body: { color: muted, fontSize: 15.5, lineHeight: 22, textAlign: 'center' },
   card: { borderRadius: 27, borderCurve: 'continuous', backgroundColor: '#FFFFFFC9', borderWidth: 1, borderColor: '#FFFFFF',
     paddingHorizontal: 13, boxShadow: '0px 6px 22px #32195A12' },
@@ -256,6 +282,13 @@ const styles = StyleSheet.create({
   rowText: { flex: 1, minWidth: 0, gap: 3 },
   rowTitle: { color: ink, fontSize: 15, lineHeight: 20, fontWeight: '800' },
   rowDetail: { color: muted, fontSize: 13.5, lineHeight: 19 },
+  noteList: { gap: 8 },
+  noteCard: { flexDirection: 'row', alignItems: 'center', gap: 11, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 20,
+    borderCurve: 'continuous', backgroundColor: '#FFFFFFC9', borderWidth: 1, borderColor: '#FFFFFF' },
+  glassSurface: { backgroundColor: 'transparent', borderWidth: 0 },
+  noteIcon: { width: 36, height: 36, borderRadius: 12, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
+  noteTitle: { color: ink, fontSize: 15, lineHeight: 19, fontWeight: '800' },
+  noteDetail: { color: muted, fontSize: 13, lineHeight: 17 },
   footer: { alignItems: 'center', paddingHorizontal: 20, paddingTop: 10 },
   actions: { width: '100%', maxWidth: 460, gap: 8 },
   primary: { minHeight: 54, borderRadius: 28, borderCurve: 'continuous', overflow: 'hidden', flexDirection: 'row',

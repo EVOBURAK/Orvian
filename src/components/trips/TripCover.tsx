@@ -8,7 +8,9 @@ import type { PlacePhoto } from '../../data/placePhotos';
 import { countdownLabel, parseISODate } from '../../services/dates';
 import { haptics } from '../../services/haptics';
 import { tripDatesLabel } from '../../services/tripExport';
+import { useGlassMode } from '../Glass';
 import { PhotoCredit } from '../PhotoCredit';
+import { TravelMaterial } from '../TravelUI';
 const accent = '#5F43D7';
 const fallbackArtwork = require('../../../assets/experience/orvian-shortcut-plan.webp');
 
@@ -35,11 +37,13 @@ export const TripCover = memo(function TripCover({ trip, onPress }: { trip: Trip
   const date = tripDatesLabel(trip);
   const destination = trip.title === trip.destination ? undefined : trip.destination;
   const plan = tripStopCount(trip) + ' durak · ' + trip.days.length + ' gün';
+  const liquid = useGlassMode() === 'liquid';
 
   return (
     <View style={styles.wrapper}>
       <Pressable accessibilityRole="button" accessibilityLabel={[trip.title, destination, date, status, plan].filter(Boolean).join(', ')}
-        onPress={() => { haptics.light(); onPress(); }} style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
+        onPress={() => { haptics.light(); onPress(); }} style={({ pressed }) => [styles.card, liquid && styles.glassCard, pressed && styles.pressed]}>
+        {liquid ? <TravelMaterial radius={23} /> : null}
         <View style={styles.artwork}>
           {image ? <Image source={image.source} accessible={false} resizeMode="cover" style={styles.image}
             onError={() => setFailed(image)} fadeDuration={0} /> : <>
@@ -67,13 +71,17 @@ export const TripCover = memo(function TripCover({ trip, onPress }: { trip: Trip
 
 const styles = StyleSheet.create({
   wrapper: { gap: 3 },
-  card: { minHeight: 84, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 8, borderRadius: 23, borderCurve: 'continuous',
+  card: { minHeight: 92, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 8, borderRadius: 23, borderCurve: 'continuous',
     borderWidth: 1, borderColor: '#FFFFFF', backgroundColor: '#FFFFFFD9', boxShadow: '0px 4px 14px #34265B16' },
   pressed: { opacity: 0.72 },
-  artwork: { width: '28%', maxWidth: 148, minHeight: 66, alignSelf: 'stretch', borderRadius: 16, borderCurve: 'continuous',
+  // iOS 26: kartın zemini Liquid Glass (TravelMaterial); kendi rengi ve çizgisi kalkar.
+  glassCard: { backgroundColor: 'transparent', borderWidth: 0 },
+  // Sabit boy (11 Aralık): yüzde genişlik + alignSelf stretch iPhone'da kartı ekran boyu uzatıyordu.
+  artwork: { width: 92, height: 76, borderRadius: 16, borderCurve: 'continuous',
     overflow: 'hidden', backgroundColor: '#EFE8FF', alignItems: 'center', justifyContent: 'center' },
-  image: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
-  fallbackArtwork: { width: '84%', height: '88%' },
+  image: { position: 'absolute', top: 0, left: 0, width: 92, height: 76 },
+  // Mutlak konumlu: yüzde boy, yüksekliği belli olmayan kutuda resmin kendi boyuna düşüyor ve kartı dev gibi uzatıyordu (11 Aralık).
+  fallbackArtwork: { position: 'absolute', top: 6, left: 10, width: 72, height: 64 },
   arrow: { width: 33, height: 33, borderRadius: 17, backgroundColor: '#EEE7FF', alignItems: 'center', justifyContent: 'center' },
   content: { flex: 1, minWidth: 0, gap: 4, paddingVertical: 2 },
   title: { color: '#111127', fontSize: 17, lineHeight: 21, fontWeight: '900', letterSpacing: -0.43 },

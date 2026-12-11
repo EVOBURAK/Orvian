@@ -10,6 +10,7 @@ import { Animated, Image, Linking, Platform, Pressable, RefreshControl, ScrollVi
 import type { ImageSourcePropType, NativeScrollEvent, NativeSyntheticEvent, StyleProp, ViewStyle } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DiscoverEditorialIntro } from '../components/discover/DiscoverEditorialIntro';
+import { EnterRow, Stagger } from '../components/motion';
 import { DiscoverEditorialRoutes, DiscoverFeaturedCarousel } from '../components/discover/DiscoverEditorialRoutes';
 import type { DiscoverEditorialItem } from '../components/discover/DiscoverEditorialRoutes';
 import { houseAds, isAdId, openHouseAd } from '../data/houseAds';
@@ -521,7 +522,10 @@ export function DiscoverScreen() {
     haptics.selection();
     navigation.navigate('Harita', { dayPlan: { interest: idea.interest, mode: idea.mode, request: Date.now() } });
   }, [navigation]);
+  // Yakındaki kartlar ilk geldiklerinde sırayla yükselir.
+  const nearbyBorn = useRef(0);
   const closest = useMemo(() => (broad ? all.slice().sort((a, b) => placeRecognition(b.place) - placeRecognition(a.place)) : all).slice(0, 3), [all, broad]);
+  if (closest.length && !nearbyBorn.current) nearbyBorn.current = Date.now();
   const weatherLabel = report?.current ? report.current.temperature + '°, ' + report.current.label : undefined;
 
   return <>
@@ -543,7 +547,7 @@ export function DiscoverScreen() {
         <DiscoverEditorialIntro artwork={explorerArtwork} animate={animateEditorial} city={cityLabel} nearMe={nearMe} weatherLabel={weatherLabel}
           profileName={profileName} profilePhotoUri={profilePhotoUri} onLocation={openLocation}
           onSearch={openSearch} onFilters={openFilters} onProfile={openProfile} onOpenTrip={openTrip} />
-        <View style={styles.column}>
+        <View style={styles.column}><Stagger>
           <View style={styles.actions}>
             <ActionTile tile={editorialShortcuts.nature} pulse={shortcutsPulse} index={0} largeText={fontScale > 1.25} onPress={() => browsePlaces('nature')} />
             <ActionTile tile={editorialShortcuts.history} pulse={shortcutsPulse} index={1} largeText={fontScale > 1.25} onPress={() => browsePlaces('history')} />
@@ -570,8 +574,10 @@ export function DiscoverScreen() {
               {fontScale <= 1.4 ? <Image source={nearbyMascot} resizeMode="contain" accessible={false} style={styles.shelfMascot} /> : null}
             </View>
             <View style={styles.placeShelfRows}>
-              {closest.map(({ place }) => <NearbyCard key={place.id} place={place} distance={shownDistances?.get(place.id)}
-                saved={savedSet.has(place.id)} loadPhoto={active && !topVisible} onOpen={openPlace} onSave={savePlace} />)}
+              {closest.map(({ place }, index) => <EnterRow key={place.id} index={index} since={nearbyBorn.current}>
+                <NearbyCard place={place} distance={shownDistances?.get(place.id)}
+                  saved={savedSet.has(place.id)} loadPhoto={active && !topVisible} onOpen={openPlace} onSave={savePlace} />
+              </EnterRow>)}
               {!closest.length ? <Text accessibilityLiveRegion="polite" style={styles.shelfEmpty}>{loading ? 'Yakındaki yerler aranıyor…'
                 : status === 'error' ? 'Yerler yüklenemedi. Yenilemek için ekranı aşağı çek.' : 'Bu çevrede henüz yer bulunamadı.'}</Text> : null}
               <Pressable accessibilityRole="button" onPress={() => browsePlaces('forYou')} style={({ pressed }) => [styles.shelfAll, pressed && styles.pressed]}>
@@ -581,7 +587,7 @@ export function DiscoverScreen() {
           </View>
 
           <Text style={styles.credit}>Yer ve hava verileri · © OpenStreetMap katkıcıları · Wikidata · Wikipedia · Open-Meteo</Text>
-        </View>
+        </Stagger></View>
       </ScrollView>
     </SafeAreaView>
 

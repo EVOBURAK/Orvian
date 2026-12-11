@@ -8,6 +8,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Image, Keyboard, Platform, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AddDiscoveryModal } from '../components/AddDiscoveryModal';
+import { EnterRow } from '../components/motion';
 import { DiscoverNotifications } from '../components/DiscoverNotifications';
 import { CommunityFeedCard } from '../components/feed/CommunityFeedCard';
 import type { CommunityFeedPhoto } from '../components/feed/CommunityFeedCard';
@@ -39,7 +40,8 @@ import { shortDate } from '../services/dates';
 import { haptics } from '../services/haptics';
 import { useAppForeground } from '../services/appForeground';
 import { placeLink, postLink, shareLink } from '../services/shareLinks';
-import { api } from '../services/social/api';
+import { api, apiToken } from '../services/social/api';
+import { listFriendConversations } from '../services/social/messages';
 import type { RemotePost, SocialPerson } from '../services/social/api';
 import { useRemoteFeed } from '../services/social/useRemoteFeed';
 
@@ -174,7 +176,25 @@ export function FeedScreen() {
   const FriendInboxSheet = keepInbox
     ? (require('../components/social/FriendChatSheet') as typeof import('../components/social/FriendChatSheet')).FriendInboxSheet : undefined;
   const openInbox = useCallback(() => { Keyboard.dismiss(); haptics.selection(); setInboxOpen(true); }, []);
-  const closeInbox = useCallback(() => setInboxOpen(false), []);
+  const closeInbox = useCallback(() => { setInboxOpen(false); setChatRequest(undefined); setUnreadKey((value) => value + 1); }, []);
+  // Okunmamış mesaj sayısı (zarf düğmesindeki rozet): Akış açıkken yarım dakikada bir.
+  const [unread, setUnread] = useState(0);
+  const [unreadKey, setUnreadKey] = useState(0);
+  const [chatRequest, setChatRequest] = useState<{ id: string; request: number }>();
+  useEffect(() => {
+    const bearer = online ? apiToken() : undefined;
+    if (!active || !bearer) return undefined;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = () => {
+      void listFriendConversations({ bearer, signal: controller.signal })
+        .then((rows) => { if (!controller.signal.aborted) setUnread(rows.reduce((sum, row) => sum + (row.unread ?? 0), 0)); })
+        .catch(() => undefined)
+        .finally(() => { if (!controller.signal.aborted) timer = setTimeout(load, 30_000); });
+    };
+    load();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [active, online, unreadKey]);
   const openNotificationTrip = useCallback((openTripId: string) => navigation.navigate('Geziler', { openTripId }), [navigation]);
   const actionAfterDismiss = useRef<(() => void) | undefined>(undefined);
   const closeViewer = useCallback(() => setViewer(undefined), []);
@@ -338,6 +358,15 @@ export function FeedScreen() {
       });
     return () => controller.abort();
   }, [focused, navigation, online, openPostRequest, sheetOpen]);
+  // Mesaj bildirimine dokununca: Mesajlar açılır, o arkadaşla sohbet sağdan kayar.
+  const openChatParam = route.params?.openChat;
+  useEffect(() => {
+    if (!focused || !openChatParam) return;
+    navigation.setParams({ openChat: undefined });
+    Keyboard.dismiss();
+    setChatRequest(openChatParam);
+    setInboxOpen(true);
+  }, [focused, navigation, openChatParam]);
   // Profil linki (/u/<kullanıcı adı>) uygulamada açılınca: kişi sunucudan alınır, profil sayfası açılır.
   const openProfileRequest = route.params?.openProfile;
   const handledProfileRequest = useRef(0);
@@ -512,7 +541,13 @@ export function FeedScreen() {
       onOpenPlace={place ? () => { haptics.light(); setPanel({ kind: 'place', place }); } : undefined}
       onPhotoPress={photos.length ? (initial) => setPanel({ kind: 'gallery', post, photos, initial }) : undefined} />;
   }, [commentsByPost, followed, friendButton, liked, now, openRoute, profileAvatar, profileName, saved, savedPosts, savePost, showMenu,
-    social.me?.id, toggleFeedChannel, toggleLike, toggleRemoteLike]);
+    social.me?.id, toggleFeedChannel, toggleLike, toggleRemoteLike]);
+  // Akış ilk dolduğunda kartlar sırayla yükselir; sonradan kaydırılıp gelenler düz çizilir.
+  const rowsBorn = useRef(0);
+  if (rows.length && !rowsBorn.current) rowsBorn.current = Date.now();
+  const enterRow = useCallback(({ item, index }: { item: FeedRow; index: number }) => <EnterRow index={index} since={rowsBorn.current}>
+    {renderRow({ item })}
+  </EnterRow>, [renderRow]);
 
   const openPeople = useCallback(() => { haptics.selection(); setPanel({ kind: 'people' }); }, []);
   const remoteError = social.enabled && (social.status === 'error' || (online && remote.error && !remote.posts.length));
@@ -604,7 +639,7 @@ export function FeedScreen() {
             <Ionicons name={searching ? 'close' : 'search-outline'} size={22} color={ink} />
           </Pressable>
           <DiscoverNotifications onOpenTrip={openNotificationTrip} badgeColor={accent} />
-          <FeedInboxButton onPress={openInbox} />
+          <FeedInboxButton onPress={openInbox} unread={unread} />
         </View>
       </View>
       {searching ? <View style={styles.searchBar}>
@@ -615,7 +650,7 @@ export function FeedScreen() {
         {query ? <TravelIconButton icon="close" label="Arama metnini temizle" onPress={() => { setQuery(''); goTop(); }} /> : null}
       </View> : null}
     </View>
-    <FlatList ref={list} data={rows} keyExtractor={rowKey} renderItem={renderRow}
+    <FlatList ref={list} data={rows} keyExtractor={rowKey} renderItem={enterRow}
       initialNumToRender={3} maxToRenderPerBatch={4} windowSize={7} showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
       contentContainerStyle={listContentStyle} ListHeaderComponent={header} ListEmptyComponent={empty}
@@ -655,7 +690,7 @@ export function FeedScreen() {
     })() : null}
     <PeopleSheet visible={panel?.kind === 'people'} onClose={closePanel} />
     <PersonProfileSheet person={panel?.kind === 'person' ? panel.person : null} onClose={closePanel} />
-    {FriendInboxSheet ? <FriendInboxSheet visible={inboxOpen} onClose={closeInbox} /> : null}
+    {FriendInboxSheet ? <FriendInboxSheet visible={inboxOpen} onClose={closeInbox} openChat={chatRequest} /> : null}
     {panel?.kind === 'gallery' ? <FeedGallerySheet key={panel.post.id} heading={panel.post.title || 'Fotoğraflar'} photos={panel.photos}
       initial={panel.initial} onClose={closePanel} /> : null}
     {selected && PlaceDetailSheet ? <PlaceDetailSheet place={selected} visible onClose={closePanel} saved={saved.has(selected.id)} planned={planned.has(selected.id)}
@@ -681,10 +716,11 @@ export function FeedScreen() {
   </View>;
 }
 
-const FeedInboxButton = memo(function FeedInboxButton({ onPress }: { onPress: () => void }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel="Mesajlar" accessibilityHint="Özel sohbetlerini açar"
+const FeedInboxButton = memo(function FeedInboxButton({ onPress, unread }: { onPress: () => void; unread: number }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={'Mesajlar' + (unread ? ', ' + unread + ' okunmamış' : '')} accessibilityHint="Özel sohbetlerini açar"
     onPress={onPress} style={({ pressed }) => [styles.headerButton, styles.inboxButton, pressed && styles.pressed]}>
     <ChatMark size={24} color={ink} surface={warm} />
+    {unread ? <View style={[styles.requestDot, styles.inboxDot]}><Text style={[styles.requestDotText, styles.inboxDotText]}>{unread > 9 ? '9+' : unread}</Text></View> : null}
   </Pressable>;
 });
 
@@ -787,6 +823,8 @@ const styles = StyleSheet.create({
   headerButton: { width: 46, height: 46, borderRadius: 17, borderCurve: 'continuous', backgroundColor: '#FFFDFC',
     borderWidth: StyleSheet.hairlineWidth, borderColor: '#DBCFE6', alignItems: 'center', justifyContent: 'center' },
   inboxButton: { backgroundColor: warm, borderColor: '#F3D2AD' },
+  inboxDot: { position: 'absolute', top: -4, right: -4, backgroundColor: '#E5484D' },
+  inboxDotText: { color: '#FFFFFF' },
   searchBar: { flexDirection: 'row', alignItems: 'center', gap: 9, paddingLeft: 15, minHeight: 48, borderRadius: 18, marginBottom: 4,
     backgroundColor: '#FFFDFC', borderWidth: StyleSheet.hairlineWidth, borderColor: '#DBCFE6' },
   searchInput: { flex: 1, minWidth: 0, paddingRight: 6, minHeight: 46, fontSize: 16, color: ink },

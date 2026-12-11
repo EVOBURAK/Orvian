@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import { Alert, FlatList, Image, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
-import { useReduceMotion } from '../components/motion';
+import { EnterRow, useReduceMotion } from '../components/motion';
 import { houseAds, openHouseAd } from '../data/houseAds';
 import type { HouseAd } from '../data/houseAds';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -88,9 +88,15 @@ export function TripsScreen({ navigation, route }: BottomTabScreenProps<RootTabP
     setCurrentDay(0);
     setPanel({ page: 'trip', id });
   }, []);
-  const renderTrip = useCallback(({ item }: { item: Trip }) => <TripCover trip={item} onPress={() => showTrip(item.id)} />, [showTrip]);
+  // Liste ilk dolduğunda (ve filtre değişince) kartlar sırayla yükselir.
+  const listBorn = useRef(0);
+  if (listed.length && !listBorn.current) listBorn.current = Date.now();
+  const renderTrip = useCallback(({ item, index }: { item: Trip; index: number }) => <EnterRow index={index} since={listBorn.current}>
+    <TripCover trip={item} onPress={() => showTrip(item.id)} />
+  </EnterRow>, [showTrip]);
   const contentStyle = useMemo(() => [styles.content, { paddingBottom: Math.max(bottom, 8) + 98 }], [bottom]);
   const chooseFilter = useCallback((next: TripFilter) => {
+    listBorn.current = Date.now();
     setFilter(next);
     scroll.current?.scrollToOffset({ offset: 0, animated: false });
   }, []);
@@ -343,7 +349,7 @@ function TripAdCard({ ad }: { ad: HouseAd }) {
       <Image source={ad.source} resizeMode="cover" accessible={false} style={styles.plannerArt} fadeDuration={0} />
       <LinearGradient colors={['#FFF1E2', '#FFF1E200']} start={{ x: 0, y: 0.5 }} end={{ x: 0.45, y: 0.5 }} style={StyleSheet.absoluteFill} />
     </View>
-    <View style={[styles.plannerCopy, largeText && styles.fullCopy]}>
+    <View style={[styles.plannerCopy, styles.adCopy, largeText && styles.fullCopy]}>
       <View style={styles.adBadge}><Ionicons name="megaphone-outline" size={11} color={muted} /><Text style={styles.adBadgeText}>Reklam</Text></View>
       <Text accessibilityRole="header" style={styles.plannerTitle} numberOfLines={3}>{ad.title}</Text>
       <Text style={styles.plannerLead} numberOfLines={3}>{ad.subtitle}</Text>
@@ -499,7 +505,8 @@ const styles = StyleSheet.create({
   planner: { minHeight: 162, paddingVertical: 15, paddingHorizontal: 16, borderRadius: 27, borderCurve: 'continuous',
     borderWidth: 1, borderColor: '#FFFFFF', overflow: 'hidden', justifyContent: 'center', backgroundColor: '#F0E8FF' },
   plannerArtwork: { position: 'absolute', top: 0, right: 0, bottom: 0, width: '50%', alignItems: 'center', justifyContent: 'center' },
-  adArtwork: { position: 'absolute', top: 0, right: 0, bottom: 0, width: '46%' },
+  adArtwork: { position: 'absolute', top: 0, right: 0, bottom: 0, width: '42%' },
+  adCopy: { width: '56%' },
   adBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3,
     borderRadius: 999, backgroundColor: '#FFFFFFC8' },
   adBadgeText: { color: muted, fontSize: 11, fontWeight: '800', letterSpacing: 0.3 },

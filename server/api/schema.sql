@@ -34,6 +34,23 @@ CREATE TABLE IF NOT EXISTS direct_messages (
 CREATE INDEX IF NOT EXISTS direct_messages_conversation ON direct_messages(a, b, seq DESC);
 CREATE INDEX IF NOT EXISTS direct_messages_recipient ON direct_messages(b);
 
+-- Sohbet durumu (11 Aralık 2026): kişinin bir arkadaşla sohbette en son okuduğu an ve en son yazdığı an ("yazıyor…").
+CREATE TABLE IF NOT EXISTS chat_state (
+  member TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  other TEXT NOT NULL,
+  read_at INTEGER NOT NULL DEFAULT 0,
+  typing_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (member, other)
+);
+
+-- Mesaja kalp (çift dokunuş). Kişi başına mesaja bir kalp.
+CREATE TABLE IF NOT EXISTS direct_message_hearts (
+  message_id TEXT NOT NULL REFERENCES direct_messages(id) ON DELETE CASCADE,
+  member TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (message_id, member)
+);
+
 -- JPEG ekleri yalnız bağlı özel mesaj üzerinden okunur. Base64 D1'in 2 MB satır sınırının altında kalır.
 CREATE TABLE IF NOT EXISTS direct_message_photos (
   message_id TEXT PRIMARY KEY NOT NULL REFERENCES direct_messages(id) ON DELETE CASCADE,

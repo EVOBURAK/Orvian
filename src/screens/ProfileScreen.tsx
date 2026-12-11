@@ -16,9 +16,11 @@ import { EmptyState, Group, Heading, PlaceCard, PlaceImage, PlaceRow, Row } from
 import { PassportBanner } from '../components/PassportAppearance';
 import { PremiumPanel } from '../components/PremiumPanel';
 import { usePremium } from '../context/PremiumContext';
-import { TravelButton as Button, TravelIconButton as IconButton, TravelPanel, TravelScreen, TravelTabs, travel } from '../components/TravelUI';
+import { useGlassMode } from '../components/Glass';
+import { TravelButton as Button, TravelIconButton as IconButton, TravelMaterial, TravelPanel, TravelScreen, TravelTabs, travel } from '../components/TravelUI';
 import { ProfileEditPanel } from '../components/profile/ProfileEditPanel';
 import { ProfileLibrary } from '../components/profile/ProfileLibrary';
+import { Stagger } from '../components/motion';
 import { Sheet } from '../components/Sheet';
 import { FriendsCard } from '../components/social/FriendsCard';
 import { DiscoverNotifications } from '../components/DiscoverNotifications';
@@ -306,7 +308,7 @@ export function ProfileScreen() {
       <TravelScreen ref={scroll} title="Profil" titleAfter={160} topColor="#F0EAFF"
         titleAction={<IconButton icon="settings-outline" label="Ayarlar" onPress={openSettings} />}>
         {focused ? <StatusBar style="dark" /> : null}
-        <View style={styles.main}>
+        <View style={styles.main}><Stagger>
           <View style={styles.header}>
             <Text accessibilityRole="header" style={styles.screenTitle}>Profil</Text>
             <IconButton icon="share-outline" label="Profili paylaş" floating onPress={openShare} />
@@ -419,7 +421,7 @@ export function ProfileScreen() {
               </Pressable>)}
             </View>
           </View> : null}
-        </View>
+        </Stagger></View>
       </TravelScreen>
 
       <Sheet appearance="minimal" title={panel === 'memory' ? memoryPost?.title || 'Gezi anısı' : 'Anılarım'}
@@ -567,10 +569,12 @@ function MemoryCard({ item, width, saved, onOpen, onSave }: {
 }) {
   const title = item.kind === 'place' ? item.place.name : item.post.title || 'Gezi anısı';
   const location = item.kind === 'place' ? item.place.district || item.place.region : item.post.location;
-  return <View style={[styles.memoryCard, { width }]}>
+  const liquid = useGlassMode() === 'liquid';
+  return <View style={[styles.memoryCard, liquid && styles.memoryGlass, { width }]}>
+    {liquid ? <TravelMaterial radius={17} /> : null}
     <Pressable accessibilityRole="button" accessibilityLabel={[title, location].filter(Boolean).join(', ')}
       onPress={() => { haptics.selection(); onOpen(); }} style={({ pressed }) => [styles.memoryOpen, pressed && styles.pressed]}>
-      <View style={styles.memoryThumbFrame}>
+      <View style={[styles.memoryThumbFrame, { height: Math.round(width / 1.65) }]}>
         {item.kind === 'place' ? <PlaceImage place={item.place} style={styles.memoryPlaceImage} />
           : item.post.photoUri ? <Image source={{ uri: item.post.photoUri }} style={styles.memoryPhoto} resizeMode="cover" accessible={false} /> : null}
       </View>
@@ -713,8 +717,10 @@ const styles = StyleSheet.create({
   sharedEmpty: { color: muted, fontSize: 14, lineHeight: 20, paddingVertical: 12 },
   memoryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'flex-start' },
   memoryCard: { borderRadius: 17, borderCurve: 'continuous', backgroundColor: '#FFFCFF', borderWidth: StyleSheet.hairlineWidth, borderColor: line },
-  memoryOpen: { flex: 1 },
-  memoryThumbFrame: { aspectRatio: 1.65, overflow: 'hidden', borderTopLeftRadius: 16, borderTopRightRadius: 16, backgroundColor: '#EEE7F6' },
+  // flex: 1 YOK: yüksekliği belli olmayan kartta iOS'ta kart mümkün olan en büyük boya uzuyor, alttaki Arşiv üstüne biniyordu (11 Aralık).
+  memoryOpen: {},
+  memoryGlass: { backgroundColor: 'transparent', borderWidth: 0 },
+  memoryThumbFrame: { overflow: 'hidden', borderTopLeftRadius: 16, borderTopRightRadius: 16, backgroundColor: '#EEE7F6' },
   memoryPlaceImage: { ...StyleSheet.absoluteFill, backgroundColor: '#EEE7F6' },
   memoryPhoto: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
   memoryCaption: { paddingHorizontal: 8, paddingVertical: 7, gap: 2 },

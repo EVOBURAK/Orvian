@@ -16,6 +16,8 @@ export type RootTabParamList = {
   Geziler: { openTripId?: string; newTripPlace?: Place } | undefined;
   /** `openPost`: bildirime dokununca bu sunucu gönderisi yorumlarıyla açılır. */
   /** `openProfile`: profil linki (/u/<kullanıcı adı>) uygulamada açılınca kişinin profili. */
-  Akış: { openPost?: { id: string; request: number }; openProfile?: { handle: string; request: number } } | undefined;
+  Akış: { openPost?: { id: string; request: number }; openProfile?: { handle: string; request: number };
+    /** Mesaj bildirimine dokununca bu arkadaşla sohbet açılır. */
+    openChat?: { id: string; request: number } } | undefined;
   Profil: { openArchive?: boolean } | undefined;
 };

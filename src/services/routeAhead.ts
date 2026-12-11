@@ -43,7 +43,8 @@ function tileOf(point: GeoPoint, zoom: number): [number, number] {
 }
 
 /** Hattın geçtiği karolar ve çevresindeki bir halka (eğik kamerada yolun iki yanı da görünür). */
-export function tilesAlong(line: GeoPoint[], zooms: number[] = [12, 13, 14]): Tile[] {
+// z11 de: eğik navigasyon kamerasında ufka doğru uzak kısım düşük yakınlaştırma karolarıyla çizilir (11 Aralık 2026).
+export function tilesAlong(line: GeoPoint[], zooms: number[] = [11, 12, 13, 14]): Tile[] {
   const seen = new Set<string>();
   const tiles: Tile[] = [];
   for (const zoom of zooms) {

@@ -57,7 +57,7 @@ import { RouteTowns } from '../components/RouteTowns';
 import { VehicleMarker } from '../components/VehicleMarker';
 import type { VehicleKind } from '../components/VehicleMarker';
 import { townsAlongRoute } from '../services/routeTowns';
-import { aheadBucket, aheadSlice } from '../services/routeAhead';
+import { aheadBucket, aheadSlice, sliceRoute, tilesAlong } from '../services/routeAhead';
 import { isInTurkey } from '../data/turkeyBorder';
 import { DECLUTTER, declutterMask, filterInTurkey, stickyPinIndexes } from '../core';
 import { currentPosition as deviceFix, lastKnownPosition, watchPosition } from '../services/deviceLocation';
@@ -232,7 +232,8 @@ const worshipLabel = /cami|mescit|kilise|sinagog|tekke/i;
 const CARD_WIDTH = 272;
 /** Rota mavisi: iOS systemBlue (koyu), navigasyon renkleriyle aynı (components/navigation/navTheme). */
 const NAV_ROUTE_BLUE = '#0A84FF';
-const WALK_ROUTE_DASH = [2, 8];
+// Yürüyüş: kısa sık kesikler (eskiden [2, 8]: çizginin %80'i boşluktu, gri alternatiflerin altında kayboluyordu).
+const WALK_ROUTE_DASH = [3, 3];
 const TREK_ROUTE_DASH = [10, 6];
 const CARD_GAP = 10;
 
@@ -381,27 +382,54 @@ export function MapScreen({ navigation, route }: {
   // Rota paneli üç kademe: küçük (yalnızca başlık), orta, geniş. Başlık sürüklenerek değiştirilir.
   const [panelTall, setPanelTall] = useState(false);
   const [endpointsOpen, setEndpointsOpen] = useState(false);
-  const panelDrag = useRef(new Animated.Value(0)).current;
-  const panelLevel = useRef({ open: true, tall: false });
-  panelLevel.current = { open: panelOpen, tall: panelTall };
-  const panelPan = useMemo(() => PanResponder.create({
-    onMoveShouldSetPanResponderCapture: (_, gesture) => Math.abs(gesture.dy) > 8 && Math.abs(gesture.dy) > Math.abs(gesture.dx) * 1.2,
-    onPanResponderMove: (_, gesture) => panelDrag.setValue(Math.max(-80, gesture.dy)),
-    onPanResponderRelease: (_, gesture) => {
-      const { open, tall } = panelLevel.current;
-      const down = gesture.dy > 45 || gesture.vy > 0.7;
-      const up = gesture.dy < -45 || gesture.vy < -0.7;
-      if (down) {
-        if (tall) setPanelTall(false); else if (open) setPanelOpen(false);
-        haptics.selection();
-      } else if (up) {
-        if (!open) { setPanelOpen(true); setPanelTall(false); } else if (!tall) setPanelTall(true);
-        haptics.selection();
-      }
-      Animated.spring(panelDrag, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start();
+  /*
+   * Rota paneli Apple Haritalar gibi (11 Aralık 2026): gövde yüksekliği parmağı birebir izler, bırakınca hıza göre en
+   * yakın kademeye (kapalı / orta / geniş) yaylanır. Tutamaktan ya da içerik en üstteyken aşağı çekince küçülür;
+   * geniş değilken içerikte yukarı kaydırma önce paneli büyütür. Durum (panelOpen/panelTall) kademeyle eşitlenir.
+   */
+  const panelBody = useRef(new Animated.Value(0)).current;
+  const panelGeometry = useRef({ medium: 240, tall: 420, content: 9999, start: 0, scrollY: 0, level: 1 as 0 | 1 | 2 });
+  const panelDetents = () => {
+    const g = panelGeometry.current;
+    return [0, Math.min(g.medium, g.content), Math.min(g.tall, g.content)] as const;
+  };
+  const springPanel = useCallback((level: 0 | 1 | 2, velocity = 0) => {
+    panelGeometry.current.level = level;
+    Animated.spring(panelBody, { toValue: panelDetents()[level], velocity: -velocity, useNativeDriver: false,
+      damping: 24, stiffness: 260, mass: 0.9, overshootClamping: false }).start();
+  }, [panelBody]); // eslint-disable-line react-hooks/exhaustive-deps
+  const settlePanel = useCallback((level: 0 | 1 | 2, velocity = 0) => {
+    springPanel(level, velocity);
+    setPanelOpen(level > 0);
+    setPanelTall(level === 2);
+  }, [springPanel]);
+  const panelGesture = (fromContent: boolean) => PanResponder.create({
+    onMoveShouldSetPanResponderCapture: (_, gesture) => {
+      if (Math.abs(gesture.dy) < 8 || Math.abs(gesture.dy) < Math.abs(gesture.dx) * 1.2) return false;
+      if (!fromContent) return true;
+      const g = panelGeometry.current;
+      // İçerikte: en üstteyken aşağı çekiş paneli küçültür; geniş değilken yukarı çekiş paneli büyütür.
+      return (gesture.dy > 0 && g.scrollY <= 1) || (gesture.dy < 0 && g.level < 2 && g.content > panelDetents()[g.level] + 4);
     },
-    onPanResponderTerminate: () => { Animated.spring(panelDrag, { toValue: 0, useNativeDriver: true }).start(); },
-  }), [panelDrag]);
+    onPanResponderGrant: () => { panelBody.stopAnimation((value) => { panelGeometry.current.start = value; }); },
+    onPanResponderMove: (_, gesture) => {
+      const top = panelDetents()[2];
+      const next = panelGeometry.current.start - gesture.dy;
+      // Sınırların ötesinde lastik gibi direnç.
+      panelBody.setValue(next > top ? top + (next - top) * 0.25 : Math.max(0, next));
+    },
+    onPanResponderRelease: (_, gesture) => {
+      const detents = panelDetents();
+      const projected = panelGeometry.current.start - gesture.dy - gesture.vy * 180;
+      let level: 0 | 1 | 2 = 0;
+      for (const candidate of [1, 2] as const) if (Math.abs(detents[candidate] - projected) < Math.abs(detents[level] - projected)) level = candidate;
+      if (level !== panelGeometry.current.level) haptics.selection();
+      settlePanel(level, gesture.vy * 1000);
+    },
+    onPanResponderTerminate: () => springPanel(panelGeometry.current.level),
+  });
+  const panelPan = useMemo(() => panelGesture(false), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const panelContentPan = useMemo(() => panelGesture(true), []); // eslint-disable-line react-hooks/exhaustive-deps
   const [trackMarkers, setTrackMarkers] = useState(true);
   const [origin, setOrigin] = useState<Endpoint>(currentEndpoint);
   const [destination, setDestination] = useState<Endpoint>(emptyEndpoint);
@@ -595,6 +623,14 @@ export function MapScreen({ navigation, route }: {
   const dockBottom = Math.max(insets.bottom - 8, 10);
   const compactMap = scope === 'Keşif' && tabCompact && !layersOpen;
   const bottomOffset = dockBottom + dockHeight(compactMap) + 10;
+  // Rota paneli kademeleri ekrana göre; durum değişince (başka yerden açılıp kapanınca da) panel yaylanarak oturur.
+  const panelCap = Math.max(90, screenHeight - bottomOffset - headerHeight - 154);
+  useEffect(() => {
+    const g = panelGeometry.current;
+    g.medium = Math.min(240, Math.round(screenHeight * 0.29), panelCap);
+    g.tall = Math.min(Math.round(screenHeight * 0.52), panelCap);
+    springPanel(!panelOpen ? 0 : panelTall ? 2 : 1);
+  }, [panelOpen, panelTall, panelCap, screenHeight, springPanel]);
   const explorePadding = scope === 'Keşif' && !pin && !fixing;
   // Fotoğraf ve kart boyutu değişse de dokunulabilen harita hedefleri yerinde kalır.
   const cameraBottom = explorePadding ? bottomOffset + (compactMap || zoomedOut ? 0 : 100) : bottomHeight;
@@ -1899,6 +1935,15 @@ export function MapScreen({ navigation, route }: {
   // Önündeki 5 km (sinyal giderse diye): her 1 km'de pencere kayar; harita karoları ve hız sınırları önceden indirilir.
   const aheadKm = progress ? aheadBucket(progress.along) : 0;
   const ahead = useMemo(() => (navModel ? aheadSlice(navModel, aheadKm, routeRevision) : undefined), [navModel, aheadKm, routeRevision]);
+  // Rota hazırken (Başlat'a basılmadan) yolun ilk 4 km'sinin karoları indirilir: navigasyon açılınca harita hemen dolu.
+  const startAhead = useMemo(() => {
+    if (navigating || !current || current.coordinates.length < 2) return undefined;
+    const coords = current.coordinates;
+    const cumulative = [0];
+    for (let index = 1; index < coords.length && cumulative[index - 1] < 4_500; index += 1) cumulative.push(cumulative[index - 1] + distanceMeters(coords[index - 1], coords[index]));
+    const line = sliceRoute(coords.slice(0, cumulative.length), cumulative, 0, 4_000);
+    return line.length > 1 ? { key: 'start:' + current.id, line, tiles: tilesAlong(line) } : undefined;
+  }, [navigating, current]);
   // Çizim için sadeleştirilmiş çizgiler (navigasyon hesapları tam geometriyle yapılır): harita hafifler.
   const overviewLines = useMemo(() => new Map(routes.map((item) => [item.id, routeOverview(item.coordinates)])), [routes]);
   const navLine = useMemo(() => (current && navigating ? simplifyForDisplay(current.coordinates, 3) : null), [current, navigating]);
@@ -2715,13 +2760,17 @@ export function MapScreen({ navigation, route }: {
         {lodgingPins.map(({ place, point }) => <PinMarker key={place.id} place={place} point={point} active={place.id === selected?.id}
           saved={savedMapPlaces.has(place.id)} visited={false} onPressId={selectLodging} />)}
         {current ? <>
-          {navigating ? null : routes.map((item, index) => index === activeIndex ? null : <Polyline key={'alt-' + item.id} coordinates={overviewLines.get(item.id)?.points ?? item.coordinates} strokeColor="#8A9690AA" strokeWidth={5}
+          {navigating ? null : routes.map((item, index) => index === activeIndex ? null : <Polyline key={'alt-' + item.id} coordinates={overviewLines.get(item.id)?.points ?? item.coordinates}
+            strokeColor={routeDash ? '#8A969066' : '#8A9690AA'} strokeWidth={routeDash ? 4 : 5}
             tappable onPress={() => { haptics.selection(); setActiveIndex(index); preferredAlternative.current = index; }} zIndex={5} />)}
           {/* İnce, koyu kenarlık (rotanın kendi renginin koyusu): eskiden kalın beyaz kenarlık mavi çizginin iki yanında
               beyaz şerit gibi görünüyordu; kesikli yürüyüş rotasında kesik aralarından beyaz çıkıyordu. */}
-          {routeDash ? null : <Polyline coordinates={routeLines.casing} strokeColor={shade(routeTone)} strokeWidth={navigating ? 9 : 7} zIndex={6} />}
+          {/* Kesikli rotada (yaya/trekking) altta açık tonlu düz şerit: rota kesik aralarında da kesintisiz okunur ve
+              aynı yoldan geçen gri alternatifleri örter (11 Aralık 2026). */}
+          {routeDash ? <Polyline coordinates={routeLines.casing} strokeColor={routeTone + '47'} strokeWidth={navigating ? 11 : 9} zIndex={6} />
+            : <Polyline coordinates={routeLines.casing} strokeColor={shade(routeTone)} strokeWidth={navigating ? 9 : 7} zIndex={6} />}
           <Polyline coordinates={routeLines.remaining}
-            strokeColor={routeTone} strokeWidth={navigating ? 7 : 5} lineDashPattern={routeDash} zIndex={7} />
+            strokeColor={routeDash ? shade(routeTone, 0.85) : routeTone} strokeWidth={navigating ? 7 : routeDash ? 6 : 5} lineDashPattern={routeDash} zIndex={7} />
           {routeLines.travelled.length > 1 ? <Polyline coordinates={routeLines.travelled}
             strokeColor="#9AA39F" strokeWidth={navigating ? 7 : 5} zIndex={7} /> : null}
         </> : null}
@@ -2798,7 +2847,7 @@ export function MapScreen({ navigation, route }: {
       {focused ? <StatusBar style={darkMap || nightNavigation ? 'light' : 'dark'} /> : null}
       {webMap ? <OpenMapSurface key={veyora ? 'veyora' : 'leaflet'} ref={attachMap} initialRegion={pendingCamera} engine={veyora ? 'veyora' : 'leaflet'}
         renderingEnabled={mapRendering} navigating={navigating}
-        theme={nightNavigation ? 'night' : 'day'} prefetch={veyora && ahead ? ahead : undefined} focus={veyora ? mapFocus : null}
+        theme={nightNavigation ? 'night' : 'day'} prefetch={veyora ? ahead ?? startAhead : undefined} focus={veyora ? mapFocus : null}
         padding={navigating ? { top: insets.top + 200, right: 0, bottom: 150, left: 0 } : { top: headerHeight, right: 0, bottom: Math.max(0, cameraBottom - insets.bottom), left: 0 }}
         onMapReady={onMapReady} onRegionChange={onRegionChange} onPress={() => { revealNav(); if (pin) clearPin(); else if (selected && !fixing) setSelected(null); }}
         onLongPress={onMapLongPress} onDrag={onMapDrag} markerPressCutoff={markerPressCutoff}>{mapContent}</OpenMapSurface> : <MapView
@@ -3166,14 +3215,13 @@ export function MapScreen({ navigation, route }: {
 
         {scope === 'Rota' && !pin ? <Animated.View style={[styles.sheetCard, styles.routePanel, {
           width: Math.min(screenWidth - insets.left - insets.right - 28, 660),
-          transform: [{ translateY: panelDrag.interpolate({ inputRange: [-80, 0, 600], outputRange: [-24, 0, 600], extrapolate: 'clamp' }) }],
         }]}>
           <LinearGradient pointerEvents="none" colors={['#FEFCFF', '#F2EBFC']} start={{ x: 0.15, y: 0 }} end={{ x: 0.9, y: 1 }} style={StyleSheet.absoluteFill} />
           <View style={styles.routePanelHeader} {...panelPan.panHandlers}>
             <View pointerEvents="none" style={styles.routeGrabber} />
             <Pressable accessibilityRole="button" accessibilityState={{ expanded: panelOpen }}
               accessibilityHint={panelOpen ? (panelTall ? 'Paneli küçültür' : 'Paneli kapatır') : 'Paneli açar'}
-              onPress={() => { haptics.selection(); if (!panelOpen) { setPanelOpen(true); setPanelTall(false); } else if (panelTall) setPanelTall(false); else setPanelOpen(false); }}
+              onPress={() => { haptics.selection(); settlePanel(!panelOpen ? 1 : panelTall ? 1 : 0); }}
               style={({ pressed }) => [styles.panelHead, pressed && styles.pressed]}>
               {current ? null : <View style={styles.routePanelIcon}>
                 <Ionicons name="trail-sign-outline" size={20} color={travel.pine} />
@@ -3188,9 +3236,16 @@ export function MapScreen({ navigation, route }: {
             {current ? <TravelIconButton icon={isSaved ? 'bookmark' : 'bookmark-outline'} label={isSaved ? 'Rotayı kayıtlardan çıkar' : 'Rotayı kaydet'}
               color={travel.pine} selected={isSaved} onPress={() => { haptics.selection(); saveRoute(); }} /> : null}
           </View>
-          {panelOpen ? <>
-            <ScrollView style={{ maxHeight: Math.min(panelTall ? Math.round(screenHeight * 0.52) : Math.min(240, Math.round(screenHeight * 0.29)),
-              Math.max(90, screenHeight - bottomOffset - headerHeight - 154)) }}
+          <>
+            <Animated.View style={{ height: panelBody, overflow: 'hidden' }} {...panelContentPan.panHandlers}>
+            <ScrollView style={styles.flex} scrollEventThrottle={16}
+              onScroll={(event) => { panelGeometry.current.scrollY = event.nativeEvent.contentOffset.y; }}
+              onContentSizeChange={(_, height) => {
+                const g = panelGeometry.current;
+                if (Math.abs(g.content - height) < 1) return;
+                g.content = height;
+                springPanel(g.level);
+              }}
               contentContainerStyle={styles.panelBody} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
               {!current ? <>
                 <ModeSegment items={modes.map(({ label, icon }) => ({ value: label, label: label === 'Trekking' ? 'Patika' : label, icon }))}
@@ -3314,6 +3369,7 @@ export function MapScreen({ navigation, route }: {
                 <Text style={styles.routeCredit}>Rota · {current.source ?? 'OSRM'} · {mapLabel}</Text>
               </>}
             </ScrollView>
+            </Animated.View>
             <View style={styles.routeFooter}>
               {routeError ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.routeError}>{routeError}</Text> : null}
               {current ? <RouteReadyActions key={currentKey} apple={apple} onStart={() => { void startNavigation(); }}
@@ -3326,7 +3382,7 @@ export function MapScreen({ navigation, route }: {
                 {destination.name || stops.length || serviceStops.length ? <TravelIconButton icon="trash-outline" label="Rotayı sil" color={colors.coral} onPress={deleteRoute} /> : null}
               </View>}
             </View>
-          </> : null}
+          </>
         </Animated.View> : null}
       </View>
       <View pointerEvents="box-none" style={[styles.dockWrap, { bottom: dockBottom, left: insets.left + 14, right: insets.right + 14 }]}>
@@ -3924,7 +3980,8 @@ const styles = StyleSheet.create({
   spotChipText: { color: travel.pine, fontSize: 14, fontWeight: '600', flexShrink: 1 },
   spotForget: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   spotForgetText: { color: travel.muted, fontSize: 14, fontWeight: '600' },
-  spotHint: { color: travel.muted, fontSize: 13, lineHeight: 18 },
+  // İç boşluk: arama sayfasında yuvarlak kutunun içinde duruyor, kenarlardan taşıyordu (11 Aralık).
+  spotHint: { color: travel.muted, fontSize: 13, lineHeight: 18, paddingHorizontal: 16, paddingVertical: 11 },
   pinHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   pinBadge: { width: 42, height: 42, borderRadius: 15, backgroundColor: travel.mint, alignItems: 'center', justifyContent: 'center' },
   pinTitle: { color: travel.ink, fontSize: 17, fontWeight: '800', lineHeight: 22 },

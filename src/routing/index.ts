@@ -17,6 +17,7 @@ export * from './planner';
 export { osrmRoutes } from './providers/osrm';
 export { setValhallaEndpoint, valhallaRoutes } from './providers/valhalla';
 export * from './session';
+export { learnPace, PaceTracker } from './eta';
 export { camerasAlongRoute, speedCameraCount } from './cameras';
 export { clusterAlong, snapAlongRoute } from './along';
 export { bestStopOrder, orderStops, travelMatrix } from './matrix';

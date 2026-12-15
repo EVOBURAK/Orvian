@@ -6,6 +6,9 @@
 name: iOS derleme (TestFlight)
 
 on:
+  # Commit mesajında [ios] geçen gönderimler de derlenir (Actions sayfasına girmeden yeni derleme).
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       submit:
@@ -15,6 +18,7 @@ on:
 
 jobs:
   ios:
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[ios]') }}
     runs-on: macos-26
     timeout-minutes: 100
     steps:
@@ -39,7 +43,17 @@ jobs:
           token: ${{ secrets.EXPO_TOKEN }}
 
       - name: Derle (.ipa)
-        run: eas build --platform ios --profile production --local --non-interactive --output ${{ github.workspace }}/orvian.ipa
+        run: |
+          set -o pipefail
+          eas build --platform ios --profile production --local --non-interactive --output ${{ github.workspace }}/orvian.ipa 2>&1 | tee build.log
+
+      # Kayıtlar giriş yapmadan okunamıyor; hata olursa son satırlar uyarı (annotation) olarak da yazılır.
+      - name: Hata özeti
+        if: failure()
+        run: |
+          touch build.log
+          body=$(tail -n 60 build.log | sed -e 's/%/%25/g' -e 's/\r//g' | awk 'BEGIN{ORS="%0A"} {print}')
+          echo "::error title=iOS derleme hatası::${body}"
 
       - name: Derlemeyi sakla
         uses: actions/upload-artifact@v4
@@ -49,5 +63,5 @@ jobs:
           retention-days: 7
 
       - name: TestFlight'a gönder
-        if: ${{ inputs.submit }}
+        if: ${{ github.event_name == 'push' || inputs.submit }}
         run: eas submit --platform ios --profile production --path orvian.ipa --non-interactive

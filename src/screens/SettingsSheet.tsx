@@ -38,7 +38,7 @@ import type { IconName } from '../icons';
 import { haptics } from '../services/haptics';
 import { openTripMapEnabled } from '../services/openTripMap';
 import { clearPlaceCache } from '../services/placeCache';
-import { driveTotals, monthStart, useDriveLog } from '../services/driveLog';
+import { driveTotals, monthStart, useDriveLog, usePersonalPace } from '../services/driveLog';
 import { formatDistance, formatDuration } from '../routing';
 import { systemFont } from '../theme';
 
@@ -687,7 +687,22 @@ function DriveHistory({ log }: { log: ReturnType<typeof useDriveLog> }) {
   const date = (time: number) => new Date(time).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' }) + ' '
     + new Date(time).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
   const shown = drives.slice(0, 8);
+  // Kişisel tempo (routing/eta): varış süresi sürüşlerinden öğrenilir.
+  const { paces, reset: resetPace } = usePersonalPace();
+  const learned = (['Araç', 'Bisiklet', 'Yaya', 'Trekking'] as const).filter((mode) => typeof paces[mode] === 'number');
+  const paceText = (value: number) => {
+    const percent = Math.round((value - 1) * 100);
+    return Math.abs(percent) < 3 ? t('Tahminle aynı') : percent > 0 ? '%' + percent + ' daha uzun' : '%' + -percent + ' daha kısa';
+  };
   return <>
+    <Group title={t('Varış süresi')} footer={t('Orvian yolculuk sırasında gerçek ilerleyişini ölçer ve kalan süreyi ona göre düzeltir. Tamamlanan yolculuklardan kişisel temponu öğrenir; veriler bu cihazda kalır.')}>
+      {learned.length ? learned.map((mode) => <Row key={mode} icon={mode === 'Araç' ? 'car' : mode === 'Bisiklet' ? 'bicycle' : 'walk'}
+        title={t(mode)} value={paceText(paces[mode])} trailing={null} />)
+        : <Row icon="speedometer" title={t('Kişisel tempo')} value={t('Henüz öğrenilmedi')} trailing={null} last />}
+      {learned.length ? <Row icon="refresh" title={t('Öğrenilen tempoyu sıfırla')} destructive last
+        onPress={() => Alert.alert(t('Kişisel tempo sıfırlansın mı?'), t('Varış süreleri yeniden rota servisinin tahminiyle başlar.'), [
+          { text: 'Vazgeç', style: 'cancel' }, { text: 'Sıfırla', style: 'destructive', onPress: resetPace }])} /> : null}
+    </Group>
     <Group title={t('Sürüş günlüğü')} footer={t('Tamamlanan yolculuklar bu cihazda kalır. Bir kayda dokunarak silebilirsin.')}>
       <Row icon="calendar" title={t('Bu ay')} value={month.count ? month.count + ' yolculuk · ' + formatDistance(month.meters) : 'Henüz yok'} last={!all.count} />
       {all.count ? <Row icon="stats-chart" title={t('Toplam')} value={formatDistance(all.meters) + ' · ' + formatDuration(all.seconds)} last={!shown.length} /> : null}

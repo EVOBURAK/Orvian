@@ -125,6 +125,75 @@ test('oturum: radar uyarısı 800 m kala, hız sınırıyla; geçince susar', ()
   assert.equal(session.snapshot.camera, undefined, 'geçildi');
 });
 
+test('tünel modu: GPS susunca son hızla tahmin, gerçek konum gelince ona döner, aradaki yol sayılır', () => {
+  const { session, at, tick } = drive();
+  for (let i = 0; i <= 20; i += 1) { at(line[i]); tick(1000); }
+  const before = session.snapshot.progress.along;
+  assert.equal(session.estimate(), null, 'GPS susalı 1 sn: henüz tahmin yok');
+  tick(4000);
+  const guess = session.estimate();
+  assert.ok(guess, 'tahmin var');
+  const s = session.snapshot;
+  assert.equal(s.estimated, true);
+  assert.equal(s.progress.estimated, true);
+  assert.ok(s.progress.along > before + 40 && s.progress.along < before + 80, 'tahmini ilerleme ' + (s.progress.along - before));
+  assert.equal(s.arrived, false);
+  const travelledBefore = s.travelledMeters;
+  at(line[30]);                                    // tünelden çıkış: 200 m ileride gerçek konum
+  assert.equal(session.snapshot.estimated, false);
+  assert.ok(Math.abs(session.snapshot.progress.along - 600) < 5);
+  assert.ok(session.snapshot.travelledMeters - travelledBefore > 150, 'tünel yolu sayıldı');
+});
+
+test('tünel modu: dururken ya da yürürken tahmin yok; 2 dk sonra kapanır', () => {
+  const { session, at, tick } = drive();
+  for (let i = 0; i <= 5; i += 1) { at(line[i], { speed: 0.5 }); tick(1000); }
+  tick(5000);
+  assert.equal(session.estimate(), null, 'yavaşken yok');
+  const second = drive();
+  for (let i = 0; i <= 5; i += 1) { second.at(line[i]); second.tick(1000); }
+  second.tick(5000);
+  assert.ok(second.session.estimate());
+  second.tick(130_000);
+  assert.equal(second.session.estimate(), null);
+  assert.equal(second.session.snapshot.estimated, false);
+  let clock = 1_000_000;
+  const walker = new R.NavigationSession({ route, destination, mode: 'Yaya', avoidTolls: false, now: () => clock, planner: async () => [route] });
+  for (let i = 0; i <= 5; i += 1) { walker.update({ ...line[i], accuracy: 8, speed: 6, heading: 0, at: clock }); clock += 1000; }
+  clock += 5000;
+  assert.equal(walker.estimate(), null);
+});
+
+test('varış: hedefe 120 m içinde 25 sn duran araç vardı; rota sonu hızla geçilse de varış kaçmaz', () => {
+  const parked = drive();
+  parked.at(line[90]); parked.tick(1000);
+  for (let i = 0; i < 20; i += 1) { parked.at(line[95], { speed: 0 }); parked.tick(1000); }
+  assert.equal(parked.session.snapshot.arrived, false, '20 sn: henüz değil');
+  for (let i = 0; i < 8; i += 1) { parked.at(line[95], { speed: 0 }); parked.tick(1000); }
+  assert.equal(parked.session.snapshot.arrived, true);
+  const fast = drive();
+  fast.at(line[93]); fast.tick(1000);
+  fast.at({ latitude: destination.latitude + 80 / 111_000, longitude: destination.longitude }, { speed: 20 });
+  assert.equal(fast.session.snapshot.arrived, true);
+});
+
+test('varış süresi: gerçek tempo ölçülür, uzun mola sayılmaz, kişisel tempo baştan uygulanır', () => {
+  const pace = new R.PaceTracker(1);
+  let at = 0;
+  let remaining = 3000;
+  let along = 0;
+  for (let i = 0; i < 60; i += 1) { pace.sample(at, along, remaining, 5); at += 20_000; remaining -= 10; along += 100; }
+  assert.ok(Math.abs(pace.pace.value - 2) < 0.05, 'tempo ' + pace.pace.value);
+  assert.ok(Math.abs(pace.adjust(600) - 1200) < 30);
+  // 5 dk mola (dururken): tempo değişmez.
+  for (let i = 0; i < 30; i += 1) { pace.sample(at, along, remaining, 0); at += 10_000; }
+  pace.sample(at, along + 100, remaining - 10, 5);
+  assert.ok(Math.abs(pace.pace.value - 2) < 0.1, 'mola sonrası ' + pace.pace.value);
+  const learned = R.learnPace(undefined, 1.5);
+  assert.ok(learned > 1.1 && learned < 1.2);
+  assert.ok(Math.abs(new R.PaceTracker(1.3).adjust(100) - 130) < 0.01, 'ölçüm yokken kişisel tempo');
+});
+
 test('oturum: kısa kalan yolda daha hızlı yol araması yapılmaz', async () => {
   let clock = 1_000_000;
   let asked = 0;

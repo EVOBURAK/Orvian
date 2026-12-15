@@ -31,6 +31,20 @@ export function useDriveLog() {
   return { drives, record, remove, clear, loaded };
 }
 
+/**
+ * KİŞİSEL TEMPO (15 Aralık 2026): her kip için "rota tahmininin kaç katında varıyorsun". Varışta yolculuğun ölçülen
+ * temposuyla yavaşça güncellenir (routing/eta.learnPace); sonraki navigasyonda kalan süre baştan buna göre gösterilir.
+ */
+export function usePersonalPace() {
+  const [paces, setPaces, loaded] = useStored<Record<string, number>>('nav.pace', {});
+  const learn = useCallback((mode: string, next: number) => {
+    if (!loaded) return;
+    setPaces((current) => ({ ...current, [mode]: next }));
+  }, [loaded, setPaces]);
+  const reset = useCallback(() => setPaces({}), [setPaces]);
+  return { paces, learn, reset };
+}
+
 /** Verilen andan bu yana yapılan yolculukların toplamı. */
 export function driveTotals(drives: readonly DriveEntry[], since = 0) {
   let count = 0;

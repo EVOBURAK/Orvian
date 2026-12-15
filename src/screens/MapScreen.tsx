@@ -78,7 +78,7 @@ import { startNavigationActivity, watchBackgroundNavigationLocation } from '../s
 import type { NavigationActivitySession } from '../services/liveActivity';
 import { buildNav, followZoom, locate } from '../services/navigation';
 import type { NavProgress } from '../services/navigation';
-import { camerasAlongRoute, chooseArrival, isArrivalCue, NavigationSession, orderStops } from '../routing';
+import { camerasAlongRoute, chooseArrival, isArrivalCue, learnPace, NavigationSession, orderStops } from '../routing';
 import type { SessionState } from '../routing';
 import { getRoadServices, mergeServices, onDrivingSide, pickHighlights, reprojectServices, serviceMeta, servicesForMap, upcoming } from '../services/roadServices';
 import type { RoadService, ServiceKind } from '../services/roadServices';
@@ -106,7 +106,7 @@ import type { ScanArea } from '../services/scanAreas';
 import { arrivalTime, calculateRoutes, durationDelta, stepIcon, findMoreRoutes, labelRoutes, recommendedRouteIndex } from '../services/routing';
 import type { CalculatedRoute } from '../services/routing';
 import { parkingNear } from '../services/arrivalAccess';
-import { useDriveLog } from '../services/driveLog';
+import { useDriveLog, usePersonalPace } from '../services/driveLog';
 import { haptics } from '../services/haptics';
 import { placeLink, routeLink, shareLink } from '../services/shareLinks';
 import { tripDatesLabel } from '../services/tripExport';
@@ -290,6 +290,9 @@ export function MapScreen({ navigation, route }: {
   const { spots, save: saveSpot, clear: clearSpot } = useSavedSpots();
   const [arrivalNote, setArrivalNote] = useState<string | undefined>();
   const { record: recordDrive } = useDriveLog();
+  const { paces, learn: learnPersonalPace } = usePersonalPace();
+  // Tünel modu: GPS susunca konum rota boyunca tahmin ediliyor (routing/session.estimate).
+  const [navEstimated, setNavEstimated] = useState(false);
   const focused = useIsFocused();
   const mapVisible = useAppForeground() && focused;
   const reduceMotion = useReduceMotion();
@@ -2086,7 +2089,7 @@ export function MapScreen({ navigation, route }: {
   /** Oturumdan gelen durumu ekrana yansıt (yeni rota, ilerleme, radar, daha hızlı yol, varış). */
   function applySession(state: SessionState) {
     const gpsWeak = (lastNavigationFix.current?.accuracy ?? 0) > 80;
-    navigationActivity.current?.update(state.progress, gpsWeak ? 'GPS zayıf' : state.rerouting ? 'Yeni rota' : state.offRoute ? 'Rota dışında' : undefined);
+    navigationActivity.current?.update(state.progress, gpsWeak ? 'GPS zayıf' : state.estimated ? 'Tünel' : state.rerouting ? 'Yeni rota' : state.offRoute ? 'Rota dışında' : undefined);
     progressRef.current = state.progress;
     setProgress(state.progress);
     const fix = state.progress;
@@ -2100,6 +2103,7 @@ export function MapScreen({ navigation, route }: {
     setTrip((value) => value.startedAt === state.startedAt && value.travelledMeters === state.travelledMeters ? value
       : { startedAt: state.startedAt, travelledMeters: state.travelledMeters });
     setVehicleHeading(state.heading);
+    setNavEstimated(state.estimated);
     // Yön-yukarı takipte kamera yönü konumla aynı çizimde yazılır (takip kamerası aynı değeri yazınca React çizmez):
     // eskiden her GPS anında ekran iki kez çiziliyordu.
     const walkingMode = routePreferences.mode === 'Yaya' || routePreferences.mode === 'Trekking';
@@ -2118,6 +2122,9 @@ export function MapScreen({ navigation, route }: {
       arrivedOnce.current = true;
       haptics.success();
       recordDrive({ to: destination.name, mode: routePreferences.mode, startedAt: state.startedAt, endedAt: Date.now(), meters: state.travelledMeters });
+      // Kişisel tempo: bu yolculuğun ölçülen temposuyla (en az ~10 dk'lık tahmini yol) yavaşça güncellenir.
+      const tripPace = sessionRef.current?.tripPace;
+      if (tripPace) learnPersonalPace(routePreferences.mode, learnPace(paces[routePreferences.mode], tripPace));
       // Araçla varınca park yeri kendiliğinden kaydedilir (haritada "P"; dönüşte "Aracıma yürü").
       const parkedAt = lastNavigationFix.current ?? state.progress?.snapped;
       if (routePreferences.mode === 'Araç' && parkedAt) {
@@ -2171,6 +2178,7 @@ export function MapScreen({ navigation, route }: {
       stops: orderedVia(current),
       mode: routePreferences.mode,
       avoidTolls: routePreferences.avoidTolls,
+      pacePrior: paces[routePreferences.mode],
     });
     if (routePreferences.mode === 'Araç') session.setCameras(camerasAlongRoute(current));
     setRouteCameras(session.cameraList);
@@ -2291,6 +2299,20 @@ export function MapScreen({ navigation, route }: {
     navigationActivity.current?.stop();
     sessionRef.current?.stop();
   }, []);
+  // TÜNEL MODU (15 Aralık 2026): GPS susunca saniyede bir oturumdan tahmini konum istenir; araç simgesi ve kamera rota
+  // boyunca son hızla ilerler, manevra kartı ve anonslar sürer. Gerçek konum gelince (receiveMapLocation) ona döner.
+  // Tahmini konum oturuma geri verilmez (yalnız ekrana); son gerçek konum kaydı da değişmez.
+  useEffect(() => {
+    if (!navigating || !drivingMode) { setNavEstimated(false); return undefined; }
+    const timer = setInterval(() => {
+      const guess = sessionRef.current?.estimate();
+      if (!guess || !navigatingRef.current) return;
+      setUserPoint(guess.point);
+      setUserFix({ ...guess.point, speed: guess.speed, heading: guess.heading, accuracy: undefined, at: Date.now() });
+    }, 1_000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navigating, drivingMode]);
 
   // YAYA / BİSİKLET KAMERASI (1 Aralık 2026): eskiden her modda araç ayarı (55° eğik, hıza göre uzak) kullanılıyordu.
   // Yürüyüşte yakın ve az eğik (sokak, merdiven, geçit seçilsin), bisiklette ikisinin arası.
@@ -3065,7 +3087,7 @@ export function MapScreen({ navigation, route }: {
         following={following} rerouting={rerouting} waitingForGps={!progress} services={services} servicesLoading={servicesStatus === 'loading'}
         routeStart={current?.coordinates[0]}
         servicesError={servicesStatus === 'error'} onRetryServices={() => { servicesAttempt.current = 0; setServicesRetry((value) => value + 1); }}
-        driving={routePreferences.mode === 'Araç'} routeRevision={routeRevision} fixAt={userFix?.at}
+        driving={routePreferences.mode === 'Araç'} routeRevision={routeRevision} fixAt={userFix?.at} estimated={navEstimated}
         onExit={stopNavigation}
         onOpenWalkingAr={walkingArAvailable ? () => setWalkingArOpen(true) : undefined}
         onRecenter={() => { haptics.selection(); lastFollowCamera.current = undefined; setFollowing(true); if (userPoint) map.current?.animateCamera({ center: userPoint, pitch: northUp ? 0 : navPitch, ...(northUp ? { heading: 0 } : null), ...followCamera(userFix?.speed) }, { duration: 500 }); }}

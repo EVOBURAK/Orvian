@@ -73,6 +73,8 @@ type Props = {
   routeStart?: GeoPoint;
   routeRevision: number;
   fixAt?: number;
+  /** GPS yok, konum son hızla tahmin ediliyor (tünel modu, routing/session.estimate). */
+  estimated?: boolean;
   /** Panelde seçilen hizmet türü değişince (harita o türün sıradaki noktalarını gösterir). */
   onPanelChange?: (kind: ServiceKind | null) => void;
   servicesLoading?: boolean;
@@ -258,7 +260,8 @@ export function NavigationHUD(props: Props) {
         : waiting || !progress ? { title: 'Konum alınıyor', detail: 'GPS sinyali bekleniyor', busy: true } : undefined;
   const arrived = Boolean(progress?.arrived);
   // Anonim trafik örneği (yalnız araç, rotadayken): services/traffic.
-  useTrafficReporter(props.driving && !arrived && !waiting && !updating, progress?.along, progress?.snapped, progress?.bearing, limit);
+  // Tünel modunda konum ve hız tahmindir: trafik örneği gönderilmez.
+  useTrafficReporter(props.driving && !arrived && !waiting && !updating && !props.estimated, progress?.along, progress?.snapped, progress?.bearing, limit);
   const speedAlert = props.driving && !arrived && !waiting && speedWarning(kmh, limit, limitEstimated);
   const cameraKey = props.driving && !arrived ? props.camera?.key : undefined;
   useEffect(() => { if (speedAlert) haptics.warning(); }, [speedAlert]);
@@ -328,6 +331,11 @@ export function NavigationHUD(props: Props) {
 
     {/* Alt: bildirimler + panel */}
     <View pointerEvents="box-none" style={[styles.bottom, horizontalInsets, { paddingBottom: insets.bottom + 7 }]} onLayout={(event) => setBottomHeight(Math.round(event.nativeEvent.layout.height))}>
+      {props.estimated && !arrived ? <Rise><View style={styles.gpsBack} accessibilityLiveRegion="polite">
+        <NavGlass radius={22} />
+        <Ionicons name="speedometer-outline" size={18} color={nav.label} />
+        <Text style={styles.gpsBackText}>{t('Tünel modu · konum tahmin ediliyor')}</Text>
+      </View></Rise> : null}
       {gpsBack && !arrived ? <Rise><View style={styles.gpsBack} accessibilityLiveRegion="polite">
         <NavGlass radius={22} />
         <Ionicons name="checkmark-circle" size={18} color={nav.green} />

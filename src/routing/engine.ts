@@ -42,6 +42,10 @@ export type NavProgress = {
   arrivalCue?: NavigationCue;
   waypoint?: number;
   offRoute?: boolean;
+  /** Rota servisinin ham kalan süresi (s); `remainingSeconds` buna göre sürüşünden öğrenilerek düzeltilir (eta.ts). */
+  routeSeconds?: number;
+  /** GPS yokken (tünel) son hızla tahmin edilen konum. */
+  estimated?: boolean;
 };
 
 const laterStepDurations = new WeakMap<RouteStep[], number[]>();
@@ -147,6 +151,30 @@ export function progressAt(model: NavModel, along: number, snapped: GeoPoint, se
     arrived: remainingMeters < 40 && offset < 60,
     arrivalCue: isArrivalCue(lastCue) ? lastCue : undefined,
     waypoint,
+  };
+}
+
+/**
+ * Rota başından `along` metredeki nokta ve parçası (tünelde konum tahmini için). İkili arama, rota uzunluğuna kırpılır.
+ */
+export function pointAt(model: NavModel, along: number): { point: GeoPoint; segment: number } {
+  const { coords, cumulative, total } = model;
+  if (coords.length < 2) return { point: coords[0], segment: 0 };
+  const target = Math.max(0, Math.min(total, along));
+  let low = 0;
+  let high = coords.length - 2;
+  while (low < high) {
+    const middle = (low + high + 1) >> 1;
+    if (cumulative[middle] <= target) low = middle;
+    else high = middle - 1;
+  }
+  const a = coords[low];
+  const b = coords[low + 1];
+  const length = cumulative[low + 1] - cumulative[low];
+  const t = length > 0 ? (target - cumulative[low]) / length : 0;
+  return {
+    point: { latitude: a.latitude + (b.latitude - a.latitude) * t, longitude: a.longitude + (b.longitude - a.longitude) * t },
+    segment: low,
   };
 }
 

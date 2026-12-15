@@ -1,4 +1,5 @@
-import { buildNav, isOffRoute, locate } from './engine';
+import { buildNav, isOffRoute, locate, pointAt, progressAt } from './engine';
+import { PaceTracker } from './eta';
 import type { NavModel, NavProgress } from './engine';
 import { bearingBetween, distanceMeters } from './geo';
 import type { GeoPoint } from './geo';
@@ -18,6 +19,12 @@ import type { CalculatedRoute, RouteMode } from './types';
  * Yeni:
  *  - Radar: rotaya 45 m'den yakın hız kameraları; araçta 800 m kala uyarı (o kameranın hız sınırıyla).
  *  - Daha hızlı yol: araçta ilk kontrol 3. dakikada, sonra 5 dk'da bir; en az 3 dk VE %8 kazanç ve farklı güzergâhsa önerilir.
+ * 15 Aralık 2026:
+ *  - Uyarlamalı varış süresi (eta.ts): kalan süre gerçek ilerleme temposuna ve kişisel tempoya göre düzeltilir.
+ *  - Tünel modu (`estimate`): GPS kesilince son hızla rota boyunca konum tahmini; dönüş anonsları tünelde de sürer.
+ *  - Varış: hedefe 120 m içinde 25 sn duran araç da varmış sayılır (rota sonundan önce park etme); rota sonu hızla
+ *    geçilse de (iki konum arasında 40 m eşiği atlansa da) varış kaçmaz.
+ *  - Kat edilen yol: GPS kesintisinden sonra (tünel) aradaki yol, hızla açıklanabiliyorsa sayılır (eskiden atılıyordu).
  */
 
 export type Fix = GeoPoint & { accuracy?: number; speed?: number; heading?: number; at: number };
@@ -40,6 +47,10 @@ export type SessionState = {
   travelledMeters: number;
   camera?: UpcomingCamera;
   fasterRoute?: { route: CalculatedRoute; savedSeconds: number };
+  /** Konum GPS'siz tahmin ediliyor (tünel). */
+  estimated: boolean;
+  /** Kalan süre çarpanı (1 = rota servisinin tahmini). */
+  pace: number;
 };
 
 export type SessionOptions = {
@@ -55,6 +66,8 @@ export type SessionOptions = {
   now?: () => number;
   /** Daha hızlı yol kontrolü (varsayılan: araçta açık). */
   checkFasterRoutes?: boolean;
+  /** Kişisel tempo: önceki sürüşlerden öğrenilen süre çarpanı (eta.learnPace). */
+  pacePrior?: number;
 };
 
 const POOR_FIX_M = 80;
@@ -71,6 +84,15 @@ const CAMERA_WARN_M = 800;
 const FASTER_FIRST_MS = 3 * 60_000;
 const FASTER_EVERY_MS = 5 * 60_000;
 const FASTER_MIN_SAVING_S = 180;
+/** Tünel modu: GPS bu kadar susunca başlar, en çok bu kadar sürer / bu kadar yol tahmin eder. */
+const ESTIMATE_AFTER_MS = 2_500;
+const ESTIMATE_MAX_MS = 120_000;
+const ESTIMATE_MAX_M = 3_000;
+/** Tünel modu için en düşük hız (m/sn, ~18 km/sa). */
+const ESTIMATE_MIN_SPEED = 5;
+/** Hedef yakınında duruş = varış. */
+const PARKED_NEAR_M = 120;
+const PARKED_MS = 25_000;
 
 export class NavigationSession {
   private options: SessionOptions;
@@ -96,6 +118,13 @@ export class NavigationSession {
   private nextFasterCheck: number;
   private fasterTask: AbortController | null = null;
   private stopped = false;
+  private pace: PaceTracker;
+  /** Son GERÇEK (GPS'li) ilerleme; tünel tahmini bunu değiştirmez. */
+  private realProgress: NavProgress | null = null;
+  /** Yumuşatılmış hız (m/sn), yalnız iyi ölçümlerden. */
+  private speed = 0;
+  private lastTripAt = 0;
+  private parkedSince = 0;
 
   constructor(options: SessionOptions) {
     this.options = options;
@@ -104,9 +133,10 @@ export class NavigationSession {
     this.stops = [...(options.stops ?? [])];
     const start = this.now();
     this.nextFasterCheck = start + FASTER_FIRST_MS;
+    this.pace = new PaceTracker(options.pacePrior ?? 1);
     this.state = {
       route: options.route, model: buildNav(options.route), revision: 0, progress: null, offRoute: false, rerouting: false,
-      arrived: false, heading: 0, startedAt: start, travelledMeters: 0,
+      arrived: false, heading: 0, startedAt: start, travelledMeters: 0, estimated: false, pace: this.pace.pace.value,
     };
   }
 
@@ -130,7 +160,8 @@ export class NavigationSession {
     const now = this.now();
     if (now - fix.at >= 15_000) return this.state; // bayat konum
     this.lastFix = fix;
-    const previous = this.state.progress;
+    // Önceki GERÇEK ilerleme: tünel tahmini ileri kaçmış olabilir, oturtma ona göre yapılmaz.
+    const previous = this.realProgress;
     const seconds = this.lastFixAt ? (now - this.lastFixAt) / 1000 : 1;
     this.lastFixAt = now;
     const next = locate(this.state.model, fix, this.hint, { previousAlong: previous?.along, heading: fix.heading, speed: fix.speed, seconds });
@@ -147,13 +178,19 @@ export class NavigationSession {
     this.clearlyOff = !poorFix && (wrongWay || next.offset > (this.walking ? 90 : 140) + Math.min(60, fix.accuracy ?? 0));
     if (!offRoute) this.hint = next.segment;
 
-    // Kat edilen yol (yalnız güvenilir ölçümler).
+    // Kat edilen yol (yalnız güvenilir ölçümler). Sıçrama sınırı 250 m; ama GPS bir süre sustuysa (tünel) aradaki yol
+    // hızla açıklanabildiği kadar sayılır (eskiden tünel sonrası her şey atılıyor, sürüş günlüğü eksik km yazıyordu).
     let travelled = this.state.travelledMeters;
     if (!poorFix) {
       const last = this.lastTripPoint;
       const step = last ? distanceMeters(last, fix) : 0;
-      if (!last || step > 250) this.lastTripPoint = fix;
-      else if (step >= (this.walking ? 3 : 8)) { this.lastTripPoint = fix; travelled += step; }
+      const gap = Math.max(0, (fix.at - this.lastTripAt) / 1000);
+      const jumpLimit = this.walking ? 250 : Math.max(250, Math.min(5_000, gap * 45));
+      if (!last || step > jumpLimit) { this.lastTripPoint = fix; this.lastTripAt = fix.at; }
+      else if (step >= (this.walking ? 3 : 8)) { this.lastTripPoint = fix; this.lastTripAt = fix.at; travelled += step; }
+    }
+    if (!poorFix && typeof fix.speed === 'number' && Number.isFinite(fix.speed) && fix.speed >= 0) {
+      this.speed = this.speed > 0 ? this.speed * 0.6 + fix.speed * 0.4 : fix.speed;
     }
 
     // Yön: GPS yönü (hareket hâlinde) ama rotadayken yolun yönüyle 60°'den fazla çelişiyorsa yolun yönü. Android
@@ -165,9 +202,18 @@ export class NavigationSession {
     // Yeniden rota için gidiş yönü: önce gerçekten kat edilen yolun yönü, yoksa (hareket hâlindeki) GPS yönü. Android'in
     // bilinmeyen yön için verdiği 0 kullanılmaz.
     this.travelHeading = moved ?? (gpsHeading !== undefined && gpsHeading !== 0 && (fix.speed ?? 0) > 3 ? gpsHeading : this.travelHeading);
-    const progress = { ...next, offRoute };
-    this.emit({ progress, offRoute, heading, travelledMeters: travelled, arrived: next.arrived, camera: this.upcomingCamera(next.along) });
-    if (next.arrived) { this.cancelTasks(); return this.state; }
+    // Uyarlamalı süre: yalnız rotadayken ve iyi ölçümde tempo ölçülür; kalan süre her zaman düzeltilir.
+    if (!offRoute && !poorFix) this.pace.sample(fix.at, next.along, next.remainingSeconds, fix.speed);
+    const arrived = next.arrived || this.passedEnd(previous, next) || this.parkedNearEnd(next, fix, now);
+    const progress: NavProgress = {
+      ...next, offRoute, arrived, routeSeconds: next.remainingSeconds, remainingSeconds: this.pace.adjust(next.remainingSeconds),
+    };
+    this.realProgress = progress;
+    this.emit({
+      progress, offRoute, heading, travelledMeters: travelled, arrived, camera: this.upcomingCamera(next.along),
+      estimated: false, pace: this.pace.pace.value,
+    });
+    if (arrived) { this.cancelTasks(); return this.state; }
 
     if (offRoute && !poorFix) {
       this.offCount += 1;
@@ -181,6 +227,60 @@ export class NavigationSession {
     }
     return this.state;
   }
+
+  /**
+   * Rota sonu hızla geçildi: önceki konumda varışa < 150 m vardı, şimdi rotanın sonundayız (ilerleme sona kırpıldı) ve
+   * hâlâ yakındayız. 1 sn'lik GPS aralığında 50+ km/sa ile 40 m'lik varış eşiği atlanabiliyordu.
+   */
+  private passedEnd(previous: NavProgress | null, next: NavProgress) {
+    return previous !== null && !previous.offRoute && previous.remainingMeters < 150 && next.remainingMeters < 5 && next.offset < 200;
+  }
+
+  /** Araç hedefe 120 m içinde 25 sn duruyor: park etti (rota sonu çoğu zaman otoparkın değil yolun üstünde). */
+  private parkedNearEnd(next: NavProgress, fix: Fix, now: number) {
+    if (this.walking || next.remainingMeters > 250 || (fix.accuracy ?? 0) > 50
+      || distanceMeters(fix, this.options.destination) > PARKED_NEAR_M || (fix.speed ?? 0) >= 1) {
+      this.parkedSince = 0;
+      return false;
+    }
+    if (!this.parkedSince) this.parkedSince = now;
+    return now - this.parkedSince >= PARKED_MS;
+  }
+
+  /**
+   * TÜNEL MODU: GPS susunca (tünel, alt geçit, kapalı otopark girişi) son güvenilir hızla rota boyunca konumu tahmin
+   * eder ve ilerlemeyi yayınlar (manevra kartı, dönüş anonsları, kalan süre sürer). Ekran saniyede bir çağırır; gerçek
+   * konum gelince her şey ona oturur (oturtma son GERÇEK ilerlemeden yapılır). Koşullar: araç/bisiklet, rotada
+   * (son konum rotaya ≤ 35 m, doğruluk ≤ 40 m), hız ≥ 18 km/sa, GPS ≥ 2,5 sn sessiz; en çok 2 dk ve 3 km; varışa 30 m
+   * kala durur (sahte varış yok). Tahmin yoksa null.
+   */
+  estimate(): { point: GeoPoint; heading: number; speed: number } | null {
+    const now = this.now();
+    const real = this.realProgress;
+    const fix = this.lastFix;
+    const silent = now - this.lastFixAt;
+    const usable = !this.stopped && !this.state.arrived && !this.state.rerouting && !this.walking && real !== null && fix !== undefined
+      && !real.offRoute && real.offset <= 35 && (fix.accuracy ?? 0) <= 40 && this.speed >= ESTIMATE_MIN_SPEED
+      && silent >= ESTIMATE_AFTER_MS && silent <= ESTIMATE_MAX_MS;
+    if (!usable || !real) {
+      if (this.state.estimated && silent > ESTIMATE_MAX_MS) this.emit({ estimated: false });
+      return null;
+    }
+    const model = this.state.model;
+    const along = Math.min(model.total - 30, real.along + Math.min(ESTIMATE_MAX_M, (this.speed * silent) / 1000));
+    if (along <= real.along) return null;
+    const { point, segment } = pointAt(model, along);
+    const base = progressAt(model, along, point, segment, 0);
+    const progress: NavProgress = {
+      ...base, arrived: false, offRoute: false, estimated: true,
+      routeSeconds: base.remainingSeconds, remainingSeconds: this.pace.adjust(base.remainingSeconds),
+    };
+    this.emit({ progress, estimated: true, heading: base.bearing, camera: this.upcomingCamera(along) });
+    return { point, heading: base.bearing, speed: this.speed };
+  }
+
+  /** Yolculuğun ölçülen temposu (varışta kişisel tempoyu güncellemek için); kısa yolculukta undefined. */
+  get tripPace() { return this.pace.tripPace; }
 
   /**
    * Gerçek hareket yönü: son referans konumdan en az MOVE_MIN_M uzaklaşınca ölçülür (GPS'in kendi yön bilgisi düşük
@@ -247,6 +347,8 @@ export class NavigationSession {
 
   private adopt(route: CalculatedRoute) {
     this.hint = 0;
+    this.realProgress = null;
+    this.pace.resetSegment();
     this.offCount = 0;
     this.offSince = 0;
     const model = buildNav(route);
@@ -302,10 +404,12 @@ export class NavigationSession {
       const candidate = results[0];
       const current = this.state.progress;
       if (!candidate || !current || controller.signal.aborted || this.stopped || this.state.rerouting) return;
-      const saved = current.remainingSeconds - candidate.durationSeconds;
+      // Ham tahminler karşılaştırılır: düzeltilmiş kalan süre ile adayın ham süresi kıyaslanırsa tempo > 1 iken her
+      // seferinde "daha hızlı yol" önerilirdi.
+      const saved = (current.routeSeconds ?? current.remainingSeconds) - candidate.durationSeconds;
       // Aynı güzergâh ise öneri değil (yalnız tahmin farkı).
       const remaining = { ...this.state.route, coordinates: this.state.model.coords.slice(current.segment), distanceMeters: current.remainingMeters };
-      if (saved >= FASTER_MIN_SAVING_S && saved >= current.remainingSeconds * 0.08 && !sameCorridor(remaining, candidate)) {
+      if (saved >= FASTER_MIN_SAVING_S && saved >= (current.routeSeconds ?? current.remainingSeconds) * 0.08 && !sameCorridor(remaining, candidate)) {
         this.emit({ fasterRoute: { route: candidate, savedSeconds: saved } });
       }
     }).catch(() => undefined).finally(() => { if (this.fasterTask === controller) this.fasterTask = null; });

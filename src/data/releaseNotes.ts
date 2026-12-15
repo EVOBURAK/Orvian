@@ -9,13 +9,12 @@ export type ReleaseNote = { icon: IconName; title: string; detail: string };
 export type Release = { id: string; title: string; notes: ReleaseNote[] };
 
 export const currentRelease: Release = {
-  id:'orvian-hotels-2026-12-15',
+  id:'orvian-navigation-2026-12-15b',
   title:'Yenilikler',
   notes:[
-    {icon:'navigate-outline',title:'Daha akıllı navigasyon',detail:'Dönüş okları, yola göre hız sınırı, trafik durumu ve çok daha fazla sesli uyarı.'},
-    {icon:'bed-outline',title:'Oteller haritada',detail:'Üst şeritteki Oteller düğmesiyle tek dokunuşta aç.'},
-    {icon:'pricetag-outline',title:'Gezi otelleri',detail:'Konaklama listesi artık hızlı açılıyor; fiyatlara tek dokunuşla bak.'},
-    {icon:'trash-outline',title:'Gezi silme',detail:'Yaklaşan gezini listeden silebilir, istersen geri alabilirsin.'},
-    {icon:'map-outline',title:'Daha hızlı harita',detail:'Harita arka planda hazırlanır, sekmeye geçince hemen açılır.'},
+    {icon:'speedometer-outline',title:'Tünelde kesintisiz navigasyon',detail:'GPS kesilince konumun hızınla tahmin edilir; dönüşler tünelde de söylenir.'},
+    {icon:'time-outline',title:'Daha doğru varış saati',detail:'Kalan süre gerçek ilerleyişine göre düzeltilir, zamanla senin temponu öğrenir.'},
+    {icon:'flag-outline',title:'Akıllı varış',detail:'Hedefin yakınında park edince yolculuk kendiliğinden tamamlanır.'},
+    {icon:'stats-chart-outline',title:'Doğru sürüş kilometresi',detail:'Tünel ve sinyalsiz yerlerde gidilen yol artık günlüğe eksiksiz yazılır.'},
   ],
 };

@@ -8,6 +8,7 @@ import { haptics } from '../services/haptics';
 import { serifBoldFont } from '../theme';
 import { useReduceMotion } from './motion';
 
+import { t, tx } from '../i18n';
 /*
  * "Gittim" anı: pasaporta mürekkep damgası basılır (native-app-designer: "başarı anları kutlansın").
  * Damga yukarıdan iri gelir, yay fiziğiyle kâğıda "çarpar", hafif eğik durur; çarpma anında telefon titrer.
@@ -93,8 +94,8 @@ function StampView({ stamp, onDone }: { stamp: Stamp; onDone: () => void }) {
     <View pointerEvents="none" style={styles.layer}>
       <Animated.View style={[styles.stamp, { borderColor: stamp.ink, opacity: ink, transform: [{ scale }, { rotate }] }]}>
         <View style={[styles.inner, { borderColor: stamp.ink }]}>
-          <Text style={[styles.kicker, { color: stamp.ink }]}>GİTTİM</Text>
-          <Text style={[styles.title, { color: stamp.ink }]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.7}>{stamp.title}</Text>
+          <Text style={[styles.kicker, { color: stamp.ink }]}>{t('GİTTİM')}</Text>
+          <Text style={[styles.title, { color: stamp.ink }]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.7}>{tx(stamp.title)}</Text>
           <View style={[styles.rule, { backgroundColor: stamp.ink }]} />
           <Text style={[styles.meta, { color: stamp.ink }]} numberOfLines={1}>{[stamp.city?.toLocaleUpperCase('tr-TR'), stamp.date].filter(Boolean).join(' · ')}</Text>
         </View>

@@ -8,6 +8,7 @@ import { useReduceMotion } from '../components/motion';
 import { haptics } from '../services/haptics';
 import { colors, radius, spacing, springs } from '../theme';
 
+import { t, tx } from '../i18n';
 type UndoEntry = { id: number; message: string; undo: () => void };
 type UndoContextValue = { showUndo: (message: string, undo: () => void) => void };
 
@@ -63,11 +64,11 @@ export function UndoProvider({ children }: PropsWithChildren) {
         <Glass dark interactive style={styles.toast}>
           <View style={styles.row} accessibilityLiveRegion="polite">
             <Ionicons name="trash-outline" size={17} color={colors.onDarkMuted} />
-            <Text style={styles.message} numberOfLines={2}>{entry.message}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Geri al" hitSlop={10}
+            <Text style={styles.message} numberOfLines={2}>{tx(entry.message)}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={t('Geri al')} hitSlop={10}
               onPress={() => { haptics.success(); entry.undo(); hide(); }} style={({ pressed }) => [styles.undo, pressed && styles.pressed]}>
               <Ionicons name="arrow-undo" size={15} color={colors.sand} />
-              <Text style={styles.undoText}>Geri al</Text>
+              <Text style={styles.undoText}>{t('Geri al')}</Text>
             </Pressable>
           </View>
         </Glass>

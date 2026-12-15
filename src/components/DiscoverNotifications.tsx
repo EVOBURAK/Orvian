@@ -1,3 +1,4 @@
+import { MotionGlyph } from './OrvianMotion';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
@@ -16,6 +17,7 @@ import { Sheet } from './Sheet';
 import { NotificationList } from './social/NotificationCenter';
 import { TravelIconButton, TravelMaterial, travel } from './TravelUI';
 
+import { t, tx } from '../i18n';
 const storedReadPrefix = 'roamly.notifications.read.v1:';
 let pendingReadWrite = Promise.resolve();
 
@@ -160,7 +162,7 @@ export function DiscoverNotifications({ onOpenTrip, badgeColor = travel.pine, ap
     if (postId !== null) { feedAfterDismiss.current = null; openFeed(postId); }
   }
 
-  const bellLabel = unreadCount ? 'Bildirimler, ' + unreadCount + ' okunmamış' : 'Bildirimler';
+  const bellLabel = unreadCount ? t('Bildirimler') + ', ' + unreadCount : t('Bildirimler');
   function openInbox() {
     haptics.selection();
     setToday(todayISO());
@@ -172,27 +174,27 @@ export function DiscoverNotifications({ onOpenTrip, badgeColor = travel.pine, ap
     <View style={styles.bell}>
       {appearance === 'paper' ? <Pressable accessibilityRole="button" accessibilityLabel={bellLabel} onPress={openInbox}
         style={({ pressed }) => [styles.paperBell, pressed && styles.pressed]}>
-        <Ionicons name="notifications-outline" size={20} color="#211638" />
-      </Pressable> : <TravelIconButton floating icon="notifications-outline" color={travel.ink} label={bellLabel} onPress={openInbox} />}
+        <MotionGlyph name="Bell" color="#211638" trigger={focused?unreadCount+1:0} repeatMs={unreadCount?5200:0}/>
+      </Pressable> : <TravelIconButton floating bellCount={unreadCount} icon="notifications-outline" color={travel.ink} label={bellLabel} onPress={openInbox} />}
       {unreadCount ? <View pointerEvents="none" accessible={false} style={[styles.badge, { backgroundColor: badgeColor }]} /> : null}
     </View>
 
-    <Sheet title="Bildirimler" visible={open} onClose={close} onDismiss={afterDismiss} appearance={appearance} swipeToClose>
+    <Sheet title={t('Bildirimler')} visible={open} onClose={close} onDismiss={afterDismiss} appearance={appearance} swipeToClose>
       {open ? <View style={styles.body}>
         {social.enabled ? <NotificationList embedded onOpen={openSocial} /> : null}
-        {loading ? <ActivityIndicator style={styles.loading} size="small" color={travel.pine} accessibilityLabel="Bildirimler yükleniyor" />
+        {loading ? <ActivityIndicator style={styles.loading} size="small" color={travel.pine} accessibilityLabel={t('Bildirimler yükleniyor')} />
           : !reminders.length ? hasSocial ? null : <View style={styles.empty}>
             <TravelMaterial radius={24} />
             <View style={styles.emptyIcon}><Ionicons name="notifications-outline" size={23} color={travel.pine} /></View>
-            <Text accessibilityRole="header" style={styles.emptyTitle}>Henüz bildirim yok</Text>
-            <Text style={styles.emptyDetail}>Arkadaşlık istekleri, beğeniler, yorumlar ve 7 gün içinde başlayacak gezilerin burada görünür.</Text>
+            <Text accessibilityRole="header" style={styles.emptyTitle}>{t('Henüz bildirim yok')}</Text>
+            <Text style={styles.emptyDetail}>{t('Arkadaşlık istekleri, beğeniler, yorumlar ve 7 gün içinde başlayacak gezilerin burada görünür.')}</Text>
           </View> : <>
             <View style={styles.listHead}>
-              <Text accessibilityRole="header" style={styles.listTitle}>Gezi hatırlatmaları</Text>
-              {unread.length ? <Pressable accessibilityRole="button" accessibilityLabel="Tüm bildirimleri okundu olarak işaretle"
+              <Text accessibilityRole="header" style={styles.listTitle}>{t('Gezi hatırlatmaları')}</Text>
+              {unread.length ? <Pressable accessibilityRole="button" accessibilityLabel={t('Tüm bildirimleri okundu olarak işaretle')}
                 onPress={() => { haptics.selection(); markRead(unread.map(({ id }) => id)); }}
                 style={({ pressed }) => [styles.markAll, pressed && styles.pressed]}>
-                <Text style={styles.markAllText}>Tümünü okundu işaretle</Text>
+                <Text style={styles.markAllText}>{t('Tümünü okundu işaretle')}</Text>
               </Pressable> : null}
             </View>
             <View style={styles.list}>
@@ -201,12 +203,12 @@ export function DiscoverNotifications({ onOpenTrip, badgeColor = travel.pine, ap
                 const fresh = Boolean(readIds && !readIds.has(reminder.id));
                 return <Pressable key={reminder.id} accessibilityRole="button"
                   accessibilityLabel={[fresh ? 'Okunmamış' : '', reminder.title, reminder.detail].filter(Boolean).join(', ')}
-                  accessibilityHint="Gezi ayrıntılarını açar" onPress={() => openTrip(reminder.id, reminder.tripId)}
+                  accessibilityHint={t('Gezi ayrıntılarını açar')} onPress={() => openTrip(reminder.id, reminder.tripId)}
                   style={({ pressed }) => [styles.row, fresh && styles.unreadRow, index > 0 && styles.divider, pressed && styles.pressed]}>
                   <View style={styles.rowIcon}><Ionicons name="calendar-outline" size={19} color={travel.pine} /></View>
                   <View style={styles.copy}>
-                    <Text style={styles.title}>{reminder.title}</Text>
-                    <Text style={styles.detail}>{reminder.detail}</Text>
+                    <Text style={styles.title}>{tx(reminder.title)}</Text>
+                    <Text style={styles.detail}>{tx(reminder.detail)}</Text>
                   </View>
                   {fresh ? <View accessible={false} style={styles.rowDot} /> : null}
                   <Ionicons name="chevron-forward" size={17} color={travel.muted} />

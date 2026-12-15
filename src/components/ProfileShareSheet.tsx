@@ -15,6 +15,7 @@ import { PassportBanner, PassportPortrait } from './PassportAppearance';
 import { TravelButton, TravelPanel, travel } from './TravelUI';
 import { Sheet } from './Sheet';
 
+import { t, tx } from '../i18n';
 type Props = {
   name: string;
   photo?: string;
@@ -95,7 +96,7 @@ export function ProfileShareSheet({ name, photo, bio, design, visits, cityCount,
   }
 
   return (
-    <Sheet appearance="minimal" title="Profilini paylaş" visible onClose={onClose}>
+    <Sheet appearance="minimal" title={t('Profilini paylaş')} visible onClose={onClose}>
       <View style={styles.content}>
         <View ref={card} collapsable={false} style={styles.card}>
           <PassportBanner cover={design.cover} compact onArtReady={() => setArtReady(true)} />
@@ -103,21 +104,21 @@ export function ProfileShareSheet({ name, photo, bio, design, visits, cityCount,
             <PassportPortrait uri={includePhoto ? photo : undefined} name={name} frame={design.frame} accent={cover.ink}
               size={63} onPhotoReady={() => setPhotoReady(true)} />
             <View style={styles.flex}>
-              <Text accessibilityRole="header" style={[styles.name, { color: cover.ink }]} numberOfLines={3}>{name}</Text>
+              <Text accessibilityRole="header" style={[styles.name, { color: cover.ink }]} numberOfLines={3}>{tx(name)}</Text>
               <Text style={styles.muted}>{visits} ziyaret · {cityCount} şehir</Text>
             </View>
           </View>
-          {includeBio && bio ? <Text style={styles.bio}>{bio}</Text> : null}
+          {includeBio && bio ? <Text style={styles.bio}>{tx(bio)}</Text> : null}
           {visibleShowcase.length ? <View style={styles.showcase}>
-            <Text style={styles.showcaseLabel}>Vitrin</Text>
-            {visibleShowcase.map((place) => <Text key={place.id} style={styles.showcasePlace}>{place.name}</Text>)}
+            <Text style={styles.showcaseLabel}>{t('Vitrin')}</Text>
+            {visibleShowcase.map((place) => <Text key={place.id} style={styles.showcasePlace}>{tx(place.name)}</Text>)}
           </View> : null}
           {visibleBadges.length ? (
             <View style={styles.badges}>
               {visibleBadges.map((badge) => (
                 <View key={badge.id} style={styles.badge}>
                   <CityBadge city={badge} earned size={42} />
-                  <Text style={styles.badgeLabel} numberOfLines={2}>{badge.name}</Text>
+                  <Text style={styles.badgeLabel} numberOfLines={2}>{tx(badge.name)}</Text>
                 </View>
               ))}
             </View>
@@ -126,18 +127,18 @@ export function ProfileShareSheet({ name, photo, bio, design, visits, cityCount,
 
         {hasOptions ? <TravelPanel style={styles.options}>
           {canIncludePhoto ? <ShareOption
-            label="Profil fotoğrafını ekle" enabled={includePhoto} disabled={Boolean(sharing)}
+            label={t('Profil fotoğrafını ekle')} enabled={includePhoto} disabled={Boolean(sharing)}
             onChange={(value) => { setPhotoReady(false); setIncludePhoto(value); }} /> : null}
-          {bio ? <ShareOption label="Kısa tanıtımını ekle" enabled={includeBio} disabled={Boolean(sharing)} onChange={setIncludeBio} /> : null}
-          {showcase.length ? <ShareOption label="Vitrindeki yerleri ekle" enabled={includeShowcase} disabled={Boolean(sharing)} onChange={setIncludeShowcase} /> : null}
+          {bio ? <ShareOption label={t('Kısa tanıtımını ekle')} enabled={includeBio} disabled={Boolean(sharing)} onChange={setIncludeBio} /> : null}
+          {showcase.length ? <ShareOption label={t('Vitrindeki yerleri ekle')} enabled={includeShowcase} disabled={Boolean(sharing)} onChange={setIncludeShowcase} /> : null}
           {badges.length ? <ShareOption
-            label="Son şehir rozetlerini ekle" enabled={includeBadges} disabled={Boolean(sharing)} onChange={setIncludeBadges} /> : null}
+            label={t('Son şehir rozetlerini ekle')} enabled={includeBadges} disabled={Boolean(sharing)} onChange={setIncludeBadges} /> : null}
         </TravelPanel> : null}
-        {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
+        {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{tx(error)}</Text> : null}
         {link ? <TravelButton icon="link-outline" title={'Profil linkini paylaş · @' + handle} busy={sharing === 'link'} onPress={shareProfileLink} /> : null}
         {Platform.OS !== 'web' ? <TravelButton icon="image-outline" title={imageReady ? 'Görseli paylaş' : 'Önizleme hazırlanıyor'}
           busy={sharing === 'image' || !imageReady} onPress={shareImage} secondary={Boolean(link)} /> : null}
-        <TravelButton icon="document-text-outline" title="Metin olarak paylaş" secondary busy={sharing === 'text'} onPress={shareText} />
+        <TravelButton icon="document-text-outline" title={t('Metin olarak paylaş')} secondary busy={sharing === 'text'} onPress={shareText} />
       </View>
     </Sheet>
   );
@@ -148,7 +149,7 @@ function ShareOption({ label, enabled, disabled, onChange }: {
 }) {
   return (
     <View style={styles.option}>
-      <Text style={[styles.optionLabel, styles.flex]}>{label}</Text>
+      <Text style={[styles.optionLabel, styles.flex]}>{tx(label)}</Text>
       <Switch accessibilityLabel={label} value={enabled} disabled={disabled} onValueChange={onChange}
         trackColor={{ true: travel.pine, false: travel.mint }} ios_backgroundColor={travel.mint} />
     </View>

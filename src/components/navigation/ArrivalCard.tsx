@@ -1,15 +1,18 @@
+import { Scout } from '../AnimatedArtwork';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { formatDistance, formatDuration } from '../../routing';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { formatDistance, formatDuration } from '../../i18n/routeUnits';
 import { driveTotals, monthStart, useDriveLog } from '../../services/driveLog';
 import { haptics } from '../../services/haptics';
 import { radius, spacing } from '../../theme';
 import { Rise, SpringPressable } from '../motion';
 import { NavSymbol } from './NavSymbol';
-import { navDay, navNight, navShadow, useNavigationPalette } from './navTheme';
+import { NavGlass } from './NavGlass';
+import { navCard, navDay, navNight, navShadow, useNavigationPalette } from './navTheme';
 import type { NavPalette } from './navTheme';
 
+import { t, tx } from '../../i18n';
 /*
  * VARIŞ (1 Aralık 2026): üstte büyük "Vardın" kartı, altta yolculuk özeti ve eylemler:
  * gittim olarak işaretle (pasaport damgası), çevreyi keşfet (haritada Keşif'e geçer), bitir.
@@ -28,10 +31,11 @@ export function ArrivalBanner({ destination }: { destination: string }) {
   const nav = useNavigationPalette();
   const styles = arrivalStyles(nav);
   return <Rise><View style={styles.banner} accessibilityLiveRegion="polite" accessible accessibilityLabel={'Vardın: ' + destination}>
-    <View style={styles.flag}><NavSymbol name="flag" size={29} color={nav.green} /></View>
+    <NavGlass radius={26} />
+    <Scout scene="summit" size={56}/>
     <View style={styles.flex}>
-      <Text style={styles.bannerTitle}>Vardın</Text>
-      <Text style={styles.bannerText} numberOfLines={2}>{destination}</Text>
+      <Text style={styles.bannerTitle}>{t('Vardın')}</Text>
+      <Text style={styles.bannerText} numberOfLines={2}>{tx(destination)}</Text>
     </View>
   </View></Rise>;
 }
@@ -47,16 +51,17 @@ export function ArrivalCard({ trip, visited, note, onMarkVisited, onExplore, onE
   const { drives } = useDriveLog();
   const month = driveTotals(drives, monthStart());
   return <Rise><View style={styles.card}>
-    <Text accessibilityRole="header" style={[styles.title, { color: ink }]}>Yolculuk özeti</Text>
+    <NavGlass radius={27} />
+    <Text accessibilityRole="header" style={[styles.title, { color: ink }]}>{t('Yolculuk özeti')}</Text>
     <View style={styles.stats}>
-      <Stat label="Süre" value={formatDuration(elapsed)} ink={ink} muted={muted} />
-      <Stat label="Yol" value={formatDistance(trip.travelledMeters)} ink={ink} muted={muted} />
-      <Stat label="Ort. hız" value={elapsed > 60 ? Math.round((trip.travelledMeters / elapsed) * 3.6) + ' km/sa' : '–'} ink={ink} muted={muted} />
+      <Stat label={t('Süre')} value={formatDuration(elapsed)} ink={ink} muted={muted} />
+      <Stat label={t('Yol')} value={formatDistance(trip.travelledMeters)} ink={ink} muted={muted} />
+      <Stat label={t('Ort. hız')} value={elapsed > 60 ? Math.round((trip.travelledMeters / elapsed) * 3.6) + ' km/sa' : '–'} ink={ink} muted={muted} />
     </View>
     {month.count > 1 ? <Text style={[styles.month, { color: muted }]}>Bu ay {month.count} yolculuk · {formatDistance(month.meters)} · {formatDuration(month.seconds)}</Text> : null}
     {note ? <View style={styles.note}>
-      <View style={styles.noteBadge}><Text style={styles.noteBadgeText}>P</Text></View>
-      <Text style={[styles.noteText, { color: muted }]}>{note}</Text>
+      <View style={styles.noteBadge}><Text style={styles.noteBadgeText}>{t('P')}</Text></View>
+      <Text style={[styles.noteText, { color: muted }]}>{tx(note)}</Text>
     </View> : null}
     <View style={styles.actions}>
       {onMarkVisited ? <Pressable accessibilityRole="button" accessibilityLabel={visited ? 'Gittim olarak işaretlendi' : 'Gittim olarak işaretle'} onPress={() => { haptics.selection(); onMarkVisited(); }}
@@ -67,18 +72,20 @@ export function ArrivalCard({ trip, visited, note, onMarkVisited, onExplore, onE
       {onExplore ? <Pressable accessibilityRole="button" onPress={() => { haptics.selection(); onExplore(); }}
         style={({ pressed }) => [styles.secondary, pressed && styles.pressed]}>
         <NavSymbol name="compass" size={18} color={nav.blue} />
-        <Text style={styles.secondaryText}>Çevreyi keşfet</Text>
+        <Text style={styles.secondaryText}>{t('Çevreyi keşfet')}</Text>
       </Pressable> : null}
     </View>
     <SpringPressable accessibilityRole="button" onPress={() => { haptics.medium(); onExit(); }} style={styles.exit}>
-      <Text style={styles.exitText}>Bitir</Text>
+      <Image source={require('../../../assets/animations/finish.png')} accessible={false} fadeDuration={0}
+        style={{width:24,height:24,tintColor:nav.onBlue}}/>
+      <Text style={styles.exitText}>{t('Bitir')}</Text>
     </SpringPressable>
   </View></Rise>;
 }
 
 function Stat({ label, value, ink, muted }: { label: string; value: string; ink: string; muted: string }) {
   const styles = arrivalStyles(useNavigationPalette());
-  return <View style={styles.stat}><Text style={[styles.statValue, { color: ink }]}>{value}</Text><Text style={[styles.statLabel, { color: muted }]}>{label}</Text></View>;
+  return <View style={styles.stat}><Text style={[styles.statValue, { color: ink }]}>{tx(value)}</Text><Text style={[styles.statLabel, { color: muted }]}>{tx(label)}</Text></View>;
 }
 
 function makeStyles(nav: NavPalette) { return StyleSheet.create({
@@ -89,12 +96,11 @@ function makeStyles(nav: NavPalette) { return StyleSheet.create({
   noteText: { flex: 1, fontSize: 14, lineHeight: 19 },
   flex: { flex: 1, minWidth: 0 },
   banner: { flexDirection: 'row', alignItems: 'center', gap: 13, padding: 13, borderRadius: 26, borderCurve: 'continuous',
-    borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, backgroundColor: nav.surface, ...navShadow },
-  flag: { width: 58, height: 58, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: nav.greenWash },
+    borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, overflow: 'hidden', ...navCard(nav) },
   bannerTitle: { color: nav.label, fontSize: 31, fontWeight: '900', letterSpacing: -0.9 },
   bannerText: { fontSize: 16, fontWeight: '600', color: nav.secondary, marginTop: 1 },
-  card: { borderRadius: 27, borderCurve: 'continuous', padding: spacing.md, gap: spacing.sm, backgroundColor: nav.surface,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, ...navShadow },
+  card: { borderRadius: 27, borderCurve: 'continuous', padding: spacing.md, gap: spacing.sm, overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, ...navCard(nav) },
   title: { fontSize: 17, fontWeight: '800' },
   stats: { flexDirection: 'row', paddingVertical: 9, borderRadius: 17, backgroundColor: nav.raised },
   stat: { flex: 1, alignItems: 'center' },
@@ -105,7 +111,7 @@ function makeStyles(nav: NavPalette) { return StyleSheet.create({
   visited: { borderColor: nav.green },
   pressed: { backgroundColor: nav.pressed },
   secondaryText: { color: nav.label, fontSize: 14, fontWeight: '700', flexShrink: 1 },
-  exit: { minHeight: 52, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: nav.blue },
+  exit: { flexDirection:'row', gap:10, paddingHorizontal:12, minHeight: 52, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: nav.blue },
   exitText: { fontSize: 17, fontWeight: '800', color: nav.onBlue },
 });
 }

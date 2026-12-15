@@ -37,3 +37,11 @@ scripts/.cache/
 
 # Rust çekirdeği derleme çıktıları (core/orvian-core)
 core/*/target/
+
+/desktop/
+/server/
+*.p8
+/assets/navigation/ema/
+/src/data/emaIndex.ts
+# Sesli yönlendirme kayıtları sunucudan iner (scripts/upload-voice-clips.mjs); pakete girmez.
+/voice-clips/

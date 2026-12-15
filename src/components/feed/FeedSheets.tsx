@@ -9,6 +9,7 @@ import { Sheet } from '../Sheet';
 import { TravelButton, TravelIconButton, TravelMaterial, travel } from '../TravelUI';
 import type { CommunityFeedPhoto } from './CommunityFeedCard';
 
+import { t, tx } from '../../i18n';
 export type FeedComposerMode = 'story' | 'post';
 export type FeedPostAction = { label: string; icon: IconName; run: () => void; destructive?: boolean };
 
@@ -28,9 +29,9 @@ export function FeedComposeOptions({ visible, onClose, onDismiss, onChoose, visi
   /** Topluluk açıksa: paylaşımı kimler görsün. Verilmezse seçim gösterilmez (paylaşım yalnız cihazda). */
   visibility?: FeedVisibility; onVisibility?: (value: FeedVisibility) => void;
 }) {
-  return <Sheet title="Paylaş" visible={visible} onClose={onClose} onDismiss={onDismiss} appearance="minimal" swipeToClose>
+  return <Sheet title={t('Paylaş')} visible={visible} onClose={onClose} onDismiss={onDismiss} appearance="minimal" swipeToClose>
     {visibility && onVisibility ? <View style={styles.audience}>
-      <Text style={styles.detail}>Kimler görsün?</Text>
+      <Text style={styles.detail}>{t('Kimler görsün?')}</Text>
       <View style={styles.audienceRow} accessibilityRole="radiogroup">
         {audiences.map(({ id, label, icon }) => {
           const selected = visibility === id;
@@ -38,7 +39,7 @@ export function FeedComposeOptions({ visible, onClose, onDismiss, onChoose, visi
             onPress={() => { haptics.selection(); onVisibility(id); }}
             style={({ pressed }) => [styles.audienceChip, selected && styles.audienceChipOn, pressed && styles.pressed]}>
             <Ionicons name={icon} size={16} color={selected ? travel.inverse : travel.ink} />
-            <Text style={[styles.audienceText, selected && styles.audienceTextOn]}>{label}</Text>
+            <Text style={[styles.audienceText, selected && styles.audienceTextOn]}>{tx(label)}</Text>
           </Pressable>;
         })}
       </View>
@@ -49,7 +50,7 @@ export function FeedComposeOptions({ visible, onClose, onDismiss, onChoose, visi
         accessibilityLabel={title} accessibilityHint={detail} onPress={() => { haptics.selection(); onChoose(mode); }}
         style={({ pressed }) => [styles.option, index > 0 && styles.divider, pressed && styles.pressed]}>
         <View style={styles.icon}><Ionicons name={icon} size={22} color={travel.pine} /></View>
-        <View style={styles.copy}><Text style={styles.strong}>{title}</Text><Text style={styles.detail}>{detail}</Text></View>
+        <View style={styles.copy}><Text style={styles.strong}>{tx(title)}</Text><Text style={styles.detail}>{tx(detail)}</Text></View>
         <Ionicons name="chevron-forward" size={18} color={travel.muted} />
       </Pressable>)}
     </View>
@@ -60,14 +61,14 @@ export function FeedPostOptions({ visible, actions, onChoose, onClose, onDismiss
   visible: boolean; actions: readonly FeedPostAction[]; onChoose: (action: FeedPostAction) => void;
   onClose: () => void; onDismiss: () => void;
 }) {
-  return <Sheet title="Gönderi seçenekleri" visible={visible} onClose={onClose} onDismiss={onDismiss} appearance="minimal" swipeToClose>
+  return <Sheet title={t('Gönderi seçenekleri')} visible={visible} onClose={onClose} onDismiss={onDismiss} appearance="minimal" swipeToClose>
     <View style={styles.group}>
       <TravelMaterial radius={23} />
       {actions.map((action, index) => <Pressable key={action.label} accessibilityRole="button" accessibilityLabel={action.label}
         onPress={() => { haptics.selection(); onChoose(action); }}
         style={({ pressed }) => [styles.option, index > 0 && styles.divider, pressed && styles.pressed]}>
         <View style={styles.icon}><Ionicons name={action.icon} size={22} color={action.destructive ? '#9D274F' : travel.pine} /></View>
-        <Text style={[styles.copy, styles.strong, action.destructive && styles.destructive]}>{action.label}</Text>
+        <Text style={[styles.copy, styles.strong, action.destructive && styles.destructive]}>{tx(action.label)}</Text>
       </Pressable>)}
     </View>
   </Sheet>;
@@ -86,28 +87,28 @@ export function FeedCommentsSheet({ heading, comments, onClose, onAdd, onRemove 
     haptics.success();
   }
 
-  return <Sheet title="Yorumlar" visible onClose={onClose} appearance="minimal" swipeToClose>
+  return <Sheet title={t('Yorumlar')} visible onClose={onClose} appearance="minimal" swipeToClose>
     <View style={styles.section}>
-      <Text accessibilityRole="header" style={styles.heading}>{heading}</Text>
-      <Text style={styles.detail}>Yorumların bu cihazda saklanır.</Text>
+      <Text accessibilityRole="header" style={styles.heading}>{tx(heading)}</Text>
+      <Text style={styles.detail}>{t('Yorumların bu cihazda saklanır.')}</Text>
       <View style={styles.commentBox}>
         <TravelMaterial radius={23} />
-        <TextInput accessibilityLabel="Yorum yaz" value={draft} onChangeText={setDraft} placeholder="Yorum yaz…"
+        <TextInput accessibilityLabel={t('Yorum yaz')} value={draft} onChangeText={setDraft} placeholder={t('Yorum yaz…')}
           placeholderTextColor={travel.faint} maxLength={500} multiline style={styles.input} />
       </View>
-      <TravelButton title="Yorum ekle" icon="chatbubble-outline" onPress={submit} disabled={!draft.trim()} />
+      <TravelButton title={t('Yorum ekle')} icon="chatbubble-outline" onPress={submit} disabled={!draft.trim()} />
       {comments.length ? <View style={styles.group}>
         <TravelMaterial radius={23} />
         {comments.map((comment, index) => <View key={comment.id} style={[styles.option, index > 0 && styles.divider]}>
-          <View style={styles.copy}><Text style={styles.strong}>{comment.author}</Text><Text style={styles.detail}>{comment.text}</Text></View>
-          <TravelIconButton icon="trash-outline" label="Yorumu sil" onPress={() => {
-            Alert.alert('Yorum silinsin mi?', comment.text, [
+          <View style={styles.copy}><Text style={styles.strong}>{tx(comment.author)}</Text><Text style={styles.detail}>{tx(comment.text)}</Text></View>
+          <TravelIconButton icon="trash-outline" label={t('Yorumu sil')} onPress={() => {
+            Alert.alert(t('Yorum silinsin mi?'), comment.text, [
               { text: 'Vazgeç', style: 'cancel' },
               { text: 'Sil', style: 'destructive', onPress: () => { onRemove(comment.id); haptics.selection(); } },
             ]);
           }} />
         </View>)}
-      </View> : <Text style={styles.empty}>Henüz yorum yok.</Text>}
+      </View> : <Text style={styles.empty}>{t('Henüz yorum yok.')}</Text>}
     </View>
   </Sheet>;
 }
@@ -130,11 +131,11 @@ export function FeedGallerySheet({ heading, photos, initial, onClose }: {
       <Image key={index} source={photo.source} accessibilityLabel={photo.label ?? heading} resizeMode="contain"
         style={[styles.photo, { height: Math.min(460, height * 0.53) }]} />
       {photos.length > 1 ? <View style={styles.galleryControls}>
-        {index > 0 ? <TravelIconButton icon="chevron-back" label="Önceki fotoğraf" onPress={() => show(index - 1)} /> : <View style={styles.navSpacer} />}
+        {index > 0 ? <TravelIconButton icon="chevron-back" label={t('Önceki fotoğraf')} onPress={() => show(index - 1)} /> : <View style={styles.navSpacer} />}
         <Text accessibilityLiveRegion="polite" style={styles.strong}>{index + 1} / {photos.length}</Text>
-        {index + 1 < photos.length ? <TravelIconButton icon="chevron-forward" label="Sonraki fotoğraf" onPress={() => show(index + 1)} /> : <View style={styles.navSpacer} />}
+        {index + 1 < photos.length ? <TravelIconButton icon="chevron-forward" label={t('Sonraki fotoğraf')} onPress={() => show(index + 1)} /> : <View style={styles.navSpacer} />}
       </View> : null}
-      {photo.label ? <Text style={styles.detail}>{photo.label}</Text> : null}
+      {photo.label ? <Text style={styles.detail}>{tx(photo.label)}</Text> : null}
       {photo.credit ? <PhotoCredit photo={photo.credit} /> : null}
     </View>
   </Sheet>;

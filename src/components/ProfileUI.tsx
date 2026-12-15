@@ -10,11 +10,12 @@ import { PhotoCredit } from './PhotoCredit';
 import { TravelPanel, travel } from './TravelUI';
 import { usePlacePhoto } from './usePlacePhoto';
 
+import { tx } from '../i18n';
 export function Stat({ value, label, onPress }: { value: string | number; label: string; onPress?: () => void }) {
   const text = typeof value === 'number' ? value.toLocaleString('tr-TR') : value;
   const body = <>
-    <Text style={styles.statValue}>{text}</Text>
-    <Text style={styles.statLabel}>{label}</Text>
+    <Text style={styles.statValue}>{tx(text)}</Text>
+    <Text style={styles.statLabel}>{tx(label)}</Text>
   </>;
   return onPress ? <Pressable accessibilityRole="button" accessibilityLabel={text + ' ' + label} style={({ pressed }) => [styles.stat, pressed && styles.pressed]}
     onPress={() => { haptics.selection(); onPress(); }}>{body}</Pressable> : <View style={styles.stat}>{body}</View>;
@@ -23,19 +24,19 @@ export function Stat({ value, label, onPress }: { value: string | number; label:
 export function Heading({ title, subtitle, action, onAction }: { title: string; subtitle?: string; action?: string; onAction?: () => void }) {
   return <View style={styles.heading}>
     <View style={styles.flex}>
-      <Text accessibilityRole="header" style={styles.headingTitle}>{title}</Text>
-      {subtitle ? <Text style={styles.secondaryText}>{subtitle}</Text> : null}
+      <Text accessibilityRole="header" style={styles.headingTitle}>{tx(title)}</Text>
+      {subtitle ? <Text style={styles.secondaryText}>{tx(subtitle)}</Text> : null}
     </View>
     {action && onAction ? <Pressable accessibilityRole="button" accessibilityLabel={title + ', ' + action} onPress={() => { haptics.selection(); onAction(); }}
-      style={({ pressed }) => [styles.headingAction, pressed && styles.pressed]}><Text style={styles.headingLink}>{action}</Text></Pressable> : null}
+      style={({ pressed }) => [styles.headingAction, pressed && styles.pressed]}><Text style={styles.headingLink}>{tx(action)}</Text></Pressable> : null}
   </View>;
 }
 
 export function Group({ title, footer, children }: PropsWithChildren<{ title?: string; footer?: string }>) {
   return <View style={styles.groupWrap}>
-    {title ? <Text accessibilityRole="header" style={styles.groupTitle}>{title}</Text> : null}
+    {title ? <Text accessibilityRole="header" style={styles.groupTitle}>{tx(title)}</Text> : null}
     <TravelPanel style={styles.group}>{children}</TravelPanel>
-    {footer ? <Text style={styles.footer}>{footer}</Text> : null}
+    {footer ? <Text style={styles.footer}>{tx(footer)}</Text> : null}
   </View>;
 }
 
@@ -45,10 +46,10 @@ export function Row({ icon, title, subtitle, value, onPress, last, trailing, des
   const body = <>
     {icon ? <View style={styles.rowIcon} accessible={false}><Ionicons name={icon} size={18} color={travel.ink} /></View> : null}
     <View style={styles.flex}>
-      <Text style={[styles.rowTitle, destructive && styles.strong]}>{title}</Text>
-      {subtitle ? <Text style={styles.secondaryText}>{subtitle}</Text> : null}
+      <Text style={[styles.rowTitle, destructive && styles.strong]}>{tx(title)}</Text>
+      {subtitle ? <Text style={styles.secondaryText}>{tx(subtitle)}</Text> : null}
     </View>
-    {value ? <Text style={styles.rowValue}>{value}</Text> : null}
+    {value ? <Text style={styles.rowValue}>{tx(value)}</Text> : null}
     {onPress && trailing === undefined ? <Ionicons name="chevron-forward" size={16} color={travel.faint} /> : null}
   </>;
   return <View style={[styles.row, !last && styles.divider]}>
@@ -63,8 +64,8 @@ export function Row({ icon, title, subtitle, value, onPress, last, trailing, des
 export function EmptyState({ icon, title, body, action }: { icon: IconName; title: string; body?: string; action?: ReactNode }) {
   return <TravelPanel style={styles.empty}>
     <View style={[styles.rowIcon, styles.emptyIcon]}><Ionicons name={icon} size={24} color={travel.ink} /></View>
-    <Text style={[styles.rowTitle, styles.centerText]}>{title}</Text>
-    {body ? <Text style={[styles.secondaryText, styles.centerText]}>{body}</Text> : null}
+    <Text style={[styles.rowTitle, styles.centerText]}>{tx(title)}</Text>
+    {body ? <Text style={[styles.secondaryText, styles.centerText]}>{tx(body)}</Text> : null}
     {action}
   </TravelPanel>;
 }
@@ -96,8 +97,8 @@ export const PlaceCard = memo(function PlaceCard({ place, width, visited, onOpen
           : <Ionicons name={place.icon} size={26} color={travel.faint} />}
       </View>
       <View style={styles.cardText}>
-        <Text numberOfLines={2} style={styles.rowTitle}>{place.name}</Text>
-        <Text numberOfLines={1} style={styles.secondaryText}>{meta}</Text>
+        <Text numberOfLines={2} style={styles.rowTitle}>{tx(place.name)}</Text>
+        <Text numberOfLines={1} style={styles.secondaryText}>{tx(meta)}</Text>
       </View>
     </Pressable>
     {showPhoto && credit ? <View style={styles.cardCredit}><PhotoCredit photo={credit} /></View> : null}
@@ -113,8 +114,8 @@ export const PlaceRow = memo(function PlaceRow({ place, saved, visited, last, on
       onPress={() => { haptics.selection(); onOpen(place); }} style={({ pressed }) => [styles.rowBody, pressed && styles.pressed]}>
       <PlaceImage place={place} style={styles.thumb} iconSize={19} />
       <View style={styles.flex}>
-        <Text style={styles.rowTitle} numberOfLines={2}>{place.name}</Text>
-        <Text style={styles.secondaryText} numberOfLines={2}>{meta}</Text>
+        <Text style={styles.rowTitle} numberOfLines={2}>{tx(place.name)}</Text>
+        <Text style={styles.secondaryText} numberOfLines={2}>{tx(meta)}</Text>
       </View>
       {visited ? <Ionicons name="checkmark" size={16} color={travel.ink} /> : null}
       {!onSave && !visited ? <Ionicons name="chevron-forward" size={16} color={travel.faint} /> : null}

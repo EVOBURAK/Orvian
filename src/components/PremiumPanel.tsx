@@ -8,6 +8,7 @@ import { TravelButton, TravelPanel, travel } from './TravelUI';
 import { LegalSheet } from './LegalSheet';
 import type { LegalKind } from '../data/legal';
 
+import { t, tx } from '../i18n';
 const benefits = [
   { icon: 'document-text-outline', title: 'Gezi planı dosyası', detail: 'Günleri, durakları ve notları tek bir dosyaya aktar.' },
   { icon: 'location-outline', title: 'GPX durakları', detail: 'Kaydettiğin noktaları GPX destekleyen harita uygulamalarına taşı.' },
@@ -74,23 +75,23 @@ export function PremiumPanel() {
 
   return <View style={styles.body}>
     <TravelPanel style={styles.cover}>
-      <Text accessibilityRole="header" style={styles.title}>Orvian Plus</Text>
+      <Text accessibilityRole="header" style={styles.title}>{t('Orvian Plus')}</Text>
       <Text style={styles.subtitle}>{store.active ? 'Üyeliğin etkin.' : 'Gezi planlarını ve duraklarını yanında taşı.'}</Text>
     </TravelPanel>
     <TravelPanel style={styles.benefits}>
       {benefits.map((item) => <View key={item.title} style={styles.benefit}>
         <Ionicons name={item.icon} size={23} color={travel.ink} />
-        <View style={styles.copy}><Text style={styles.label}>{item.title}</Text><Text style={styles.status}>{item.detail}</Text></View>
+        <View style={styles.copy}><Text style={styles.label}>{tx(item.title)}</Text><Text style={styles.status}>{tx(item.detail)}</Text></View>
       </View>)}
     </TravelPanel>
 
-    {store.active ? <TravelButton secondary icon="settings-outline" title="Üyeliği yönet"
+    {store.active ? <TravelButton secondary icon="settings-outline" title={t('Üyeliği yönet')}
       onPress={() => { void store.manage().catch(() => setFeedback('Üyelik ayarları açılamadı. Mağaza hesabını kontrol et.')); }} />
-    : status === 'preview' ? <Text style={styles.status}>Abonelik önizlemesi. Satın alma, mağazaya bağlı uygulama sürümünde açılır.</Text>
-    : status === 'error' ? <TravelButton secondary title="Mağazaya yeniden bağlan" icon="refresh" onPress={store.reconnect} />
-    : plansError ? <TravelButton secondary title="Planları yeniden yükle" icon="refresh" onPress={() => setRetry((value) => value + 1)} />
-    : !plans ? <Text accessibilityLiveRegion="polite" style={styles.status}>Mağaza planları yükleniyor…</Text>
-    : plans.length === 0 ? <Text style={styles.status}>Mağazada şu anda bir abonelik planı bulunamadı.</Text>
+    : status === 'preview' ? <Text style={styles.status}>{t('Abonelik önizlemesi. Satın alma, mağazaya bağlı uygulama sürümünde açılır.')}</Text>
+    : status === 'error' ? <TravelButton secondary title={t('Mağazaya yeniden bağlan')} icon="refresh" onPress={store.reconnect} />
+    : plansError ? <TravelButton secondary title={t('Planları yeniden yükle')} icon="refresh" onPress={() => setRetry((value) => value + 1)} />
+    : !plans ? <Text accessibilityLiveRegion="polite" style={styles.status}>{t('Mağaza planları yükleniyor…')}</Text>
+    : plans.length === 0 ? <Text style={styles.status}>{t('Mağazada şu anda bir abonelik planı bulunamadı.')}</Text>
     : <>
       <View style={styles.plans}>
         {plans.map((plan) => {
@@ -99,21 +100,21 @@ export function PremiumPanel() {
             disabled={store.busy} style={[styles.plan, checked && styles.planSelected]} onPress={() => setSelectedId(plan.identifier)}>
             <Ionicons name={checked ? 'radio-button-on' : 'radio-button-off'} size={21} color={travel.ink} />
             <View style={styles.copy}>
-              <Text style={styles.label}>{plan.product.title}</Text>
+              <Text style={styles.label}>{tx(plan.product.title)}</Text>
               <Text style={styles.status}>{periodLabel(plan.product.subscriptionPeriod) ?? 'Abonelik'}</Text>
             </View>
-            <Text style={styles.price}>{plan.product.priceString}</Text>
+            <Text style={styles.price}>{tx(plan.product.priceString)}</Text>
           </Pressable>;
         })}
       </View>
-      <TravelButton title="Abone ol" icon="arrow-forward" busy={store.busy} disabled={!selected} onPress={() => { void buy(); }} />
+      <TravelButton title={t('Abone ol')} icon="arrow-forward" busy={store.busy} disabled={!selected} onPress={() => { void buy(); }} />
       {selected ? <Text style={styles.status}>{period ? selected.product.priceString + ' / ' + period + '. ' : ''}{selected.product.defaultOption?.isPrepaid ? 'Ön ödemeli plan otomatik yenilenmez.' : 'Abonelik iptal edilene kadar yenilenir.'} Üyeliğini mağaza hesabından yönetebilirsin.</Text> : null}
     </>}
-    {status === 'ready' ? <TravelButton secondary title="Satın alımları geri yükle" icon="refresh" disabled={store.busy} onPress={() => { void restore(); }} /> : null}
-    {feedback ? <Text accessibilityLiveRegion="polite" style={styles.status}>{feedback}</Text> : null}
+    {status === 'ready' ? <TravelButton secondary title={t('Satın alımları geri yükle')} icon="refresh" disabled={store.busy} onPress={() => { void restore(); }} /> : null}
+    {feedback ? <Text accessibilityLiveRegion="polite" style={styles.status}>{tx(feedback)}</Text> : null}
     <View style={styles.links}>
-      <PolicyLink label="Kullanım koşulları" url={termsUrl} onPress={() => setLegal('terms')} />
-      <PolicyLink label="Gizlilik" url={privacyUrl} onPress={() => setLegal('privacy')} />
+      <PolicyLink label={t('Kullanım koşulları')} url={termsUrl} onPress={() => setLegal('terms')} />
+      <PolicyLink label={t('Gizlilik')} url={privacyUrl} onPress={() => setLegal('privacy')} />
     </View>
     <LegalSheet kind={legal} onClose={() => setLegal(null)} />
   </View>;
@@ -122,7 +123,7 @@ export function PremiumPanel() {
 /** Dış adres tanımlıysa onu, değilse uygulama içindeki tam metni açar. */
 function PolicyLink({ label, url, onPress }: { label: string; url?: string; onPress: () => void }) {
   return <Pressable accessibilityRole="link" hitSlop={8} onPress={() => { if (url) void Linking.openURL(url).catch(() => undefined); else onPress(); }}>
-    <Text style={styles.link}>{label}</Text>
+    <Text style={styles.link}>{tx(label)}</Text>
   </Pressable>;
 }
 

@@ -14,6 +14,7 @@ import { AmbientBackdrop } from './Ambient';
 import type { AmbientTone } from './Ambient';
 import { Glass } from './Glass';
 
+import { tx } from '../i18n';
 type ScreenProps = PropsWithChildren<ScrollViewProps & {
   ref?: Ref<ComponentRef<typeof ScrollView>>;
   /** Ekranın tepesinde, kenardan kenara uzanan kapak alanı. Verilirse üst güvenli alan kapağa bırakılır. */
@@ -172,7 +173,7 @@ function FloatingTitle({ title, top, action }: { title: string; top: number; act
       <Animated.View style={{ transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [-14, 0] }) },
         { scale: enter.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }) }] }}>
         <Glass style={ui.floatingTitle}>
-          <Text accessibilityRole="header" style={ui.floatingTitleText} numberOfLines={1}>{title}</Text>
+          <Text accessibilityRole="header" style={ui.floatingTitleText} numberOfLines={1}>{tx(title)}</Text>
         </Glass>
       </Animated.View>
       {action ? <Animated.View style={[ui.floatingAction, { transform: [{ scale: enter.interpolate({ inputRange: [0, 1], outputRange: [0.8, 1] }) }] }]}>{action}</Animated.View> : null}
@@ -191,7 +192,7 @@ export function PageTitle({ title, eyebrow, action }: { title: string; eyebrow?:
     <View style={ui.pageTitle}>
       <View style={ui.flex}>
         {eyebrow ? <Text style={ui.eyebrow}>{eyebrow.toLocaleUpperCase('tr-TR')}</Text> : null}
-        <Text accessibilityRole="header" accessibilityLanguage="tr-TR" style={ui.display}>{title}</Text>
+        <Text accessibilityRole="header" accessibilityLanguage="tr-TR" style={ui.display}>{tx(title)}</Text>
       </View>
       {action}
     </View>
@@ -199,7 +200,7 @@ export function PageTitle({ title, eyebrow, action }: { title: string; eyebrow?:
 }
 
 export function SectionHeading({ title, action }: { title: string; action?: ReactNode }) {
-  return <View style={ui.headingRow}><Text accessibilityRole="header" style={ui.section}>{title}</Text>{action}</View>;
+  return <View style={ui.headingRow}><Text accessibilityRole="header" style={ui.section}>{tx(title)}</Text>{action}</View>;
 }
 
 export function IconButton({ icon, label, onPress, selected, tone = 'light' }: {
@@ -226,7 +227,7 @@ export function ActionButton({ title, icon, onPress, secondary, busy, disabled }
       {/* iOS 26 "belirgin cam" (glassProminent): ana düğme renkli Liquid Glass, ikincil düğme açık renkli cam. */}
       <Glass interactive prominent={!secondary} tint={secondary ? colors.mint : colors.greenDark} pointerEvents="none" style={StyleSheet.absoluteFill} />
       {busy ? <ActivityIndicator color={tint} /> : <Ionicons name={icon} size={18} color={tint} />}
-      <Text style={[ui.actionText, secondary && ui.secondaryText]}>{title}</Text>
+      <Text style={[ui.actionText, secondary && ui.secondaryText]}>{tx(title)}</Text>
     </SpringPressable>
   );
 }
@@ -237,7 +238,7 @@ export function Choice({ label, selected, onPress, icon }: { label: string; sele
       onPress={() => { haptics.selection(); onPress(); }} style={[ui.choice, selected && ui.choiceSelected]}>
       <Glass interactive prominent={selected} tint={selected ? colors.greenDark : undefined} pointerEvents="none" style={StyleSheet.absoluteFill} />
       {icon ? <Ionicons name={icon} size={16} color={selected ? colors.onDark : colors.muted} /> : null}
-      <Text style={[ui.choiceLabel, selected && ui.choiceLabelSelected]}>{label}</Text>
+      <Text style={[ui.choiceLabel, selected && ui.choiceLabelSelected]}>{tx(label)}</Text>
     </SpringPressable>
   );
 }
@@ -247,8 +248,8 @@ export function StatusCard({ icon, title, detail, action }: { icon: IconName; ti
   return (
     <View style={ui.status}>
       <View style={ui.statusIcon}><Ionicons name={icon} size={24} color={colors.green} /></View>
-      <Text style={[ui.statusTitle, ui.center]}>{title}</Text>
-      {detail ? <Text style={[ui.muted, ui.center]}>{detail}</Text> : null}
+      <Text style={[ui.statusTitle, ui.center]}>{tx(title)}</Text>
+      {detail ? <Text style={[ui.muted, ui.center]}>{tx(detail)}</Text> : null}
       {action}
     </View>
   );
@@ -324,7 +325,7 @@ export function Segmented<T extends string>({ options, value, onChange, transpar
         return <Pressable key={option.value} accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLabel={option.label}
           onPress={() => { if (!selected) { haptics.selection(); onChange(option.value); } }} style={segmentedStyles.segment}>
           {option.icon ? <Ionicons name={option.icon} size={16} color={selected ? colors.ink : colors.muted} /> : null}
-          <Text style={[segmentedStyles.label, selected && segmentedStyles.labelSelected]} numberOfLines={1}>{option.label}</Text>
+          <Text style={[segmentedStyles.label, selected && segmentedStyles.labelSelected]} numberOfLines={1}>{tx(option.label)}</Text>
         </Pressable>;
       })}
     </View>

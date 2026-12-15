@@ -9,12 +9,13 @@ import type { GeoPoint } from '../services/geocoding';
 import { distanceMeters } from '../services/mapGeometry';
 import { catalogLodging, getLodging } from '../services/mapLayers';
 import { formatDistance } from '../services/routing';
-import { bookingSearchUrl, defaultStayRequest, formatStayPrice, getStayRates, nightsFor, stayCurrencies, stayRatesEnabled, validStay } from '../services/stayRates';
+import { StayRatesUnavailable, bookingSearchUrl, defaultStayRequest, formatStayPrice, getStayRates, nightsFor, stayCurrencies, stayRatesEnabled, validStay } from '../services/stayRates';
 import type { StayOffer, StayRequest } from '../services/stayRates';
 import { colors, radius, spacing, type } from '../theme';
 import { ActionButton, Choice, IconButton, StatusCard, ui } from './ScreenKit';
 import { Sheet } from './Sheet';
 
+import { t, tx } from '../i18n';
 type Props = { region: string; subtitle?: string; point: GeoPoint; visible: boolean; onClose: () => void; onPlace: (place: Place) => void };
 type FormProps = Omit<Props, 'visible' | 'onClose'>;
 type DateField = 'checkin' | 'checkout';
@@ -28,7 +29,7 @@ export function StaysSheet({ visible, onClose, ...props }: Props) {
 }
 
 function openPriceLink(url: string) {
-  void Linking.openURL(url).catch(() => Alert.alert('Sayfa açılamadı', 'Bağlantıyı kontrol edip tekrar deneyebilirsin.'));
+  void Linking.openURL(url).catch(() => Alert.alert(t('Sayfa açılamadı'), t('Bağlantıyı kontrol edip tekrar deneyebilirsin.')));
 }
 
 function StaysContent({ region, subtitle, point, onPlace }: FormProps) {
@@ -109,8 +110,11 @@ function StaysContent({ region, subtitle, point, onPlace }: FormProps) {
     try {
       const results = await getStayRates(point, stay, controller.signal);
       if (!controller.signal.aborted) setOffers(results);
-    } catch {
-      if (!controller.signal.aborted) setPriceError('Canlı fiyatlara ulaşılamadı. Seçili tarihlerle Booking.com’da arayabilirsin.');
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      // Sunucuda fiyat sağlayıcısı yoksa doğrudan Booking.com araması (eskisi gibi).
+      if (error instanceof StayRatesUnavailable) { setBusy(false); openPriceLink(bookingSearchUrl(destination, stay)); return; }
+      setPriceError('Canlı fiyatlara ulaşılamadı. Seçili tarihlerle Booking.com’da arayabilirsin.');
     } finally {
       if (!controller.signal.aborted) setBusy(false);
     }
@@ -119,7 +123,7 @@ function StaysContent({ region, subtitle, point, onPlace }: FormProps) {
   return (
     <View style={styles.content}>
       <View style={styles.form}>
-        <Text accessibilityRole="header" style={styles.heading}>Konaklamanı planla</Text>
+        <Text accessibilityRole="header" style={styles.heading}>{t('Konaklamanı planla')}</Text>
         <View style={styles.dates}>
           {(['checkin', 'checkout'] as const).map((field) => {
             const date = parseISODate(stay[field]);
@@ -129,7 +133,7 @@ function StaysContent({ region, subtitle, point, onPlace }: FormProps) {
                 accessibilityState={{ expanded: picker === field }} onPress={() => setPicker(picker === field ? undefined : field)}
                 style={({ pressed }) => [styles.date, picker === field && styles.dateActive, pressed && ui.pressed]}>
                 <Ionicons name="calendar-outline" size={17} color={colors.greenDark} />
-                <View style={ui.flex}><Text style={ui.muted}>{title}</Text>
+                <View style={ui.flex}><Text style={ui.muted}>{tx(title)}</Text>
                   <Text style={ui.itemTitle}>{date ? shortDate(date) : stay[field]}</Text></View>
               </Pressable>
             );
@@ -140,45 +144,45 @@ function StaysContent({ region, subtitle, point, onPlace }: FormProps) {
           minimumDate={picker === 'checkin' ? today : addDays(start, 1)}
           maximumDate={picker === 'checkin' ? addDays(lastDate, -1) : new Date(Math.min(Number(addDays(start, 90)), Number(lastDate)))}
           onValueChange={(_, value) => chooseDate(picker, value)} onDismiss={() => setPicker(undefined)} /> : null}
-        <StepRow title="Yetişkin" value={stay.adults} min={stay.rooms} max={8} onChange={(adults) => update({ ...stay, adults })} />
-        <StepRow title="Oda" value={stay.rooms} min={1} max={Math.min(stay.adults, 4)} onChange={(rooms) => update({ ...stay, rooms })} />
+        <StepRow title={t('Yetişkin')} value={stay.adults} min={stay.rooms} max={8} onChange={(adults) => update({ ...stay, adults })} />
+        <StepRow title={t('Oda')} value={stay.rooms} min={1} max={Math.min(stay.adults, 4)} onChange={(rooms) => update({ ...stay, rooms })} />
         <View style={styles.currencies}>
           {stayCurrencies.map((currency) => <Choice key={currency} label={currency} selected={stay.currency === currency} onPress={() => update({ ...stay, currency })} />)}
         </View>
         <ActionButton icon="pricetag-outline" title={stayRatesEnabled ? 'Müsaitlik ve fiyatları ara' : 'Booking.com’da fiyatlara bak'}
           busy={busy} onPress={() => { void compare(); }} />
-        {priceError ? <Text accessibilityLiveRegion="polite" style={ui.muted}>{priceError}</Text> : null}
+        {priceError ? <Text accessibilityLiveRegion="polite" style={ui.muted}>{tx(priceError)}</Text> : null}
         {stayRatesEnabled && (priceError || offers?.length === 0) ? (
-          <ActionButton secondary title="Booking.com’da ara" icon="open-outline" onPress={() => {
+          <ActionButton secondary title={t('Booking.com’da ara')} icon="open-outline" onPress={() => {
             if (validStay(stay)) openPriceLink(bookingSearchUrl(destination, stay));
           }} />
         ) : null}
       </View>
 
       {offers ? <View style={styles.section}>
-        <Text accessibilityRole="header" style={styles.heading}>Müsait konaklamalar</Text>
+        <Text accessibilityRole="header" style={styles.heading}>{t('Müsait konaklamalar')}</Text>
         {offers.length ? <>
           <Text style={ui.muted}>{nights} gece · {stay.adults} yetişkin · {stay.rooms} oda · Booking.com</Text>
           <View style={styles.results}>{offers.map((offer, index) => (
             <Pressable key={offer.id} accessibilityRole="link" onPress={() => openPriceLink(offer.url)}
               style={({ pressed }) => [styles.row, index < offers.length - 1 && styles.border, pressed && ui.pressed]}>
               <View style={ui.flex}>
-                <Text style={ui.itemTitle}>{offer.name}</Text>
-                {offer.address ? <Text style={ui.muted}>{offer.address}</Text> : null}
+                <Text style={ui.itemTitle}>{tx(offer.name)}</Text>
+                {offer.address ? <Text style={ui.muted}>{tx(offer.address)}</Text> : null}
               </View>
               <View style={styles.price}>
                 <Text style={styles.amount}>{formatStayPrice(offer.total, offer.currency)}</Text>
-                <Text style={ui.muted}>Konaklama toplamı</Text>
+                <Text style={ui.muted}>{t('Konaklama toplamı')}</Text>
               </View>
               <Ionicons name="open-outline" size={15} color={colors.greenDark} />
             </Pressable>
           ))}</View>
-          <Text style={ui.muted}>Müsaitlik ve koşullar rezervasyon sayfasında güncellenebilir.</Text>
-        </> : <Text style={ui.muted}>Bu tarihlerde listelenen müsait konaklama bulunamadı.</Text>}
+          <Text style={ui.muted}>{t('Müsaitlik ve koşullar rezervasyon sayfasında güncellenebilir.')}</Text>
+        </> : <Text style={ui.muted}>{t('Bu tarihlerde listelenen müsait konaklama bulunamadı.')}</Text>}
       </View> : null}
 
       <View style={styles.section}>
-        <Text accessibilityRole="header" style={styles.heading}>Yakındaki konaklama yerleri</Text>
+        <Text accessibilityRole="header" style={styles.heading}>{t('Yakındaki konaklama yerleri')}</Text>
         {nearby.length ? (
           <View style={styles.results}>{nearby.slice(0, limit).map(({ place, distance }, index) => (
             <View key={place.id} style={[styles.row, index < Math.min(limit, nearby.length) - 1 && styles.border]}>
@@ -186,7 +190,7 @@ function StaysContent({ region, subtitle, point, onPlace }: FormProps) {
                 style={({ pressed }) => [styles.stayLink, pressed && ui.pressed]}>
                 <View style={styles.icon}><Ionicons name={place.icon} size={18} color={colors.greenDark} /></View>
                 <View style={ui.flex}>
-                  <Text style={ui.itemTitle}>{place.name}</Text>
+                  <Text style={ui.itemTitle}>{tx(place.name)}</Text>
                   <Text style={ui.muted}>{[place.typeLabel, place.details?.stars ? place.details.stars + ' yıldız' : '', formatDistance(distance),
                     place.id.startsWith('gn-stay-') ? 'Katalog kaydı' : ''].filter(Boolean).join(' · ')}</Text>
                 </View>
@@ -199,8 +203,8 @@ function StaysContent({ region, subtitle, point, onPlace }: FormProps) {
           ))}</View>
         ) : <StatusCard icon="bed-outline" title={listing === 'loading' ? 'Konaklama yerleri aranıyor'
             : listing === 'error' ? 'Harita listesi yüklenemedi' : 'Yakında konaklama kaydı bulunamadı'}
-            action={listing === 'error' ? <ActionButton secondary icon="refresh-outline" title="Yeniden dene" onPress={() => setRetry((count) => count + 1)} /> : undefined} />}
-        {limit < nearby.length ? <ActionButton secondary title="Daha fazla konaklama yeri" icon="chevron-down" onPress={() => setLimit((count) => count + 8)} /> : null}
+            action={listing === 'error' ? <ActionButton secondary icon="refresh-outline" title={t('Yeniden dene')} onPress={() => setRetry((count) => count + 1)} /> : undefined} />}
+        {limit < nearby.length ? <ActionButton secondary title={t('Daha fazla konaklama yeri')} icon="chevron-down" onPress={() => setLimit((count) => count + 8)} /> : null}
         <Text accessibilityRole="link" style={ui.muted}
           onPress={() => openPriceLink('https://www.openstreetmap.org/copyright')}>© OpenStreetMap katkıcıları</Text>
         <Text accessibilityRole="link" style={ui.muted} onPress={() => openPriceLink('https://www.geonames.org/export/')}>Katalog · GeoNames</Text>
@@ -214,12 +218,12 @@ function StepRow({ title, value, min, max, onChange }: {
 }) {
   return (
     <View style={styles.step}>
-      <Text style={[ui.itemTitle, ui.flex]}>{title}</Text>
+      <Text style={[ui.itemTitle, ui.flex]}>{tx(title)}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={title + ' sayısını azalt'} accessibilityState={{ disabled: value <= min }}
         disabled={value <= min} onPress={() => onChange(value - 1)} style={[styles.stepBtn, value <= min && styles.disabled]}>
         <Ionicons name="remove" size={20} color={colors.greenDark} />
       </Pressable>
-      <Text style={styles.stepValue}>{value}</Text>
+      <Text style={styles.stepValue}>{tx(value)}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={title + ' sayısını artır'} accessibilityState={{ disabled: value >= max }}
         disabled={value >= max} onPress={() => onChange(value + 1)} style={[styles.stepBtn, value >= max && styles.disabled]}>
         <Ionicons name="add" size={20} color={colors.greenDark} />

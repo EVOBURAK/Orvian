@@ -142,8 +142,14 @@ export function useRemoteFeed(scope: FeedScope, enabled: boolean, active: boolea
 export async function loadComments(postId: string, signal?: AbortSignal) {
   return (await api<{ comments: RemoteComment[] }>('/v1/posts/' + postId + '/comments', { signal })).comments;
 }
-export async function addComment(postId: string, text: string) {
-  return (await api<{ comment: RemoteComment }>('/v1/posts/' + postId + '/comments', { method: 'POST', body: { text } })).comment;
+export async function addComment(postId: string, text: string, parent?: string) {
+  return (await api<{ comment: RemoteComment }>('/v1/posts/' + postId + '/comments', { method: 'POST', body: parent ? { text, parent } : { text } })).comment;
+}
+export async function pinComment(id: string, pinned: boolean) {
+  return api<{ pinned: string | null }>('/v1/comments/' + id + '/pin', { method: pinned ? 'POST' : 'DELETE' });
+}
+export async function likeComment(id: string, liked: boolean) {
+  return api<{ likes: number; liked: boolean }>('/v1/comments/' + id + '/like', { method: liked ? 'POST' : 'DELETE' });
 }
 export async function deleteComment(id: string) {
   await api('/v1/comments/' + id, { method: 'DELETE' });

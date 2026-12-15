@@ -1,3 +1,5 @@
+import { useExternalLink } from '../components/ExternalLinkDialog';
+import { windowLayout } from '../components/windowLayout';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
@@ -6,15 +8,15 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, ComponentRef } from 'react';
-import { Animated, Image, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Image, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import type { ImageSourcePropType, NativeScrollEvent, NativeSyntheticEvent, StyleProp, ViewStyle } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DiscoverEditorialIntro } from '../components/discover/DiscoverEditorialIntro';
 import { EnterRow, Stagger } from '../components/motion';
 import { DiscoverEditorialRoutes, DiscoverFeaturedCarousel } from '../components/discover/DiscoverEditorialRoutes';
 import type { DiscoverEditorialItem } from '../components/discover/DiscoverEditorialRoutes';
-import { houseAds, isAdId, openHouseAd } from '../data/houseAds';
-import { editorialScale, useEditorialPulse } from '../components/discover/editorialMotion';
+import { houseAds as defaultAds, isAdId, useCampaigns } from '../data/houseAds';
+import { ShortcutArt } from '../components/AnimatedArtwork';
 import { LocationProbe } from '../components/LocationProbe';
 import { placeImage } from '../components/PlaceInsights';
 import { useVisitCelebration } from '../components/PassportStamp';
@@ -44,6 +46,7 @@ import { getCachedWeather, getWeatherReport } from '../services/weather';
 import { useAppForeground } from '../services/appForeground';
 import type { WeatherReport } from '../services/weather';
 
+import { t, tx } from '../i18n';
 type Intent = 'forYou' | 'popular' | 'hidden' | 'museums' | 'views' | 'history' | 'nature' | 'saved';
 
 /** Taramanın kısmi sonuçları ekrana en çok bu aralıkla yansır. */
@@ -85,7 +88,7 @@ export function DiscoverScreen() {
   const active = useAppForeground() && focused;
   const { width, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const frameWidth = Math.min(740, Math.max(0, width - insets.left - insets.right));
+  const { split, canvas, leading: frameWidth, trailing } = windowLayout(width - insets.left - insets.right, fontScale);
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const nearbyHeading = useRef<ComponentRef<typeof View>>(null);
   useScrollToTop(scrollRef);
@@ -99,6 +102,8 @@ export function DiscoverScreen() {
 
   /* ── Konum: "Yakınında" modu ── */
   const broad = region === 'Türkiye' || region === 'Tüm dünya';
+  const requestLink=useExternalLink();
+  const houseAds = useCampaigns(active, region) ?? defaultAds;
   const nearMe = useNearMeMode() && !broad;
   const { location, status: locationStatus } = useCurrentLocation(!active);
   const [probing, setProbing] = useState(false);
@@ -409,7 +414,7 @@ export function DiscoverScreen() {
   const searchLeading = useMemo(() => {
     if (!searchMounted) return undefined;
     const { SearchResultRow } = require('../components/SearchSheet') as typeof import('../components/SearchSheet');
-    return <SearchResultRow title="Konumumu kullan" detail="Bulunduğun yerin çevresi" icon="navigate-outline"
+    return <SearchResultRow title={t('Konumumu kullan')} detail={t('Bulunduğun yerin çevresi')} icon="navigate-outline"
       onPress={() => { setSearchOpen(false); locateMe(); }} />;
   }, [locateMe, searchMounted]);
   const detailMounted = useKeepMounted(Boolean(selected), 850);
@@ -423,7 +428,6 @@ export function DiscoverScreen() {
   const openRoute = useCallback((id: string) => { haptics.selection(); requestRoutePlan(id); navigation.navigate('Harita'); }, [navigation, requestRoutePlan]);
   const openPlanner = useCallback(() => { requestRoutePlan(); navigation.navigate('Harita'); }, [navigation, requestRoutePlan]);
   const animateEditorial = active && topVisible && !selected && !filtersOpen && !locationOpen && !routesOpen && !searchOpen && !placesOpen;
-  const shortcutsPulse = useEditorialPulse(animateEditorial, 6_200);
   const trackTop = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const visible = event.nativeEvent.contentOffset.y < 230;
     setTopVisible((previous) => previous === visible ? previous : visible);
@@ -454,13 +458,13 @@ export function DiscoverScreen() {
       ...ads,
       ...places,
     ];
-  }, [nearMe, location, regionPoint, featuredPlaces]);
+  }, [nearMe, location, regionPoint, featuredPlaces, houseAds]);
   const openFeature = useCallback((id: string) => {
     if (id === 'cappadocia-walk') { openRoute(id); return; }
-    if (isAdId(id)) { openHouseAd(id); return; }
+    if (isAdId(id)) { const ad=houseAds.find(item=>item.id===id); if(ad)requestLink(ad.url); return; }
     const place = featuredPlaces.find((item) => item.id === id);
     if (place) openPlace(place);
-  }, [featuredPlaces, openPlace, openRoute]);
+  }, [featuredPlaces, openPlace, openRoute, houseAds, requestLink]);
   const dismissLocation = useCallback(() => {
     const action = afterLocation.current;
     afterLocation.current = undefined;
@@ -524,7 +528,7 @@ export function DiscoverScreen() {
   }, [navigation]);
   // Yakındaki kartlar ilk geldiklerinde sırayla yükselir.
   const nearbyBorn = useRef(0);
-  const closest = useMemo(() => (broad ? all.slice().sort((a, b) => placeRecognition(b.place) - placeRecognition(a.place)) : all).slice(0, 3), [all, broad]);
+  const closest = useMemo(() => (broad ? all.slice().sort((a, b) => placeRecognition(b.place) - placeRecognition(a.place)) : all).slice(0, split ? 8 : 3), [all, broad, split]);
   if (closest.length && !nearbyBorn.current) nearbyBorn.current = Date.now();
   const weatherLabel = report?.current ? report.current.temperature + '°, ' + report.current.label : undefined;
 
@@ -544,15 +548,17 @@ export function DiscoverScreen() {
         showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="never"
         refreshControl={<RefreshControl refreshing={pulled && status === 'loading'} tintColor={travel.ink}
           colors={[travel.ink]} onRefresh={refresh} />}>
-        <DiscoverEditorialIntro artwork={explorerArtwork} animate={animateEditorial} city={cityLabel} nearMe={nearMe} weatherLabel={weatherLabel}
+        <View style={{ width: canvas, alignSelf: 'center', flexDirection: split ? 'row' : 'column', gap: split ? 16 : 0 }}>
+        <View style={{ width: frameWidth }}>
+        <DiscoverEditorialIntro frameWidth={frameWidth} animate={animateEditorial} city={cityLabel} nearMe={nearMe} weatherLabel={weatherLabel}
           profileName={profileName} profilePhotoUri={profilePhotoUri} onLocation={openLocation}
           onSearch={openSearch} onFilters={openFilters} onProfile={openProfile} onOpenTrip={openTrip} />
         <View style={styles.column}><Stagger>
           <View style={styles.actions}>
-            <ActionTile tile={editorialShortcuts.nature} pulse={shortcutsPulse} index={0} largeText={fontScale > 1.25} onPress={() => browsePlaces('nature')} />
-            <ActionTile tile={editorialShortcuts.history} pulse={shortcutsPulse} index={1} largeText={fontScale > 1.25} onPress={() => browsePlaces('history')} />
-            <ActionTile tile={editorialShortcuts.city} pulse={shortcutsPulse} index={2} largeText={fontScale > 1.25} onPress={openLocation} />
-            <ActionTile tile={editorialShortcuts.plan} pulse={shortcutsPulse} index={3} largeText={fontScale > 1.25} onPress={openPlanner} />
+            <ActionTile tile={editorialShortcuts.nature} active={animateEditorial} index={0} largeText={fontScale > 1.25} onPress={() => browsePlaces('nature')} />
+            <ActionTile tile={editorialShortcuts.history} active={animateEditorial} index={1} largeText={fontScale > 1.25} onPress={() => browsePlaces('history')} />
+            <ActionTile tile={editorialShortcuts.city} active={animateEditorial} index={2} largeText={fontScale > 1.25} onPress={openLocation} />
+            <ActionTile tile={editorialShortcuts.plan} active={animateEditorial} index={3} largeText={fontScale > 1.25} onPress={openPlanner} />
           </View>
 
           <View style={styles.editorialFeature}>
@@ -563,45 +569,50 @@ export function DiscoverScreen() {
               onSave={toggleSavedRoute} onSeeAll={showRoutes} />
           </View>
 
-          <View ref={nearbyHeading} collapsable={false} style={styles.placeShelf}>
+        </Stagger></View>
+        </View>
+        <View style={[styles.column, { width: trailing }, split && { alignSelf: 'flex-start', paddingLeft: 0 }]}>
+        <Stagger>
+          <View ref={nearbyHeading} collapsable={false} style={[styles.placeShelf, split && { marginTop: 8 }]}>
             <View style={styles.placeShelfHeader}>
               <LinearGradient colors={['#E4F4EA', '#EEF2FF', '#F7F1FF']} style={StyleSheet.absoluteFill}
                 start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} />
               <View style={styles.shelfTitle}>
                 <Text accessibilityRole="header" style={styles.sectionTitle}>{broad ? 'Keşfedilecek yerler' : 'Yakınında'}</Text>
-                <Text numberOfLines={1} style={styles.shelfCity}>{cityLabel}</Text>
+                <Text numberOfLines={1} style={styles.shelfCity}>{tx(cityLabel)}</Text>
               </View>
               {fontScale <= 1.4 ? <Image source={nearbyMascot} resizeMode="contain" accessible={false} style={styles.shelfMascot} /> : null}
             </View>
             <View style={styles.placeShelfRows}>
               {closest.map(({ place }, index) => <EnterRow key={place.id} index={index} since={nearbyBorn.current}>
                 <NearbyCard place={place} distance={shownDistances?.get(place.id)}
-                  saved={savedSet.has(place.id)} loadPhoto={active && !topVisible} onOpen={openPlace} onSave={savePlace} />
+                  saved={savedSet.has(place.id)} loadPhoto={active && (split || !topVisible)} onOpen={openPlace} onSave={savePlace} />
               </EnterRow>)}
               {!closest.length ? <Text accessibilityLiveRegion="polite" style={styles.shelfEmpty}>{loading ? 'Yakındaki yerler aranıyor…'
                 : status === 'error' ? 'Yerler yüklenemedi. Yenilemek için ekranı aşağı çek.' : 'Bu çevrede henüz yer bulunamadı.'}</Text> : null}
               <Pressable accessibilityRole="button" onPress={() => browsePlaces('forYou')} style={({ pressed }) => [styles.shelfAll, pressed && styles.pressed]}>
-                <Text style={styles.shelfMapText}>Tüm yerleri gör</Text><Ionicons name="arrow-forward" size={18} color="#4934A5" />
+                <Text style={styles.shelfMapText}>{t('Tüm yerleri gör')}</Text><Ionicons name="arrow-forward" size={18} color="#4934A5" />
               </Pressable>
             </View>
           </View>
 
-          <Text style={styles.credit}>Yer ve hava verileri · © OpenStreetMap katkıcıları · Wikidata · Wikipedia · Open-Meteo</Text>
+          <Text style={styles.credit}>{t('Yer ve hava verileri · © OpenStreetMap katkıcıları · Wikidata · Wikipedia · Open-Meteo')}</Text>
         </Stagger></View>
+        </View>
       </ScrollView>
     </SafeAreaView>
 
-    <Sheet title="Şehir seç" visible={locationOpen} onClose={() => setLocationOpen(false)} onDismiss={dismissLocation} appearance="minimal" swipeToClose>
+    <Sheet title={t('Şehir seç')} visible={locationOpen} onClose={() => setLocationOpen(false)} onDismiss={dismissLocation} appearance="minimal" swipeToClose>
       {locationOpen ? <View style={styles.citySheet}>
-        <Pressable accessibilityRole="search" accessibilityLabel="Şehir veya bölge ara" onPress={() => chooseLocationAction(openSearch)} style={styles.citySearch}>
+        <Pressable accessibilityRole="search" accessibilityLabel={t('Şehir veya bölge ara')} onPress={() => chooseLocationAction(openSearch)} style={styles.citySearch}>
           <Ionicons name="search-outline" size={23} color="#17162B" />
-          <Text style={styles.citySearchText}>Şehir veya bölge ara</Text>
+          <Text style={styles.citySearchText}>{t('Şehir veya bölge ara')}</Text>
         </Pressable>
         <View style={styles.currentCity}>
           <View style={styles.currentCityIcon}><Ionicons name="location" size={23} color="#654BDB" /></View>
           <View style={styles.rowCopy}>
-            <Text style={styles.cityKicker}>Gösterilen bölge</Text>
-            <Text numberOfLines={2} style={styles.currentCityName}>{locationLabel}</Text>
+            <Text style={styles.cityKicker}>{t('Gösterilen bölge')}</Text>
+            <Text numberOfLines={2} style={styles.currentCityName}>{tx(locationLabel)}</Text>
           </View>
           {!broad ? <Pressable accessibilityRole="button" accessibilityLabel={weatherLabel ?? 'Hava durumu'}
             onPress={() => chooseLocationAction(openWeather)} style={styles.cityWeather}>
@@ -609,20 +620,20 @@ export function DiscoverScreen() {
             <Text style={styles.shelfMapText}>{sky ? sky.temperature + '°' : 'Hava'}</Text>
           </Pressable> : null}
         </View>
-        <TravelButton title="Konumumu kullan" icon="navigate-outline" onPress={() => chooseLocationAction(showNearby)} />
-        <Text accessibilityRole="header" style={styles.citySectionTitle}>Popüler şehirler</Text>
+        <TravelButton title={t('Konumumu kullan')} icon="navigate-outline" onPress={() => chooseLocationAction(showNearby)} />
+        <Text accessibilityRole="header" style={styles.citySectionTitle}>{t('Popüler şehirler')}</Text>
         <View style={styles.cityGrid}>
           {popularCities.map((city) => <Pressable key={city.plate} accessibilityRole="button"
             accessibilityState={{ selected: !nearMe && region === city.name }}
             onPress={() => chooseLocationAction(() => chooseRegion(city.name, city.point))}
             style={({ pressed }) => [styles.cityPill, !nearMe && region === city.name && styles.cityPillOn, pressed && styles.pressed]}>
-            <Text style={styles.cityPillText}>{city.name}</Text>
+            <Text style={styles.cityPillText}>{tx(city.name)}</Text>
             {!nearMe && region === city.name ? <Ionicons name="checkmark" size={16} color="#5540B8" /> : null}
           </Pressable>)}
         </View>
         {probing && locationStatus === 'unavailable' ? <TravelPanel style={styles.locationNotice}>
-          <Text style={styles.caption}>Konumuna ulaşılamadı. Aramadan bir şehir seçebilirsin.</Text>
-          <TravelButton secondary title="Konum ayarları" onPress={() => chooseLocationAction(() => {
+          <Text style={styles.caption}>{t('Konumuna ulaşılamadı. Aramadan bir şehir seçebilirsin.')}</Text>
+          <TravelButton secondary title={t('Konum ayarları')} onPress={() => chooseLocationAction(() => {
             setProbing(false);
             void Linking.openSettings();
           })} />
@@ -630,13 +641,13 @@ export function DiscoverScreen() {
       </View> : null}
     </Sheet>
 
-    <Sheet title="Sana Özel Rotalar" visible={routesOpen} onClose={() => setRoutesOpen(false)} onDismiss={dismissRoutes} appearance="minimal" swipeToClose>
+    <Sheet title={t('Sana Özel Rotalar')} visible={routesOpen} onClose={() => setRoutesOpen(false)} onDismiss={dismissRoutes} appearance="minimal" swipeToClose>
       {routesOpen ? <View style={styles.filtersSheet}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.ideas}>
           {routeIdeas.map((idea) => <Pressable key={idea.label} accessibilityRole="button" accessibilityLabel={idea.label + ', haritada gün planı oluştur'}
             onPress={() => chooseRouteAction(() => openIdea(idea))} style={({ pressed }) => [styles.idea, pressed && styles.pressed]}>
             <View style={[styles.ideaIcon, { backgroundColor: idea.tint + '1F' }]}><Ionicons name={idea.icon} size={17} color={idea.tint} /></View>
-            <Text style={styles.ideaText}>{idea.label}</Text>
+            <Text style={styles.ideaText}>{tx(idea.label)}</Text>
           </Pressable>)}
         </ScrollView>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.routes}
@@ -647,13 +658,13 @@ export function DiscoverScreen() {
       </View> : null}
     </Sheet>
 
-    <Sheet title="Keşif filtreleri" visible={filtersOpen} onClose={() => setFiltersOpen(false)} onDismiss={finishFilters} appearance="minimal" swipeToClose>
+    <Sheet title={t('Keşif filtreleri')} visible={filtersOpen} onClose={() => setFiltersOpen(false)} onDismiss={finishFilters} appearance="minimal" swipeToClose>
       {filtersOpen ? <View style={styles.filtersSheet}>
         <View accessibilityRole="tablist" style={styles.filterGrid}>
           {categories.map((item) => <CategoryTile key={item.id} label={item.label} icon={item.icon} active={item.id === intent}
             onPress={() => chooseFilterAction(() => browsePlaces(item.id))} />)}
         </View>
-        <TravelButton secondary icon="navigate-outline" title="Konumuma göre öner" onPress={() => chooseFilterAction(showNearby)} />
+        <TravelButton secondary icon="navigate-outline" title={t('Konumuma göre öner')} onPress={() => chooseFilterAction(showNearby)} />
       </View> : null}
     </Sheet>
 
@@ -677,7 +688,7 @@ export function DiscoverScreen() {
       }} onPlan={() => { if (selected) togglePlanned(selected.id); }} onMap={() => { if (selected) showOnMap(selected); }}
       onDirections={() => { if (selected) directionsTo(selected); }} onOpenNearby={selectPlace} /> : null}
 
-    {searchMounted ? <QuietSearchSheet title="Yer ara" appearance="minimal" visible={searchOpen} region={region} places={searchable} placeholder="Şehir, ülke veya yer"
+    {searchMounted ? <QuietSearchSheet title={t('Yer ara')} appearance="minimal" visible={searchOpen} region={region} places={searchable} placeholder={t('Şehir, ülke veya yer')}
       savedIds={savedPlaceIds} onSave={savePlace} onClose={closeSearch} onDismiss={onSearchDismiss}
       onPlace={onSearchPlace} onLocation={onSearchLocation} leadingAction={searchLeading} /> : null}
 
@@ -712,7 +723,6 @@ const categories: ReadonlyArray<{ id: Intent; label: string; shortLabel?: string
   { id: 'saved', label: 'Kaydedilenler', icon: 'bookmark-outline' },
 ];
 
-const explorerArtwork: ImageSourcePropType = require('../../assets/experience/orvian-discover-explorer.webp');
 const cappadociaArtwork: ImageSourcePropType = require('../../assets/experience/orvian-discover-cappadocia.webp');
 const nearbyMascot: ImageSourcePropType = require('../../assets/experience/orvian-nearby-fox.webp');
 const cappadocia = seedPlaces.find(({ id }) => id === 'goreme');
@@ -743,10 +753,10 @@ const recommendedRoutes = [
 
 type EditorialTile = { label: string; image: ImageSourcePropType; colors: readonly [string, string, string] };
 const editorialShortcuts: Record<'nature' | 'history' | 'city' | 'plan', EditorialTile> = {
-  nature: { label: 'Doğa', image: require('../../assets/experience/orvian-shortcut-nature.webp'), colors: ['#E3F5E8', '#D9EEE5', '#F3F4FB'] },
-  history: { label: 'Tarih', image: require('../../assets/experience/orvian-shortcut-history.webp'), colors: ['#FFF4E8', '#FBE4DA', '#FAF3F8'] },
-  city: { label: 'Şehir', image: require('../../assets/experience/orvian-shortcut-city.webp'), colors: ['#EBE7FB', '#E9E3FA', '#F7F4FE'] },
-  plan: { label: 'Rota Planla', image: require('../../assets/experience/orvian-shortcut-plan.webp'), colors: ['#FCEAF3', '#F4E9FB', '#FAF7FF'] },
+  nature: { label: 'Doğa', image: require('../../assets/animations/shortcut-nature.webp'), colors: ['#E3F5E8', '#D9EEE5', '#F3F4FB'] },
+  history: { label: 'Tarih', image: require('../../assets/animations/shortcut-history.webp'), colors: ['#FFF4E8', '#FBE4DA', '#FAF3F8'] },
+  city: { label: 'Şehir', image: require('../../assets/animations/shortcut-city.webp'), colors: ['#EBE7FB', '#E9E3FA', '#F7F4FE'] },
+  plan: { label: 'Rota Planla', image: require('../../assets/animations/shortcut-plan.webp'), colors: ['#FCEAF3', '#F4E9FB', '#FAF7FF'] },
 };
 
 const routeArt: Record<string, ImageSourcePropType> = {
@@ -767,19 +777,19 @@ const routeNames: Partial<Record<string, string>> = {
 const ROUTE_WIDTH = 145;
 const ROUTE_GAP = 9;
 
-function ActionTile({ tile, pulse, index, largeText, onPress }: {
-  tile: EditorialTile; pulse: Animated.Value; index: number; largeText: boolean; onPress: () => void;
+function ActionTile({ tile, active, index, largeText, onPress }: {
+  tile: EditorialTile; active:boolean; index: number; largeText: boolean; onPress: () => void;
 }) {
-  const scale = useMemo(() => editorialScale(pulse, index, 1.12), [pulse, index]);
   return <Pressable accessibilityRole="button" onPress={onPress}
     style={({ pressed }) => [styles.action, largeText && styles.actionLarge, pressed && styles.pressed]}>
     <View pointerEvents="none" style={styles.actionSurface}>
       <LinearGradient colors={tile.colors} start={{ x: 0.06, y: 0 }} end={{ x: 0.9, y: 1 }} style={StyleSheet.absoluteFill} />
       <View style={styles.actionGlow} />
     </View>
-    <Animated.Image source={tile.image} resizeMode="contain" style={[styles.actionImage, largeText && styles.actionImageLarge, { transform: [{ scale }] }]}
-      accessible={false} fadeDuration={0} />
-    <Text style={styles.actionText} numberOfLines={2} maxFontSizeMultiplier={1.65}>{tile.label}</Text>
+    <View style={[styles.actionImage,largeText&&styles.actionImageLarge]}>
+      <ShortcutArt source={tile.image} index={index} active={active}/>
+    </View>
+    <Text style={styles.actionText} numberOfLines={2} maxFontSizeMultiplier={1.65}>{tx(tile.label)}</Text>
   </Pressable>;
 }
 
@@ -789,7 +799,7 @@ function CategoryTile({ label, accessibleLabel, icon, active, width, onPress }: 
   return <Pressable accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={accessibleLabel ?? label} onPress={onPress}
     style={({ pressed }) => [styles.category, width === undefined ? styles.sheetCategory : { width }, active && styles.categoryActive, pressed && styles.pressed]}>
     <Ionicons name={icon} size={21} color={active ? travel.inverse : travel.ink} />
-    <Text style={[styles.categoryText, active && styles.categoryTextActive]} numberOfLines={2}>{label}</Text>
+    <Text style={[styles.categoryText, active && styles.categoryTextActive]} numberOfLines={2}>{tx(label)}</Text>
   </Pressable>;
 }
 
@@ -804,7 +814,7 @@ const NearbyCard = memo(function NearbyCard({ place, distance, saved, loadPhoto,
       style={({ pressed }) => [styles.nearPress, pressed && styles.pressed]}>
       <PlaceArtwork source={localArtwork[place.id] ?? source} icon={place.icon} style={styles.nearPhoto} />
       <View style={styles.nearCopy}>
-        <Text style={styles.nearTitle} numberOfLines={2}>{place.name}</Text>
+        <Text style={styles.nearTitle} numberOfLines={2}>{tx(place.name)}</Text>
         <View style={styles.nearMetaRow}>
           <Ionicons name="location-outline" size={13} color={travel.muted} />
           <Text style={styles.nearMeta} numberOfLines={1}>{distance !== undefined && Number.isFinite(distance) ? formatDistance(distance) : place.district || place.region}</Text>
@@ -829,7 +839,7 @@ function RouteCard({ route, saved, onOpen, onSave }: { route: RouteExample; save
       <Image source={routeArt[route.id]} resizeMode="cover" style={styles.cover} accessible={false} />
       <LinearGradient pointerEvents="none" colors={['#1C103500', '#1C1035D9']} locations={[0.4, 1]} style={StyleSheet.absoluteFill} />
       <View style={styles.routeCaption}>
-        <Text style={styles.routeTitle} numberOfLines={2}>{title}</Text>
+        <Text style={styles.routeTitle} numberOfLines={2}>{tx(title)}</Text>
         <Text style={styles.routeMeta} numberOfLines={1}>{route.tollFree.distance.replace('≈ ', '')}</Text>
       </View>
     </Pressable>

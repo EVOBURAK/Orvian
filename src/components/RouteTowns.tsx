@@ -11,6 +11,7 @@ import { arrivalTime, formatDistance } from '../services/routing';
 import { colors, spacing } from '../theme';
 import { ui } from './ScreenKit';
 
+import { t, tx } from '../i18n';
 type Props = {
   towns: RouteTown[];
   /** Rotanın toplam süresi ve uzunluğu: her şehre tahmini varış saati için. */
@@ -68,7 +69,7 @@ export function RouteTowns({ towns, durationSeconds, distanceMeters: total, tone
 
   return <View style={styles.wrap}>
     <View style={styles.head}>
-      <Text style={[ui.eyebrow, styles.flex]}>YOL ÜSTÜNDEKİ ŞEHİRLER</Text>
+      <Text style={[ui.eyebrow, styles.flex]}>{t('YOL ÜSTÜNDEKİ ŞEHİRLER')}</Text>
       <Text style={ui.muted}>{towns.length} yer</Text>
     </View>
     {shown.map((town, index) => {
@@ -102,12 +103,12 @@ export function RouteTowns({ towns, durationSeconds, distanceMeters: total, tone
         </View>
         {expanded ? <View style={styles.stays}>
           {!state || (state.status === 'loading' && !state.places.length) ? <View style={styles.inline}><ActivityIndicator size="small" color={colors.green} /><Text style={ui.muted}>{town.name} konaklamaları aranıyor…</Text></View> : null}
-          {state?.status === 'error' ? <Text style={ui.muted}>Konaklama yerleri yüklenemedi. Tekrar dokun.</Text> : null}
+          {state?.status === 'error' ? <Text style={ui.muted}>{t('Konaklama yerleri yüklenemedi. Tekrar dokun.')}</Text> : null}
           {state?.status === 'ready' && !state.places.length ? <Text style={ui.muted}>{town.name} çevresinde kayıtlı konaklama yeri bulunamadı.</Text> : null}
           {state && state.status !== 'error' ? state.places.slice(0, 5).map((place) => <Pressable key={place.id} accessibilityRole="button" onPress={() => onShowPlace(place)} style={styles.stay}>
             <View style={[styles.stayIcon, { backgroundColor: colors.paleCoral }]}><Ionicons name={place.icon} size={15} color={colors.coral} /></View>
             <View style={styles.flex}>
-              <Text style={styles.stayName} numberOfLines={1}>{place.name}</Text>
+              <Text style={styles.stayName} numberOfLines={1}>{tx(place.name)}</Text>
               <Text style={ui.muted} numberOfLines={1}>{[place.typeLabel, place.details?.stars ? place.details.stars + ' yıldız' : '',
                 coordinatesOf(place) ? formatDistance(distanceMeters(town.point, coordinatesOf(place)!)) + ' merkeze' : ''].filter(Boolean).join(' · ')}</Text>
             </View>

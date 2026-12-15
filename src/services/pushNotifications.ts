@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { isRunningInExpoGo, requireOptionalNativeModule } from 'expo';
@@ -9,7 +10,7 @@ import { isChatOpen } from './social/messages';
  *
  * Push: cihazın Expo push anahtarı topluluk sunucusuna kaydedilir (POST /v1/push-tokens). Sunucu arkadaşlık
  * isteği/kabulü, beğeni ve yorum olunca Expo Push API ile gönderir; uygulama kapalıyken de kilit ekranına düşer.
- * İzin açılışta istenmez: ilk arkadaşlık isteğinde ya da Ayarlar › Bildirimler anahtarıyla.
+ * İzin ilk açılışta cihaz başına bir kez sorulur. Tercih Ayarlar › Bildirimler bölümünden değiştirilebilir.
  * Yerel: navigasyon arka plandayken varışta "Vardın" bildirimi.
  *
  * Yerel modül yalnız yeni native derlemede var (expo-notifications). Eski derlemede / Expo Go Android'de
@@ -87,21 +88,21 @@ export function configureNotifications() {
       const social = data?.type === 'friend_request' || data?.type === 'friend_accepted' || data?.type === 'like' || data?.type === 'comment'
         // Açık sohbetin kişisinden gelen mesaj zaten ekranda.
         || (data?.type === 'message' && isChatOpen(data.userId));
-      return { shouldShowBanner: !social, shouldShowList: true, shouldPlaySound: !social, shouldSetBadge: false };
+      return { shouldShowBanner: !social, shouldShowList: true, shouldPlaySound: data?.type !== 'message' || !isChatOpen(data.userId), shouldSetBadge: false };
     },
   });
   if (Platform.OS === 'android') {
-    void N.setNotificationChannelAsync('social', {
+    void N.setNotificationChannelAsync('social-v2', {
       name: 'Topluluk', description: 'Arkadaşlık istekleri, beğeniler ve yorumlar',
-      importance: N.AndroidImportance.HIGH, lightColor: '#1F4FB8', vibrationPattern: [0, 180, 120, 180],
+      sound: 'orvian.wav', importance: N.AndroidImportance.HIGH, lightColor: '#1F4FB8', vibrationPattern: [0, 180, 120, 180],
     }).catch(() => undefined);
-    void N.setNotificationChannelAsync('discovery', {
+    void N.setNotificationChannelAsync('discovery-v2', {
       name: 'Keşif ve hatırlatmalar', description: 'Günün keşfi, hafta sonu önerileri, gezi hatırlatmaları',
-      importance: N.AndroidImportance.DEFAULT, lightColor: '#EE7623',
+      sound: 'orvian.wav', importance: N.AndroidImportance.DEFAULT, lightColor: '#EE7623',
     }).catch(() => undefined);
-    void N.setNotificationChannelAsync('navigation', {
+    void N.setNotificationChannelAsync('navigation-v2', {
       name: 'Navigasyon', description: 'Arka planda varış bildirimi',
-      importance: N.AndroidImportance.HIGH, lightColor: '#1F4FB8',
+      sound: 'orvian.wav', importance: N.AndroidImportance.HIGH, lightColor: '#1F4FB8',
     }).catch(() => undefined);
   }
 }
@@ -191,8 +192,8 @@ export function notifyArrivalInBackground(destination: string) {
     if ((await loadPushPreference()) === 'off' || (await pushPermission()) !== 'granted') return;
     configureNotifications();
     await N.scheduleNotificationAsync({
-      content: { title: 'Vardın', body: (destination || 'Hedef') + ' · navigasyon tamamlandı.', sound: 'default', data: { type: 'arrival' } },
-      trigger: Platform.OS === 'android' ? { channelId: 'navigation' } : null,
+      content: { title: t('Vardın'), body: (destination || t('Hedef')) + ' · '+t('Navigasyon tamamlandı'), sound: 'orvian.wav', data: { type: 'arrival' } },
+      trigger: Platform.OS === 'android' ? { channelId: 'navigation-v2' } : null,
     });
   })().catch(() => undefined);
 }

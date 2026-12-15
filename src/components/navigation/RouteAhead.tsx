@@ -8,6 +8,7 @@ import type { RouteTown } from '../../services/routeTowns';
 import { colors } from '../../theme';
 import { TrafficLight } from './TrafficLight';
 
+import { tx } from '../../i18n';
 /*
  * ÖNÜNDEKİ YOL — sağ kenarda dikey şerit (yeni, 1 Aralık 2026). Alt uç = şu an, üst uç = ileride (araçta 25 km,
  * bisiklette 8 km, yürürken 2 km; varış daha yakınsa varış). Üzerinde sırayla: dönüşler (beyaz çentik), radarlar
@@ -91,7 +92,7 @@ export const RouteAhead = memo(function RouteAhead({ along, remaining, mode, mod
 
   return <View style={[styles.wrap, { height: height + 34 }]} pointerEvents="box-none" accessibilityLabel={'Önündeki ' + label + ': '
     + marks.filter((mark) => mark.type !== 'turn').map((mark) => mark.type === 'camera' ? 'radar' : mark.type === 'signal' ? 'trafik ışığı' : mark.type === 'town' ? mark.name : mark.type === 'service' ? serviceMeta[mark.service.kind].short : mark.type === 'stop' ? 'durak' : 'varış').join(', ')}>
-    <Text style={styles.top}>{label}</Text>
+    <Text style={styles.top}>{tx(label)}</Text>
     <View style={[styles.track, { height }]}>
       <View style={[styles.fill, { backgroundColor: tone }]} />
       {marks.map((mark) => {
@@ -99,7 +100,7 @@ export const RouteAhead = memo(function RouteAhead({ along, remaining, mode, mod
         if (mark.type === 'turn') return <View key={mark.key} pointerEvents="none" style={[styles.tick, { top: top - 1 }]} />;
         if (mark.type === 'signal') return <View key={mark.key} pointerEvents="none" style={[styles.signal, { top: top - 9 }]}><TrafficLight size={18} /></View>;
         if (mark.type === 'town') return <View key={mark.key} pointerEvents="none" style={[styles.townRow, { top: top - 9 }]}>
-          <Text style={styles.townText} numberOfLines={1}>{mark.name}</Text>
+          <Text style={styles.townText} numberOfLines={1}>{tx(mark.name)}</Text>
           <View style={styles.townDot} />
         </View>;
         if (mark.type === 'service') {
@@ -110,7 +111,7 @@ export const RouteAhead = memo(function RouteAhead({ along, remaining, mode, mod
           </Pressable>;
         }
         const camera = mark.type === 'camera';
-        return <View key={mark.key} pointerEvents="none" style={[styles.mark, { top: top - 11, backgroundColor: camera ? '#D62D20' : mark.type === 'stop' ? colors.coral : '#0F2A5C' }]}>
+        return <View key={mark.key} pointerEvents="none" style={[styles.mark, { top: top - 11, backgroundColor: camera ? '#D62D20' : mark.type === 'stop' ? colors.coral : '#111112' }]}>
           <Ionicons name={camera ? 'camera' : mark.type === 'stop' ? 'ellipse' : 'flag'} size={camera ? 12 : 11} color={colors.onDark} />
         </View>;
       })}
@@ -121,14 +122,14 @@ export const RouteAhead = memo(function RouteAhead({ along, remaining, mode, mod
 
 const styles = StyleSheet.create({
   wrap: { width: 30, alignItems: 'center' },
-  top: { fontSize: 10, fontWeight: '800', color: colors.onDark, backgroundColor: '#101A2ECC', paddingHorizontal: 5, paddingVertical: 2, borderRadius: 6, overflow: 'hidden', marginBottom: 6 },
+  top: { fontSize: 10, fontWeight: '800', color: colors.onDark, backgroundColor: '#101011E6', paddingHorizontal: 5, paddingVertical: 2, borderRadius: 6, overflow: 'hidden', marginBottom: 6 },
   track: { width: 10, borderRadius: 5, backgroundColor: '#101A2EB3', borderWidth: 1.5, borderColor: '#FFFFFFB3' },
   fill: { position: 'absolute', left: 1, right: 1, top: 1, bottom: 1, borderRadius: 4, opacity: 0.55 },
   tick: { position: 'absolute', left: -1, right: -1, height: 2, backgroundColor: '#FFFFFF' },
   signal: { position: 'absolute', left: -1 },
   mark: { position: 'absolute', left: -7, width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: '#FFFFFF' },
   townRow: { position: 'absolute', right: 2, flexDirection: 'row', alignItems: 'center', gap: 4 },
-  townText: { maxWidth: 96, fontSize: 11, fontWeight: '800', color: colors.onDark, backgroundColor: '#101A2ECC', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, overflow: 'hidden' },
+  townText: { maxWidth: 96, fontSize: 11, fontWeight: '800', color: colors.onDark, backgroundColor: '#101011E6', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, overflow: 'hidden' },
   townDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#FFFFFF', marginRight: -1 },
   me: { position: 'absolute', bottom: -9, left: -6, width: 19, height: 19, borderRadius: 10, backgroundColor: '#FFFFFF', borderWidth: 4 },
 });

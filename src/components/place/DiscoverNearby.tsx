@@ -13,6 +13,7 @@ import { PhotoCredit } from '../PhotoCredit';
 import { TravelButton, TravelIconButton, travel } from '../TravelUI';
 import { usePlacePhoto } from '../usePlacePhoto';
 
+import { t, tx } from '../../i18n';
 export type NearbyFilter = 'forYou' | 'popular' | 'museums' | 'history' | 'views' | 'nature';
 
 type RankedPlace = { place: Place; distance: number };
@@ -79,11 +80,11 @@ export const DiscoverNearby = memo(function DiscoverNearby({
   return <View style={styles.section} onLayout={(event) => setLayoutWidth(event.nativeEvent.layout.width)}>
     <View style={styles.heading}>
       <View style={styles.flex}>
-        <Text accessibilityRole="header" style={styles.title}>{title}</Text>
+        <Text accessibilityRole="header" style={styles.title}>{tx(title)}</Text>
         {!loading ? <Text style={styles.count}>{ranked.length.toLocaleString('tr-TR')} yer</Text> : null}
       </View>
-      {loading ? <ActivityIndicator size="small" color={travel.pine} accessibilityLabel="Yerler yükleniyor" /> : null}
-      {!savedOnly ? <TravelIconButton icon="map-outline" label="Yakındaki yerleri haritada gör" onPress={onMap} /> : null}
+      {loading ? <ActivityIndicator size="small" color={travel.pine} accessibilityLabel={t('Yerler yükleniyor')} /> : null}
+      {!savedOnly ? <TravelIconButton icon="map-outline" label={t('Yakındaki yerleri haritada gör')} onPress={onMap} /> : null}
     </View>
     {!savedOnly ? <ScrollView horizontal accessibilityRole="tablist" showsHorizontalScrollIndicator={false} style={styles.filterRail}
       contentContainerStyle={styles.filters}>
@@ -92,7 +93,7 @@ export const DiscoverNearby = memo(function DiscoverNearby({
         return <Pressable key={id} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected }} onPress={() => onFilter(id)}
           style={({ pressed }) => [styles.filter, selected && styles.filterSelected, pressed && styles.pressed]}>
           <Ionicons name={icon} size={17} color={selected ? travel.inverse : travel.muted} />
-          <Text style={[styles.filterLabel, selected && styles.filterLabelSelected]}>{label}</Text>
+          <Text style={[styles.filterLabel, selected && styles.filterLabelSelected]}>{tx(label)}</Text>
         </Pressable>;
       })}
     </ScrollView> : null}
@@ -109,12 +110,12 @@ export const DiscoverNearby = memo(function DiscoverNearby({
       <View style={styles.flex}>
         <Text style={styles.emptyTitle}>{loading ? 'Yakındaki yerler aranıyor'
           : error && !savedOnly ? 'Yerler yüklenemedi' : savedOnly ? 'Bu bölgede kaydettiğin yer yok' : 'Bu kategoride yer bulunamadı'}</Text>
-        {!loading && !error && !savedOnly ? <Text style={styles.emptyBody}>Başka bir kategori seçebilirsin.</Text> : null}
+        {!loading && !error && !savedOnly ? <Text style={styles.emptyBody}>{t('Başka bir kategori seçebilirsin.')}</Text> : null}
       </View>
     </View>}
 
-    {!lead && error && !loading && !savedOnly ? <TravelButton secondary title="Tekrar dene" icon="refresh-outline" onPress={onRetry} /> : null}
-    {entries.length > limit ? <TravelButton secondary title="Daha fazla göster" icon="chevron-down" onPress={onMore} style={styles.more} /> : null}
+    {!lead && error && !loading && !savedOnly ? <TravelButton secondary title={t('Tekrar dene')} icon="refresh-outline" onPress={onRetry} /> : null}
+    {entries.length > limit ? <TravelButton secondary title={t('Daha fazla göster')} icon="chevron-down" onPress={onMore} style={styles.more} /> : null}
   </View>;
 });
 
@@ -165,18 +166,18 @@ const FeaturedNearby = memo(function FeaturedNearby({ item: { place, distance },
         <LinearGradient pointerEvents="none" colors={['#160E2400', '#160E2424', '#160E24DA']} locations={[0.18, 0.48, 1]} style={StyleSheet.absoluteFill} />
         <View style={styles.featureBadge}>
           <Ionicons name={rating ? 'star' : 'sparkles-outline'} size={14} color={travel.pine} />
-          <Text style={styles.featureBadgeText}>{badge}</Text>
+          <Text style={styles.featureBadgeText}>{tx(badge)}</Text>
         </View>
         <View style={styles.featureFooter}>
           <View style={styles.flex}>
-            <Text style={styles.featureTitle} numberOfLines={2}>{place.name}</Text>
+            <Text style={styles.featureTitle} numberOfLines={2}>{tx(place.name)}</Text>
             <View style={styles.featureMeta}>
               <View style={styles.featureMetaItem}><Ionicons name={place.icon} size={16} color={travel.inverse} />
-                <Text style={styles.featureMetaText} numberOfLines={2}>{category}</Text></View>
+                <Text style={styles.featureMetaText} numberOfLines={2}>{tx(category)}</Text></View>
               {range ? <View style={styles.featureMetaItem}><Ionicons name="location-outline" size={16} color={travel.inverse} />
-                <Text style={styles.featureMetaText}>{range}</Text></View> : null}
+                <Text style={styles.featureMetaText}>{tx(range)}</Text></View> : null}
               {visited ? <View style={styles.featureMetaItem}><Ionicons name="checkmark-circle-outline" size={16} color={travel.inverse} />
-                <Text style={styles.featureMetaText}>Gidildi</Text></View> : null}
+                <Text style={styles.featureMetaText}>{t('Gidildi')}</Text></View> : null}
             </View>
           </View>
           <View style={styles.featureArrow}><Ionicons name="arrow-forward" size={22} color={travel.night} /></View>
@@ -199,14 +200,14 @@ const NearbyCell = memo(function NearbyCell({ item: { place, distance }, width, 
       onPress={() => onOpen(place)} style={({ pressed }) => [styles.cellPress, pressed && styles.pressed]}>
       <NearbyPhoto source={source ?? bundled?.source} place={place} style={[styles.thumbnail, { width: Math.max(42, Math.min(69, width * 0.37)) }]} />
       <View style={styles.cellCopy}>
-        <Text style={styles.cellTitle} numberOfLines={3}>{place.name}</Text>
+        <Text style={styles.cellTitle} numberOfLines={3}>{tx(place.name)}</Text>
         <View style={styles.cellLine}>
           <Ionicons name={place.icon} size={12} color={travel.muted} />
-          <Text style={styles.cellMeta} numberOfLines={2}>{category}</Text>
+          <Text style={styles.cellMeta} numberOfLines={2}>{tx(category)}</Text>
         </View>
         {range || rating || visited ? <View style={styles.cellDetails}>
           {range ? <View style={styles.cellLine}><Ionicons name="location-outline" size={12} color={travel.muted} />
-            <Text style={styles.cellMeta}>{range}</Text></View> : null}
+            <Text style={styles.cellMeta}>{tx(range)}</Text></View> : null}
           {rating ? <View style={styles.cellLine}><Ionicons name="star" size={10} color={travel.pine} />
             <Text style={styles.cellMeta}>{rating} · Google</Text></View> : null}
           {visited ? <Ionicons name="checkmark-circle-outline" size={13} color={travel.pine} /> : null}

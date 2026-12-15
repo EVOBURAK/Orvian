@@ -418,6 +418,40 @@ function orderLines() {
   const lines = [...drawn.entries()].filter(([, e]) => e.kind !== 'pin').sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
   const before = map.getLayer(FIRST_LABEL) ? FIRST_LABEL : undefined;
   for (const [id] of lines) if (map.getLayer(id)) map.moveLayer(id, before);
+  for (const id of ARROW_LAYERS) if (map.getLayer(id)) map.moveLayer(id, before);
+}
+/* Dönüş oku (15 Aralık 2026): gövde rotanın geometrisi, ok başı yere yatık üçgen. Genişlikler metre cinsinden
+   (zoom'la birlikte ölçeklenir), böylece gövde ile ok başı her ölçekte aynı oranda kalır. */
+const ARROW_LAYERS = ['vy-arrow-casing', 'vy-arrow-edge', 'vy-arrow-line', 'vy-arrow-head'];
+function metersWide(meters, latitude) {
+  const perPixelAtZero = 156543.03 * Math.cos(latitude * Math.PI / 180);
+  return ['interpolate', ['exponential', 2], ['zoom'], 10, meters * 1024 / perPixelAtZero, 22, meters * 4194304 / perPixelAtZero];
+}
+function applyArrow(data) {
+  const empty = { type: 'FeatureCollection', features: [] };
+  const shaft = data ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: roundCorners(data.shaft) } } : empty;
+  const head = data ? { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[...data.head, data.head[0]]] } } : empty;
+  if (!map.getSource('vy-arrow-shaft')) {
+    if (!data) return;
+    map.addSource('vy-arrow-shaft', { type: 'geojson', data: shaft });
+    map.addSource('vy-arrow-head', { type: 'geojson', data: head });
+    const before = map.getLayer(FIRST_LABEL) ? FIRST_LABEL : undefined;
+    map.addLayer({ id: 'vy-arrow-casing', type: 'line', source: 'vy-arrow-shaft', layout: { 'line-cap': 'butt', 'line-join': 'round' },
+      paint: { 'line-color': '#0B3B27', 'line-opacity': 0.92 } }, before);
+    map.addLayer({ id: 'vy-arrow-edge', type: 'line', source: 'vy-arrow-head', layout: { 'line-join': 'round' },
+      paint: { 'line-color': '#0B3B27', 'line-width': 3, 'line-opacity': 0.92 } }, before);
+    map.addLayer({ id: 'vy-arrow-line', type: 'line', source: 'vy-arrow-shaft', layout: { 'line-cap': 'butt', 'line-join': 'round' },
+      paint: { 'line-color': '#FFFFFF' } }, before);
+    map.addLayer({ id: 'vy-arrow-head', type: 'fill', source: 'vy-arrow-head', paint: { 'fill-color': '#FFFFFF', 'fill-antialias': true } }, before);
+  } else {
+    map.getSource('vy-arrow-shaft').setData(shaft);
+    map.getSource('vy-arrow-head').setData(head);
+  }
+  if (data) {
+    const latitude = data.head[1][1];
+    map.setPaintProperty('vy-arrow-casing', 'line-width', metersWide(7.8, latitude));
+    map.setPaintProperty('vy-arrow-line', 'line-width', metersWide(5.2, latitude));
+  }
 }
 function sourceForLine(previous, points, solid, batch) {
   const existing = previous?.kind === 'line' ? previous.source : undefined;
@@ -647,6 +681,8 @@ window.veyoraMap = function (command, data) {
     map.fitBounds(b, { padding: fit, animate: data.animated !== false, duration: 800, maxZoom: 16.5, bearing: 0, pitch: 0 });
   } else if (command === 'focus') {
     applyFocus(data);
+  } else if (command === 'arrow') {
+    applyArrow(data);
   } else if (command === 'theme') {
     if (data === theme) return;
     theme = data;

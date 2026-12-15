@@ -22,6 +22,7 @@ import type { CommunityPhoto } from '../../services/social/placePhotos';
 import { GalleryPhotoCredit, PlaceDetailHero, PlaceDetailPhotoViewer, PlaceDetailThumbnails } from './PlaceDetailPhotography';
 import type { GalleryPhoto } from './PlaceDetailPhotography';
 
+import { t, tx } from '../../i18n';
 export type PlaceDetailSheetProps = {
   visible: boolean;
   place: Place | null;
@@ -137,7 +138,7 @@ function PlaceDetail({ place, top, bottom, topGap, largeText, distance, saved, v
       <LinearGradient colors={['#FCFAFF', '#F8F5FD', '#F4EFFB']} locations={[0, 0.55, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
       <View style={styles.grabber} />
       <View style={styles.toolbar}>
-        <TravelIconButton icon="close" label="Yer detayını kapat" onPress={onClose} style={styles.close} />
+        <TravelIconButton icon="close" label={t('Yer detayını kapat')} onPress={onClose} style={styles.close} />
       </View>
 
       <ScrollView key={place.id} style={styles.scroll} contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(15, bottom + 7) }]}
@@ -145,16 +146,16 @@ function PlaceDetail({ place, top, bottom, topGap, largeText, distance, saved, v
         <PlaceDetailHero {...galleryProps} icon={place.icon} onOpen={onOpenGallery} covered={viewerOpen} />
 
         <View style={styles.overview}>
-          <Text accessibilityRole="header" accessibilityLanguage="tr-TR" style={styles.title}>{place.name}</Text>
+          <Text accessibilityRole="header" accessibilityLanguage="tr-TR" style={styles.title}>{tx(place.name)}</Text>
           {location ? <View style={styles.locationRow}>
             <Ionicons name="location-outline" size={18} color={travel.ink} />
-            <Text style={styles.location}>{location}</Text>
+            <Text style={styles.location}>{tx(location)}</Text>
           </View> : null}
-          {place.description ? <Text style={styles.description}>{place.description}</Text> : null}
+          {place.description ? <Text style={styles.description}>{tx(place.description)}</Text> : null}
         </View>
 
         <View style={[styles.leadActions, largeText && styles.stacked]}>
-          {point ? <TravelButton title="Yol tarifi al" icon="navigate-outline" onPress={onDirections} style={styles.directions} /> : null}
+          {point ? <TravelButton title={t('Yol tarifi al')} icon="navigate-outline" onPress={onDirections} style={styles.directions} /> : null}
           <Pressable accessibilityRole="button" accessibilityLabel={saved ? 'Kayıttan çıkar' : 'Kaydet'} accessibilityState={{ selected: saved }}
             onPress={onSave} style={({ pressed }) => [styles.save, saved && styles.saveActive, pressed && styles.pressed]}>
             <Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={20} color={travel.pine} />
@@ -165,7 +166,7 @@ function PlaceDetail({ place, top, bottom, topGap, largeText, distance, saved, v
         <View style={styles.actionRows}>
           <PlaceAction icon={planned ? 'checkmark-circle-outline' : 'git-network-outline'} title={planned ? 'Rotada' : 'Rotaya ekle'}
             label={planned ? 'Rotadan çıkar' : undefined} selected={planned} onPress={onPlan} />
-          <PlaceAction icon="map-outline" title="Haritada göster" onPress={onMap} />
+          <PlaceAction icon="map-outline" title={t('Haritada göster')} onPress={onMap} />
           <PlaceAction icon={visited ? 'checkmark-circle-outline' : 'flag-outline'} title={visited ? 'Gidildi' : 'Gittim'}
             label={visited ? 'Ziyaret işaretini kaldır' : undefined} selected={visited} onPress={onVisited} />
         </View>
@@ -173,7 +174,7 @@ function PlaceDetail({ place, top, bottom, topGap, largeText, distance, saved, v
         {detailsReady ? <>
           {gallery.length ? <View style={styles.group}>
             <View style={styles.groupHeader}>
-              <Text accessibilityRole="header" style={styles.groupTitle}>Fotoğraflar</Text>
+              <Text accessibilityRole="header" style={styles.groupTitle}>{t('Fotoğraflar')}</Text>
               <Pressable accessibilityRole="button" accessibilityLabel={gallery.length === 1 ? 'Fotoğrafı gör' : `Tüm ${gallery.length} fotoğrafı gör`} onPress={onOpenGallery}
                 style={({ pressed }) => [styles.allPhotos, pressed && styles.pressed]}>
                 <Text style={styles.allPhotosLabel}>{gallery.length === 1 ? 'Fotoğrafı gör' : `Tümünü gör (${gallery.length})`}</Text>
@@ -241,7 +242,7 @@ function PlaceAction({ title, label, icon, selected, onPress }: { title: string;
     accessibilityState={selected === undefined ? undefined : { selected }} onPress={onPress}
     style={({ pressed }) => [styles.actionRow, pressed && styles.pressed]}>
     <Ionicons name={icon} size={21} color={selected ? travel.pine : travel.ink} />
-    <Text style={[styles.actionText, selected && styles.actionActive]}>{title}</Text>
+    <Text style={[styles.actionText, selected && styles.actionActive]}>{tx(title)}</Text>
     <Ionicons name="chevron-forward" size={17} color={travel.faint} />
   </Pressable>;
 }
@@ -254,10 +255,10 @@ function PlaceMapLinks({ place, point, largeText }: { place: Place; point: Place
   const apple = 'https://maps.apple.com/?ll=' + coords + '&q=' + encodeURIComponent(place.name);
 
   return <View style={styles.group}>
-    <Text accessibilityRole="header" style={styles.groupTitle}>Haritalarda Gör</Text>
+    <Text accessibilityRole="header" style={styles.groupTitle}>{t('Haritalarda Gör')}</Text>
     <View style={[styles.mapLinks, largeText && styles.stacked]}>
-      <MapLink title="Google Haritalar" source={require('../../../assets/experience/auth-google.png')} onPress={() => openExternal(google)} />
-      <MapLink title="Apple Haritalar" icon="logo-apple" onPress={() => openExternal(apple)} />
+      <MapLink title={t('Google Haritalar')} source={require('../../../assets/experience/auth-google.png')} onPress={() => openExternal(google)} />
+      <MapLink title={t('Apple Haritalar')} icon="logo-apple" onPress={() => openExternal(apple)} />
     </View>
   </View>;
 }
@@ -269,12 +270,12 @@ function MapLink({ title, icon, source, onPress, external = true }: {
     style={({ pressed }) => [styles.mapLink, pressed && styles.pressed]}>
     {source ? <Image source={source} style={styles.mapLogo} resizeMode="contain" accessible={false} />
       : icon ? <Ionicons name={icon} size={24} color={icon === 'logo-apple' ? '#171717' : travel.ink} /> : null}
-    <Text style={styles.mapLabel}>{title}</Text>
+    <Text style={styles.mapLabel}>{tx(title)}</Text>
   </Pressable>;
 }
 
 function openExternal(url: string) {
-  void Linking.openURL(url).catch(() => Alert.alert('Harita açılamadı', 'Bağlantıyı kontrol edip tekrar dene.'));
+  void Linking.openURL(url).catch(() => Alert.alert(t('Harita açılamadı'), t('Bağlantıyı kontrol edip tekrar dene.')));
 }
 
 const styles = StyleSheet.create({

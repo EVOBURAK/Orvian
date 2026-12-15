@@ -2,6 +2,7 @@ import { StatusBar } from 'expo-status-bar';
 import { StyleSheet, Text, View } from 'react-native';
 import { colors } from '../theme';
 
+import { t } from '../i18n';
 /**
  * Rust çekirdeği bu derlemede yok (Expo Go, çekirdeksiz eski derleme ya da ABI uyuşmazlığı). 9 Aralık 2026'dan beri
  * harita/rota hesaplarının JS yedeği olmadığı için uygulama açılmaz; güncel sürümün kurulması istenir.
@@ -10,7 +11,7 @@ export function CoreMissingScreen() {
   return (
     <View style={styles.root}>
       <StatusBar style="dark" />
-      <Text style={styles.title}>Bu sürüm güncel değil</Text>
+      <Text style={styles.title}>{t('Bu sürüm güncel değil')}</Text>
       <Text style={styles.body}>
         Orvian&apos;ın harita ve rota hesap çekirdeği bu sürümde yok. App Store&apos;dan ya da TestFlight&apos;tan güncel sürümü kur.
       </Text>

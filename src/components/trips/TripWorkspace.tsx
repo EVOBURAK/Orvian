@@ -24,6 +24,7 @@ import { TripActionRow } from './TripControls';
 import { tripStopCount } from './TripCover';
 
 
+import { t, tx } from '../../i18n';
 type Props = {
   trip: Trip;
   all: Map<string, Place>;
@@ -151,7 +152,7 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
         return place ? getPlaceCoordinates(place) : undefined;
       }).find(Boolean);
     if (!origin) {
-      Alert.alert('Gezinin yeri belli değil', 'Otomatik plan için geziyi düzenleyip bir varış noktası seç.');
+      Alert.alert(t('Gezinin yeri belli değil'), t('Otomatik plan için geziyi düzenleyip bir varış noktası seç.'));
       return;
     }
     const targets = trip.days.flatMap((value, index) => !value.placeIds.length && (!onlyToday || index === dayIndex) ? [index] : []);
@@ -206,7 +207,7 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
       }
       if (stale()) return;
       if (!plans.size) {
-        Alert.alert('Plan çıkmadı', 'Bu bölgede uygun durak bulunamadı. Haritada bölgeyi gezip tekrar dene.');
+        Alert.alert(t('Plan çıkmadı'), t('Bu bölgede uygun durak bulunamadı. Haritada bölgeyi gezip tekrar dene.'));
         return;
       }
       const currentTrip = latestTrip.current;
@@ -267,7 +268,7 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
         if (refinementRequest.current === roadController) refinementRequest.current = undefined;
       })();
     } catch {
-      if (!stale()) Alert.alert('Plan hazırlanamadı', 'Biraz sonra tekrar deneyebilirsin.');
+      if (!stale()) Alert.alert(t('Plan hazırlanamadı'), t('Biraz sonra tekrar deneyebilirsin.'));
     } finally {
       if (planRequest.current === controller) {
         planRequest.current = undefined;
@@ -281,7 +282,7 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
     if (exporting.current) return;
     const content = format === 'txt' ? tripPlanText(trip, all) : tripWaypointsGpx(trip, all);
     if (!content) {
-      Alert.alert('GPX durakları yok', 'Önce geziye konumu bulunan bir yer ekle.');
+      Alert.alert(t('GPX durakları yok'), t('Önce geziye konumu bulunan bir yer ekle.'));
       return;
     }
     exporting.current = true;
@@ -297,7 +298,7 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
         UTI: format === 'txt' ? 'public.plain-text' : 'com.topografix.gpx',
       });
     } catch (error) {
-      Alert.alert('Dosya paylaşılamadı', error instanceof Error ? error.message : 'Tekrar deneyebilirsin.');
+      Alert.alert(t('Dosya paylaşılamadı'), error instanceof Error ? error.message : 'Tekrar deneyebilirsin.');
     } finally {
       exporting.current = false;
     }
@@ -307,7 +308,7 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
     try {
       await Share.share({ title: trip.title, message: tripPlanText(trip, all) });
     } catch {
-      Alert.alert('Plan paylaşılamadı', 'Tekrar deneyebilirsin.');
+      Alert.alert(t('Plan paylaşılamadı'), t('Tekrar deneyebilirsin.'));
     }
   }
 
@@ -320,17 +321,17 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
     <View style={styles.workspace}>
       <TravelPanel style={styles.summary}>
         <View style={styles.flex}>
-          <Text accessibilityRole="header" style={styles.title}>{trip.title}</Text>
+          <Text accessibilityRole="header" style={styles.title}>{tx(trip.title)}</Text>
           <Text style={styles.meta}>{[destination, tripDatesLabel(trip)].filter(Boolean).join(' · ')}</Text>
           <Text style={styles.status}>{[tripStatus, trip.days.length + ' gün', tripStopCount(trip) + ' durak'].filter(Boolean).join(' · ')}</Text>
         </View>
         <View style={styles.toolbar}>
           <TravelMaterial />
-          <Pressable accessibilityRole="button" accessibilityLabel="Geziyi düzenle" onPress={onEdit}
+          <Pressable accessibilityRole="button" accessibilityLabel={t('Geziyi düzenle')} onPress={onEdit}
             style={({ pressed }) => [styles.toolbarButton, pressed && styles.pressed]}>
             <Ionicons name="create-outline" size={20} color={travel.ink} />
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Gezi planını paylaş" onPress={() => { void sharePlan(); }}
+          <Pressable accessibilityRole="button" accessibilityLabel={t('Gezi planını paylaş')} onPress={() => { void sharePlan(); }}
             style={({ pressed }) => [styles.toolbarButton, pressed && styles.pressed]}>
             <Ionicons name="share-outline" size={20} color={travel.ink} />
           </Pressable>
@@ -339,7 +340,7 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
       {city ? <View style={styles.cityActions}>
         <TravelButton icon="map" title={city.name + ' haritası'} style={styles.cityButton}
           onPress={() => { haptics.light(); onExploreCity(city.plate, false); }} />
-        <TravelButton icon="bed-outline" title="Konaklama" secondary style={styles.cityButton}
+        <TravelButton icon="bed-outline" title={t('Konaklama')} secondary style={styles.cityButton}
           onPress={() => { haptics.light(); onExploreCity(city.plate, true); }} />
       </View> : null}
 
@@ -374,7 +375,7 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
                 <Text accessibilityRole="header" style={styles.heading}>{dayIndex + 1}. gün</Text>
                 <Text style={styles.meta}>{selectedDate ? weekday(selectedDate) + ' · ' : ''}{entries.length} durak</Text>
               </View>
-              {routeStops.length ? <TravelButton icon="navigate-outline" title="Rotayı aç" onPress={openRoute} /> : null}
+              {routeStops.length ? <TravelButton icon="navigate-outline" title={t('Rotayı aç')} onPress={openRoute} /> : null}
             </View>
 
             {entries.length > routeStops.length ? <Text style={styles.meta}>
@@ -392,7 +393,7 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
                     accessibilityState={{ disabled: !point }} disabled={!point} onPress={() => { if (place) onPlace(place); }}
                     style={({ pressed }) => [styles.stopBody, pressed && styles.pressed]}>
                     <View style={styles.flex}>
-                      <Text style={styles.stopTitle}>{title}</Text>
+                      <Text style={styles.stopTitle}>{tx(title)}</Text>
                       {place ? <Text style={styles.meta}>{[place.typeLabel ?? place.category, place.district].filter(Boolean).join(' · ')}</Text> : null}
                     </View>
                     {visited ? <Ionicons name="checkmark-circle-outline" size={17} color={travel.ink} /> : null}
@@ -405,56 +406,56 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
                 </View>
                 {menu ? <View style={styles.stopMenu}>
                   {menu.showDays ? <>
-                    <Text accessibilityRole="header" style={styles.stopTitle}>Taşınacak günü seç</Text>
+                    <Text accessibilityRole="header" style={styles.stopTitle}>{t('Taşınacak günü seç')}</Text>
                     <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={styles.dayChoices}>
                       {trip.days.map((value, target) => target === dayIndex ? null : <TravelButton key={target} secondary
                         title={(target + 1) + '. gün' + (start ? ' · ' + shortDate(addDays(start, target)) : '') + (value.placeIds.includes(id) ? ' · Kayıtlı' : '')}
                         disabled={value.placeIds.includes(id)} onPress={() => editStop(menu, target)} />)}
                     </ScrollView>
-                    <TravelButton secondary title="Durak seçeneklerine dön" onPress={() => setStopMenu(stop)} />
+                    <TravelButton secondary title={t('Durak seçeneklerine dön')} onPress={() => setStopMenu(stop)} />
                   </> : <View style={styles.stopOptions}>
-                    {index > 0 ? <TravelButton secondary icon="chevron-up" title="Yukarı taşı" onPress={() => editStop(menu, 'up')} /> : null}
-                    {index < entries.length - 1 ? <TravelButton secondary icon="chevron-down" title="Aşağı taşı" onPress={() => editStop(menu, 'down')} /> : null}
-                    {trip.days.length > 1 ? <TravelButton secondary icon="calendar-outline" title="Başka güne taşı" onPress={() => setStopMenu({ ...menu, showDays: true })} /> : null}
-                    <TravelButton secondary icon="close" title="Durağı çıkar" onPress={() => editStop(menu, 'remove')} />
+                    {index > 0 ? <TravelButton secondary icon="chevron-up" title={t('Yukarı taşı')} onPress={() => editStop(menu, 'up')} /> : null}
+                    {index < entries.length - 1 ? <TravelButton secondary icon="chevron-down" title={t('Aşağı taşı')} onPress={() => editStop(menu, 'down')} /> : null}
+                    {trip.days.length > 1 ? <TravelButton secondary icon="calendar-outline" title={t('Başka güne taşı')} onPress={() => setStopMenu({ ...menu, showDays: true })} /> : null}
+                    <TravelButton secondary icon="close" title={t('Durağı çıkar')} onPress={() => editStop(menu, 'remove')} />
                   </View>}
                 </View> : null}
               </Fragment>;
             })}</View> : <View style={styles.emptyDay}>
-              <Text style={styles.meta}>Bu güne henüz durak eklenmedi.</Text>
-              <TravelButton secondary title="Bu günü otomatik planla" disabled={planning} onPress={() => { void autoPlan(true); }} />
+              <Text style={styles.meta}>{t('Bu güne henüz durak eklenmedi.')}</Text>
+              <TravelButton secondary title={t('Bu günü otomatik planla')} disabled={planning} onPress={() => { void autoPlan(true); }} />
             </View>}
 
             <View style={styles.planActions}>
-              <TravelButton secondary icon="add" title="Durak ekle" disabled={planning} onPress={onAddPlace} style={styles.planAction} />
+              <TravelButton secondary icon="add" title={t('Durak ekle')} disabled={planning} onPress={onAddPlace} style={styles.planAction} />
               {emptyDays > (entries.length ? 0 : 1) ? <TravelButton secondary title={emptyDays + ' boş günü doldur'} disabled={planning}
                 onPress={() => { void autoPlan(false); }} style={styles.planAction} /> : null}
             </View>
-            {planning ? <Text accessibilityLiveRegion="polite" style={styles.meta}>Otomatik plan hazırlanıyor…</Text> : null}
+            {planning ? <Text accessibilityLiveRegion="polite" style={styles.meta}>{t('Otomatik plan hazırlanıyor…')}</Text> : null}
             {autoResult ? <View style={styles.result} accessibilityLiveRegion="polite">
               <Text style={[styles.meta, styles.flex]}>{autoResult.days} güne {autoResult.count} durak eklendi.</Text>
-              <TravelButton secondary title="Otomatik planı geri al" disabled={planning} onPress={autoResult.undo} />
+              <TravelButton secondary title={t('Otomatik planı geri al')} disabled={planning} onPress={autoResult.undo} />
             </View> : null}
           </TravelPanel>
 
           <TravelPanel style={styles.noteGroup}>
-            <Text style={styles.label}>Gün notu</Text>
+            <Text style={styles.label}>{t('Gün notu')}</Text>
             <TextInput key={dayIndex} accessibilityLabel={(dayIndex + 1) + '. gün notu'} value={day?.note ?? ''} maxLength={240} multiline
-              placeholder="Bilet saati, mola veya hatırlatma" placeholderTextColor={travel.muted}
+              placeholder={t('Bilet saati, mola veya hatırlatma')} placeholderTextColor={travel.muted}
               onChangeText={(note) => editDay((value) => ({ ...value, note }))} style={styles.note} />
           </TravelPanel>
-        </> : <TravelButton secondary title="Geziyi düzenle" onPress={onEdit} />}
+        </> : <TravelButton secondary title={t('Geziyi düzenle')} onPress={onEdit} />}
 
         <TravelPanel style={styles.actionGroup}>
           {premium ? <>
-            <TripActionRow icon="document-text-outline" title="Planı dosya olarak paylaş" divided onPress={() => { void shareFile('txt'); }} />
-            <TripActionRow icon="location-outline" title="GPX duraklarını paylaş" onPress={() => { void shareFile('gpx'); }} />
-          </> : <TripActionRow icon="download-outline" title="Orvian Plus ile dosyaya aktar" onPress={onPremium} />}
+            <TripActionRow icon="document-text-outline" title={t('Planı dosya olarak paylaş')} divided onPress={() => { void shareFile('txt'); }} />
+            <TripActionRow icon="location-outline" title={t('GPX duraklarını paylaş')} onPress={() => { void shareFile('gpx'); }} />
+          </> : <TripActionRow icon="download-outline" title={t('Orvian Plus ile dosyaya aktar')} onPress={onPremium} />}
         </TravelPanel>
       </View>
 
       <TravelPanel style={styles.actionGroup}>
-        <TripActionRow icon="trash-outline" title="Geziyi sil" onPress={() => Alert.alert('Gezi silinsin mi?', trip.title, [
+        <TripActionRow icon="trash-outline" title={t('Geziyi sil')} onPress={() => Alert.alert(t('Gezi silinsin mi?'), trip.title, [
           { text: 'Vazgeç', style: 'cancel' },
           { text: 'Sil', style: 'destructive', onPress: onDelete },
         ])} />

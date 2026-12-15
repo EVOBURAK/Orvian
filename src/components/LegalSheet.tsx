@@ -5,6 +5,7 @@ import { legalContact, legalDocuments, legalUpdated } from '../data/legal';
 import type { LegalKind } from '../data/legal';
 import { colors, displayFont, radius, spacing } from '../theme';
 
+import { t, tx } from '../i18n';
 /*
  * Kullanım Koşulları / Gizlilik Politikası tam metni. Her yerden `openLegal('terms' | 'privacy')` ile açılır;
  * `LegalHost` App.tsx'te bir kez kurulur (giriş ekranında da çalışır).
@@ -34,12 +35,12 @@ export function LegalSheet({ kind, onClose }: { kind: LegalKind | null; onClose:
     <View style={styles.body}>
       <Text style={styles.updated}>Yürürlük tarihi: {legalUpdated}</Text>
       <View style={styles.summary}>
-        <Text style={styles.summaryTitle}>Kısaca</Text>
-        <Text style={styles.summaryText}>{document.summary}</Text>
+        <Text style={styles.summaryTitle}>{t('Kısaca')}</Text>
+        <Text style={styles.summaryText}>{tx(document.summary)}</Text>
       </View>
       {document.sections.map((section) => <View key={section.title} style={styles.section}>
-        <Text accessibilityRole="header" style={styles.sectionTitle}>{section.title}</Text>
-        {section.paragraphs.map((paragraph, index) => <Text key={index} style={styles.paragraph}>{paragraph}</Text>)}
+        <Text accessibilityRole="header" style={styles.sectionTitle}>{tx(section.title)}</Text>
+        {section.paragraphs.map((paragraph, index) => <Text key={index} style={styles.paragraph}>{tx(paragraph)}</Text>)}
       </View>)}
       <Pressable accessibilityRole="link" onPress={() => { void Linking.openURL('mailto:' + legalContact).catch(() => undefined); }} style={styles.contact}>
         <Text style={styles.contactText}>Soruların için: {legalContact}</Text>

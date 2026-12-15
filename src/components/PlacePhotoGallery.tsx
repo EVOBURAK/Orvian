@@ -11,6 +11,7 @@ import { addUserPlacePhoto, removeUserPlacePhoto } from '../services/placePhotoC
 import type { UserPlacePhoto } from '../services/placePhotoCollection';
 import { TravelMaterial, TravelPanel, travel } from './TravelUI';
 
+import { t } from '../i18n';
 export function PlacePhotoGallery({ placeId, place, photos, activeUri, onPreview }: {
   placeId: string; place?: Place; photos: readonly UserPlacePhoto[]; activeUri?: string; onPreview: (uri: string) => void;
 }) {
@@ -28,7 +29,7 @@ export function PlacePhotoGallery({ placeId, place, photos, activeUri, onPreview
       await shareCommunityPhoto(place, uri);
       haptics.success();
     } catch (problem) {
-      Alert.alert('Paylaşılamadı', problem instanceof Error ? problem.message : 'Tekrar dene.');
+      Alert.alert(t('Paylaşılamadı'), problem instanceof Error ? problem.message : 'Tekrar dene.');
     } finally {
       setSharing(false);
     }
@@ -37,9 +38,9 @@ export function PlacePhotoGallery({ placeId, place, photos, activeUri, onPreview
   function communityOptions(photo: CommunityPhoto) {
     Alert.alert(photo.author.name, 'Bu fotoğrafı ' + (photo.mine ? 'sen' : photo.author.name) + ' paylaştı.', [
       ...(photo.mine ? [{ text: 'Herkesten kaldır', style: 'destructive' as const, onPress: () => {
-        void deleteCommunityPhoto(placeId, photo.id).catch(() => Alert.alert('Kaldırılamadı', 'Tekrar dene.'));
+        void deleteCommunityPhoto(placeId, photo.id).catch(() => Alert.alert(t('Kaldırılamadı'), t('Tekrar dene.')));
       } }] : [{ text: 'Şikâyet et', onPress: () => {
-        void social.report('photo:' + photo.id, 'yer fotoğrafı').then(() => Alert.alert('Teşekkürler', 'Fotoğraf incelenecek.')).catch(() => undefined);
+        void social.report('photo:' + photo.id, 'yer fotoğrafı').then(() => Alert.alert(t('Teşekkürler'), t('Fotoğraf incelenecek.'))).catch(() => undefined);
       } }]),
       { text: 'Kapat', style: 'cancel' as const },
     ]);
@@ -56,12 +57,12 @@ export function PlacePhotoGallery({ placeId, place, photos, activeUri, onPreview
       await addUserPlacePhoto(placeId, image.uri);
       haptics.success();
       // Herkesle paylaş: fotoğraf bu yere bağlanır, diğer gezginler de görür.
-      if (canShare) Alert.alert('Herkesle paylaşılsın mı?', (place?.name ?? 'Bu yer') + ' sayfasında diğer gezginler de bu fotoğrafı görür. Adın fotoğrafın altında yazar.', [
+      if (canShare) Alert.alert(t('Herkesle paylaşılsın mı?'), (place?.name ?? 'Bu yer') + ' sayfasında diğer gezginler de bu fotoğrafı görür. Adın fotoğrafın altında yazar.', [
         { text: 'Yalnız bende kalsın', style: 'cancel' },
         { text: 'Paylaş', onPress: () => { void share(image.uri); } },
       ]);
     } catch {
-      Alert.alert('Fotoğraf eklenemedi', 'Fotoğraflara erişimi veya cihazındaki boş alanı kontrol edip tekrar dene.');
+      Alert.alert(t('Fotoğraf eklenemedi'), t('Fotoğraflara erişimi veya cihazındaki boş alanı kontrol edip tekrar dene.'));
     } finally {
       pending.current = false;
       setAdding(false);
@@ -69,11 +70,11 @@ export function PlacePhotoGallery({ placeId, place, photos, activeUri, onPreview
   }
 
   function remove(uri: string) {
-    Alert.alert('Fotoğraf kaldırılsın mı?', 'Bu yer için eklediğin kopya cihazdan kaldırılacak.', [
+    Alert.alert(t('Fotoğraf kaldırılsın mı?'), t('Bu yer için eklediğin kopya cihazdan kaldırılacak.'), [
       { text: 'Vazgeç', style: 'cancel' },
       { text: 'Kaldır', style: 'destructive', onPress: () => {
         void removeUserPlacePhoto(placeId, uri).catch(() => {
-          Alert.alert('Fotoğraf kaldırılamadı', 'Tekrar deneyebilirsin.');
+          Alert.alert(t('Fotoğraf kaldırılamadı'), t('Tekrar deneyebilirsin.'));
         });
       } },
     ]);
@@ -82,14 +83,14 @@ export function PlacePhotoGallery({ placeId, place, photos, activeUri, onPreview
   return (
     <TravelPanel style={styles.gallery}>
       <View style={styles.header}>
-        <Text accessibilityRole="header" style={styles.title}>Fotoğraflarım</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Mekâna fotoğraf ekle"
+        <Text accessibilityRole="header" style={styles.title}>{t('Fotoğraflarım')}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('Mekâna fotoğraf ekle')}
           accessibilityState={{ disabled: adding, busy: adding }} disabled={adding} onPress={() => { void choosePhoto(); }}
           style={({ pressed }) => [styles.add, pressed && styles.pressed]}>
           <TravelMaterial radius={22} />
           {adding ? <ActivityIndicator size="small" color={travel.ink} />
             : <Ionicons name="camera-outline" size={19} color={travel.ink} />}
-          <Text style={styles.addText}>Fotoğraf ekle</Text>
+          <Text style={styles.addText}>{t('Fotoğraf ekle')}</Text>
         </Pressable>
       </View>
       {photos.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photos}>
@@ -107,7 +108,7 @@ export function PlacePhotoGallery({ placeId, place, photos, activeUri, onPreview
           </View>
         ))}
       </ScrollView> : <Text style={styles.private}>{canShare ? 'Eklediğin fotoğraf cihazında saklanır; istersen herkesle paylaşırsın.' : 'Bu yere eklediğin fotoğraflar cihazında saklanır.'}</Text>}
-      {sharing ? <View style={styles.sharing}><ActivityIndicator size="small" color={travel.ink} /><Text style={styles.private}>Herkesle paylaşılıyor…</Text></View> : null}
+      {sharing ? <View style={styles.sharing}><ActivityIndicator size="small" color={travel.ink} /><Text style={styles.private}>{t('Herkesle paylaşılıyor…')}</Text></View> : null}
       {community.length ? <>
         <Text accessibilityRole="header" style={[styles.title, styles.communityTitle]}>Gezginlerin fotoğrafları · {community.length}</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photos}>

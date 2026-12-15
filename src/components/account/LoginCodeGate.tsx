@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import { haptics } from '../../services/haptics';
 import { colors, displayFont, radius, spacing } from '../../theme';
 
+import { t, tx } from '../../i18n';
 /**
  * GİRİŞ KODU (11 Aralık 2026): e-postayla her girişte, şifreden sonra e-postaya giden 6 haneli kod istenir.
  * Kod doğrulanınca oturum açılır; "Vazgeç" giriş ekranına döner. Kayıttaki kod için `EmailVerifyGate`.
@@ -72,9 +73,9 @@ export function LoginCodeGate() {
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.badge}><Ionicons name="shield-checkmark-outline" size={34} color={colors.green} /></View>
-        <Text accessibilityRole="header" style={styles.title}>Giriş kodunu gir</Text>
+        <Text accessibilityRole="header" style={styles.title}>{t('Giriş kodunu gir')}</Text>
         <Text style={styles.lead}>
-          {loginChallenge ? <Text style={styles.strong}>{loginChallenge.email}</Text> : 'E-postana'} adresine 6 haneli bir kod gönderdik.
+          {loginChallenge ? <Text style={styles.strong}>{tx(loginChallenge.email)}</Text> : 'E-postana'} adresine 6 haneli bir kod gönderdik.
           {' '}Gelmediyse istenmeyen klasörüne bak.
         </Text>
         <View style={styles.card}>
@@ -86,20 +87,20 @@ export function LoginCodeGate() {
               if (next.length === 6) void confirm(next);
             }}
             keyboardType="number-pad" textContentType="oneTimeCode" autoComplete="one-time-code" placeholder="000000"
-            placeholderTextColor={colors.line} accessibilityLabel="Giriş kodu" style={styles.code} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Giriş yap" accessibilityState={{ disabled: code.length !== 6, busy }}
+            placeholderTextColor={colors.line} accessibilityLabel={t('Giriş kodu')} style={styles.code} />
+          <Pressable accessibilityRole="button" accessibilityLabel={t('Giriş yap')} accessibilityState={{ disabled: code.length !== 6, busy }}
             disabled={code.length !== 6 || busy} onPress={() => { void confirm(); }}
             style={({ pressed }) => [styles.button, code.length !== 6 && !busy && styles.buttonDim, pressed && styles.buttonPressed]}>
-            {busy ? <ActivityIndicator color={colors.onDark} /> : <Text style={styles.buttonText}>Giriş yap</Text>}
+            {busy ? <ActivityIndicator color={colors.onDark} /> : <Text style={styles.buttonText}>{t('Giriş yap')}</Text>}
           </Pressable>
           <Pressable accessibilityRole="button" disabled={busy || cooldown > 0} onPress={() => { void resend(); }} hitSlop={8} style={styles.linkButton}>
             <Text style={[styles.link, cooldown > 0 && styles.linkDim]}>{cooldown > 0 ? `Kodu tekrar gönder (${cooldown})` : 'Kodu tekrar gönder'}</Text>
           </Pressable>
-          {notice && !error ? <Text accessibilityLiveRegion="polite" style={styles.note}>{notice}</Text> : null}
-          {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+          {notice && !error ? <Text accessibilityLiveRegion="polite" style={styles.note}>{tx(notice)}</Text> : null}
+          {error ? <Text accessibilityRole="alert" style={styles.error}>{tx(error)}</Text> : null}
         </View>
         <Pressable accessibilityRole="button" onPress={cancelLoginChallenge} hitSlop={8} style={styles.cancel}>
-          <Text style={styles.cancelText}>Vazgeç</Text>
+          <Text style={styles.cancelText}>{t('Vazgeç')}</Text>
         </Pressable>
       </ScrollView>
     </KeyboardAvoidingView>

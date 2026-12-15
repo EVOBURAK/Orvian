@@ -4,6 +4,7 @@ import type { IconName } from '../../icons';
 import { haptics } from '../../services/haptics';
 import { travel } from '../TravelUI';
 
+import { tx } from '../../i18n';
 export { TravelTabs as TripTabs } from '../TravelUI';
 
 export function TripActionRow({ icon, title, onPress, divided }: { icon: IconName; title: string; onPress: () => void; divided?: boolean }) {
@@ -11,7 +12,7 @@ export function TripActionRow({ icon, title, onPress, divided }: { icon: IconNam
     <Pressable accessibilityRole="button" accessibilityLabel={title} onPress={onPress}
       style={({ pressed }) => [styles.row, divided && styles.divided, pressed && styles.pressed]}>
       <View style={styles.icon}><Ionicons name={icon} size={21} color={travel.ink} /></View>
-      <Text style={styles.rowText}>{title}</Text>
+      <Text style={styles.rowText}>{tx(title)}</Text>
       <Ionicons name="chevron-forward" size={16} color={travel.faint} />
     </Pressable>
   );

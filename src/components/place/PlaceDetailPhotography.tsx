@@ -8,6 +8,7 @@ import type { IconName } from '../../icons';
 import { PhotoCredit } from '../PhotoCredit';
 import { TravelIconButton, travel } from '../TravelUI';
 
+import { t, tx } from '../../i18n';
 export type GalleryPhoto = { id: string; source: ImageSourcePropType; credit?: PlacePhoto; attribution?: string };
 
 type PhotosProps = {
@@ -34,7 +35,7 @@ export function PlaceDetailHero({ title, photos, activeId, onSelect, onOpen, ico
     <View style={styles.hero}>
       {count ? <>
         {covered ? null : <PhotoPager title={title} photos={photos} activeId={activeId} onSelect={onSelect} />}
-        <View style={styles.expand}><TravelIconButton icon="expand-outline" label="Fotoğrafı tam ekran aç" onPress={onOpen} dark floating /></View>
+        <View style={styles.expand}><TravelIconButton icon="expand-outline" label={t('Fotoğrafı tam ekran aç')} onPress={onOpen} dark floating /></View>
         <Text style={styles.count} accessibilityLabel={`${index + 1}. fotoğraf, toplam ${count}`}>
           {index + 1} / {count}
         </Text>
@@ -42,7 +43,7 @@ export function PlaceDetailHero({ title, photos, activeId, onSelect, onOpen, ico
         <View style={styles.fallbackBackdrop} />
         <View style={styles.empty}>
           <Ionicons name={icon} size={42} color={travel.pine} />
-          <Text style={styles.emptyLabel}>Bu yerin fotoğrafı henüz yok</Text>
+          <Text style={styles.emptyLabel}>{t('Bu yerin fotoğrafı henüz yok')}</Text>
         </View>
       </>}
     </View>
@@ -95,18 +96,18 @@ export function PlaceDetailPhotoViewer({ title, photos, activeId, onSelect, onCl
   return <View style={[styles.viewer, { paddingTop: top + 6, paddingBottom: bottom + 6 }]} accessibilityViewIsModal onAccessibilityEscape={onClose}>
     <View style={styles.viewerHeader}>
       <View style={styles.viewerHeading}>
-        <Text accessibilityRole="header" style={styles.viewerTitle}>{title}</Text>
+        <Text accessibilityRole="header" style={styles.viewerTitle}>{tx(title)}</Text>
         <Text style={styles.viewerCount}>{index + 1} / {photos.length}</Text>
       </View>
-      <TravelIconButton icon="close" label="Fotoğraf galerisini kapat" onPress={onClose} dark />
+      <TravelIconButton icon="close" label={t('Fotoğraf galerisini kapat')} onPress={onClose} dark />
     </View>
     <View style={styles.viewerMedia}>
       <PhotoPager title={title} photos={photos} activeId={activeId} onSelect={onSelect} fullscreen />
     </View>
     {photos.length > 1 ? <View style={styles.viewerNavigation}>
-      {previous ? <TravelIconButton icon="chevron-back" label="Önceki fotoğraf" onPress={() => onSelect(previous.id)} dark /> : null}
+      {previous ? <TravelIconButton icon="chevron-back" label={t('Önceki fotoğraf')} onPress={() => onSelect(previous.id)} dark /> : null}
       <PlaceDetailThumbnails title={title} photos={photos} activeId={activeId} onSelect={onSelect} all dark />
-      {next ? <TravelIconButton icon="chevron-forward" label="Sonraki fotoğraf" onPress={() => onSelect(next.id)} dark /> : null}
+      {next ? <TravelIconButton icon="chevron-forward" label={t('Sonraki fotoğraf')} onPress={() => onSelect(next.id)} dark /> : null}
     </View> : null}
     {active?.credit || active?.attribution ? <ScrollView style={styles.viewerCredit} contentContainerStyle={styles.viewerCreditContent}>
       <GalleryPhotoCredit photo={active} />
@@ -116,7 +117,7 @@ export function PlaceDetailPhotoViewer({ title, photos, activeId, onSelect, onCl
 
 export function GalleryPhotoCredit({ photo }: { photo?: GalleryPhoto }) {
   if (photo?.credit) return <PhotoCredit photo={photo.credit} showSubject />;
-  return photo?.attribution ? <Text style={styles.credit}>{photo.attribution}</Text> : null;
+  return photo?.attribution ? <Text style={styles.credit}>{tx(photo.attribution)}</Text> : null;
 }
 
 function PhotoPager({ title, photos, activeId, onSelect, fullscreen = false }: PhotosProps & { fullscreen?: boolean }) {
@@ -160,7 +161,7 @@ function PhotoPager({ title, photos, activeId, onSelect, fullscreen = false }: P
 
 function GalleryImage({ source, fullscreen }: { source: ImageSourcePropType; fullscreen?: boolean }) {
   const [failed, setFailed] = useState(false);
-  if (failed) return <View style={styles.imageFallback} accessible accessibilityLabel="Fotoğraf yüklenemedi">
+  if (failed) return <View style={styles.imageFallback} accessible accessibilityLabel={t('Fotoğraf yüklenemedi')}>
     <Ionicons name="image-outline" size={24} color={travel.pine} />
   </View>;
   return <Image source={source} style={styles.image} resizeMode={fullscreen ? 'contain' : 'cover'} accessible={false} onError={() => setFailed(true)} />;

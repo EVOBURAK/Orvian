@@ -7,6 +7,7 @@ import type { ImageSourcePropType, LayoutChangeEvent, NativeScrollEvent, NativeS
 import { haptics } from '../../services/haptics';
 import { useReduceMotion } from '../motion';
 
+import { t, tx } from '../../i18n';
 export type DiscoverEditorialItem = {
   id: string;
   title: string;
@@ -117,10 +118,10 @@ export const DiscoverFeaturedCarousel = memo(function DiscoverFeaturedCarousel({
               </View>
               <View pointerEvents="none" style={[styles.featureFooter, items.length === 1 && styles.singleFeatureFooter]}>
                 <View style={styles.featureCopy}>
-                  <Text style={styles.featureTitle} numberOfLines={2} maxFontSizeMultiplier={1.55}>{item.title}</Text>
+                  <Text style={styles.featureTitle} numberOfLines={2} maxFontSizeMultiplier={1.55}>{tx(item.title)}</Text>
                   {item.metadata ? <View style={styles.featureMeta}>
                     {item.kind === 'ad' ? null : <Ionicons name="location-outline" size={14} color={paper} />}
-                    <Text style={styles.metadata} numberOfLines={1} maxFontSizeMultiplier={1.45}>{item.metadata}</Text>
+                    <Text style={styles.metadata} numberOfLines={1} maxFontSizeMultiplier={1.45}>{tx(item.metadata)}</Text>
                   </View> : null}
                 </View>
                 <View style={[styles.featureArrow, pressed && styles.arrowPressed]}>
@@ -157,23 +158,23 @@ export const DiscoverEditorialRoutes = memo(function DiscoverEditorialRoutes({ i
   if (!shown.length) return null;
   return <View style={[styles.routesSection, style]} onLayout={width === undefined ? (event) => setMeasured(event.nativeEvent.layout.width) : undefined}>
     <View style={styles.routesHeader}>
-      <Text accessibilityRole="header" maxFontSizeMultiplier={1.6} style={styles.heading}>Sana Özel Rotalar</Text>
-      {onSeeAll ? <Pressable accessibilityRole="button" accessibilityLabel="Tüm rotaları gör" onPress={onSeeAll}
+      <Text accessibilityRole="header" maxFontSizeMultiplier={1.6} style={styles.heading}>{t('Sana Özel Rotalar')}</Text>
+      {onSeeAll ? <Pressable accessibilityRole="button" accessibilityLabel={t('Tüm rotaları gör')} onPress={onSeeAll}
         hitSlop={{ top: 5, bottom: 5 }}
         style={({ pressed }) => [styles.seeAll, pressed && styles.linkPressed]}>
-        <Text style={styles.seeAllText} maxFontSizeMultiplier={1.4}>Tümünü Gör</Text>
+        <Text style={styles.seeAllText} maxFontSizeMultiplier={1.4}>{t('Tümünü Gör')}</Text>
         <Ionicons name="chevron-forward" size={17} color={violet} />
       </Pressable> : null}
     </View>
     {rowWidth > 0 ? <View style={styles.tileRow}>
       {shown.map((item) => <View key={item.id} style={[styles.tile, { width: tileWidth, height: tileHeight }]}>
         <Pressable accessibilityRole="button" accessibilityLabel={[item.title, item.metadata].filter(Boolean).join(', ')}
-          accessibilityHint="Rotayı aç" onPress={() => onOpen(item.id)} style={StyleSheet.absoluteFill}>
+          accessibilityHint={t('Rotayı aç')} onPress={() => onOpen(item.id)} style={StyleSheet.absoluteFill}>
           {({ pressed }) => <>
             <EditorialImage source={item.source} />
             <LinearGradient pointerEvents="none" colors={['#00000020', '#08081800', '#1C142C19', '#191821D6']}
               locations={[0, 0.27, 0.53, 1]} style={StyleSheet.absoluteFill} />
-            <Text pointerEvents="none" style={styles.tileTitle} numberOfLines={2} maxFontSizeMultiplier={1.45}>{item.title}</Text>
+            <Text pointerEvents="none" style={styles.tileTitle} numberOfLines={2} maxFontSizeMultiplier={1.45}>{tx(item.title)}</Text>
             {pressed ? <View pointerEvents="none" style={styles.photoPressed} /> : null}
           </>}
         </Pressable>

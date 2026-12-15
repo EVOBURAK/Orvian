@@ -16,6 +16,7 @@ import { ActionButton, IconButton, ui } from './ScreenKit';
 import { Sheet } from './Sheet';
 import { TravelButton, TravelIconButton, TravelMaterial, travel } from './TravelUI';
 
+import { t, tx } from '../i18n';
 const MinimalSearch = createContext(false);
 
 type Props = {
@@ -38,6 +39,8 @@ type Props = {
   near?: GeoPoint;
   /** Haritadaki arama: yalnız Türkiye'deki şehir ve bölgeler (harita şimdilik yalnız Türkiye). */
   turkeyOnly?: boolean;
+  /** Aramadaki X'e basılınca (ör. rota varışı: yazı silinince varış da rotadan kalkar). */
+  onClear?: () => void;
 };
 
 export function SearchSheet({ title, visible, onClose, onDismiss, appearance, ...content }: Props) {
@@ -49,7 +52,7 @@ export function SearchSheet({ title, visible, onClose, onDismiss, appearance, ..
 }
 
 function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQuery = '', region, places, savedIds,
-  onSave, onPlace, onLocation, emptyContent, leadingAction, near, turkeyOnly = false }: Omit<Props, 'title' | 'visible' | 'onClose' | 'onDismiss' | 'appearance'>) {
+  onSave, onPlace, onLocation, emptyContent, leadingAction, near, turkeyOnly = false, onClear }: Omit<Props, 'title' | 'visible' | 'onClose' | 'onDismiss' | 'appearance'>) {
   // Yazarken adres/işletme/mahalle araması (Photon). Eskiden internet araması yalnızca "Ara"ya basınca ve cihazda
   // hiçbir eşleşme yokken çalışıyordu: kelime bir şehre benzediğinde dükkân/sokak hiç aranmıyordu.
   const minimal = useContext(MinimalSearch);
@@ -167,41 +170,41 @@ function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQ
         <TextInput ref={input} autoFocus autoCorrect={false} selectTextOnFocus={Boolean(initialQuery)}
           accessibilityLabel={placeholder} placeholder={placeholder} placeholderTextColor={minimal ? travel.faint : colors.muted}
           style={[styles.input, minimal && styles.neutralInput]} value={query} onChangeText={change} returnKeyType="search" onSubmitEditing={submit} maxLength={120} />
-        {query ? <ClearButton icon="close-circle-outline" label="Aramayı temizle" onPress={() => { change(''); input.current?.focus(); }} /> : null}
+        {query ? <ClearButton icon="close-circle-outline" label={t('Aramayı temizle')} onPress={() => { change(''); onClear?.(); input.current?.focus(); }} /> : null}
       </View>
       {leadingAction ? (minimal ? <View style={styles.leading}>{leadingAction}</View> : leadingAction) : null}
-      {!term && recent.length ? <SearchGroup title="Son aramalar" action={<Pressable accessibilityRole="button"
-        accessibilityLabel="Son aramaları temizle" onPress={() => setRecent([])} hitSlop={8}
+      {!term && recent.length ? <SearchGroup title={t('Son aramalar')} action={<Pressable accessibilityRole="button"
+        accessibilityLabel={t('Son aramaları temizle')} onPress={() => setRecent([])} hitSlop={8}
         style={minimal ? styles.clearHistory : undefined}>
-        <Text style={[styles.moreLabel, minimal && styles.neutralLink]}>Temizle</Text></Pressable>}>
+        <Text style={[styles.moreLabel, minimal && styles.neutralLink]}>{t('Temizle')}</Text></Pressable>}>
         {recent.map((result, index) => <SearchResultRow key={result.id + index} title={result.name} detail={result.subtitle}
           icon="time-outline" divided={index < recent.length - 1} onPress={() => selectLocation(result)} />)}
       </SearchGroup> : null}
       {!term ? emptyContent : null}
       {coordinate ? <View style={minimal ? styles.leading : undefined}>
-        <SearchResultRow title={term} detail="Koordinatı kullan" icon="locate-outline" onPress={submit} />
+        <SearchResultRow title={term} detail={t('Koordinatı kullan')} icon="locate-outline" onPress={submit} />
       </View> : null}
-      {coordinate === null ? <Text style={[ui.muted, minimal && styles.neutralNotice]}>Enlem −90 ile 90, boylam −180 ile 180 arasında olmalı.</Text> : null}
-      {localLocations.length ? <SearchGroup title="Şehirler ve bölgeler">
+      {coordinate === null ? <Text style={[ui.muted, minimal && styles.neutralNotice]}>{t('Enlem −90 ile 90, boylam −180 ile 180 arasında olmalı.')}</Text> : null}
+      {localLocations.length ? <SearchGroup title={t('Şehirler ve bölgeler')}>
         {localLocations.slice(0, locationsLimit).map((result, index) => (
           <SearchResultRow key={result.id} title={result.name} detail={result.subtitle}
             icon={result.kind === 'country' ? 'globe-outline' : result.kind === 'region' ? 'map-outline' : 'location-outline'}
             divided={index < Math.min(localLocations.length, locationsLimit) - 1} onPress={() => selectLocation(result)} />
         ))}
-        {localLocations.length > locationsLimit ? <MoreResults title="Daha fazla konum" onPress={() => setLocationsLimit((count) => count + 6)} /> : null}
+        {localLocations.length > locationsLimit ? <MoreResults title={t('Daha fazla konum')} onPress={() => setLocationsLimit((count) => count + 6)} /> : null}
       </SearchGroup> : null}
-      {localPlaces.length ? <SearchGroup title="Keşif noktaları">
+      {localPlaces.length ? <SearchGroup title={t('Keşif noktaları')}>
         {localPlaces.slice(0, placesLimit).map((place, index) => (
           <DiscoveryRow key={place.id} place={place} saved={saved.has(place.id)} minimal={minimal}
             last={index === Math.min(localPlaces.length, placesLimit) - 1} onOpen={() => selectPlace(place)}
             onSave={onSave ? () => onSave(place) : undefined} />
         ))}
-        {localPlaces.length > placesLimit ? <MoreResults title="Daha fazla yer" onPress={() => setPlacesLimit((count) => count + 8)} /> : null}
+        {localPlaces.length > placesLimit ? <MoreResults title={t('Daha fazla yer')} onPress={() => setPlacesLimit((count) => count + 8)} /> : null}
       </SearchGroup> : null}
-      {live.length || liveBusy ? <SearchGroup title="Adresler ve işletmeler"
+      {live.length || liveBusy ? <SearchGroup title={t('Adresler ve işletmeler')}
         action={liveBusy ? <View style={styles.loading} accessibilityLiveRegion="polite">
           {minimal ? <ActivityIndicator size="small" color={travel.pine} /> : null}
-          <Text style={[ui.muted, minimal && styles.neutralMuted]}>Aranıyor…</Text>
+          <Text style={[ui.muted, minimal && styles.neutralMuted]}>{t('Aranıyor…')}</Text>
         </View> : undefined}>
         {live.map((result, index) => <SearchResultRow key={result.id} title={result.name} detail={result.subtitle}
           icon={(result.icon ?? 'location-outline') as IconName} divided={index < live.length - 1} onPress={() => selectLocation(result)} />)}
@@ -209,12 +212,12 @@ function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQ
           style={[styles.credit, minimal && styles.neutralCredit]}>Adresler: Photon · © OpenStreetMap katkıcıları</Text> : null}
       </SearchGroup> : null}
       {ready && coordinate === undefined && !localLocations.length && !localPlaces.length && !live.length && !liveBusy && !searched && !busy && !notice
-        ? <Text style={[ui.muted, minimal && styles.neutralNotice]}>Eşleşme yok. Daha geniş bir arama için internette ara.</Text> : null}
-      {notice ? <Text style={[ui.muted, minimal && styles.neutralNotice]} accessibilityLiveRegion="polite">{notice}</Text> : null}
+        ? <Text style={[ui.muted, minimal && styles.neutralNotice]}>{t('Eşleşme yok. Daha geniş bir arama için internette ara.')}</Text> : null}
+      {notice ? <Text style={[ui.muted, minimal && styles.neutralNotice]} accessibilityLiveRegion="polite">{tx(notice)}</Text> : null}
       {ready && coordinate === undefined && !searched && !liveBusy ? (
         <OnlineAction secondary title={busy ? 'İnternette aranıyor…' : 'İnternette ara'} icon="globe-outline" busy={busy} onPress={() => { void searchOnline(); }} />
       ) : null}
-      {online.length ? <SearchGroup title="İnternet sonuçları">
+      {online.length ? <SearchGroup title={t('İnternet sonuçları')}>
         {online.map((result, index) => <SearchResultRow key={result.id} title={result.name} detail={result.subtitle}
           icon="location-outline" divided={index < online.length - 1} onPress={() => selectLocation(result)} />)}
         <Text accessibilityRole="link" onPress={() => { void Linking.openURL('https://www.openstreetmap.org/copyright').catch(() => undefined); }}
@@ -230,7 +233,7 @@ function MoreResults({ title, onPress }: { title: string; onPress: () => void })
   const minimal = useContext(MinimalSearch);
   return (
     <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.more, minimal && styles.neutralDivider, pressed && ui.pressed]}>
-      <Text style={[styles.moreLabel, minimal && styles.neutralLink]}>{title}</Text>
+      <Text style={[styles.moreLabel, minimal && styles.neutralLink]}>{tx(title)}</Text>
       <Ionicons name="chevron-down" size={16} color={minimal ? travel.pine : colors.greenDark} />
     </Pressable>
   );
@@ -241,7 +244,7 @@ export function SearchGroup({ title, children, action }: { title: string; childr
   return (
     <View style={styles.group}>
       <View style={[styles.groupHead, minimal && styles.neutralGroupHead]}>
-        <Text accessibilityRole="header" style={[styles.groupTitle, minimal && styles.neutralGroupTitle]}>{title}</Text>
+        <Text accessibilityRole="header" style={[styles.groupTitle, minimal && styles.neutralGroupTitle]}>{tx(title)}</Text>
         {action}
       </View>
       <View style={[styles.results, minimal && styles.neutralResults]}>{children}</View>
@@ -258,8 +261,8 @@ export function SearchResultRow({ title, detail, icon, divided, onPress }: {
       style={({ pressed }) => [styles.result, minimal && styles.neutralResult, divided && styles.divided, divided && minimal && styles.neutralDivider, pressed && ui.pressed]}>
       <View style={[styles.icon, minimal && styles.neutralIcon]}><Ionicons name={icon} size={19} color={minimal ? travel.pine : colors.greenDark} /></View>
       <View style={ui.flex}>
-        <Text style={[ui.itemTitle, minimal && styles.neutralResultTitle]}>{title}</Text>
-        {detail ? <Text style={[ui.muted, minimal && styles.neutralMuted]} numberOfLines={2}>{detail}</Text> : null}
+        <Text style={[ui.itemTitle, minimal && styles.neutralResultTitle]}>{tx(title)}</Text>
+        {detail ? <Text style={[ui.muted, minimal && styles.neutralMuted]} numberOfLines={2}>{tx(detail)}</Text> : null}
       </View>
       <Ionicons name="chevron-forward" size={15} color={minimal ? travel.faint : colors.muted} />
     </Pressable>

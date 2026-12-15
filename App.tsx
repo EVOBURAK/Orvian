@@ -1,3 +1,4 @@
+import { ExternalLinkProvider } from './src/components/ExternalLinkDialog';
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo } from 'react';
@@ -7,8 +8,10 @@ import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-c
 import { MotionPreferences } from './src/components/motion';
 import { GlassPreferences } from './src/components/Glass';
 import { AppUpdateProvider } from './src/context/AppUpdateContext';
-import { SocialProvider } from './src/context/SocialContext';
+import { IntroGate } from './src/components/IntroGate';
+import { SocialProvider, useSocial } from './src/context/SocialContext';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
+import { LanguageProvider } from './src/i18n';
 import { DiscoveryProvider, useDiscoveryStartup } from './src/context/DiscoveryContext';
 import { coreAvailable } from './src/core/native';
 import { CoreMissingScreen } from './src/components/CoreMissingScreen';
@@ -58,6 +61,7 @@ function AccountData({ children }: { children: React.ReactNode }) {
 function Root({ fontsReady }: { fontsReady: boolean }) {
   const { hydrated, onboarded } = useDiscoveryStartup();
   const { status, account, loginChallenge } = useAuth();
+  const social=useSocial();
   if (!hydrated || status === 'loading') return <StatusBar style="dark" />;
   if (status !== 'signedIn' || !account) {
     // E-postayla girişte kod bekleniyor (her girişte, 11 Aralık 2026).
@@ -68,8 +72,7 @@ function Root({ fontsReady }: { fontsReady: boolean }) {
     const { AuthFlow } = require('./src/screens/auth/AuthFlow') as typeof import('./src/screens/auth/AuthFlow');
     return <><StatusBar style="dark" /><AuthFlow /></>;
   }
-  // Hesap işleri (yedek geri yükleme sorusu, otomatik yedek, e-posta doğrulama) tanıtım ekranında da çalışır:
-  // yeni telefonda yedek geri gelince tanıtım da atlanır.
+  // Hesap yedeği otomatik eşitlenir. Kullanıcı adı ayrıca sunucuda onaylanır.
   const { AccountHost } = require('./src/components/account/AccountHost') as typeof import('./src/components/account/AccountHost');
   // E-postayla açılan hesap kod girilmeden uygulamaya giremez (sunucu tanımlı değilse, yani geliştirmede, atlanır).
   const { apiEnabled } = require('./src/services/social/api') as typeof import('./src/services/social/api');
@@ -77,7 +80,8 @@ function Root({ fontsReady }: { fontsReady: boolean }) {
     const { EmailVerifyGate } = require('./src/components/account/EmailVerifyGate') as typeof import('./src/components/account/EmailVerifyGate');
     return <><StatusBar style="dark" /><EmailVerifyGate /></>;
   }
-  if (!onboarded) {
+
+  if (!onboarded || (apiEnabled && !social.me?.chosen)) {
     const { OnboardingScreen } = require('./src/screens/OnboardingScreen') as typeof import('./src/screens/OnboardingScreen');
     return <><StatusBar style="dark" /><OnboardingScreen /><AccountHost /></>;
   }
@@ -103,9 +107,12 @@ export default function App() {
   if (!coreAvailable) return <SafeAreaProvider initialMetrics={initialWindowMetrics}><CoreMissingScreen /></SafeAreaProvider>;
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics} style={{ backgroundColor: colors.background }}>
+      <LanguageProvider>
       <GlassPreferences>
         <MotionPreferences>
+          <ExternalLinkProvider>
           <AuthProvider>
+            <IntroGate>
             <AccountData>
               <SocialProvider>
                 <AppUpdateProvider>
@@ -114,9 +121,12 @@ export default function App() {
                 </AppUpdateProvider>
               </SocialProvider>
             </AccountData>
+            </IntroGate>
           </AuthProvider>
+          </ExternalLinkProvider>
         </MotionPreferences>
       </GlassPreferences>
+      </LanguageProvider>
     </SafeAreaProvider>
   );
 }

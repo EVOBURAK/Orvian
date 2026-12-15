@@ -4,22 +4,26 @@ import { AccessibilityInfo, Animated, Platform, Pressable } from 'react-native';
 import type { PressableProps, StyleProp, ViewStyle } from 'react-native';
 import { springs } from '../theme';
 
-const ReduceMotion = createContext(true);
+const ReduceMotion = createContext<boolean | null>(null);
 
 export function MotionPreferences({ children }: PropsWithChildren) {
-  const [reduce, setReduce] = useState(true);
+  const [reduce, setReduce] = useState<boolean | null>(null);
   useEffect(() => {
     let active = true;
     let changed = false;
     const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', (value) => { changed = true; setReduce(value); });
-    AccessibilityInfo.isReduceMotionEnabled().then((value) => { if (active && !changed) setReduce(value); }).catch(() => undefined);
+    AccessibilityInfo.isReduceMotionEnabled().then((value) => { if (active && !changed) setReduce(value); }).catch(() => { if (active && !changed) setReduce(true); });
     return () => { active = false; subscription.remove(); };
   }, []);
   return <ReduceMotion.Provider value={reduce}>{children}</ReduceMotion.Provider>;
 }
 
 export function useReduceMotion() {
-  return useContext(ReduceMotion);
+  return useContext(ReduceMotion) ?? true;
+}
+
+export function useMotionReady() {
+  return useContext(ReduceMotion) !== null;
 }
 
 type SpringPressableProps = Omit<PressableProps, 'style'> & {
@@ -58,14 +62,16 @@ export function SpringPressable({ style, scaleTo = 0.96, onPressIn, onPressOut, 
 /** İlk görünüşte yumuşak bir yükselme. Sıralı girişler için `delay` ver. Az ve bilinçli kullan. */
 export function Rise({ children, delay = 0, style }: PropsWithChildren<{ delay?: number; style?: StyleProp<ViewStyle> }>) {
   const reduce = useReduceMotion();
-  const progress = useRef(new Animated.Value(reduce ? 1 : 0)).current;
+  const ready = useMotionReady();
+  const progress = useRef(new Animated.Value(ready && reduce ? 1 : 0)).current;
   useEffect(() => {
+    if (!ready) return;
     if (reduce) { progress.setValue(1); return; }
     const animation = Animated.spring(progress, { toValue: 1, delay, useNativeDriver: true, isInteraction: false, ...springs.enter });
     animation.start();
     return () => animation.stop();
-  }, [progress, delay, reduce]);
-  const translateY = reduce ? 0 : progress.interpolate({ inputRange: [0, 1], outputRange: [8, 0], extrapolate: 'clamp' });
+  }, [progress, delay, reduce, ready]);
+  const translateY = reduce ? 0 : progress.interpolate({ inputRange: [0, 1], outputRange: [19, 0], extrapolate: 'clamp' });
   // iOS'ta Liquid Glass (ve bulanık cam), saydamlığı 1'in altında olan bir ebeveyn içinde ilk kez
   // çizilirse görünmez kalır. Bu yüzden iOS'ta solma yok: hafif yükselme ve ölçek.
   if (Platform.OS === 'ios') {

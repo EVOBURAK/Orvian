@@ -1,8 +1,10 @@
+import { Scout } from '../WelcomeMotion';
+import { Orvian } from '../Orvian';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Easing, Image, Keyboard, Modal, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Keyboard, Modal, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FullWindowOverlay } from 'react-native-screens';
 import type { Release, ReleaseNote } from '../../data/releaseNotes';
@@ -12,11 +14,9 @@ import { useGlassMode } from '../Glass';
 import { SpringPressable, useReduceMotion } from '../motion';
 import { TravelMaterial } from '../TravelUI';
 
+import { t, tx } from '../../i18n';
 export type UpdateScreenKind = 'update' | 'store' | 'whatsNew';
 
-const symbol = require('../../../assets/brand/orvian-symbol.png');
-const downloadArtwork = require('../../../assets/experience/orvian-update-mascot.webp');
-const discoveryArtwork = require('../../../assets/experience/orvian-discover-explorer.webp');
 
 const ink = '#18142C';
 const muted = '#514760';
@@ -114,11 +114,10 @@ export function AppUpdateScreen({ kind, release, store, installing, downloaded =
       <ScrollView style={styles.scroll} contentContainerStyle={[styles.content, { paddingTop: top + (compact ? 12 : 20) }]}
         contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
         <View style={[styles.main, compact && styles.compact]}>
-          <UpdateArtwork height={artworkHeight} icon={copy.sceneIcon} largeText={fontScale > 1.4}
-            readyToExplore={shown === 'whatsNew' || (shown === 'update' && downloaded)} />
+          <UpdateArtwork released={shown === 'whatsNew'} height={artworkHeight} icon={copy.sceneIcon} largeText={fontScale > 1.4} />
           <View style={styles.heading}>
-            <Text style={styles.title} accessibilityRole="header">{copy.title}</Text>
-            {copy.body ? <Text style={styles.body}>{copy.body}</Text> : null}
+            <Text style={styles.title} accessibilityRole="header">{tx(copy.title)}</Text>
+            {copy.body ? <Text style={styles.body}>{tx(copy.body)}</Text> : null}
           </View>
           {notes.length > 0 ? <UpdateNotes notes={notes} separate={shown === 'whatsNew'} /> : null}
         </View>
@@ -138,7 +137,7 @@ export function AppUpdateScreen({ kind, release, store, installing, downloaded =
               <LinearGradient pointerEvents="none" colors={['#6D4DDC', '#5235B8']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
                 style={StyleSheet.absoluteFill} />
               <Ionicons name={copy.icon} size={21} color="#FFFFFF" accessible={false} />
-              <Text style={styles.primaryText}>{copy.primary}</Text>
+              <Text style={styles.primaryText}>{tx(copy.primary)}</Text>
             </SpringPressable>}
         </View>
       </View>
@@ -157,17 +156,17 @@ export function AppUpdateScreen({ kind, release, store, installing, downloaded =
   );
 }
 
-function UpdateArtwork({ height, icon, largeText, readyToExplore }: {
-  height: number; icon: IconName; largeText: boolean; readyToExplore: boolean;
+function UpdateArtwork({ height, icon, largeText, released }: {
+  released: boolean;
+  height: number; icon: IconName; largeText: boolean;
 }) {
   return <View style={[styles.artwork, { height }]} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
     <LinearGradient colors={['#FFF6E3', '#F5E9FF', '#DBF1EB']} locations={[0, 0.52, 1]}
       start={{ x: 0.04, y: 0.01 }} end={{ x: 0.96, y: 0.97 }} style={StyleSheet.absoluteFill} />
     <View style={styles.artHalo} />
-    <Image source={readyToExplore ? discoveryArtwork : downloadArtwork} resizeMode="contain" style={styles.heroImage} fadeDuration={0} />
+    <Scout scene={released ? 'surprise' : 'launch'} size={height*.94}/>
     <View style={[styles.brandPill, largeText && styles.compactBrandPill]}>
-      <Image source={symbol} resizeMode="contain" style={styles.symbol} fadeDuration={0} />
-      {!largeText ? <Text style={styles.brandLabel}>Orvian</Text> : null}
+      <Orvian width={largeText ? 70 : 98} />
     </View>
     <View style={[styles.artBadge, largeText && styles.compactArtBadge]}>
       <Ionicons name={icon} size={largeText ? 19 : 23} color={accent} />
@@ -189,8 +188,8 @@ function UpdateNotes({ notes, separate }: { notes: ReleaseNote[]; separate?: boo
             <Ionicons name={icon} size={18} color={tint.ink} />
           </View>
           <View style={styles.rowText}>
-            <Text style={styles.noteTitle} numberOfLines={1}>{title}</Text>
-            {detail ? <Text style={styles.noteDetail} numberOfLines={2}>{detail}</Text> : null}
+            <Text style={styles.noteTitle} numberOfLines={1}>{tx(title)}</Text>
+            {detail ? <Text style={styles.noteDetail} numberOfLines={2}>{tx(detail)}</Text> : null}
           </View>
         </View>;
       })}
@@ -205,8 +204,8 @@ function UpdateNotes({ notes, separate }: { notes: ReleaseNote[]; separate?: boo
           <Ionicons name={icon} size={20} color={tint.ink} />
         </View>
         <View style={styles.rowText}>
-          <Text style={styles.rowTitle}>{title}</Text>
-          {detail ? <Text style={styles.rowDetail}>{detail}</Text> : null}
+          <Text style={styles.rowTitle}>{tx(title)}</Text>
+          {detail ? <Text style={styles.rowDetail}>{tx(detail)}</Text> : null}
         </View>
       </View>;
     })}
@@ -216,7 +215,7 @@ function UpdateNotes({ notes, separate }: { notes: ReleaseNote[]; separate?: boo
 function UpdateFeedback({ icon, text, warning }: { icon: IconName; text: string; warning?: boolean }) {
   return <View style={[styles.feedback, warning && styles.warning]}>
     <Ionicons name={icon} size={19} color={warning ? '#8C3F2C' : '#5740B4'} accessible={false} />
-    <Text accessibilityLiveRegion="polite" accessibilityRole={warning ? 'alert' : undefined} style={[styles.feedbackText, warning && styles.warningText]}>{text}</Text>
+    <Text accessibilityLiveRegion="polite" accessibilityRole={warning ? 'alert' : undefined} style={[styles.feedbackText, warning && styles.warningText]}>{tx(text)}</Text>
   </View>;
 }
 
@@ -242,7 +241,7 @@ function UpdateProgress({ progress, reduceMotion, waiting }: { progress?: number
     accessibilityValue={percent === undefined ? undefined : { min: 0, max: 100, now: percent }} style={styles.progress}>
     <View style={styles.progressHead}>
       {percent === undefined && !reduceMotion ? <ActivityIndicator color={accent} size="small" accessible={false} /> : null}
-      <Text accessibilityLiveRegion="polite" style={styles.progressLabel}>{label}</Text>
+      <Text accessibilityLiveRegion="polite" style={styles.progressLabel}>{tx(label)}</Text>
       {percent !== undefined ? <Text style={styles.percent}>%{percent}</Text> : null}
     </View>
     {percent !== undefined ? <View style={styles.track}>
@@ -262,17 +261,16 @@ const styles = StyleSheet.create({
   artwork: { position: 'relative', width: '100%', overflow: 'hidden', borderRadius: 34, borderCurve: 'continuous',
     backgroundColor: '#EDE8FC', borderWidth: 1, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
   artHalo: { position: 'absolute', height: '86%', aspectRatio: 1, borderRadius: 130, backgroundColor: '#FFFFFF73' },
-  heroImage: { width: '68%', height: '92%' },
   brandPill: { position: 'absolute', top: 12, left: 12, minHeight: 39, paddingHorizontal: 9, flexDirection: 'row',
     alignItems: 'center', gap: 5, borderRadius: 22, borderWidth: 1, borderColor: '#FFFFFF', backgroundColor: '#FFFFFFD9' },
   compactBrandPill: { minHeight: 35, paddingHorizontal: 5 },
   symbol: { width: 22, height: 22 },
-  brandLabel: { color: ink, fontSize: 13, fontWeight: '900', letterSpacing: -0.32 },
+  brandLabel: { color: ink, fontSize: 13, fontWeight: '800', letterSpacing: -0.32 },
   artBadge: { position: 'absolute', right: 12, bottom: 12, width: 43, height: 43, borderRadius: 23, backgroundColor: '#F9F4FF',
     borderWidth: 1, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
   compactArtBadge: { width: 36, height: 36 },
   heading: { gap: 7, paddingHorizontal: 5 },
-  title: { color: ink, fontWeight: '900', fontSize: 30, lineHeight: 35, letterSpacing: -1.1, textAlign: 'center' },
+  title: { color: ink, fontWeight: '800', fontSize: 30, lineHeight: 35, letterSpacing: -1.1, textAlign: 'center' },
   body: { color: muted, fontSize: 15.5, lineHeight: 22, textAlign: 'center' },
   card: { borderRadius: 27, borderCurve: 'continuous', backgroundColor: '#FFFFFFC9', borderWidth: 1, borderColor: '#FFFFFF',
     paddingHorizontal: 13, boxShadow: '0px 6px 22px #32195A12' },

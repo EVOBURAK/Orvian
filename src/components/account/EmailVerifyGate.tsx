@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { colors, displayFont, radius, spacing } from '../../theme';
 import { EmailVerifyForm } from './EmailVerifySheet';
 
+import { t, tx } from '../../i18n';
 /**
  * ZORUNLU E-POSTA DOĞRULAMA (11 Aralık 2026). E-postayla açılan hesap, adrese gelen 6 haneli kod girilmeden
  * uygulamaya giremez. Kod sunucudan (noreply@evocorp.dev) gelir; doğrulanınca `markEmail` hesabı işaretler ve
@@ -16,11 +17,11 @@ export function EmailVerifyGate() {
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.badge}><Ionicons name="mail-unread-outline" size={34} color={colors.green} /></View>
-        <Text accessibilityRole="header" style={styles.title}>E-postanı doğrula</Text>
-        <Text style={styles.lead}>Hesabını açmak için {account?.email ? <Text style={styles.strong}>{account.email}</Text> : 'e-postana'} gönderdiğimiz 6 haneli kodu gir.</Text>
+        <Text accessibilityRole="header" style={styles.title}>{t('E-postanı doğrula')}</Text>
+        <Text style={styles.lead}>Hesabını açmak için {account?.email ? <Text style={styles.strong}>{tx(account.email)}</Text> : 'e-postana'} gönderdiğimiz 6 haneli kodu gir.</Text>
         <View style={styles.card}><EmailVerifyForm onDone={() => undefined} /></View>
         <Pressable accessibilityRole="button" onPress={() => { void signOut(); }} hitSlop={8} style={styles.signOut}>
-          <Text style={styles.signOutText}>Farklı bir hesapla gir</Text>
+          <Text style={styles.signOutText}>{t('Farklı bir hesapla gir')}</Text>
         </Pressable>
       </ScrollView>
     </KeyboardAvoidingView>

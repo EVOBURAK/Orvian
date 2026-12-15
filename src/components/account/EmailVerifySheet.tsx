@@ -8,12 +8,13 @@ import { haptics } from '../../services/haptics';
 import { verifyEmail } from '../../services/social/emailAccount';
 import { colors, displayFont, radius, spacing } from '../../theme';
 
+import { t, tx } from '../../i18n';
 /**
  * E-posta doğrulama: adrese gelen 6 haneli kod. Hesap sunucuya henüz bağlı değilse (eski, yalnız cihazdaki hesap)
  * önce şifreyle bağlanır; sunucu kodu o anda gönderir.
  */
 export function EmailVerifySheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
-  return <Sheet title="E-postanı doğrula" visible={visible} onClose={onClose} swipeToClose>
+  return <Sheet title={t('E-postanı doğrula')} visible={visible} onClose={onClose} swipeToClose>
     <EmailVerifyForm active={visible} onDone={onClose} />
   </Sheet>;
 }
@@ -76,30 +77,30 @@ export function EmailVerifyForm({ active = true, onDone }: { active?: boolean; o
 
   return <View style={styles.body}>
       {!linked ? <>
-        <Text style={styles.lead}>Hesabını sunucuya bağlayalım: başka telefondan e-postanla girebilir, şifreni unutursan sıfırlayabilirsin. Onay için şifreni yaz.</Text>
+        <Text style={styles.lead}>{t('Hesabını sunucuya bağlayalım: başka telefondan e-postanla girebilir, şifreni unutursan sıfırlayabilirsin. Onay için şifreni yaz.')}</Text>
         <TextInput value={password} onChangeText={(value) => { setPassword(value); setError(''); }} secureTextEntry autoCapitalize="none"
-          textContentType="password" autoComplete="current-password" placeholder="Şifren" placeholderTextColor={colors.muted}
-          accessibilityLabel="Şifre" style={styles.input} editable={!busy} returnKeyType="go" onSubmitEditing={() => { void link(); }} />
-        <Button title="Bağla ve kod gönder" busy={busy} disabled={!password || !ready} onPress={() => { void link(); }} />
-        {!ready ? <Text style={styles.note}>Sunucuya bağlanılıyor…</Text> : null}
+          textContentType="password" autoComplete="current-password" placeholder={t('Şifren')} placeholderTextColor={colors.muted}
+          accessibilityLabel={t('Şifre')} style={styles.input} editable={!busy} returnKeyType="go" onSubmitEditing={() => { void link(); }} />
+        <Button title={t('Bağla ve kod gönder')} busy={busy} disabled={!password || !ready} onPress={() => { void link(); }} />
+        {!ready ? <Text style={styles.note}>{t('Sunucuya bağlanılıyor…')}</Text> : null}
       </> : <>
         <Text style={styles.lead}>{message || ((account?.email ?? 'E-posta') + ' adresine 6 haneli bir kod gönderdik. Gelmediyse istenmeyen klasörüne bak.')}</Text>
         <TextInput ref={codeRef} value={code} onChangeText={(value) => { setCode(value.replace(/\D/g, '').slice(0, 6)); setError(''); }}
           keyboardType="number-pad" textContentType="oneTimeCode" autoComplete="one-time-code" placeholder="000000"
-          placeholderTextColor={colors.line} accessibilityLabel="Doğrulama kodu" style={[styles.input, styles.code]} editable={!busy} maxLength={6} />
-        <Button title="Doğrula" busy={busy} disabled={code.length !== 6 || !ready} onPress={() => { void confirm(); }} />
+          placeholderTextColor={colors.line} accessibilityLabel={t('Doğrulama kodu')} style={[styles.input, styles.code]} editable={!busy} maxLength={6} />
+        <Button title={t('Doğrula')} busy={busy} disabled={code.length !== 6 || !ready} onPress={() => { void confirm(); }} />
         <Pressable accessibilityRole="button" disabled={busy || cooldown > 0 || !ready} onPress={() => { void resend(); }} hitSlop={8} style={styles.linkButton}>
           <Text style={[styles.link, (cooldown > 0 || !ready) && styles.linkDim]}>{cooldown > 0 ? `Kodu tekrar gönder (${cooldown})` : 'Kodu tekrar gönder'}</Text>
         </Pressable>
       </>}
-      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+      {error ? <Text accessibilityRole="alert" style={styles.error}>{tx(error)}</Text> : null}
     </View>;
 }
 
 function Button({ title, busy, disabled, onPress }: { title: string; busy: boolean; disabled: boolean; onPress: () => void }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled, busy }} disabled={disabled || busy}
     onPress={onPress} style={({ pressed }) => [styles.button, (disabled && !busy) && styles.buttonDim, pressed && styles.buttonPressed]}>
-    {busy ? <ActivityIndicator color={colors.onDark} /> : <Text style={styles.buttonText}>{title}</Text>}
+    {busy ? <ActivityIndicator color={colors.onDark} /> : <Text style={styles.buttonText}>{tx(title)}</Text>}
   </Pressable>;
 }
 

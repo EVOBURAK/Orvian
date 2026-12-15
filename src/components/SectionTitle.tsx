@@ -1,11 +1,12 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { colors, spacing } from '../theme';
 
+import { tx } from '../i18n';
 export function SectionTitle({ title, detail }: { title: string; detail?: string }) {
   return (
     <View style={styles.row}>
-      <Text style={styles.title}>{title}</Text>
-      {detail ? <Text style={styles.detail}>{detail}</Text> : null}
+      <Text style={styles.title}>{tx(title)}</Text>
+      {detail ? <Text style={styles.detail}>{tx(detail)}</Text> : null}
     </View>
   );
 }

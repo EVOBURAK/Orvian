@@ -11,6 +11,7 @@ import { PhotoCredit } from '../PhotoCredit';
 import { Sheet } from '../Sheet';
 import { TravelPanel, travel } from '../TravelUI';
 
+import { t, tx } from '../../i18n';
 const routesById = new Map(routeExamples.map((route) => [route.id, route]));
 const recommendations = [
   { id: 'izmir-bodrum', title: 'Ege Kıyı Rotası', photoPlace: 'bafa-park' },
@@ -76,11 +77,11 @@ export function TripRouteRecommendations({ onOpen }: { onOpen: (id: string) => v
   return (
     <View style={styles.section}>
       <View style={styles.header}>
-        <Text accessibilityRole="header" style={styles.heading}>Önerilen Rotalar</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Önerilen rotaların tümünü gör"
+        <Text accessibilityRole="header" style={styles.heading}>{t('Önerilen Rotalar')}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('Önerilen rotaların tümünü gör')}
           onPress={() => { haptics.selection(); setAllOpen(true); }} hitSlop={5}
           style={({ pressed }) => [styles.allButton, pressed && styles.pressed]}>
-          <Text style={styles.allText}>Tümünü Gör</Text>
+          <Text style={styles.allText}>{t('Tümünü Gör')}</Text>
           <Ionicons name="chevron-forward" size={17} color="#5F43D7" />
         </Pressable>
       </View>
@@ -91,7 +92,7 @@ export function TripRouteRecommendations({ onOpen }: { onOpen: (id: string) => v
           saved={savedRouteIds.includes(item.route.id)} onOpen={openCard} onSave={toggleSave} />)}
       </ScrollView>
 
-      <Sheet title="Önerilen Rotalar" visible={allOpen} appearance="minimal" swipeToClose onClose={closeList} onDismiss={afterDismiss}>
+      <Sheet title={t('Önerilen Rotalar')} visible={allOpen} appearance="minimal" swipeToClose onClose={closeList} onDismiss={afterDismiss}>
         {allOpen ? <View style={styles.allList}>
           {recommendations.map(({ route, title, photo }) => (
             <TravelPanel key={route.id} style={styles.listCard}>
@@ -100,7 +101,7 @@ export function TripRouteRecommendations({ onOpen }: { onOpen: (id: string) => v
                   onPress={() => selectFromList(route.id)} style={({ pressed }) => [styles.listOpen, pressed && styles.pressed]}>
                   {photo ? <Image source={photo.source} style={styles.listPhoto} resizeMode="cover" accessible={false} /> : null}
                   <View style={styles.listCopy}>
-                    <Text style={styles.listTitle}>{title}</Text>
+                    <Text style={styles.listTitle}>{tx(title)}</Text>
                     <Text style={styles.listMeta}>{routeStats(route)}</Text>
                   </View>
                   <Ionicons name="chevron-forward" size={16} color={travel.muted} />
@@ -130,7 +131,7 @@ function TripRouteCard({ item, height, saved, onOpen, onSave }: {
         <View style={styles.caption}>
           <View style={styles.captionTitle}>
             <Ionicons name="location" size={14} color={travel.inverse} />
-            <Text style={styles.title} numberOfLines={2}>{title}</Text>
+            <Text style={styles.title} numberOfLines={2}>{tx(title)}</Text>
           </View>
           <Text style={styles.meta} numberOfLines={2}>{routeStats(route)}</Text>
         </View>

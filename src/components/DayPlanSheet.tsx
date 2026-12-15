@@ -13,6 +13,7 @@ import { CartoonIcon } from './CartoonIcon';
 import { ActionButton, Choice, StatusCard, ui } from './ScreenKit';
 import { Sheet } from './Sheet';
 
+import { t, tx } from '../i18n';
 const hourOptions = [2, 4, 6, 8] as const;
 const interests: ReadonlyArray<{ value: PlanInterest; icon: 'apps-outline' | 'business-outline' | 'leaf-outline' }> = [
   { value: 'Karışık', icon: 'apps-outline' },
@@ -94,19 +95,19 @@ export function DayPlanSheet({ visible, start, startLabel, places, visitedIds, p
   }, [plan, start, mode, hours]);
   const shown = refined && refined.from === plan ? refined.plan : plan;
 
-  return <Sheet title="Bugün ne gezeyim?" visible={visible} onClose={onClose}>
+  return <Sheet title={t('Bugün ne gezeyim?')} visible={visible} onClose={onClose}>
     <Text style={ui.muted}>{startLabel} çevresinde, ayırdığın süreye göre en değerli yerleri seçip en kısa sırayla dizer.</Text>
 
-    <Text style={styles.label}>Ne kadar vaktin var?</Text>
+    <Text style={styles.label}>{t('Ne kadar vaktin var?')}</Text>
     <View style={styles.choices}>
       {hourOptions.map((value) => <Choice key={value} label={value + ' saat'} selected={hours === value} onPress={() => setHours(value)} />)}
     </View>
-    <Text style={styles.label}>Nasıl gezeceksin?</Text>
+    <Text style={styles.label}>{t('Nasıl gezeceksin?')}</Text>
     <View style={styles.choices}>
-      <Choice label="Araçla" icon="car-outline" selected={mode === 'Araç'} onPress={() => setMode('Araç')} />
-      <Choice label="Yürüyerek" icon="walk-outline" selected={mode === 'Yaya'} onPress={() => setMode('Yaya')} />
+      <Choice label={t('Araçla')} icon="car-outline" selected={mode === 'Araç'} onPress={() => setMode('Araç')} />
+      <Choice label={t('Yürüyerek')} icon="walk-outline" selected={mode === 'Yaya'} onPress={() => setMode('Yaya')} />
     </View>
-    <Text style={styles.label}>Neye bakalım?</Text>
+    <Text style={styles.label}>{t('Neye bakalım?')}</Text>
     <View style={styles.choices}>
       {interests.map(({ value, icon }) => <Choice key={value} label={value} icon={icon} selected={interest === value} onPress={() => setInterest(value)} />)}
     </View>
@@ -125,7 +126,7 @@ export function DayPlanSheet({ visible, start, startLabel, places, visitedIds, p
         </View>
         <View style={styles.icon}><CartoonIcon name={cartoonPlaceIcon(stop.place)} size={34} /></View>
         <View style={ui.flex}>
-          <Text style={ui.itemTitle} numberOfLines={1}>{stop.place.name}</Text>
+          <Text style={ui.itemTitle} numberOfLines={1}>{tx(stop.place.name)}</Text>
           <Text style={ui.muted} numberOfLines={1}>
             {(stop.place.typeLabel ?? stop.place.category) + ' · ' + duration(stop.visitMin)}
             {stop.travelMin >= 2 ? ' · ' + duration(stop.travelMin) + (mode === 'Araç' ? ' yol' : ' yürüyüş') : ''}
@@ -136,8 +137,8 @@ export function DayPlanSheet({ visible, start, startLabel, places, visitedIds, p
         </View>
       </View>)}
       <Text style={styles.note}>{shown.roads ? 'Sıra ve saatler gerçek yol sürelerine göre (trafiksiz).' : 'Yol süreleri tahmindir; gerçek süre rota hesaplanınca görünür.'}</Text>
-      <ActionButton icon="navigate" title="Bu planla rotayı çiz" onPress={() => onStart(shown, mode)} />
-    </> : <StatusCard icon="map-outline" title="Bu çevrede plan çıkmadı"
+      <ActionButton icon="navigate" title={t('Bu planla rotayı çiz')} onPress={() => onStart(shown, mode)} />
+    </> : <StatusCard icon="map-outline" title={t('Bu çevrede plan çıkmadı')}
       detail={mode === 'Yaya' ? 'Yürüme mesafesinde uygun yer yok. Araçla dene ya da süreyi uzat.' : 'Haritayı bir şehrin üstüne getirip yeniden dene.'} />}
   </Sheet>;
 }

@@ -1,14 +1,19 @@
+import { LinearGradient } from 'expo-linear-gradient';
+import { navText } from '../../i18n/navigation';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { memo, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { NavModel, NavProgress, RouteStep } from '../../routing';
-import { formatDistance, isArrivalCue, maneuverDistance } from '../../routing';
+import { formatDistance, maneuverDistance } from '../../i18n/routeUnits';
+import { isArrivalCue } from '../../routing';
 import { haptics } from '../../services/haptics';
 import { ManeuverGlyph } from './ManeuverGlyph';
-import { navDay, navNight, navShadow, useNavigationPalette } from './navTheme';
+import { NavGlass } from './NavGlass';
+import { navCard, navDay, navNight, navShadow, useNavigationPalette } from './navTheme';
 import type { NavPalette } from './navTheme';
 import { glyphFor, roadClass } from './navFormat';
 
+import { t, tx } from '../../i18n';
 type Props = {
   progress: NavProgress | null;
   model?: NavModel | null;
@@ -57,8 +62,8 @@ function ManeuverCardView({ progress, model, walking, compact, status }: Props) 
   const glyph = glyphFor(next);
   const measure = maneuverDistance(distance);
   const [quantity, unit] = measure.split(' ');
-  const heading = status?.title ?? (!progress ? 'Konum bekleniyor' : now ? 'Şimdi' : measure);
-  const instruction = next?.instruction.replace(/\.$/, '') || (isArrival ? 'Varış noktası' : 'Varışa kadar devam et');
+  const heading = status?.title ?? (!progress ? 'Konum bekleniyor' : now ? navText('now') : measure);
+  const instruction = (next?.cue && navText(next.cue)) || next?.instruction.replace(/\.$/, '') || (isArrival ? 'Varış noktası' : 'Varışa kadar devam et');
   const street = !status && next?.road && !instruction.toLocaleLowerCase('tr-TR').includes(next.road.toLocaleLowerCase('tr-TR')) ? next.road : undefined;
   const direction = status?.detail ?? (!progress ? 'Rota hazırlanıyor' : instruction);
   const titleIsMeasure = Boolean(!status && progress && !now);
@@ -68,6 +73,7 @@ function ManeuverCardView({ progress, model, walking, compact, status }: Props) 
     : { backgroundColor: nav.blueWash, color: signClass === 'highway' ? nav.blue : nav.secondary };
   return <View style={styles.wrap} pointerEvents="box-none">
     <View style={styles.card}>
+      <NavGlass radius={30} />
       <View {...(hasRemaining ? pan.panHandlers : null)}>
         <Pressable accessibilityRole={hasRemaining ? 'button' : 'header'}
           accessibilityLiveRegion={status ? 'polite' : 'none'} accessibilityState={hasRemaining ? { expanded: open } : undefined}
@@ -75,16 +81,18 @@ function ManeuverCardView({ progress, model, walking, compact, status }: Props) 
           accessibilityHint={hasRemaining ? open ? 'Kalan dönüşleri kapat' : 'Kalan dönüşleri göster' : undefined}
           onPress={hasRemaining ? () => { haptics.selection(); setOpen((value) => !value); } : undefined}
           style={({ pressed }) => [styles.main, compact && styles.mainCompact, pressed && styles.pressed]}>
-          <View style={[styles.glyphBox, compact && styles.glyphCompact, now && styles.glyphBoxNow]}>
-            {status?.busy ? <ActivityIndicator color={nav.blue} size="small" />
-              : <ManeuverGlyph glyph={status || !progress ? { kind: 'icon', icon: 'navigate' } : glyph}
-                  size={compact ? 43 : 55} color={now ? nav.onBlue : nav.blue} ghostColor={now ? 'transparent' : nav.branch} />}
-          </View>
+          <LinearGradient colors={now ? ['#656568','#232325'] : ['#39393C','#131314']}
+            start={{x:0,y:0}} end={{x:1,y:1}} style={[styles.glyphBox, compact && styles.glyphCompact]}>
+            {status?.busy ? <ActivityIndicator color="#FFFFFF" size="small" />
+              : <ManeuverGlyph glyph={status || !progress ? { kind:'icon', icon:'navigate' } : glyph}
+                  size={compact ? 38 : 54} color="#FFFFFF" ghostColor="#ACACB2" />}
+          </LinearGradient>
           <View style={styles.flex}>
-            {titleIsMeasure ? <Text style={[styles.distance, compact && styles.distanceCompact]} numberOfLines={1} adjustsFontSizeToFit>
+            {titleIsMeasure ? <Text style={styles.distance} numberOfLines={1} adjustsFontSizeToFit>
               {quantity}<Text style={styles.unit}>{' ' + unit}</Text>
-            </Text> : <Text style={now ? styles.now : styles.status} numberOfLines={2} adjustsFontSizeToFit>{heading}</Text>}
-            <Text style={styles.instruction} numberOfLines={2}>{direction}</Text>
+            </Text> : null}
+            {!titleIsMeasure ? <Text style={now ? styles.now : styles.status} numberOfLines={2} adjustsFontSizeToFit>{tx(heading)}</Text> : null}
+            <Text style={styles.instruction} numberOfLines={3} adjustsFontSizeToFit>{tx(direction)}</Text>
             {street ? <Text style={styles.streetName} numberOfLines={1}>{street}</Text> : null}
           </View>
           {hasRemaining ? <View style={styles.expand} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
@@ -98,7 +106,7 @@ function ManeuverCardView({ progress, model, walking, compact, status }: Props) 
         </View> : null}
       {sign ? <View style={[styles.plate, { backgroundColor: signTint.backgroundColor }]}>
           <Ionicons name="arrow-up-right-box-outline" size={14} color={signTint.color} accessible={false} />
-          <Text style={[styles.plateText, { color: signTint.color }]} numberOfLines={1}>{sign}</Text>
+          <Text style={[styles.plateText, { color: signTint.color }]} numberOfLines={1}>{tx(sign)}</Text>
         </View> : null}
       </View> : null}
       {!status && next && distance < (walking ? 200 : 1500) ? <LaneGuide step={next} /> : null}
@@ -108,10 +116,10 @@ function ManeuverCardView({ progress, model, walking, compact, status }: Props) 
           (model?.stepStarts[nextIndex + index] ?? 0) - (progress?.along ?? 0)))} />} /> : null}
       {fill > 0 ? <View style={styles.track} pointerEvents="none"><View style={[styles.trackFill, { width: fill * 100 + '%' }]} /></View> : null}
     </View>
-    {showAfter && after ? <View style={styles.after} accessible accessibilityLabel={'Sonra ' + after.instruction}>
+    {showAfter && after ? <View style={styles.after} accessible accessibilityLabel={navText('then')+' '+(after.cue ? navText(after.cue) : after.instruction)}>
       <ManeuverGlyph glyph={glyphFor(after)} size={24} color={nav.blue} ghostColor="transparent" />
-      <Text style={styles.afterLabel}>Sonra</Text>
-      <Text style={styles.afterRoad} numberOfLines={1}>{after.road || after.toward || after.instruction.replace(/\.$/, '')}</Text>
+      <Text style={styles.afterLabel}>{navText('then')}</Text>
+      <Text style={styles.afterRoad} numberOfLines={1}>{after.road || after.toward || (after.cue && navText(after.cue)) || after.instruction.replace(/\.$/, '')}</Text>
     </View> : null}
   </View>;
 }
@@ -122,12 +130,12 @@ const StepRow = memo(function StepRow({ step, distance }: { step: RouteStep; dis
   return <View style={styles.stepRow}>
     <View style={styles.stepGlyph}><ManeuverGlyph glyph={glyphFor(step)} size={28} color={nav.blue} ghostColor="transparent" /></View>
     <View style={styles.flex}>
-      <Text style={styles.stepTitle} numberOfLines={2}>{step.instruction}</Text>
+      <Text style={styles.stepTitle} numberOfLines={2}>{(step.cue && navText(step.cue)) || tx(step.instruction)}</Text>
       {step.road || step.toward ? <Text style={styles.stepRoad} numberOfLines={1}>
-        {[step.road, step.toward ? step.toward + ' yönü' : ''].filter(Boolean).join(' · ')}
+        {[step.road, step.toward ? step.toward : ''].filter(Boolean).join(' · ')}
       </Text> : null}
     </View>
-    <Text style={styles.stepDistance}>{distance}</Text>
+    <Text style={styles.stepDistance}>{tx(distance)}</Text>
   </View>;
 });
 
@@ -159,29 +167,29 @@ const LaneGuide = memo(function LaneGuide({ step }: { step: RouteStep }) {
     <View style={[styles.lane, styles.laneValid]}>
       <ManeuverGlyph glyph={{ kind: 'turn', angle: left ? -28 : 28 }} size={21} color={nav.blue} ghostColor="transparent" />
     </View>
-    <Text style={styles.keepText}>{label}</Text>
+    <Text style={styles.keepText}>{tx(label)}</Text>
   </View>;
 });
 
 function makeStyles(nav: NavPalette) { return StyleSheet.create({
   wrap: { alignItems: 'stretch', gap: 7 },
-  card: { borderRadius: 25, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: nav.surface,
-    borderWidth: 1, borderColor: nav.hairline, ...navShadow },
-  main: { minHeight: 87, flexDirection: 'row', alignItems: 'center', gap: 13, padding: 11 },
+  card: { borderRadius: 30, borderCurve: 'continuous', overflow: 'hidden',
+    borderWidth: 1, borderColor: nav.hairline, ...navCard(nav) },
+  main: { minHeight: 87, flexDirection: 'row', alignItems: 'center', gap: 13, padding: 14 },
   mainCompact: { minHeight: 72, gap: 9, padding: 8 },
   pressed: { backgroundColor: nav.pressed },
-  glyphBox: { width: 68, height: 68, borderRadius: 19, borderCurve: 'continuous', backgroundColor: nav.blueWash,
+  glyphBox: { width: 77, height: 77, padding: 5, borderRadius: 39, borderCurve: 'continuous', backgroundColor: nav.blueWash,
     alignItems: 'center', justifyContent: 'center' },
   glyphBoxNow: { backgroundColor: nav.blue },
-  glyphCompact: { width: 53, height: 53, borderRadius: 14 },
-  distance: { fontSize: 38, fontWeight: '900', color: nav.label, letterSpacing: -1.1, fontVariant: ['tabular-nums'], includeFontPadding: false },
+  glyphCompact: { width: 54,height:54,borderRadius:27 },
+  distance: { fontSize: 34, fontWeight: '800', color: nav.label, letterSpacing: -1.1, fontVariant: ['tabular-nums'], includeFontPadding: false },
   distanceCompact: { fontSize: 30 },
-  unit: { fontSize: 20, fontWeight: '700', color: nav.secondary, letterSpacing: -0.25 },
+  unit: { fontSize: 20, fontWeight: '700', color: nav.blue, letterSpacing: -0.25 },
   now: { color: nav.blue, fontSize: 29, letterSpacing: -0.7, fontWeight: '900', includeFontPadding: false },
   status: { color: nav.label, fontSize: 21, fontWeight: '800', includeFontPadding: false },
-  instruction: { color: nav.label, fontSize: 17, fontWeight: '700', marginTop: 1, includeFontPadding: false },
+  instruction: { color: nav.label, fontSize: 18, fontWeight: '700', letterSpacing: -0.55, marginTop: 1, includeFontPadding: false },
   streetName: { color: nav.secondary, fontSize: 14, fontWeight: '600', marginTop: 3, includeFontPadding: false },
-  expand: { width: 28, height: 28, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: nav.raised },
+  expand: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: nav.raised },
   plateRow: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 11, paddingBottom: 8 },
   plate: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 7 },
   plateText: { flexShrink: 1, fontSize: 13, fontWeight: '700' },

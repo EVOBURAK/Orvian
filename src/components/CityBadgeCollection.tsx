@@ -10,6 +10,7 @@ import { EmptyState } from './ProfileUI';
 import { TravelButton, travel } from './TravelUI';
 import { Sheet } from './Sheet';
 
+import { t, tx } from '../i18n';
 const badgesPerPage = 18;
 type Filter = 'Kazanılan' | 'Tümü';
 
@@ -57,27 +58,27 @@ export function CityBadgeCollection({ progress, visible, onClose, onPlace }: {
         </View>
         {visits.map((place) => <Pressable accessibilityRole="button" key={place.id} onPress={() => openPlace(place)} style={styles.visit}>
           <Ionicons name={place.icon} size={22} color={travel.ink} />
-          <View style={styles.flex}><Text style={styles.visitName}>{place.name}</Text><Text style={styles.visitDetail}>{place.district}</Text></View>
+          <View style={styles.flex}><Text style={styles.visitName}>{tx(place.name)}</Text><Text style={styles.visitDetail}>{tx(place.district)}</Text></View>
           <Ionicons name="chevron-forward" size={16} color={travel.muted} />
         </Pressable>)}
       </View> : <View style={styles.detail}>
         <View accessibilityRole="tablist" style={styles.filters}>
           {(['Kazanılan', 'Tümü'] as const).map((item) => <Pressable accessibilityRole="tab" accessibilityState={{ selected: filter === item }} key={item}
             onPress={() => { setFilter(item); setLimit(badgesPerPage); }} style={[styles.filter, filter === item && styles.filterSelected]}>
-            <Text style={[styles.filterLabel, filter === item && styles.filterLabelSelected]}>{item}</Text>
+            <Text style={[styles.filterLabel, filter === item && styles.filterLabelSelected]}>{tx(item)}</Text>
           </Pressable>)}
         </View>
         <View style={styles.search}>
           <Ionicons name="search" size={18} color={travel.muted} />
           <TextInput value={query} onChangeText={(text) => { setQuery(text); setLimit(badgesPerPage); }} style={styles.searchInput}
-            placeholder="Şehir veya plaka ara" placeholderTextColor={travel.muted} accessibilityLabel="Şehir veya plaka ara" />
+            placeholder={t('Şehir veya plaka ara')} placeholderTextColor={travel.muted} accessibilityLabel={t('Şehir veya plaka ara')} />
         </View>
         {matchingCities.length ? <>
           <View style={styles.grid}>
             {matchingCities.slice(0, limit).map((city) => <BadgeTile key={city.id} city={city} earned={progress.has(city.id)}
               onPress={() => setFocused(city.id)} />)}
           </View>
-          {matchingCities.length > limit ? <TravelButton secondary title="Daha fazla şehir" icon="chevron-down" onPress={() => setLimit(limit + badgesPerPage)} /> : null}
+          {matchingCities.length > limit ? <TravelButton secondary title={t('Daha fazla şehir')} icon="chevron-down" onPress={() => setLimit(limit + badgesPerPage)} /> : null}
         </> : <EmptyState icon="ribbon-outline" title={normalizedQuery ? 'Eşleşen rozet yok' : 'Henüz rozet kazanmadın'}
           body={normalizedQuery ? 'Başka bir şehir veya plaka ara.' : 'Ziyaret ettiğin bir yeri “Buraya gittim” olarak işaretle.'} />}
         <Text accessibilityRole="link" style={styles.attribution} onPress={() => { Linking.openURL('https://www.geoboundaries.org/api/current/gbOpen/TUR/ADM1/').catch(() => undefined); }}>
@@ -93,7 +94,7 @@ function BadgeTile({ city, earned, onPress }: { city: BadgeCity; earned: boolean
     <Pressable accessibilityRole="button" accessibilityLabel={city.name + (earned ? ', kazanıldı' : ', kilitli')} onPress={onPress}
       style={({ pressed }) => [styles.tile, pressed && styles.pressed]}>
       <CityBadge city={city} earned={earned} size={62} />
-      <Text style={styles.tileName} numberOfLines={2}>{city.name}</Text>
+      <Text style={styles.tileName} numberOfLines={2}>{tx(city.name)}</Text>
     </Pressable>
   );
 }

@@ -1,3 +1,7 @@
+import { ProfileCover } from '../components/profile/ProfileCover';
+import { useAuth } from '../context/AuthContext';
+import { useStored } from '../features/storage';
+import { windowLayout } from '../components/windowLayout';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useIsFocused, useNavigation, useRoute, useScrollToTop } from '@react-navigation/native';
@@ -19,7 +23,6 @@ import { usePremium } from '../context/PremiumContext';
 import { useGlassMode } from '../components/Glass';
 import { TravelButton as Button, TravelIconButton as IconButton, TravelMaterial, TravelPanel, TravelScreen, TravelTabs, travel } from '../components/TravelUI';
 import { ProfileEditPanel } from '../components/profile/ProfileEditPanel';
-import { ProfileLibrary } from '../components/profile/ProfileLibrary';
 import { Stagger } from '../components/motion';
 import { Sheet } from '../components/Sheet';
 import { FriendsCard } from '../components/social/FriendsCard';
@@ -43,6 +46,7 @@ import { provincesFromPoints } from '../services/timelineImport';
 import { useCurrentLocation } from '../services/currentLocation';
 import { provinceNameAt } from '../data/provinceLocation';
 
+import { t, tx } from '../i18n';
 const passportArt = require('../../assets/experience/orvian-passport-clay.webp');
 const defaultAccent = '#146957';
 const { ink, muted, line, accent: profileTint } = travel;
@@ -57,6 +61,9 @@ const accents = [
   { color: '#A64436', name: 'Mercan' },
   { color: '#6A4E91', name: 'Lavanta' },
   { color: '#89571C', name: 'Toprak' },
+  { color: '#D9622B', name: 'Gün batımı' },
+  { color: '#5B39B8', name: 'Orvian' },
+  { color: '#23305C', name: 'Gece' },
 ];
 
 const archiveSections = [
@@ -129,11 +136,15 @@ export function ProfileScreen() {
   }, [focused, navigation, route.params?.openArchive]);
   const { width: screenWidth, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const frame = Math.min(740, screenWidth - insets.left - insets.right);
+  const { split, canvas, gap } = windowLayout(screenWidth - insets.left - insets.right, fontScale);
+  const frame = split ? Math.floor((canvas - 36 - gap) / 2) + 36 : canvas;
   // Paylaşım karesi: 3 sütun, sayfa kenar boşluğu 20 + aralıklar 5 (aspectRatio yerine açık ölçü; iOS'ta kare çökmesin).
   const sharedSize = Math.floor((frame - 46) / 3);
   const [name, setName] = useState('');
   const [bio, setBio] = useState('');
+  const { account } = useAuth();
+  const [cover, setCover] = useStored<number>('profile.cover.' + account?.id, 0);
+  const [coverDraft, setCoverDraft] = useState(0);
   const [accent, setAccent] = useState(profileAccent);
   const [photo, setPhoto] = useState<string | null | undefined>();
   const [photoChanged, setPhotoChanged] = useState(false);
@@ -209,6 +220,7 @@ export function ProfileScreen() {
   function showEdit() {
     setName(profileName);
     setBio(profileBio);
+    setCoverDraft(cover);
     setAccent(profileAccent);
     setPhoto(profilePhotoUri);
     setPhotoChanged(false);
@@ -244,6 +256,7 @@ export function ProfileScreen() {
     try {
       const nextPhoto = photoChanged ? photo ? storePhoto(photo) : null : undefined;
       updateProfile({ name, bio, accent, photoUri: nextPhoto });
+      setCover(coverDraft);
       haptics.success();
       close();
     } catch {
@@ -253,7 +266,7 @@ export function ProfileScreen() {
 
   const openPlace = useCallback((place: Place) => {
     if (!getPlaceCoordinates(place)) {
-      Alert.alert('Konum bilgisi bulunamadı', 'Bu yerin haritadaki konumu henüz eklenmemiş.');
+      Alert.alert(t('Konum bilgisi bulunamadı'), t('Bu yerin haritadaki konumu henüz eklenmemiş.'));
       return;
     }
     close();
@@ -277,7 +290,7 @@ export function ProfileScreen() {
   }
 
   function confirmDelete(title: string, remove: () => void) {
-    Alert.alert('Keşif notu silinsin mi?', title + ' ve ekli fotoğraf bu cihazdan kaldırılır.', [
+    Alert.alert(t('Keşif notu silinsin mi?'), title + ' ve ekli fotoğraf bu cihazdan kaldırılır.', [
       { text: 'Vazgeç', style: 'cancel' },
       { text: 'Sil', style: 'destructive', onPress: () => { haptics.success(); remove(); } },
     ]);
@@ -305,64 +318,72 @@ export function ProfileScreen() {
 
   return (
     <>
-      <TravelScreen ref={scroll} title="Profil" titleAfter={160} topColor="#F0EAFF"
-        titleAction={<IconButton icon="settings-outline" label="Ayarlar" onPress={openSettings} />}>
+      <TravelScreen contentWidth={canvas} ref={scroll} title={t('Profil')} titleAfter={160} topColor="#F0EAFF"
+        titleAction={<IconButton animate={focused && !panel} icon="settings-outline" label={t('Ayarlar')} onPress={openSettings} />}>
         {focused ? <StatusBar style="dark" /> : null}
-        <View style={styles.main}><Stagger>
+        <View style={styles.main}>
           <View style={styles.header}>
-            <Text accessibilityRole="header" style={styles.screenTitle}>Profil</Text>
-            <IconButton icon="share-outline" label="Profili paylaş" floating onPress={openShare} />
+            <Text accessibilityRole="header" style={styles.screenTitle}>{t('Profil')}</Text>
+            <IconButton icon="share-outline" label={t('Profili paylaş')} floating onPress={openShare} />
             <DiscoverNotifications badgeColor="#F93159" onOpenTrip={(openTripId) => navigation.navigate('Geziler', { openTripId })} />
-            <IconButton icon="settings-outline" label="Ayarlar" floating onPress={openSettings} />
+            <IconButton animate={focused && !panel} icon="settings-outline" label={t('Ayarlar')} floating onPress={openSettings} />
           </View>
+          <View style={{ flexDirection: split ? 'row' : 'column', gap: split ? gap : 14 }}>
+          <View style={[styles.main, split && styles.flex]}><Stagger>
           <TravelPanel style={styles.identity}>
-            <View style={styles.identityRow}>
-              <Pressable accessibilityRole="button" accessibilityLabel="Profil fotoğrafını düzenle" onPress={showEditRef}
-                style={({ pressed }) => pressed && styles.pressed}>
+            <ProfileCover index={cover} accent={profileAccent} onEdit={showEditRef} />
+            <View style={styles.profileToolbar}>
+              <Pressable accessibilityRole="button" accessibilityLabel={t('Profil fotoğrafını düzenle')} onPress={showEditRef}
+                style={({pressed})=>[styles.portraitRim,pressed && styles.pressed]}>
                 <ProfilePortrait name={profileName} uri={profilePhotoUri} accent={profileAccent} />
               </Pressable>
-              <View style={styles.flex}>
-                <Text accessibilityRole="header" style={styles.name}>{profileName || 'Gezgin'}</Text>
-                {social.me?.handle ? <Text style={styles.handle} numberOfLines={1}>@{social.me.handle}</Text> : null}
-                <View style={styles.identityMeta}>
-                  {homeProvince ? <View style={styles.location}>
-                    <Ionicons name="location-outline" size={15} color={profileTint} />
-                    <Text style={styles.locationName}>{homeProvince}</Text>
-                  </View> : null}
-                  <Text style={styles.level}>{level.title}</Text>
-                </View>
-              </View>
+              <Pressable accessibilityRole="button" onPress={showEditRef}
+                style={({pressed})=>[styles.profileEdit,{backgroundColor:profileAccent},pressed && styles.pressed]}>
+                <Text style={styles.editLabel}>{t('Profili düzenle')}</Text>
+              </Pressable>
             </View>
-            {profileBio ? <Text style={styles.bio}>{profileBio}</Text> : null}
-            <Button title="Profili düzenle" icon="create-outline" onPress={showEditRef} style={styles.profileEdit} />
+            <View style={styles.identityCopy}>
+              <Text accessibilityRole="header" style={styles.name}>{profileName || t('Gezgin')}</Text>
+              <View style={styles.identityMeta}>
+                {social.me?.handle ? <Text style={styles.handle}>@{social.me.handle}</Text> : null}
+                {homeProvince ? <View style={styles.location}>
+                  <Ionicons name="location-outline" size={15} color={profileAccent} />
+                  <Text style={styles.locationName}>{tx(homeProvince)}</Text>
+                </View> : null}
+                <Text style={[styles.level,{color:profileAccent,backgroundColor:profileAccent+'12'}]}>{tx(level.title)}</Text>
+              </View>
+              {profileBio ? <Text style={styles.bio}>{profileBio}</Text> : null}
+            </View>
+            <View style={[styles.stats, wrapStats && styles.statsWrap]}>
+              {heroStats.map((stat) => <Pressable key={stat.label} accessibilityRole="button"
+                accessibilityLabel={stat.value.toLocaleString('tr-TR') + ' ' + stat.label}
+                onPress={() => { haptics.selection(); stat.onPress(); }}
+                style={({ pressed }) => [styles.statCell, wrapStats && styles.statCellWrap, pressed && styles.pressed]}>
+                <View style={styles.statIcon}><Ionicons name={stat.icon} size={17} color={profileAccent} /></View>
+                <Text style={styles.statValue}>{stat.value.toLocaleString('tr-TR')}</Text>
+                <Text style={styles.statLabel}>{tx(stat.label)}</Text>
+              </Pressable>)}
+            </View>
           </TravelPanel>
 
           <FriendsCard onMessages={openInbox} onChat={openChat} />
 
           <TravelPanel style={styles.coverage}>
             <PassportPreview provincesVisited={visitedProvinces.length} seals={earnedCount} onOpen={openPassport} />
-            <View style={[styles.stats, wrapStats && styles.statsWrap]}>
-              {heroStats.map((stat) => <Pressable key={stat.label} accessibilityRole="button"
-                accessibilityLabel={stat.value.toLocaleString('tr-TR') + ' ' + stat.label}
-                onPress={() => { haptics.selection(); stat.onPress(); }}
-                style={({ pressed }) => [styles.statCell, wrapStats && styles.statCellWrap, pressed && styles.pressed]}>
-                <View style={styles.statIcon}><Ionicons name={stat.icon} size={17} color={profileTint} /></View>
-                <Text style={styles.statValue}>{stat.value.toLocaleString('tr-TR')}</Text>
-                <Text style={styles.statLabel}>{stat.label}</Text>
-              </Pressable>)}
-            </View>
           </TravelPanel>
 
+          </Stagger></View>
+          <View style={[styles.main, split && styles.flex]}><Stagger>
           <View style={styles.journal}>
             <View style={styles.journalHeader}>
-              <Text accessibilityRole="header" style={styles.sectionTitle}>Seyahat günlüğü</Text>
-              {gallery === 'memories' && memoryPreview.length ? <Pressable accessibilityRole="button" accessibilityLabel="Tüm anıları gör"
+              <Text accessibilityRole="header" style={styles.sectionTitle}>{t('Seyahat günlüğü')}</Text>
+              {gallery === 'memories' && memoryPreview.length ? <Pressable accessibilityRole="button" accessibilityLabel={t('Tüm anıları gör')}
                 onPress={openAllMemories} style={({ pressed }) => [styles.memoryLink, pressed && styles.pressed]}>
-                <Text style={styles.memoryLinkText}>Tümü</Text>
+                <Text style={styles.memoryLinkText}>{t('Tümü')}</Text>
                 <Ionicons name="arrow-forward" size={16} color={profileTint} />
-              </Pressable> : gallery === 'shares' ? <Pressable accessibilityRole="button" accessibilityLabel="Akışı aç"
+              </Pressable> : gallery === 'shares' ? <Pressable accessibilityRole="button" accessibilityLabel={t('Akışı aç')}
                 onPress={() => navigation.navigate('Akış')} style={({ pressed }) => [styles.memoryLink, pressed && styles.pressed]}>
-                <Text style={styles.memoryLinkText}>Akış</Text>
+                <Text style={styles.memoryLinkText}>{t('Akış')}</Text>
                 <Ionicons name="arrow-forward" size={16} color={profileTint} />
               </Pressable> : null}
             </View>
@@ -377,8 +398,8 @@ export function ProfileScreen() {
                   <Image source={{ uri: post.photo }} style={StyleSheet.absoluteFill} resizeMode="cover" /></>
                   : <View style={styles.sharedText}><Text style={styles.sharedTextValue} numberOfLines={4}>{post.title || post.text}</Text></View>}
                 <View style={styles.sharedMeta}>
-                  <Ionicons name="heart" size={11} color="#FFFFFF" /><Text style={styles.sharedMetaText}>{post.likes}</Text>
-                  <Ionicons name="chatbubble" size={10} color="#FFFFFF" /><Text style={styles.sharedMetaText}>{post.comments}</Text>
+                  <Ionicons name="heart" size={11} color="#FFFFFF" /><Text style={styles.sharedMetaText}>{tx(post.likes)}</Text>
+                  <Ionicons name="chatbubble" size={10} color="#FFFFFF" /><Text style={styles.sharedMetaText}>{tx(post.comments)}</Text>
                 </View>
                 {post.visibility === 'friends' ? <View style={styles.sharedLock}><Ionicons name="people" size={11} color="#FFFFFF" /></View> : null}
               </Pressable>)}
@@ -391,37 +412,27 @@ export function ProfileScreen() {
               </View> : <View style={styles.journalEmpty}>
                 <View style={styles.journalEmptyIcon}><Ionicons name="images-outline" size={24} color={profileTint} /></View>
                 <View style={styles.flex}>
-                  <Text style={styles.journalEmptyTitle}>Henüz anı yok</Text>
-                  <Text style={styles.journalEmptyNote}>Bir fotoğraf veya ziyaret kaydı ekle.</Text>
+                  <Text style={styles.journalEmptyTitle}>{t('Henüz anı yok')}</Text>
+                  <Text style={styles.journalEmptyNote}>{t('Bir fotoğraf veya ziyaret kaydı ekle.')}</Text>
                 </View>
-                <IconButton icon="add" label="Anı ekle" onPress={openPanel('add')} />
+                <IconButton icon="add" label={t('Anı ekle')} onPress={openPanel('add')} />
               </View>}
           </View>
 
-          <ProfileLibrary title="Arşiv" entries={[
-            { icon: 'bookmark-outline', title: 'Kaydedilenler', detail: saved.length ? saved.length + ' yer' : undefined, onPress: openPanel('places') },
-            { icon: 'git-branch-outline', title: 'Kaydedilen rotalar', detail: routeCount ? routeCount + ' rota' : undefined, onPress: openPanel('routes') },
-            { icon: 'journal-outline', title: 'Rota notlarım', onPress: openPanel('routeNotes') },
-            { icon: 'flag-outline', title: 'Gittiklerim', onPress: openPanel('visited') },
-            { icon: 'compass-outline', title: 'Haritada keşfet', onPress: openMap },
-          ]} />
-          <ProfileLibrary title="Gezgin araçları" entries={[
-            { icon: 'compass-outline', title: 'Yol ve keşif araçları', detail: 'Sesli rehber, yakın hizmetler ve daha fazlası', onPress: openPanel('tools') },
-            { icon: 'color-palette-outline', title: 'Kapak ve çerçeve', onPress: openPanel('design') },
-            { icon: 'ribbon-outline', title: 'Şehir rozetleri', detail: cityProgress.size ? cityProgress.size + ' rozet' : undefined, onPress: openPanel('badges') },
-            { icon: 'sparkles-outline', title: 'Orvian Plus', detail: premiumActive ? 'Üyeliğin etkin' : 'Gezi dosyaları ve GPX', onPress: openPanel('premium') },
-          ]} />
+          {/* 12 Aralık 2026 (kullanıcı isteği): Arşiv ve Gezgin araçları listeleri Ayarlar'a taşındı (settingsShortcuts). */}
           {recentBadges.length ? <View style={styles.section}>
-            <Heading title="Son rozetler" action="Tümü" onAction={openPanel('badges')} />
+            <Heading title={t('Son rozetler')} action="Tümü" onAction={openPanel('badges')} />
             <View style={styles.badgeShelf}>
               {recentBadges.map((city) => <Pressable key={city.id} accessibilityRole="button" accessibilityLabel={city.name + ' rozeti'}
                 onPress={openPanel('badges')} style={({ pressed }) => [styles.badgeCell, pressed && styles.pressed]}>
                 <CityBadge city={city} earned size={42} />
-                <Text style={styles.badgeName} numberOfLines={2}>{city.name}</Text>
+                <Text style={styles.badgeName} numberOfLines={2}>{tx(city.name)}</Text>
               </Pressable>)}
             </View>
           </View> : null}
-        </Stagger></View>
+          </Stagger></View>
+          </View>
+        </View>
       </TravelScreen>
 
       <Sheet appearance="minimal" title={panel === 'memory' ? memoryPost?.title || 'Gezi anısı' : 'Anılarım'}
@@ -430,10 +441,10 @@ export function ProfileScreen() {
           {memoryPost.photoUri ? <Image source={{ uri: memoryPost.photoUri }} resizeMode="contain" style={styles.memoryPreview}
             accessibilityLabel={memoryPost.title || 'Gezi anısının fotoğrafı'} /> : null}
           {memoryPost.location || memoryPost.text ? <View style={styles.sheetCard}>
-            {memoryPost.location ? <Text style={styles.sheetHeadline}>{memoryPost.location}</Text> : null}
-            {memoryPost.text ? <Text style={styles.sheetNote}>{memoryPost.text}</Text> : null}
+            {memoryPost.location ? <Text style={styles.sheetHeadline}>{tx(memoryPost.location)}</Text> : null}
+            {memoryPost.text ? <Text style={styles.sheetNote}>{tx(memoryPost.text)}</Text> : null}
           </View> : null}
-          {memoryPlace ? <Button secondary title="Haritada göster" icon="map-outline" onPress={() => afterDismiss(() => openPlace(memoryPlace))} /> : null}
+          {memoryPlace ? <Button secondary title={t('Haritada göster')} icon="map-outline" onPress={() => afterDismiss(() => openPlace(memoryPlace))} /> : null}
         </View> : null}
 
         {panel === 'memories' ? <View style={styles.sheet}>
@@ -442,19 +453,19 @@ export function ProfileScreen() {
               width={memoryWidth} visited={visitedSet.has(item.place.id)} onOpen={(place) => afterDismiss(() => openPlace(place))} />
               : <MemoryCard key={memoryKey(item)} item={item} width={memoryWidth} onOpen={() => openMemory(item, true)} />)}
           </View>
-          {memoryCount > memoryLimit ? <Button secondary title="Daha fazla anı göster" icon="chevron-down" onPress={() => setMemoryLimit((limit) => limit + MEMORY_PAGE)} /> : null}
+          {memoryCount > memoryLimit ? <Button secondary title={t('Daha fazla anı göster')} icon="chevron-down" onPress={() => setMemoryLimit((limit) => limit + MEMORY_PAGE)} /> : null}
         </View> : null}
       </Sheet>
 
-      <Sheet appearance="minimal" title="Rota notlarım" visible={panel === 'routeNotes'} onClose={close} onDismiss={finishDismiss} swipeToClose>
+      <Sheet appearance="minimal" title={t('Rota notlarım')} visible={panel === 'routeNotes'} onClose={close} onDismiss={finishDismiss} swipeToClose>
         {panel === 'routeNotes' ? <View style={styles.sheet}>
           {routeNotes.length ? <Group>{routeNotes.map((trip, index) => {
             const note = trip.notes.trim() || trip.days.find((day) => day.note.trim())?.note.trim();
             return <Row key={trip.id} icon="journal-outline" title={trip.title} subtitle={note} last={index === routeNotes.length - 1}
               onPress={() => afterDismiss(() => navigation.navigate('Geziler', { openTripId: trip.id }))} />;
-          })}</Group> : <EmptyState icon="journal-outline" title="Henüz rota notun yok" body="Bir gezinin planında güne not ekleyebilirsin."
-            action={<Button secondary title="Gezilerime git" icon="briefcase-outline" onPress={() => afterDismiss(() => navigation.navigate('Geziler'))} />} />}
-          <Button secondary title="Keşif notlarımı aç" icon="reader-outline" onPress={() => afterDismiss(openPanel('notes'))} />
+          })}</Group> : <EmptyState icon="journal-outline" title={t('Henüz rota notun yok')} body="Bir gezinin planında güne not ekleyebilirsin."
+            action={<Button secondary title={t('Gezilerime git')} icon="briefcase-outline" onPress={() => afterDismiss(() => navigation.navigate('Geziler'))} />} />}
+          <Button secondary title={t('Keşif notlarımı aç')} icon="reader-outline" onPress={() => afterDismiss(openPanel('notes'))} />
         </View> : null}
       </Sheet>
 
@@ -467,11 +478,11 @@ export function ProfileScreen() {
         ) : passportOpen ? (
           <View style={styles.sheet}>
             <View style={styles.passportBanner}><PassportBanner cover={passportStyle.cover} compact /></View>
-            <Button secondary title="Kapak ve çerçeveyi değiştir" icon="color-palette-outline" onPress={() => setPanel('design')} />
+            <Button secondary title={t('Kapak ve çerçeveyi değiştir')} icon="color-palette-outline" onPress={() => setPanel('design')} />
 
             <View style={styles.sheetCard}>
-              <Text style={styles.coverageEyebrow}>Türkiye’de ziyaretlerin</Text>
-              <Text style={styles.coverageCount}>{visitedProvinces.length}<Text style={styles.coverageOf}> / 81 il</Text></Text>
+              <Text style={styles.coverageEyebrow}>{t('Türkiye’de ziyaretlerin')}</Text>
+              <Text style={styles.coverageCount}>{visitedProvinces.length}<Text style={styles.coverageOf}> {t('/ 81 il')}</Text></Text>
               <View style={styles.track}><View style={[styles.fill, { width: coverage * 100 + '%' }]} /></View>
               <Text style={styles.sheetNote}>{visitedProvinces.length ? visitedProvinces.map((item) => item.name).join(' · ')
                 : 'Gittiğin yerleri haritada işaretlediğinde iller burada birikir.'}</Text>
@@ -493,7 +504,7 @@ export function ProfileScreen() {
           {panel === 'places' && (saved.length ? <Group>{saved.map((place, index) =>
             <PlaceRow key={place.id} place={place} saved last={index === saved.length - 1} onSave={(item) => toggleSaved(item.id)}
               onOpen={(item) => afterDismiss(() => openPlace(item))} />
-          )}</Group> : <EmptyState icon="bookmark-outline" title="Henüz yer kaydetmedin" body="Haritada veya Akış’ta yer işaretine dokun." />)}
+          )}</Group> : <EmptyState icon="bookmark-outline" title={t('Henüz yer kaydetmedin')} body="Haritada veya Akış’ta yer işaretine dokun." />)}
 
           {panel === 'routes' && (routeCount ? <Group>
             {savedUserRoutes.map((route, index) => <Row key={route.id} icon="navigate" title={route.title}
@@ -501,16 +512,16 @@ export function ProfileScreen() {
               onPress={() => afterDismiss(() => { requestSavedRoutePlan(route); openMap(); })}
               trailing={<TrashButton label={route.title + ' rotasını kaldır'}
                 onPress={() => { haptics.warning(); removeSavedRoute(route.id); showUndo('“' + route.title + '” silindi', () => addSavedRoute(route)); }} />} />)}
-            {olderRoutes.map((route, index) => <Row key={route.id} icon="map" title={route.title} subtitle="Örnek rota"
+            {olderRoutes.map((route, index) => <Row key={route.id} icon="map" title={route.title} subtitle={t('Örnek rota')}
               last={index === olderRoutes.length - 1} onPress={() => afterDismiss(() => { requestRoutePlan(route.id); openMap(); })}
               trailing={<TrashButton label={route.title + ' rotasını kaldır'} onPress={() => toggleSavedRoute(route.id)} />} />)}
-          </Group> : <EmptyState icon="navigate-outline" title="Henüz rota kaydetmedin" body="Haritada bir rota oluşturup kaydedebilirsin."
-            action={<Button icon="map" title="Rota planla" onPress={() => afterDismiss(() => { requestRoutePlan(); openMap(); })} />} />)}
+          </Group> : <EmptyState icon="navigate-outline" title={t('Henüz rota kaydetmedin')} body="Haritada bir rota oluşturup kaydedebilirsin."
+            action={<Button icon="map" title={t('Rota planla')} onPress={() => afterDismiss(() => { requestRoutePlan(); openMap(); })} />} />)}
 
           {panel === 'visited' && (visited.length ? <Group>{visited.map((place, index) =>
             <PlaceRow key={place.id} place={place} visited saved={savedIds.has(place.id)} last={index === visited.length - 1}
               onSave={(item) => toggleSaved(item.id)} onOpen={(item) => afterDismiss(() => openPlace(item))} />
-          )}</Group> : <EmptyState icon="flag-outline" title="Henüz ziyaret işaretlemedin" body="Bir yerin ayrıntısında “Buraya gittim”e dokun." />)}
+          )}</Group> : <EmptyState icon="flag-outline" title={t('Henüz ziyaret işaretlemedin')} body="Bir yerin ayrıntısında “Buraya gittim”e dokun." />)}
 
           {panel === 'notes' && (archiveCounts.notes ? <Group>
             {photoNotes.map((post, index) => {
@@ -522,7 +533,7 @@ export function ProfileScreen() {
                 </View>
                 <View style={[styles.pickBody, (index < photoNotes.length - 1 || userPlaces.length > 0) && styles.divider]}>
                   <View style={styles.flex}>
-                    <Text style={styles.pickTitle} numberOfLines={2}>{title}</Text>
+                    <Text style={styles.pickTitle} numberOfLines={2}>{tx(title)}</Text>
                     {post.text || post.location ? <Text style={styles.pickMeta} numberOfLines={3}>{post.text || post.location}</Text> : null}
                   </View>
                   <TrashButton label={title + ' sil'} onPress={() => confirmDelete(title, () => removeFeedPost(post.id))} />
@@ -536,21 +547,34 @@ export function ProfileScreen() {
               </View>
               <TrashButton label={place.name + ' notunu sil'} onPress={() => confirmDelete(place.name, () => removeDiscovery(place.id))} />
             </View>)}
-          </Group> : <EmptyState icon="journal-outline" title="Henüz keşif notun yok" body="Profil veya Akış’tan yeni bir not ekleyebilirsin."
-            action={<Button icon="add" title="Not ekle" onPress={() => afterDismiss(openPanel('add'))} />} />)}
+          </Group> : <EmptyState icon="journal-outline" title={t('Henüz keşif notun yok')} body="Profil veya Akış’tan yeni bir not ekleyebilirsin."
+            action={<Button icon="add" title={t('Not ekle')} onPress={() => afterDismiss(openPanel('add'))} />} />)}
         </View>
       </Sheet>
 
-      <Sheet appearance="minimal" title="Profili düzenle" visible={panel === 'edit'} onClose={close}>
-        <ProfileEditPanel name={name} bio={bio} accent={accent} photo={photo} accents={accents}
+      <Sheet appearance="minimal" title={t('Profili düzenle')} visible={panel === 'edit'} onClose={close}>
+        <ProfileEditPanel cover={coverDraft} onCover={setCoverDraft} name={name} bio={bio} accent={accent} photo={photo} accents={accents} handle={social.me?.handle} province={homeProvince ?? undefined} level={level.title}
           pickingPhoto={pickingPhoto} error={editError} onName={setName} onBio={setBio} onAccent={setAccent}
           onChoosePhoto={() => { void choosePhoto(); }} onRemovePhoto={() => { setPhoto(null); setPhotoChanged(true); }}
           onSave={saveProfile} />
       </Sheet>
       {ProfileShareSheet ? <ProfileShareSheet name={profileName} photo={profilePhotoUri} bio={profileBio} design={passportStyle}
         visits={visited.length} cityCount={cityCount} badges={recentBadges} showcase={visited.slice(-6).reverse()} handle={social.me?.handle} onClose={close} /> : null}
-      {panel === 'premium' ? <Sheet appearance="minimal" title="Üyelik" visible onClose={close} swipeToClose><PremiumPanel /></Sheet> : null}
-      {SettingsSheet ? <SettingsSheet visible={panel === 'settings'} onClose={close} onEditProfile={showEditRef} /> : null}
+      {panel === 'premium' ? <Sheet appearance="minimal" title={t('Üyelik')} visible onClose={close} swipeToClose><PremiumPanel /></Sheet> : null}
+      {SettingsSheet ? <SettingsSheet visible={panel === 'settings'} onClose={close} onEditProfile={showEditRef} shortcuts={[
+        { title: 'Arşivim', items: [
+          { icon: 'bookmark-outline', title: 'Kaydedilenler', detail: saved.length ? saved.length + ' yer' : undefined, onPress: () => setPanel('places') },
+          { icon: 'git-branch-outline', title: 'Kaydedilen rotalar', detail: routeCount ? routeCount + ' rota' : undefined, onPress: () => setPanel('routes') },
+          { icon: 'journal-outline', title: 'Rota notlarım', onPress: () => setPanel('routeNotes') },
+          { icon: 'flag-outline', title: 'Gittiklerim', detail: visited.length ? visited.length + ' yer' : undefined, onPress: () => setPanel('visited') },
+        ] },
+        { title: 'Gezgin araçları', items: [
+          { icon: 'compass-outline', title: 'Yol ve keşif araçları', detail: 'Sesli rehber, yakın hizmetler ve daha fazlası', onPress: () => setPanel('tools') },
+          { icon: 'color-palette-outline', title: 'Kapak ve çerçeve', onPress: () => setPanel('design') },
+          { icon: 'ribbon-outline', title: 'Şehir rozetleri', detail: cityProgress.size ? cityProgress.size + ' rozet' : undefined, onPress: () => setPanel('badges') },
+          { icon: 'sparkles-outline', title: 'Orvian Plus', detail: premiumActive ? 'Üyeliğin etkin' : 'Gezi dosyaları ve GPX', onPress: () => setPanel('premium') },
+        ] },
+      ]} /> : null}
       {TravelToolsSheet ? <TravelToolsSheet visible={panel === 'tools'} onClose={close} onOpenPlace={openPlace}
         onDirections={(target) => navigation.navigate('Harita', { directionsTo: target })} /> : null}
       {inboxMounted && chats ? <chats.FriendInboxSheet visible={panel === 'inbox'} onClose={close} /> : null}
@@ -579,10 +603,10 @@ function MemoryCard({ item, width, saved, onOpen, onSave }: {
           : item.post.photoUri ? <Image source={{ uri: item.post.photoUri }} style={styles.memoryPhoto} resizeMode="cover" accessible={false} /> : null}
       </View>
       <View style={styles.memoryCaption}>
-        <Text style={styles.memoryTitle} numberOfLines={2}>{title}</Text>
+        <Text style={styles.memoryTitle} numberOfLines={2}>{tx(title)}</Text>
         {location ? <View style={styles.memoryLocation}>
           <Ionicons name="location-outline" size={13} color={profileTint} />
-          <Text style={styles.memoryMeta} numberOfLines={1}>{location}</Text>
+          <Text style={styles.memoryMeta} numberOfLines={1}>{tx(location)}</Text>
         </View> : null}
       </View>
     </Pressable>
@@ -609,12 +633,12 @@ function PassportPreview({ provincesVisited, seals, onOpen }: { provincesVisited
     <View style={[styles.passportCopy, largeText && styles.passportCopyWide]}>
       <View style={styles.passportTitleRow}>
         <PassportMark />
-        <Text accessibilityRole="header" style={styles.coverageTitle}>Gezgin pasaportu</Text>
+        <Text accessibilityRole="header" style={styles.coverageTitle}>{t('Gezgin pasaportu')}</Text>
       </View>
-      <Text style={styles.coverageNote}>{details}</Text>
+      <Text style={styles.coverageNote}>{tx(details)}</Text>
       <View style={styles.track}><View style={[styles.fill, { width: progress * 100 + '%' }]} /></View>
       <View style={styles.passportAction}>
-        <Text style={styles.passportLink}>Pasaportu aç</Text>
+        <Text style={styles.passportLink}>{t('Pasaportu aç')}</Text>
         <Ionicons name="arrow-forward" size={16} color={profileTint} />
       </View>
     </View>
@@ -653,9 +677,13 @@ const styles = StyleSheet.create({
   main: { gap: 14 },
   pressed: { opacity: 0.67 },
   divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: line },
-  identity: { gap: 9, padding: 14, borderRadius: 27 },
+  identity: { gap: 6, padding: 8, borderRadius: 30 },
+  profileToolbar: { flexDirection:'row', justifyContent:'space-between', alignItems:'flex-end', marginTop:-42, paddingHorizontal:10, gap:8 },
+  portraitRim: { padding:4, backgroundColor:'white', borderRadius:44 },
+  identityCopy: { paddingHorizontal:12, paddingBottom:8, gap:4 },
+  editLabel: { fontWeight:'700',fontSize:14,color:'#FFF',textAlign:'center' },
   identityRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 63 },
-  portrait: { width: 64, height: 64, borderRadius: 24, borderCurve: 'continuous', backgroundColor: '#EDE4FB', borderWidth: 1, borderColor: '#FFFFFF',
+  portrait: { width: 76, height: 76, borderRadius: 38, borderCurve: 'continuous', backgroundColor: '#EDE4FB', borderWidth: 1, borderColor: '#FFFFFF',
     overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   portraitImage: { width: '100%', height: '100%' },
   initials: { color: ink, fontSize: 25, fontWeight: '800', letterSpacing: -0.55 },
@@ -666,7 +694,7 @@ const styles = StyleSheet.create({
   locationName: { flexShrink: 1, color: profileTint, fontSize: 13, fontWeight: '700' },
   level: { color: muted, fontSize: 12, fontWeight: '700' },
   bio: { fontSize: 15, lineHeight: 21, color: ink },
-  profileEdit: { alignSelf: 'flex-start', minHeight: 44, paddingHorizontal: 13 },
+  profileEdit: { flexShrink:1, minHeight:44, paddingHorizontal:16, borderRadius:24, alignItems:'center',justifyContent:'center' },
   coverage: { gap: 6, padding: 8, borderRadius: 27 },
   coverageMain: { minHeight: 147, justifyContent: 'center', overflow: 'hidden', backgroundColor: '#F0E7FF',
     padding: 12, borderRadius: 22, borderCurve: 'continuous' },

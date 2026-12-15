@@ -1,14 +1,16 @@
+import { TravelOrb, MotionGlyph, type GlyphName } from './OrvianMotion';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { memo, useState } from 'react';
 import type { ComponentRef, PropsWithChildren, ReactNode, Ref } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { GestureResponderEvent, ScrollViewProps, StyleProp, ViewStyle } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { IconName } from '../icons';
 import { haptics } from '../services/haptics';
 import { Glass, useGlassMode } from './Glass';
 
+import { tx } from '../i18n';
 /** Liquid Glass içerik kartlarının tonu: yazılar okunur kalsın diye hafif beyaz. */
 export const glassTint = '#FFFFFF59';
 
@@ -98,7 +100,7 @@ export function TravelTabs<T extends string>({ values, value, onChange, icons, l
         onPress={() => { haptics.selection(); onChange(option); }}
         style={({ pressed }) => [styles.tab, icon && styles.tabWithIcon, selected && styles.activeTab, pressed && styles.tabPressed]}>
         {icon ? <Ionicons name={icon} size={20} color={selected ? '#5F43D7' : '#6A617B'} /> : null}
-        <Text style={[styles.tabText, selected && styles.activeTabText]}>{label}</Text>
+        <Text style={[styles.tabText, selected && styles.activeTabText]}>{tx(label)}</Text>
       </Pressable>;
     })}
   </View>;
@@ -106,6 +108,7 @@ export function TravelTabs<T extends string>({ values, value, onChange, icons, l
 
 type TravelScreenProps = ScrollViewProps & {
   ref?: Ref<ComponentRef<typeof ScrollView>>;
+  contentWidth?: number;
   hero?: ReactNode;
   title?: string;
   titleAfter?: number;
@@ -113,7 +116,7 @@ type TravelScreenProps = ScrollViewProps & {
   topColor?: string;
 };
 
-export function TravelScreen({ children, ref, hero, title, titleAction, titleAfter = 160, topColor, onScroll, ...props }: TravelScreenProps) {
+export function TravelScreen({ children, ref, contentWidth, hero, title, titleAction, titleAfter = 160, topColor, onScroll, ...props }: TravelScreenProps) {
   const { bottom, top } = useSafeAreaInsets();
   const [compact, setCompact] = useState(false);
 
@@ -131,12 +134,12 @@ export function TravelScreen({ children, ref, hero, title, titleAction, titleAft
         keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
         showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="never">
         {hero}
-        <View style={styles.column}>{children}</View>
+        <View style={[styles.column, contentWidth !== undefined && { maxWidth: contentWidth }]}>{children}</View>
       </ScrollView>
       {compact && title ? <View style={[styles.bar, { top }]}>
-        <View style={styles.barContent}>
+        <View style={[styles.barContent, contentWidth !== undefined && { maxWidth: contentWidth - 36 }]}>
           <TravelMaterial radius={27} floating />
-          <Text accessibilityRole="header" style={styles.barTitle} numberOfLines={1}>{title}</Text>
+          <Text accessibilityRole="header" style={styles.barTitle} numberOfLines={1}>{tx(title)}</Text>
           {titleAction}
         </View>
       </View> : null}
@@ -153,22 +156,31 @@ export function TravelButton({ title, icon, onPress, secondary, busy, disabled, 
     style={({ pressed }) => [styles.button, secondary && styles.secondary, style, (pressed || disabled) && styles.pressed]}>
     {/* Ana düğme dolu mor zemin (Apple: ana eylemi zemini renklendirerek vurgula), ikincil opak beyaz + çizgi. */}
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.buttonFill, secondary ? styles.solid : styles.buttonPrimary]} />
-    {busy ? <ActivityIndicator size="small" color={color} /> : icon ? <Ionicons name={icon} size={18} color={color} /> : null}
-    <Text style={[styles.buttonText, { color }]}>{title}</Text>
+    {busy ? <TravelOrb state={icon==="navigate"?"searching":"working"} color={color} /> : icon ? <Ionicons name={icon} size={18} color={color} /> : null}
+    <Text style={[styles.buttonText, { color }]}>{tx(title)}</Text>
   </Pressable>;
 }
 
-export function TravelIconButton({ icon, label, onPress, selected, size = 44, color = travel.ink, style, dark, clear, floating }: {
+const motionButtons:Partial<Record<IconName,GlyphName>>={
+  'settings-outline':'Settings','share-outline':'Share','calendar-outline':'Calendar','search-outline':'Search',
+  'map-outline':'Map','navigate-outline':'Navigation','camera-outline':'Camera','compass-outline':'Compass',
+};
+export function TravelIconButton({ icon, label, onPress, selected, size = 44, color = travel.ink, style, dark, clear, floating, bellCount, animate=true }: {
+  animate?:boolean;
+  bellCount?:number;
   icon: IconName; label: string; onPress: (event: GestureResponderEvent) => void; selected?: boolean; size?: number; color?: string; style?: StyleProp<ViewStyle>;
   dark?: boolean; clear?: boolean;
   /** İçeriğin üstünde yüzüyorsa (fotoğraf üstü, yüzen çubuk) cam; değilse opak. */
   floating?: boolean;
 }) {
+  const glyph=motionButtons[icon];
   return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={selected === undefined ? undefined : { selected }}
     onPress={onPress} style={({ pressed }) => [styles.iconButton, { width: size, minHeight: size, borderRadius: size / 2 }, (selected || dark) && styles.iconSelected, style,
       pressed && styles.pressed]}>
     <TravelMaterial radius={size / 2} dark={selected || dark} clear={clear} floating={floating} />
-    <Ionicons name={icon} size={21} color={selected || dark ? travel.inverse : color} />
+    {bellCount!==undefined?<MotionGlyph name="Bell" trigger={bellCount+1} size={21} color={color}/>
+      :glyph?<MotionGlyph name={glyph} trigger={animate} repeatMs={glyph==='Settings'?6400:0} size={21} color={selected || dark ? travel.inverse : color}/>
+      :<Ionicons name={icon} size={21} color={selected || dark ? travel.inverse : color} />}
   </Pressable>;
 }
 

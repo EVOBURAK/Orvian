@@ -1,8 +1,10 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import * as Speech from 'expo-speech';
-import { useEffect, useMemo, useState } from 'react';
+import { useNavigationAudio } from '../services/navigationAudio';
+import stories from '../data/guideStories.json';
+import { currentLanguage } from '../i18n';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { TravelIconButton, TravelPanel, travel } from '../components/TravelUI';
+import { TravelPanel, travel } from '../components/TravelUI';
 import { useDiscovery } from '../context/DiscoveryContext';
 import { getPlaceCoordinates, places as seedPlaces } from '../data/places';
 import type { Place } from '../data/places';
@@ -15,59 +17,55 @@ import { radius, spacing } from '../theme';
 import { useHerePoint } from './daylight';
 import { toolStyles, ToolChoice } from './ui';
 
-/* 12 ─ Sesli rehber: yakındaki yerlerin Wikipedia özetini Türkçe okur (cihazın kendi sesi, internet yalnızca özet için) */
+import { t, tx } from '../i18n';
+// The device reader is intentionally absent. Only editorial stories and English
+// phrases use the same packaged model audio as navigation.
 export function AudioGuideTool() {
   const here = useHerePoint();
   const { catalogPlaces } = useDiscovery();
   const [selected, setSelected] = useState<Place | null>(null);
   const [text, setText] = useState('');
-  const [state, setState] = useState<'idle' | 'loading' | 'speaking' | 'error'>('idle');
-  const [rate, setRate] = useState(0.95);
+  const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle');
+  const generation=useRef(0);
+  const [story,setStory]=useState('');
+  const lang=currentLanguage();
+  const {play:listen,stop}=useNavigationAudio('1',{enabled:true,preview:true,onPlaying:playing=>{if(!playing)setStory('');}});
   const candidates = useMemo(() => [...new Map([...seedPlaces, ...catalogPlaces].map((place) => [place.id, place])).values()]
     .filter((place) => place.sourceUrl && /wikipedia\.org\/wiki\//.test(place.sourceUrl))
     .flatMap((place) => { const point = getPlaceCoordinates(place); return point ? [{ place, distance: distanceMeters(here.point, point) }] : []; })
     .filter((item) => item.distance < 80_000).sort((a, b) => a.distance - b.distance).slice(0, 20), [catalogPlaces, here.point]);
 
-  useEffect(() => () => { void Speech.stop(); }, []);
-
-  async function play(place: Place) {
-    await Speech.stop();
-    setSelected(place);
-    setState('loading');
-    try {
-      const summary = await getPlaceSummary(place);
-      if (!summary?.extract) { setState('error'); return; }
-      setText(summary.extract);
-      setState('speaking');
-      haptics.light();
-      Speech.speak(place.name + '. ' + summary.extract, {
-        language: /\/\/tr\./.test(place.sourceUrl ?? '') ? 'tr-TR' : 'en-US', rate,
-        onDone: () => setState('idle'), onStopped: () => setState('idle'), onError: () => setState('error'),
-      });
-    } catch {
-      setState('error');
-    }
+  useEffect(()=>()=>{generation.current++;},[]);
+  async function play(place:Place) {
+    stop();
+    const id=++generation.current;
+    setSelected(place);setText('');setState('loading');
+    const summary=await getPlaceSummary(place).catch(()=>null);
+    if(generation.current!==id)return;
+    setText(summary?.extract??'');
+    setState(summary?.extract?'idle':'error');
   }
-
   return <View style={toolStyles.stack}>
-    {selected ? <TravelPanel style={toolStyles.card}>
-      <View style={toolStyles.row}>
-        <Ionicons name={state === 'speaking' ? 'volume-high' : 'headset-outline'} size={26} color={travel.ink} />
-        <View style={toolStyles.flex}><Text style={toolStyles.itemTitle}>{selected.name}</Text><Text style={toolStyles.muted}>{state === 'loading' ? 'Hazırlanıyor…' : state === 'speaking' ? 'Dinliyorsun' : state === 'error' ? 'Bu yer için özet bulunamadı' : 'Bitti'}</Text></View>
-        {state === 'speaking' ? <TravelIconButton icon="stop" label="Durdur" onPress={() => { void Speech.stop(); setState('idle'); }} />
-          : <TravelIconButton icon="play" label="Yeniden dinle" onPress={() => { void play(selected); }} />}
-      </View>
-      {text ? <Text style={styles.transcript}>{text}</Text> : null}
-      <View style={toolStyles.chips}>{[0.8, 0.95, 1.1].map((value) => <ToolChoice key={value} label={value === 0.8 ? 'Yavaş' : value === 0.95 ? 'Normal' : 'Hızlı'} selected={rate === value} onPress={() => setRate(value)} />)}</View>
-    </TravelPanel> : null}
-    <Text style={toolStyles.eyebrow}>YAKINDAKİ ANLATIMLI YERLER</Text>
-    {candidates.length ? null : <Text style={toolStyles.muted}>Yakında Wikipedia kaydı olan yer bulunamadı. Ana menüde bir bölgeyi tarayınca liste dolar.</Text>}
+    {lang==='tr'||lang==='en'?<>
+      <Text style={toolStyles.eyebrow}>{t('Sesli keşifler')}</Text>
+      <View style={toolStyles.chips}>{stories.map(([title,tr,en])=>
+        <ToolChoice key={title} label={(story===title?'Ⅱ  ':'▶  ')+title} selected={story===title} onPress={()=>{
+          if(story===title){stop();return;}
+          if(listen([lang==='tr'?tr:en]))setStory(title);
+        }}/>)}</View>
+    </>:null}
+    {selected?<TravelPanel style={toolStyles.card}>
+      <Text style={toolStyles.itemTitle}>{tx(selected.name)}</Text>
+      <Text style={styles.transcript}>{state==='loading'?t('Hazırlanıyor…'):state==='error'?t('Bu yer için özet bulunamadı'):tx(text)}</Text>
+    </TravelPanel>:null}
+    <Text style={toolStyles.eyebrow}>{t('Yakındaki yerler')}</Text>
+    {candidates.length ? null : <Text style={toolStyles.muted}>{t('Yakında Wikipedia kaydı olan yer bulunamadı. Ana menüde bir bölgeyi tarayınca liste dolar.')}</Text>}
     {candidates.map(({ place, distance }) => <Pressable key={place.id} accessibilityRole="button" onPress={() => { void play(place); }} style={styles.row}>
-      <Ionicons name={selected?.id === place.id && state === 'speaking' ? 'volume-high' : 'play-circle-outline'} size={24} color={travel.ink} />
-      <View style={toolStyles.flex}><Text style={toolStyles.itemTitle} numberOfLines={1}>{place.name}</Text><Text style={toolStyles.muted}>{place.typeLabel ?? place.category} · {formatDistance(distance)}</Text></View>
+      <Ionicons name="book-outline" size={24} color={travel.ink} />
+      <View style={toolStyles.flex}><Text style={toolStyles.itemTitle} numberOfLines={1}>{tx(place.name)}</Text><Text style={toolStyles.muted}>{place.typeLabel ?? place.category} · {formatDistance(distance)}</Text></View>
       {selected?.id === place.id && state === 'loading' ? <ActivityIndicator color={travel.ink} /> : null}
     </Pressable>)}
-    <Text style={toolStyles.muted}>Metinler Wikipedia’dan (CC BY-SA). Ses telefonunun kendi sesiyle okunur.</Text>
+    <Text style={toolStyles.muted}>{t('Yer özetleri Wikipedia’dan (CC BY-SA).')}</Text>
   </View>;
 }
 
@@ -105,18 +103,18 @@ export function PhrasebookTool() {
   const [lang, setLang] = useState<Lang>('en');
   const [group, setGroup] = useState('Temel');
   const [speaking, setSpeaking] = useState<string | null>(null);
-  const meta = languages.find((item) => item.id === lang)!;
-  useEffect(() => () => { void Speech.stop(); }, []);
+  const {play:pronounce,stop}=useNavigationAudio('1',{enabled:lang==='en',locale:'en',preview:true,onPlaying:active=>{if(!active)setSpeaking(null);}});
+  useEffect(()=>{stop();},[lang,group,stop]);
   return <View style={toolStyles.stack}>
     <View style={toolStyles.chips}>{languages.map((item) => <ToolChoice key={item.id} label={item.label} selected={lang === item.id} onPress={() => setLang(item.id)} />)}</View>
     <View style={toolStyles.chips}>{[...new Set(phrases.map((item) => item.group))].map((item) => <ToolChoice key={item} label={item} selected={group === item} onPress={() => setGroup(item)} />)}</View>
-    {phrases.filter((item) => item.group === group).map((item) => <Pressable key={item.tr} accessibilityRole="button" accessibilityLabel={item.tr + ': ' + item[lang] + ', sesli dinle'}
-      onPress={() => { haptics.selection(); setSpeaking(item.tr); void Speech.stop(); Speech.speak(item[lang], { language: meta.voice, rate: 0.9, onDone: () => setSpeaking(null), onStopped: () => setSpeaking(null) }); }}
+    {phrases.filter((item) => item.group === group).map((item) => <Pressable key={item.tr} disabled={lang!=='en'} accessibilityRole={lang==='en'?'button':'text'} accessibilityLabel={item.tr + ' · ' + item[lang]}
+      onPress={() => { haptics.selection(); if(speaking===item.tr)stop();else if(pronounce([item.en]))setSpeaking(item.tr); }}
       style={styles.phrase}>
-      <View style={toolStyles.flex}><Text style={styles.foreign}>{item[lang]}</Text><Text style={toolStyles.muted}>{item.tr}</Text></View>
-      <Ionicons name={speaking === item.tr ? 'volume-high' : 'volume-medium-outline'} size={22} color={travel.ink} />
+      <View style={toolStyles.flex}><Text style={styles.foreign}>{tx(item[lang])}</Text><Text style={toolStyles.muted}>{tx(item.tr)}</Text></View>
+      {lang==='en'?<Ionicons name={speaking === item.tr ? 'volume-high' : 'volume-medium-outline'} size={22} color={travel.ink} />:null}
     </Pressable>)}
-    <Text style={toolStyles.muted}>Dokununca telefonun kendi sesiyle telaffuz edilir. İnternet gerekmez.</Text>
+    <Text style={toolStyles.muted}>{t('İngilizce ifadeleri çevrimdışı dinleyebilirsin.')}</Text>
   </View>;
 }
 
@@ -155,10 +153,10 @@ export function RegionalFoodTool() {
     <TravelPanel style={toolStyles.card}>
       <View style={toolStyles.row}>
         <Ionicons name="restaurant-outline" size={26} color={travel.ink} />
-        <View style={toolStyles.flex}><Text style={toolStyles.eyebrow}>{query === local ? 'BULUNDUĞUN İL' : 'SEÇİLEN İL'}</Text><Text style={styles.province}>{query}</Text></View>
+        <View style={toolStyles.flex}><Text style={toolStyles.eyebrow}>{query === local ? 'BULUNDUĞUN İL' : 'SEÇİLEN İL'}</Text><Text style={styles.province}>{tx(query)}</Text></View>
       </View>
-      {dishes.map((dish) => <View key={dish} style={styles.dish}><Ionicons name="restaurant-outline" size={16} color={travel.ink} /><Text style={styles.dishText}>{dish}</Text></View>)}
-      <Text style={toolStyles.muted}>Yol üstündeki yöresel lokantaları rota ekranındaki “Lezzet” sekmesinde bulabilirsin.</Text>
+      {dishes.map((dish) => <View key={dish} style={styles.dish}><Ionicons name="restaurant-outline" size={16} color={travel.ink} /><Text style={styles.dishText}>{tx(dish)}</Text></View>)}
+      <Text style={toolStyles.muted}>{t('Yol üstündeki yöresel lokantaları rota ekranındaki “Lezzet” sekmesinde bulabilirsin.')}</Text>
     </TravelPanel>
     <View style={toolStyles.chips}>{provincesWithFood.map((name) => <ToolChoice key={name} label={name} selected={query === name} onPress={() => setQuery(name)} />)}</View>
   </View>;

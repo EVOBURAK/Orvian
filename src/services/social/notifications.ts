@@ -1,4 +1,5 @@
 import { api } from './api';
+import { t } from '../../i18n';
 
 /*
  * BİLDİRİMLER (8 Aralık 2026): arkadaşlık isteği, isteğin kabul edildi, gönderine beğeni ve yorum.
@@ -33,10 +34,10 @@ export function notificationText(item: RemoteNotification) {
 
 export function timeAgo(at: number, now = Date.now()) {
   const minutes = Math.max(0, Math.round((now - at) / 60_000));
-  if (minutes < 1) return 'şimdi';
-  if (minutes < 60) return minutes + ' dk';
+  if (minutes < 1) return t('şimdi');
+  if (minutes < 60) return t('{n} dk', { n: minutes });
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return hours + ' sa';
+  if (hours < 24) return t('{n} sa', { n: hours });
   const days = Math.round(hours / 24);
-  return days < 7 ? days + ' g' : Math.round(days / 7) + ' hf';
+  return days < 7 ? t('{n} g', { n: days }) : t('{n} hf', { n: Math.round(days / 7) });
 }

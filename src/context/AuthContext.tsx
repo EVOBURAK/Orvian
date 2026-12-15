@@ -5,12 +5,12 @@ import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { PropsWithChildren } from 'react';
-import { Platform } from 'react-native';
+import { Alert, AppState, Platform } from 'react-native';
 import { googleSignInAvailable, revokeGoogle, signInWithGoogle as authenticateGoogle, signOutOfGoogle } from '../services/googleSignIn';
-import { api, apiEnabled, ApiError } from '../services/social/api';
+import { api, apiEnabled, ApiError, setApiToken, hasApiToken, onAccountSuspended } from '../services/social/api';
 import { finishPasswordReset, loginEmail, needsCode, registerEmail, requestPasswordReset } from '../services/social/emailAccount';
 import type { EmailAuthResult } from '../services/social/emailAccount';
-import { readSocialSession, setPendingAppleToken, writeSocialSession } from '../services/social/session';
+import { socialStoreKey, readSocialSession, setPendingAppleToken, writeSocialSession } from '../services/social/session';
 
 /**
  * Orvian hesabı ve oturumu bu cihazda tutulur.
@@ -43,6 +43,36 @@ export type AuthStatus = 'loading' | 'signedOut' | 'signedIn';
 const ACCOUNTS_KEY = 'roamly.accounts.v1';
 const SESSION_KEY = 'roamly.auth.session.v1';
 const HASH_ROUNDS = 120;
+
+// Accounts from the closed beta predate the December reset. A local Apple or
+// Google id can be reused, so detach its old profile before any cloud sync.
+const BETA_CUTOFF = Date.parse('2026-12-12T19:50:12Z');
+async function retireBetaAccounts() {
+  const marker = 'orvian.migration.closedBeta.v1';
+  if (!apiEnabled || await AsyncStorage.getItem(marker)) return;
+  const accounts = await readAccounts();
+  const old = accounts.filter(item => Date.parse(item.createdAt) <= BETA_CUTOFF);
+  if (!old.length) { await AsyncStorage.setItem(marker,'1'); return; }
+  const ids = new Set(old.map(item => item.id));
+  const backupKey = 'roamly.backup.v1';
+  const savedBackup = await AsyncStorage.getItem(backupKey);
+  let backup:Record<string,unknown> = {};
+  try { backup=JSON.parse(savedBackup||'{}')||{}; } catch {}
+  for (const id of ids) {
+    delete backup[id];
+    await SecureStore.deleteItemAsync(socialStoreKey(id));
+  }
+  await AsyncStorage.setItem(backupKey, JSON.stringify(backup));
+  await AsyncStorage.multiRemove(['roamly.discovery.v1', ...old.flatMap(({id}) => [
+    'roamly.discovery.v1:'+id, 'roamly.tool.profile.cover.'+id,
+  ])]);
+  const sessionData = await AsyncStorage.getItem(SESSION_KEY);
+  let current:Session|null=null;
+  try { current = JSON.parse(sessionData||'null'); } catch {}
+  if (current && ids.has(current.accountId)) await AsyncStorage.removeItem(SESSION_KEY);
+  await writeAccounts(accounts.filter(item => !ids.has(item.id)));
+  await AsyncStorage.setItem(marker,'1');
+}
 
 async function readAccounts(): Promise<StoredAccount[]> {
   try {
@@ -136,6 +166,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     });
     (async () => {
       try {
+        await retireBetaAccounts();
         const raw = await AsyncStorage.getItem(SESSION_KEY);
         if (!active) return;
         const session = raw ? JSON.parse(raw) as StoredSession : null;
@@ -435,11 +466,37 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, [openChallenge, startSession]);
 
   const signOut = useCallback(async () => {
-    if (account?.googleSub) await signOutOfGoogle();
+    setApiToken(undefined);
+    if (account?.googleSub) await signOutOfGoogle().catch(()=>undefined);
     await AsyncStorage.removeItem(SESSION_KEY);
     setAccount(null);
     setStatus('signedOut');
   }, [account?.googleSub]);
+
+  useEffect(() => {
+    if (status !== 'signedIn' || !apiEnabled) return;
+    let blocked = false;
+    const unsubscribe = onAccountSuspended(() => {
+      if (blocked) return;
+      blocked = true;
+      void signOut();
+      Alert.alert('Orvian', 'Hesabın askıya alındı.');
+    });
+    const check = () => {
+      if (!blocked && AppState.currentState === 'active' && hasApiToken()) {
+        void api('/v1/me').catch(problem=>{
+          if (!blocked && problem instanceof ApiError && problem.status===401) {
+            blocked=true;
+            if(account) void SecureStore.deleteItemAsync(socialStoreKey(account.id)).catch(()=>undefined);
+            void signOut();
+          }
+        });
+      }
+    };
+    const timer = setInterval(check, 120000);
+    const subscription = AppState.addEventListener('change', check);
+    return () => { blocked=true; unsubscribe(); clearInterval(timer); subscription.remove(); };
+  }, [status, signOut,account]);
 
   const deleteAccount = useCallback(async () => {
     // Google izni de geri alınır: bir sonraki Google girişi sıfırdan izin ister.

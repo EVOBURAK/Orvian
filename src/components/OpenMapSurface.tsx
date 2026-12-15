@@ -13,6 +13,7 @@ import { veyoraMapSource } from './map/veyoraMapHtml';
 import type { MapTheme } from './map/veyoraStyle';
 import type { CartoonIconName } from './CartoonIcon';
 
+import { t } from '../i18n';
 export type MapCamera = Pick<MapView, 'animateToRegion' | 'animateCamera' | 'fitToCoordinates' | 'getCamera'>;
 type VehicleLight = 'headlights' | 'beam';
 type PinArtwork = {
@@ -289,11 +290,14 @@ type OpenMapProps = {
   focus?: MapFocus | null;
   /** Yalnız veyora: navigasyon sürüyor (3B arazi kapalı; eğik haritada kaydırırken kasmasın). */
   navigating?: boolean;
+  /** Yalnız veyora: sıradaki dönüşün oku ([boylam, enlem]). `key` değişince yeniden gönderilir. */
+  arrow?: MapArrow | null;
 };
+export type MapArrow = { key: string; shaft: Array<[number, number]>; head: Array<[number, number]> };
 export type MapFocus = { key: string; rings: Array<Array<[number, number]>>; bounds: [number, number, number, number] };
 
 export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onRegionChange,
-  onPress, onLongPress, onDrag, renderingEnabled = true, markerPressCutoff, engine = 'leaflet', padding, theme = 'day', prefetch, focus, navigating = false }: OpenMapProps) {
+  onPress, onLongPress, onDrag, renderingEnabled = true, markerPressCutoff, engine = 'leaflet', padding, theme = 'day', prefetch, focus, navigating = false, arrow = null }: OpenMapProps) {
   const web = useRef<WebView<object>>(null);
   const [viewKey, setViewKey] = useState(0);
   const [viewMounted, setViewMounted] = useState(true);
@@ -377,8 +381,8 @@ export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onReg
   }, [flush]);
   useEffect(() => cancelFlush, [cancelFlush]);
   const paddingKey = padding ? [padding.top, padding.right, padding.bottom, padding.left].map(Math.round).join(',') : '';
-  const scene = useRef({ padding, paddingKey, theme, prefetch, focus, navigating });
-  scene.current = { padding, paddingKey, theme, prefetch, focus, navigating };
+  const scene = useRef({ padding, paddingKey, theme, prefetch, focus, navigating, arrow });
+  scene.current = { padding, paddingKey, theme, prefetch, focus, navigating, arrow };
   const sentScene = useRef<typeof scene.current | null>(null);
   const syncScene = useCallback(() => {
     if (engine !== 'veyora' || !ready.current || !presented.current) return;
@@ -388,9 +392,10 @@ export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onReg
     if (previous?.navigating !== next.navigating) send('navigating', next.navigating);
     if (previous?.prefetch?.key !== next.prefetch?.key) send('prefetch', next.prefetch?.tiles ?? []);
     if (previous?.focus?.key !== next.focus?.key) send('focus', next.focus ? { rings: next.focus.rings, bounds: next.focus.bounds } : null);
+    if (previous?.arrow?.key !== next.arrow?.key) send('arrow', next.arrow ? { shaft: next.arrow.shaft, head: next.arrow.head } : null);
     sentScene.current = next;
   }, [engine, send]);
-  useEffect(() => { syncScene(); }, [syncScene, paddingKey, theme, prefetch?.key, focus?.key, navigating]);
+  useEffect(() => { syncScene(); }, [syncScene, paddingKey, theme, prefetch?.key, focus?.key, navigating, arrow?.key]);
   const present = useCallback((resuming: boolean) => {
     if (viewDead.current) {
       viewDead.current = false;
@@ -506,7 +511,7 @@ export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onReg
       case 'drag': onDrag(); break;
     }
   }
-  return <View accessibilityLabel="Keşif haritası" style={StyleSheet.absoluteFill}>
+  return <View accessibilityLabel={t('Keşif haritası')} style={StyleSheet.absoluteFill}>
     {viewMounted ? <WebView<object> key={viewKey} ref={web} source={engine === 'veyora' ? veyoraMapSource() : leafletMapSource()}
       style={[StyleSheet.absoluteFill, engine === 'veyora' && styles.veyora]}
       onMessage={handleMessage} applicationNameForUserAgent="Orvian/1.0" originWhitelist={['*']}

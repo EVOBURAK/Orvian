@@ -5,6 +5,7 @@ import { TravelMaterial, TravelPanel, travel } from '../components/TravelUI';
 import type { IconName } from '../icons';
 import { haptics } from '../services/haptics';
 
+import { tx } from '../i18n';
 export function Field({ label, multiline, style, ...props }: TextInputProps & { label: string }) {
   return <TextInput {...props} multiline={multiline} placeholder={label} accessibilityLabel={label}
     placeholderTextColor={travel.muted} style={[toolStyles.field, multiline && toolStyles.fieldMulti, style]} />;
@@ -12,8 +13,8 @@ export function Field({ label, multiline, style, ...props }: TextInputProps & { 
 
 export function Stat({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
   return <TravelPanel style={[toolStyles.stat, accent && toolStyles.statAccent]}>
-    <Text style={toolStyles.statValue} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
-    <Text style={toolStyles.statLabel}>{label}</Text>
+    <Text style={toolStyles.statValue} numberOfLines={1} adjustsFontSizeToFit>{tx(value)}</Text>
+    <Text style={toolStyles.statLabel}>{tx(label)}</Text>
   </TravelPanel>;
 }
 
@@ -25,7 +26,7 @@ export function ToolChoice({ label, selected, onPress, icon }: {
     style={({ pressed }) => [toolStyles.choice, selected && toolStyles.choiceSelected, pressed && toolStyles.pressed]}>
     {selected ? <TravelMaterial radius={16} /> : null}
     {icon ? <Ionicons name={icon} size={16} color={selected ? travel.pine : travel.ink} /> : null}
-    <Text style={[toolStyles.choiceLabel, selected && toolStyles.choiceLabelSelected]}>{label}</Text>
+    <Text style={[toolStyles.choiceLabel, selected && toolStyles.choiceLabelSelected]}>{tx(label)}</Text>
   </Pressable>;
 }
 

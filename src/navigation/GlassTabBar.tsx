@@ -11,6 +11,7 @@ import { colors, illustration, radius, springs } from '../theme';
 import type { RootTabParamList } from './types';
 import { useTabBarHidden } from './chrome';
 
+import { t } from '../i18n';
 const tabs: Record<keyof RootTabParamList, { icon: CartoonIconName; label: string }> = {
   'Ana Menü': { icon: 'compass', label: 'Keşfet' },
   Harita: { icon: 'map', label: 'Harita' },
@@ -135,7 +136,7 @@ export function GlassTabBar({ state, navigation }: BottomTabBarProps) {
                   accessibilityRole="tab"
                   accessibilityLanguage="tr-TR"
                   accessibilityState={{ selected: state.index === index }}
-                  accessibilityLabel={tab.label + (stops ? ', ' + stops + ' planlı durak' : '')}
+                  accessibilityLabel={t(tab.label) + (stops ? ', ' + t('{n} planlı durak', { n: stops }) : '')}
                   accessibilityHint={reduceMotion ? undefined : 'Sekmeler arasında geçmek için kapsülü sağa sola da sürükleyebilirsin.'}
                   key={route.key}
                   style={styles.item}
@@ -146,7 +147,7 @@ export function GlassTabBar({ state, navigation }: BottomTabBarProps) {
                     <CartoonIcon name={tab.icon} size={28} />
                     {stops ? <View style={styles.badge}><Text style={styles.badgeText}>{stops > 9 ? '9+' : stops}</Text></View> : null}
                   </View>
-                  <Text style={[styles.label, selected && styles.activeLabel]} numberOfLines={1} maxFontSizeMultiplier={1.2}>{tab.label}</Text>
+                  <Text style={[styles.label, selected && styles.activeLabel]} numberOfLines={1} maxFontSizeMultiplier={1.2}>{t(tab.label)}</Text>
                 </Pressable>
               );
             })}

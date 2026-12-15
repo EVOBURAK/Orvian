@@ -7,7 +7,8 @@ import { StatusBar } from 'expo-status-bar';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, AppState, Easing, Linking, Modal, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { formatDistance, maneuverDistance, type NavModel, type NavProgress } from '../../routing';
+import { formatDistance, maneuverDistance } from '../../i18n/routeUnits';
+import { type NavModel, type NavProgress } from '../../routing';
 import {
   arProjector, cameraHeading, cameraTilt, headingDifference, pointAlong, toLocal, walkingRouteBearing,
   type ArPose, type LocalPoint, type ScreenPoint, type Vector3,
@@ -17,6 +18,7 @@ import { useReduceMotion } from '../motion';
 import { ManeuverGlyph } from './ManeuverGlyph';
 import { glyphFor } from './navFormat';
 
+import { t, tx } from '../../i18n';
 // Yaya AR (8 Aralık 2026, yeniden): kamera görüntüsünün üstüne rota, yere yatmış 3B bir şerit olarak çizilir
 // (Google Live View gibi). Telefonun yönü (pusula), eğimi ve yana yatması (ivmeölçer) ile basit bir iğne deliği
 // kamera kurulur; rota noktaları yerel metreye çevrilip ekrana izdüşürülür. Şerit üstünde ileri akan oklar,
@@ -382,22 +384,22 @@ export function WalkingArView({ destination, progress, model, fixAt, accuracy, r
       </Animated.View> : null}
 
       <View style={[styles.top, { paddingTop: insets.top + 9 }]}>
-        <TravelIconButton icon="map-outline" label="Haritaya dön" onPress={onClose} dark />
+        <TravelIconButton icon="map-outline" label={t('Haritaya dön')} onPress={onClose} dark />
         <View style={styles.flex} />
         {status && previewReady ? <View style={styles.status}>
           {routeStatus ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Ionicons name="phone-portrait-outline" size={16} color="#FFFFFF" />}
-          <Text style={styles.statusText} numberOfLines={1}>{status}</Text>
+          <Text style={styles.statusText} numberOfLines={1}>{tx(status)}</Text>
         </View> : null}
       </View>
 
       {!activeCamera || !previewReady ? <View style={styles.center}>
         {cameraError ? <>
-          <Text style={styles.waitTitle}>Kamera açılamadı</Text>
-          <TravelButton title="Tekrar dene" onPress={() => { setCameraError(false); if (!permission?.granted) allowCamera(); }} />
+          <Text style={styles.waitTitle}>{t('Kamera açılamadı')}</Text>
+          <TravelButton title={t('Tekrar dene')} onPress={() => { setCameraError(false); if (!permission?.granted) allowCamera(); }} />
         </> : permission && !permission.granted ? <>
           <Ionicons name="camera-outline" size={42} color="#FFFFFF" />
-          <Text style={styles.waitTitle}>Yolu kamerada gör</Text>
-          <Text style={styles.waitText}>Rota, kameranın görüntüsünde yere çizilir. Kamera erişimine izin ver.</Text>
+          <Text style={styles.waitTitle}>{t('Yolu kamerada gör')}</Text>
+          <Text style={styles.waitText}>{t('Rota, kameranın görüntüsünde yere çizilir. Kamera erişimine izin ver.')}</Text>
           <TravelButton title={permission.canAskAgain ? 'Kamera izni ver' : 'Ayarları aç'} busy={requesting} onPress={allowCamera} />
         </> : <ActivityIndicator size="large" color="#FFFFFF" />}
       </View> : null}

@@ -11,6 +11,7 @@ import { radius, spacing } from '../theme';
 import { useHerePoint } from './daylight';
 import { toolStyles, ToolChoice } from './ui';
 
+import { t, tx } from '../i18n';
 /** Yol tarifi: uygulama içi haritaya verilir; yoksa (araç başka bir yerde açıldıysa) cihazın haritası açılır. */
 function openDirections(point: GeoPoint, label: string, inApp?: (target: { name: string; latitude: number; longitude: number }) => void) {
   if (inApp) { inApp({ name: label, latitude: point.latitude, longitude: point.longitude }); return; }
@@ -61,14 +62,14 @@ export function NearbyEssentialsTool({ onDirections }: { onDirections?: (target:
   return <View style={toolStyles.stack}>
     <View style={toolStyles.chips}>{essentials.map((item) => <ToolChoice key={item.id} icon={item.icon} label={item.label} selected={kind === item.id} onPress={() => setKind(item.id)} />)}</View>
     <Text style={toolStyles.muted}>{here.label} çevresinde 2,5 km · OpenStreetMap</Text>
-    {kind === 'pharmacy' ? <Text style={toolStyles.muted}>Nöbetçi eczane bilgisi için il eczacı odasının sitesine veya e-Devlet’e bak; buradaki liste tüm eczaneleri gösterir.</Text> : null}
+    {kind === 'pharmacy' ? <Text style={toolStyles.muted}>{t('Nöbetçi eczane bilgisi için il eczacı odasının sitesine veya e-Devlet’e bak; buradaki liste tüm eczaneleri gösterir.')}</Text> : null}
     {state === 'loading' ? <ActivityIndicator style={styles.spaced} color={travel.ink} /> : null}
-    {state === 'error' ? <Text style={toolStyles.muted}>Yakındaki yerler alınamadı. Tekrar dene.</Text> : null}
+    {state === 'error' ? <Text style={toolStyles.muted}>{t('Yakındaki yerler alınamadı. Tekrar dene.')}</Text> : null}
     {state === 'ready' && !items.length ? <Text style={toolStyles.muted}>2,5 km içinde kayıtlı {meta.label.toLocaleLowerCase('tr-TR')} bulunamadı.</Text> : null}
     {items.map((item) => <Pressable key={item.id} accessibilityRole="button" onPress={() => openDirections(item.point, item.name, onDirections)} style={styles.row}>
       <View style={styles.icon}><Ionicons name={meta.icon} size={18} color={travel.ink} /></View>
       <View style={toolStyles.flex}>
-        <Text style={toolStyles.itemTitle} numberOfLines={1}>{item.name}</Text>
+        <Text style={toolStyles.itemTitle} numberOfLines={1}>{tx(item.name)}</Text>
         <Text style={toolStyles.muted} numberOfLines={1}>{formatDistance(item.distance)}{item.hours ? ' · ' + item.hours : ''}</Text>
       </View>
       {item.phone ? <TravelIconButton icon="call-outline" label={item.name + ' ara'} onPress={() => Linking.openURL('tel:' + item.phone!.replace(/[^\d+]/g, '')).catch(() => undefined)} /> : null}
@@ -99,17 +100,17 @@ export function EmergencyTool() {
   }
   return <View style={toolStyles.stack}>
     <TravelPanel style={[toolStyles.card, styles.coordsCard]}>
-      <Text style={toolStyles.eyebrow}>KONUMUN (ARAYANA SÖYLE)</Text>
-      <Text selectable style={styles.coords}>{coords}</Text>
+      <Text style={toolStyles.eyebrow}>{t('KONUMUN (ARAYANA SÖYLE)')}</Text>
+      <Text selectable style={styles.coords}>{tx(coords)}</Text>
       <Text style={toolStyles.muted}>{here.live ? 'Canlı konum' : 'Son seçilen bölge — haritada konumunu açınca güncellenir'}</Text>
     </TravelPanel>
     {emergencyNumbers.map((item) => <Pressable key={item.number} accessibilityRole="button" accessibilityLabel={item.label + ', ' + item.number + ' ara'}
       onPress={() => call(item.number)} style={styles.emergency}>
       <View style={[styles.badge, item.number === '112' && styles.emergencyPrimary]}><Ionicons name={item.icon} size={18} color={item.number === '112' ? travel.inverse : travel.ink} /></View>
-      <View style={toolStyles.flex}><Text style={toolStyles.itemTitle}>{item.label}</Text><Text style={toolStyles.muted}>{item.detail}</Text></View>
-      <Text style={[styles.number, item.number === '112' && styles.emergencyNumber]}>{item.number}</Text>
+      <View style={toolStyles.flex}><Text style={toolStyles.itemTitle}>{tx(item.label)}</Text><Text style={toolStyles.muted}>{tx(item.detail)}</Text></View>
+      <Text style={[styles.number, item.number === '112' && styles.emergencyNumber]}>{tx(item.number)}</Text>
     </Pressable>)}
-    <Text style={toolStyles.muted}>Acil numaralar ücretsizdir; kontörün bitmiş olsa da aranabilir. Avrupa Birliği ülkelerinde de acil numara 112’dir.</Text>
+    <Text style={toolStyles.muted}>{t('Acil numaralar ücretsizdir; kontörün bitmiş olsa da aranabilir. Avrupa Birliği ülkelerinde de acil numara 112’dir.')}</Text>
   </View>;
 }
 
@@ -123,12 +124,12 @@ export function ShareLocationTool() {
     + '\nGoogle Maps: https://maps.google.com/?q=' + latitude.toFixed(5) + ',' + longitude.toFixed(5);
   return <View style={toolStyles.stack}>
     <View style={toolStyles.chips}>
-      <ToolChoice label="Buradayım" selected={note === 'here'} onPress={() => setNote('here')} />
-      <ToolChoice label="Güvendeyim" selected={note === 'safe'} onPress={() => setNote('safe')} />
-      <ToolChoice label="Burada buluşalım" selected={note === 'meet'} onPress={() => setNote('meet')} />
+      <ToolChoice label={t('Buradayım')} selected={note === 'here'} onPress={() => setNote('here')} />
+      <ToolChoice label={t('Güvendeyim')} selected={note === 'safe'} onPress={() => setNote('safe')} />
+      <ToolChoice label={t('Burada buluşalım')} selected={note === 'meet'} onPress={() => setNote('meet')} />
     </View>
-    <TravelPanel style={toolStyles.card}><Text selectable style={styles.preview}>{text}</Text></TravelPanel>
-    <TravelButton title="Paylaş (WhatsApp, Mesajlar…)" icon="share-outline" onPress={() => { haptics.light(); void Share.share({ message: text }); }} />
+    <TravelPanel style={toolStyles.card}><Text selectable style={styles.preview}>{tx(text)}</Text></TravelPanel>
+    <TravelButton title={t('Paylaş (WhatsApp, Mesajlar…)')} icon="share-outline" onPress={() => { haptics.light(); void Share.share({ message: text }); }} />
     <Text style={toolStyles.muted}>{here.live ? 'Canlı konumun paylaşılır.' : 'Canlı konum yok: haritada “Konumuma git”e dokunup tekrar aç, ya da seçili bölge paylaşılır.'} Konum yalnızca seçtiğin kişiye gider.</Text>
   </View>;
 }

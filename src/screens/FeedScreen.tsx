@@ -1,3 +1,5 @@
+import { MotionGlyph } from '../components/OrvianMotion';
+import { windowLayout } from '../components/windowLayout';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useIsFocused, useNavigation, useRoute, useScrollToTop } from '@react-navigation/native';
@@ -17,7 +19,6 @@ import type { FeedComposerMode, FeedPostAction, FeedVisibility } from '../compon
 import { RemoteCommentsSheet } from '../components/feed/RemoteComments';
 import { PeopleSearchResults, PeopleSheet } from '../components/social/PeopleSheet';
 import { PersonProfileSheet } from '../components/social/PersonProfileSheet';
-import { ChatMark } from '../components/social/ChatMark';
 import { FeedStoryRail, FeedStoryViewer } from '../components/feed/FeedStoryRail';
 import type { FeedStory } from '../components/feed/FeedStoryRail';
 import { useVisitCelebration } from '../components/PassportStamp';
@@ -45,6 +46,7 @@ import { listFriendConversations } from '../services/social/messages';
 import type { RemotePost, SocialPerson } from '../services/social/api';
 import { useRemoteFeed } from '../services/social/useRemoteFeed';
 
+import { t, tx } from '../i18n';
 type Filter = FeedEditorialCategory | 'all' | 'friends' | 'following' | 'mine' | 'saved';
 const filters: ReadonlyArray<{ id: Filter; label: string; icon: IconName }> = [
   { id: 'all', label: 'Tümü', icon: 'compass-outline' },
@@ -140,7 +142,7 @@ async function sharePost(post: FeedPost, place?: Place, remote?: RemotePost) {
   try {
     await Share.share({ message: message || (post.photoUri ? 'Orvian’da bir keşif fotoğrafı' : 'Orvian'), url: post.photoUri });
   } catch {
-    Alert.alert('Paylaşım açılamadı', 'Lütfen tekrar dene.');
+    Alert.alert(t('Paylaşım açılamadı'), t('Lütfen tekrar dene.'));
   }
 }
 
@@ -149,8 +151,9 @@ export function FeedScreen() {
   const focused = useIsFocused();
   const [inboxOpen, setInboxOpen] = useState(false);
   const active = useAppForeground() && focused && !inboxOpen;
-  const { bottom, top } = useSafeAreaInsets();
-  const { fontScale } = useWindowDimensions();
+  const { bottom, top, left, right } = useSafeAreaInsets();
+  const { width: windowWidth, fontScale } = useWindowDimensions();
+  const { split, canvas, rail } = windowLayout(windowWidth - left - right, fontScale);
   const list = useRef<FlatList<FeedRow>>(null);
   useScrollToTop(list);
   const celebrateVisit = useVisitCelebration();
@@ -354,7 +357,7 @@ export function FeedScreen() {
         if (finish()) { Keyboard.dismiss(); setPanel({ kind: 'remoteComments', post }); }
       })
       .catch((problem: unknown) => {
-        if (finish()) Alert.alert('Gönderi açılamadı', problem instanceof Error ? problem.message : 'Daha sonra tekrar dene.');
+        if (finish()) Alert.alert(t('Gönderi açılamadı'), problem instanceof Error ? problem.message : 'Daha sonra tekrar dene.');
       });
     return () => controller.abort();
   }, [focused, navigation, online, openPostRequest, sheetOpen]);
@@ -387,7 +390,7 @@ export function FeedScreen() {
         else setPanel({ kind: 'person', person: user });
       })
       .catch((problem: unknown) => {
-        if (finish()) Alert.alert('Profil açılamadı', problem instanceof Error ? problem.message : 'Daha sonra tekrar dene.');
+        if (finish()) Alert.alert(t('Profil açılamadı'), problem instanceof Error ? problem.message : 'Daha sonra tekrar dene.');
       });
     return () => controller.abort();
   }, [focused, navigation, online, openProfileRequest, sheetOpen, social.me?.id]);
@@ -418,12 +421,12 @@ export function FeedScreen() {
 
   const { remove: removeRemote, hide: hideRemote, patch: patchRemote, toggleLike: toggleRemoteLike, load: loadRemote, publish: publishRemote } = remote;
   const confirmDelete = useCallback(({ local, remote: shared }: Entry) => {
-    Alert.alert('Paylaşım silinsin mi?', shared ? 'Paylaşım herkesten ve bu cihazdan kaldırılır.' : 'Paylaşım ve ekli fotoğraf cihazdan kaldırılır.', [
+    Alert.alert(t('Paylaşım silinsin mi?'), shared ? 'Paylaşım herkesten ve bu cihazdan kaldırılır.' : 'Paylaşım ve ekli fotoğraf cihazdan kaldırılır.', [
       { text: 'Vazgeç', style: 'cancel' },
       { text: 'Sil', style: 'destructive', onPress: () => {
         const finish = () => { if (local) removeFeedPost(local.id); haptics.success(); };
         if (shared) {
-          void removeRemote(shared).then(finish).catch(() => Alert.alert('Sunucudan silinemedi', 'İnternet bağlantını kontrol edip tekrar dene.'));
+          void removeRemote(shared).then(finish).catch(() => Alert.alert(t('Sunucudan silinemedi'), t('İnternet bağlantını kontrol edip tekrar dene.')));
         } else finish();
       } },
     ]);
@@ -434,10 +437,10 @@ export function FeedScreen() {
     const send = (reason: string) => {
       void social.report('post:' + shared.id, reason).then(() => {
         hideRemote((item) => item.id === shared.id);
-        Alert.alert('Teşekkürler', 'Paylaşım incelenecek ve senden gizlendi.');
-      }).catch(() => Alert.alert('Gönderilemedi', 'Tekrar dene.'));
+        Alert.alert(t('Teşekkürler'), t('Paylaşım incelenecek ve senden gizlendi.'));
+      }).catch(() => Alert.alert(t('Gönderilemedi'), t('Tekrar dene.')));
     };
-    Alert.alert('Neden şikâyet ediyorsun?', undefined, [
+    Alert.alert(t('Neden şikâyet ediyorsun?'), undefined, [
       { text: 'Uygunsuz içerik', onPress: () => send('uygunsuz') },
       { text: 'Spam ya da reklam', onPress: () => send('spam') },
       { text: 'Yanlış ya da tehlikeli bilgi', onPress: () => send('yanlış') },
@@ -449,7 +452,7 @@ export function FeedScreen() {
       { text: 'Vazgeç', style: 'cancel' },
       { text: 'Engelle', style: 'destructive', onPress: () => {
         void social.block(shared.author.id).then(() => { hideRemote((item) => item.author.id === shared.author.id); haptics.success(); })
-          .catch(() => Alert.alert('Engellenemedi', 'Tekrar dene.'));
+          .catch(() => Alert.alert(t('Engellenemedi'), t('Tekrar dene.')));
       } },
     ]);
   }, [hideRemote, social]);
@@ -494,7 +497,7 @@ export function FeedScreen() {
       toggle: () => {
         haptics.selection();
         void social.setFriend(person, action).catch((problem: unknown) =>
-          Alert.alert('Olmadı', problem instanceof Error ? problem.message : 'Tekrar dene.'));
+          Alert.alert(t('Olmadı'), problem instanceof Error ? problem.message : 'Tekrar dene.'));
       },
     };
   }, [social]);
@@ -541,7 +544,8 @@ export function FeedScreen() {
       onOpenPlace={place ? () => { haptics.light(); setPanel({ kind: 'place', place }); } : undefined}
       onPhotoPress={photos.length ? (initial) => setPanel({ kind: 'gallery', post, photos, initial }) : undefined} />;
   }, [commentsByPost, followed, friendButton, liked, now, openRoute, profileAvatar, profileName, saved, savedPosts, savePost, showMenu,
-    social.me?.id, toggleFeedChannel, toggleLike, toggleRemoteLike]);
+    social.me?.id, toggleFeedChannel, toggleLike, toggleRemoteLike]);
+
   // Akış ilk dolduğunda kartlar sırayla yükselir; sonradan kaydırılıp gelenler düz çizilir.
   const rowsBorn = useRef(0);
   if (rows.length && !rowsBorn.current) rowsBorn.current = Date.now();
@@ -564,7 +568,7 @@ export function FeedScreen() {
     {!searching ? <>
       <View style={styles.storiesSection}>
         <View style={styles.sectionHead}>
-          <Text accessibilityRole="header" style={styles.sectionTitle}>Hikâyeler</Text>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>{t('Hikâyeler')}</Text>
           {showFriends ? <FriendsLink incoming={incoming} onPress={openPeople} /> : null}
         </View>
         <FeedStoryRail stories={stories} onAdd={openComposerOptions} onOpen={openStory} />
@@ -572,26 +576,26 @@ export function FeedScreen() {
       <FeedShareHero onCompose={openComposerOptions} />
     </> : null}
     <View style={styles.timeline}>
-      {!searching ? <Text accessibilityRole="header" style={styles.sectionTitle}>Paylaşımlar</Text> : null}
+      {!searching ? <Text accessibilityRole="header" style={styles.sectionTitle}>{t('Paylaşımlar')}</Text> : null}
       <FeedFilters selected={filter} onSelect={chooseFilter} />
     </View>
-    {remoteError ? <Pressable accessibilityRole="button" accessibilityLabel="Topluluk akışı yüklenemedi, tekrar dene"
+    {remoteError ? <Pressable accessibilityRole="button" accessibilityLabel={t('Topluluk akışı yüklenemedi, tekrar dene')}
       onPress={retryFeed}
       style={({ pressed }) => [styles.offline, pressed && styles.pressed]}>
       <Ionicons name="cloud-offline-outline" size={17} color={travel.pine} />
-      <Text style={styles.offlineText}>Topluluk paylaşımları yüklenemedi · Tekrar dene</Text>
+      <Text style={styles.offlineText}>{t('Topluluk paylaşımları yüklenemedi · Tekrar dene')}</Text>
     </Pressable> : null}
   </View>, [chooseFilter, filter, openComposerOptions, openPeople, openStory, query, remoteError, retryFeed, searching, showFriends, incoming, stories]);
   const empty = useMemo(() => remote.loading && online && (filter === 'friends' || filter === 'all')
-    ? <ActivityIndicator accessibilityLabel="Paylaşımlar yükleniyor" color={travel.pine} style={styles.loadingFeed} />
+    ? <ActivityIndicator accessibilityLabel={t('Paylaşımlar yükleniyor')} color={travel.pine} style={styles.loadingFeed} />
     : remoteError && (filter === 'friends' || filter === 'all') ? undefined
     : <FeedEmpty filter={filter} query={query} onCompose={openComposerOptions} reset={() => chooseFilter('all')} onPeople={openPeople} />,
   [chooseFilter, filter, online, openComposerOptions, openPeople, query, remote.loading, remoteError]);
   const footer = useMemo(() => {
     if (!online || !remote.more) return undefined;
-    if (remote.loading) return <ActivityIndicator accessibilityLabel="Daha fazla paylaşım yükleniyor" color={travel.pine} style={styles.loadingMore} />;
+    if (remote.loading) return <ActivityIndicator accessibilityLabel={t('Daha fazla paylaşım yükleniyor')} color={travel.pine} style={styles.loadingMore} />;
     if (remote.failedMode === 'more') return <View style={styles.loadingMore}>
-      <TravelButton title="Daha fazla paylaşımı tekrar yükle" icon="refresh-outline" secondary onPress={() => { void loadRemote('more'); }} />
+      <TravelButton title={t('Daha fazla paylaşımı tekrar yükle')} icon="refresh-outline" secondary onPress={() => { void loadRemote('more'); }} />
     </View>;
     return undefined;
   }, [loadRemote, online, remote.failedMode, remote.loading, remote.more]);
@@ -605,7 +609,7 @@ export function FeedScreen() {
     if (!online) {
       if (social.enabled) {
         if (social.status === 'error') social.connect();
-        Alert.alert('Paylaşım yalnız cihazında kaldı', 'Topluluğa şu an bağlanılamadı. Bağlantı gelince yeniden paylaşabilirsin.');
+        Alert.alert(t('Paylaşım yalnız cihazında kaldı'), t('Topluluğa şu an bağlanılamadı. Bağlantı gelince yeniden paylaşabilirsin.'));
       }
       return;
     }
@@ -616,7 +620,7 @@ export function FeedScreen() {
       aspect: input.photoAspectRatio, visibility, story: input.isStory,
     }).then((post) => {
       setRemoteLinks((current) => ({ ...current, [localId]: post.id }));
-    }).catch((problem: unknown) => Alert.alert('Paylaşım yalnız cihazında kaldı',
+    }).catch((problem: unknown) => Alert.alert(t('Paylaşım yalnız cihazında kaldı'),
       (problem instanceof Error ? problem.message + '. ' : '') + 'İnternet bağlantını kontrol edip yeniden paylaşabilirsin.'));
   }
   const listContentStyle = useMemo(() => [styles.content, { paddingBottom: Math.max(bottom, 8) + 98 }], [bottom]);
@@ -624,41 +628,47 @@ export function FeedScreen() {
   const selected = panel?.kind === 'place' ? panel.place : undefined;
   const PlaceDetailSheet = selected
     ? (require('../components/place/PlaceDetailSheet') as typeof import('../components/place/PlaceDetailSheet')).PlaceDetailSheet : undefined;
-  return <View style={[styles.screen, { paddingTop: top }]}>
+  return <View style={[styles.screen, { paddingTop: top, paddingLeft: left, paddingRight: right }]}>
     <LinearGradient pointerEvents="none" colors={['#F4EFFA', '#FAF8F2', '#F8F6FC']}
       start={{ x: 0.98, y: 0 }} end={{ x: 0.2, y: 1 }} locations={[0, 0.55, 1]} style={StyleSheet.absoluteFill} />
     {focused ? <StatusBar style="dark" /> : null}
-    <View style={styles.intro}>
+    <View style={[styles.intro, split && { maxWidth: canvas }]}>
       <View style={styles.topRow}>
         <View style={[styles.titleColumn, fontScale >= 1.65 && styles.titleRow]}>
-          <Text accessibilityRole="header" style={styles.title}>Akış</Text>
+          <Text accessibilityRole="header" style={styles.title}>{t('Akış')}</Text>
         </View>
         <View style={styles.topActions}>
           <Pressable accessibilityRole="button" accessibilityLabel={searching ? 'Aramayı kapat' : 'Akışta ara'} onPress={toggleSearch}
             style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}>
-            <Ionicons name={searching ? 'close' : 'search-outline'} size={22} color={ink} />
+            <MotionGlyph name={searching ? 'X' : 'Search'} trigger={focused} size={22} color={ink} />
           </Pressable>
           <DiscoverNotifications onOpenTrip={openNotificationTrip} badgeColor={accent} />
-          <FeedInboxButton onPress={openInbox} unread={unread} />
+          <FeedInboxButton onPress={openInbox} unread={unread} active={active} />
         </View>
       </View>
       {searching ? <View style={styles.searchBar}>
         <Ionicons name="search-outline" size={21} color={accent} />
-        <TextInput accessibilityLabel="Akışta ara" placeholder={social.enabled ? 'Kişi, yer, paylaşım veya etiket ara' : 'Yer, paylaşım veya etiket ara'} placeholderTextColor={travel.faint}
+        <TextInput accessibilityLabel={t('Akışta ara')} placeholder={social.enabled ? 'Kişi, yer, paylaşım veya etiket ara' : 'Yer, paylaşım veya etiket ara'} placeholderTextColor={travel.faint}
           autoFocus autoCorrect={false} autoCapitalize="none" value={query}
           onChangeText={(value) => { setQuery(value); goTop(); }} returnKeyType="search" style={styles.searchInput} />
-        {query ? <TravelIconButton icon="close" label="Arama metnini temizle" onPress={() => { setQuery(''); goTop(); }} /> : null}
+        {query ? <TravelIconButton icon="close" label={t('Arama metnini temizle')} onPress={() => { setQuery(''); goTop(); }} /> : null}
       </View> : null}
     </View>
-    <FlatList ref={list} data={rows} keyExtractor={rowKey} renderItem={enterRow}
+    <View style={{ flex: 1, width: canvas, alignSelf: 'center', flexDirection: 'row' }}>
+    {split ? <ScrollView style={{ width: rail, flexGrow: 0 }} keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingLeft: 18, paddingRight: 4, paddingBottom: bottom + 100 }}>
+      {header}
+    </ScrollView> : null}
+    <FlatList style={{ flex: 1 }} ref={list} data={rows} keyExtractor={rowKey} renderItem={enterRow}
       initialNumToRender={3} maxToRenderPerBatch={4} windowSize={7} showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-      contentContainerStyle={listContentStyle} ListHeaderComponent={header} ListEmptyComponent={empty}
+      contentContainerStyle={listContentStyle} ListHeaderComponent={split ? undefined : header} ListEmptyComponent={empty}
       ItemSeparatorComponent={FeedSeparator} ListFooterComponent={footer} refreshControl={refresh}
       onEndReachedThreshold={0.6} onEndReached={() => {
         if (online && remote.more && !remote.loading && remote.failedMode !== 'more') void loadRemote('more');
       }}
     />
+    </View>
     <FeedComposeOptions visible={panel?.kind === 'compose'} onClose={closePanel} onChoose={(mode) => runAfterPanel(() => setComposer(mode))}
       onDismiss={afterOptionsDismiss} visibility={online ? visibility : undefined} onVisibility={setVisibility} />
     <FeedPostOptions visible={panel?.kind === 'options'} actions={panel?.kind === 'options' ? panel.actions : noActions}
@@ -716,10 +726,10 @@ export function FeedScreen() {
   </View>;
 }
 
-const FeedInboxButton = memo(function FeedInboxButton({ onPress, unread }: { onPress: () => void; unread: number }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={'Mesajlar' + (unread ? ', ' + unread + ' okunmamış' : '')} accessibilityHint="Özel sohbetlerini açar"
+const FeedInboxButton = memo(function FeedInboxButton({ onPress, unread, active }: { onPress: () => void; unread: number; active:boolean }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={'Mesajlar' + (unread ? ', ' + unread + ' okunmamış' : '')} accessibilityHint={t('Özel sohbetlerini açar')}
     onPress={onPress} style={({ pressed }) => [styles.headerButton, styles.inboxButton, pressed && styles.pressed]}>
-    <ChatMark size={24} color={ink} surface={warm} />
+    <MotionGlyph name="MessageCircle" trigger={active ? unread+1 : 0} repeatMs={unread?5300:0} size={24} color={ink} />
     {unread ? <View style={[styles.requestDot, styles.inboxDot]}><Text style={[styles.requestDotText, styles.inboxDotText]}>{unread > 9 ? '9+' : unread}</Text></View> : null}
   </Pressable>;
 });
@@ -728,7 +738,7 @@ function FriendsLink({ incoming, onPress }: { incoming: number; onPress: () => v
   return <Pressable accessibilityRole="button" accessibilityLabel={'Arkadaşlar' + (incoming ? ', ' + incoming + ' yeni istek' : '')}
     onPress={onPress} style={({ pressed }) => [styles.friendsLink, pressed && styles.pressed]}>
     <Ionicons name="people-outline" size={18} color={accent} />
-    <Text style={styles.friendsLabel}>Arkadaşlar</Text>
+    <Text style={styles.friendsLabel}>{t('Arkadaşlar')}</Text>
     {incoming ? <View style={styles.requestDot}><Text style={styles.requestDotText}>{incoming > 9 ? '9+' : incoming}</Text></View> : null}
   </Pressable>;
 }
@@ -742,12 +752,12 @@ function FeedShareHero({ onCompose }: { onCompose: () => void }) {
       <Image source={socialArtwork} resizeMode="contain" style={styles.heroImage} accessible={false} fadeDuration={0} />
     </View>
     <View style={[styles.shareCopy, roomyText && styles.shareCopyWide]}>
-      <Text accessibilityRole="header" style={styles.shareTitle}>Yolculuğunu paylaş</Text>
-      <Text style={styles.shareLead}>Fotoğraf veya keşif notu ekle.</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="Paylaş" onPress={onCompose}
+      <Text accessibilityRole="header" style={styles.shareTitle}>{t('Yolculuğunu paylaş')}</Text>
+      <Text style={styles.shareLead}>{t('Fotoğraf veya keşif notu ekle.')}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={t('Paylaş')} onPress={onCompose}
         style={({ pressed }) => [styles.shareAction, pressed && styles.pressed]}>
         <Ionicons name="add" size={18} color="#432A24" />
-        <Text style={styles.shareActionText}>Paylaş</Text>
+        <Text style={styles.shareActionText}>{t('Paylaş')}</Text>
       </Pressable>
     </View>
   </View>;
@@ -762,7 +772,7 @@ function FeedFilters({ selected, onSelect }: { selected: Filter; onSelect: (filt
         onPress={() => onSelect(id)} style={({ pressed }) => [styles.filterTarget, active && styles.selectedTarget, pressed && styles.pressed]}>
         <View style={[styles.filter, active && styles.filterActive]}>
           <Ionicons name={icon} size={16} color={active ? accent : muted} />
-          <Text style={[styles.filterText, active && styles.filterTextActive]}>{label}</Text>
+          <Text style={[styles.filterText, active && styles.filterTextActive]}>{tx(label)}</Text>
         </View>
       </Pressable>;
     })}
@@ -773,16 +783,16 @@ function FeedEmpty({ filter, query, reset, onCompose, onPeople }: { filter: Filt
   const searching = query.trim().length > 0;
   if (filter === 'all' && !searching) return <View style={[styles.empty, styles.emptyIllustrated]}>
     <View style={styles.emptyCopy}>
-      <Text accessibilityRole="header" style={[styles.emptyTitle, styles.emptyAligned]}>Henüz paylaşım yok</Text>
-      <Text style={[styles.emptyBody, styles.emptyAligned]}>Paylaşımlar burada görünecek.</Text>
+      <Text accessibilityRole="header" style={[styles.emptyTitle, styles.emptyAligned]}>{t('Henüz paylaşım yok')}</Text>
+      <Text style={[styles.emptyBody, styles.emptyAligned]}>{t('Paylaşımlar burada görünecek.')}</Text>
     </View>
     <Image source={emptyArtwork} resizeMode="contain" fadeDuration={0} style={styles.emptyArtwork} accessible={false} />
   </View>;
   if (filter === 'friends' && !searching) return <View style={styles.empty}>
     <View style={styles.emptyIcon}><Ionicons name="people-outline" size={25} color={accent} /></View>
-    <Text accessibilityRole="header" style={styles.emptyTitle}>Arkadaşlarından paylaşım yok</Text>
-    <Text style={styles.emptyBody}>Arkadaş ekle; herkese ya da arkadaşlara açık paylaşımları burada görünür.</Text>
-    <TravelButton title="Arkadaş bul" secondary icon="person-add-outline" onPress={onPeople} />
+    <Text accessibilityRole="header" style={styles.emptyTitle}>{t('Arkadaşlarından paylaşım yok')}</Text>
+    <Text style={styles.emptyBody}>{t('Arkadaş ekle; herkese ya da arkadaşlara açık paylaşımları burada görünür.')}</Text>
+    <TravelButton title={t('Arkadaş bul')} secondary icon="person-add-outline" onPress={onPeople} />
   </View>;
   const title = searching ? 'Sonuç bulunamadı' : filter === 'saved' ? 'Henüz paylaşım kaydetmedin'
     : filter === 'following' ? 'Henüz bir kanalı takip etmiyorsun' : filter === 'mine' ? 'İlk keşif notunu ekle' : 'Henüz paylaşım yok';
@@ -790,8 +800,8 @@ function FeedEmpty({ filter, query, reset, onCompose, onPeople }: { filter: Filt
     <View style={styles.emptyIcon}>
       <Ionicons name={searching ? 'search-outline' : filter === 'saved' ? 'bookmark-outline' : 'albums-outline'} size={25} color={accent} />
     </View>
-    <Text accessibilityRole="header" style={styles.emptyTitle}>{title}</Text>
-    {searching ? <Text style={styles.emptyBody}>Başka bir yer adı veya etiket dene.</Text> :
+    <Text accessibilityRole="header" style={styles.emptyTitle}>{tx(title)}</Text>
+    {searching ? <Text style={styles.emptyBody}>{t('Başka bir yer adı veya etiket dene.')}</Text> :
       <TravelButton title={filter === 'mine' ? 'Paylaş' : 'Tüm paylaşımlara dön'} secondary
         icon={filter === 'mine' ? 'add' : 'compass-outline'} onPress={filter === 'mine' ? onCompose : reset} />}
   </View>;
@@ -802,7 +812,7 @@ function RouteRow({ route, onOpen }: { route: RouteExample; onOpen: (id: string)
     style={({ pressed }) => [styles.routeRow, pressed && styles.pressed]}>
     <View style={styles.routeIcon}><Ionicons name={route.icon} size={22} color={accent} /></View>
     <View style={styles.titleColumn}>
-      <Text style={styles.routeTitle}>{route.title}</Text>
+      <Text style={styles.routeTitle}>{tx(route.title)}</Text>
       <Text style={styles.routeDetail}>{route.region + ' · ' + route.tollFree.distance}</Text>
     </View>
     <Ionicons name="chevron-forward" size={18} color={travel.muted} />

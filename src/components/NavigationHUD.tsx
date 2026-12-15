@@ -1,9 +1,13 @@
+import { MotionGlyph, type GlyphName } from './OrvianMotion';
+import { warmVoice } from '../services/modelSpeech';
+import { useNavigationSponsor } from '../data/houseAds';
+import { nearestProvince } from '../services/currentLocation';
+import { navText } from '../i18n/navigation';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useKeepAwake } from 'expo-keep-awake';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { NAVIGATION_EFFECTS_KEY } from '../data/navigationAudio';
 import { useStored } from '../features/storage';
 import type { NavModel, NavProgress } from '../routing';
 import { formatDistance, formatDuration } from '../routing';
@@ -32,7 +36,10 @@ import { TripSheet } from './navigation/TripSheet';
 import type { NavStop } from './navigation/TripSheet';
 import type { VoiceLevel } from './navigation/TripSheet';
 import { animateMotionLayout, useMotionMode } from './navigation/useMotionMode';
+import { useTrafficReporter } from '../services/traffic';
+import { NavAdBanner } from './navigation/NavAdBanner';
 
+import { t, tx } from '../i18n';
 type Props = {
   progress: NavProgress | null;
   tone: string;
@@ -54,6 +61,8 @@ type Props = {
   onRemoveStop?: (stop: NavStop) => void;
   /** Rotada önündeki en yakın sürücü bildirimi (kaza / çevirme). */
   report?: { id: string; kind: ReportKind; distance: number };
+  /** Önündeki yavaş trafik (sesli uyarı). */
+  traffic?: { key: string; distance: number };
   /** Bulunduğun yere kaza / çevirme bildir. */
   onReport?: (kind: ReportKind) => void;
   /** Yanından geçerken: hâlâ var mı? */
@@ -105,15 +114,21 @@ const noSignals: AheadSignal[] = [];
 
 type ControlActions = { toggleReport: () => void; openAr: () => void; overview: () => void; north: () => void; zoom: (delta: number) => void };
 
+const controlGlyphs:Partial<Record<NavigationSymbol,GlyphName>>={
+  alerts:'TriangleAlert',route:'Route',north:'Navigation',compass:'Compass',plus:'Plus',minus:'Minus',
+};
 function NavButton({ symbol, label, onPress, active, shortLabel }: {
   symbol: NavigationSymbol; label: string; onPress: () => void; active?: boolean; shortLabel?: string;
 }) {
   const nav = useNavigationPalette();
   const styles = hudStyles(nav);
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={active === undefined ? undefined : { selected: active }}
+  const glyph=controlGlyphs[symbol];
+  const [press,setPress]=useState(1);
+  return <Pressable onPressIn={()=>setPress(p=>p+1)} accessibilityRole="button" accessibilityLabel={label} accessibilityState={active === undefined ? undefined : { selected: active }}
     onPress={() => { haptics.selection(); onPress(); }} style={({ pressed }) => [styles.navButton, active && styles.navButtonActive, pressed && styles.navButtonPressed]}>
-    <NavSymbol name={symbol} size={shortLabel ? 19 : 23} color={active ? nav.blue : nav.label} />
-    {shortLabel ? <Text style={styles.navButtonShortLabel}>{shortLabel}</Text> : null}
+    {glyph?<MotionGlyph trigger={press} name={glyph} size={23} color={active?nav.blue:nav.label}/>
+      :<NavSymbol name={symbol} size={shortLabel ? 19 : 23} color={active ? nav.blue : nav.label} />}
+    {shortLabel ? <Text style={styles.navButtonShortLabel}>{tx(shortLabel)}</Text> : null}
   </Pressable>;
 }
 
@@ -125,22 +140,22 @@ const NavControls = memo(function NavControls({ reportActive, canReport, canAr, 
   return <>
     {canReport || canAr ? <View style={styles.group}>
       <NavGlass radius={17} material="glass" />
-      {canReport ? <NavButton symbol="alerts" active={reportActive} label="Yol durumu bildir" onPress={() => actions.current.toggleReport()} /> : null}
+      {canReport ? <NavButton symbol="alerts" active={reportActive} label={t('Yol durumu bildir')} onPress={() => actions.current.toggleReport()} /> : null}
       {canReport && canAr ? <View style={styles.groupDivider} /> : null}
-      {canAr ? <NavButton symbol="ar" shortLabel="AR" label="Yaya AR modunu aç" onPress={() => actions.current.openAr()} /> : null}
+      {canAr ? <NavButton symbol="ar" shortLabel="AR" label={t('Yaya AR modunu aç')} onPress={() => actions.current.openAr()} /> : null}
     </View> : null}
     <View style={styles.group}>
       <NavGlass radius={17} material="glass" />
-      <NavButton symbol="route" label="Rotaya genel bakış" onPress={() => actions.current.overview()} />
+      <NavButton symbol="route" label={t('Rotaya genel bakış')} onPress={() => actions.current.overview()} />
       <View style={styles.groupDivider} />
       <NavButton symbol={northUp ? 'north' : 'compass'} active={northUp}
         label={northUp ? 'Gidiş yönüne çevir' : 'Kuzey yukarı'} onPress={() => actions.current.north()} />
     </View>
     {canZoom ? <View style={styles.group}>
       <NavGlass radius={17} material="glass" />
-      <NavButton symbol="plus" label="Yakınlaştır" onPress={() => actions.current.zoom(1)} />
+      <NavButton symbol="plus" label={t('Yakınlaştır')} onPress={() => actions.current.zoom(1)} />
       <View style={styles.groupDivider} />
-      <NavButton symbol="minus" label="Uzaklaştır" onPress={() => actions.current.zoom(-1)} />
+      <NavButton symbol="minus" label={t('Uzaklaştır')} onPress={() => actions.current.zoom(-1)} />
     </View> : null}
   </>;
 });
@@ -173,12 +188,11 @@ export function NavigationHUD(props: Props) {
   // Ses: üç kademe. Ana anahtar 'nav.voice' (Ayarlar ile ortak), "yalnız uyarılar" ayrı tercih.
   const [voiceOn, setVoiceOn, voiceLoaded] = useStored('nav.voice', true);
   const [alertsOnly, setAlertsOnly, alertsLoaded] = useStored('nav.voiceAlertsOnly', false);
-  const [effects, , effectsLoaded] = useStored(NAVIGATION_EFFECTS_KEY, true);
   const voice: VoiceLevel = !voiceOn ? 'off' : alertsOnly ? 'alerts' : 'full';
   const currentRoad = props.model && progress ? props.model.steps[progress.stepIndex]?.road : undefined;
   // Önündeki 5 km'nin hız sınırları önceden iner (sinyal giderse sınır bellekten okunur).
   const corridor = useRouteSpeedLimits(props.driving && !progress?.arrived, props.ahead);
-  const speedLimit = useSpeedLimit(props.driving && !progress?.arrived, progress && progress.offset < 50 ? progress.snapped : undefined, progress?.bearing, currentRoad, corridor);
+  const speedLimit = useSpeedLimit(props.driving && !progress?.arrived, progress && !progress.offRoute && !waitingForGps && !rerouting && progress.offset < 24 ? progress.snapped : undefined, progress?.bearing, currentRoad, corridor);
   // Kameranın limiti ilerideki noktaya ait olabilir. Güncel yolun doğrulanmış sınırı ayrı tutulur.
   const limit = speedLimit?.limit;
   const limitEstimated = Boolean(speedLimit?.estimated);
@@ -196,13 +210,20 @@ export function NavigationHUD(props: Props) {
     }
   }
   const { advisory, dismiss } = useDrivingAdvisories(props.driving, progress?.arrived ?? false, progress?.snapped ?? props.routeStart);
-  const { gpsLost, confirmVoice } = useVoiceGuidance({
-    progress, rerouting, enabled: voiceLoaded && alertsLoaded && effectsLoaded && voiceOn, alertsOnly, effects, speedMs,
+  const startRegion = useRef<string | undefined>(undefined);
+  const origin = props.routeStart ?? progress?.snapped;
+  if (!startRegion.current && origin) startRegion.current = nearestProvince(origin)?.name;
+  const sponsor=useNavigationSponsor(voiceLoaded && alertsLoaded && voiceOn && !alertsOnly, startRegion.current);
+  useEffect(()=>{if(voiceOn)warmVoice([progress?.next?.cue,progress?.after?.cue,advisory?.cue].map(c=>c||''),sponsor);},
+    [voiceOn,progress?.next?.cue,progress?.after?.cue,sponsor,advisory?.cue]);
+  const { gpsLost, speaking } = useVoiceGuidance({
+    sponsor,
+    progress, rerouting, destination: props.destination, enabled: voiceLoaded && alertsLoaded && voiceOn, alertsOnly, speedMs,
     walking, driving: props.driving, fixAt: props.fixAt, routeRevision: props.routeRevision, services, advisory, camera: props.camera, signal: nextSignal,
-    report: props.report ? { key: props.report.id, distance: props.report.distance, text: reportMeta[props.report.kind].speech } : undefined,
-    fasterRoute: Boolean(props.fasterRoute), limit: props.driving && !limitEstimated ? limit : undefined,
+    report: props.report ? { key: props.report.id, distance: props.report.distance, kind: props.report.kind } : undefined,
+    fasterRoute: Boolean(props.fasterRoute), limit: props.driving && !limitEstimated ? limit : undefined, traffic: props.traffic,
   });
-  // GPS geri gelince 3,5 sn yeşil bildirim (sesli anons ve zil useVoiceGuidance'ta).
+  // GPS geri gelince 3,5 sn yeşil bildirim (sesli anons useVoiceGuidance'ta).
   const [gpsBack, setGpsBack] = useState(false);
   const wasLost = useRef(false);
   useEffect(() => {
@@ -216,10 +237,8 @@ export function NavigationHUD(props: Props) {
   }, [gpsLost]);
 
   function changeVoice(level: VoiceLevel) {
-    const wasOff = !voiceOn;
     setVoiceOn(level !== 'off');
     if (level !== 'off') setAlertsOnly(level === 'alerts');
-    if (wasOff && level !== 'off') confirmVoice();
   }
 
   // Sağdaki düğme sütunu memo'lu NavControls'ta; geri çağırmalar ref'ten okunur ki her GPS anında yeniden çizilmesin.
@@ -238,6 +257,8 @@ export function NavigationHUD(props: Props) {
       : progress?.offRoute ? { title: 'Rota dışında', detail: 'Rota güncellenince yönlendirme sürecek.', busy: true }
         : waiting || !progress ? { title: 'Konum alınıyor', detail: 'GPS sinyali bekleniyor', busy: true } : undefined;
   const arrived = Boolean(progress?.arrived);
+  // Anonim trafik örneği (yalnız araç, rotadayken): services/traffic.
+  useTrafficReporter(props.driving && !arrived && !waiting && !updating, progress?.along, progress?.snapped, progress?.bearing, limit);
   const speedAlert = props.driving && !arrived && !waiting && speedWarning(kmh, limit, limitEstimated);
   const cameraKey = props.driving && !arrived ? props.camera?.key : undefined;
   useEffect(() => { if (speedAlert) haptics.warning(); }, [speedAlert]);
@@ -279,13 +300,17 @@ export function NavigationHUD(props: Props) {
     opacity: calmValue.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
     transform: [{ translateX: calmValue.interpolate({ inputRange: [0, 1], outputRange: [0, 30] }) }],
   }), [calmValue]);
-  const inset = Math.max(10, (width - 640) / 2);
+  const viewport = width - insets.left - insets.right;
+  const inset = Math.max(10, (viewport - 640) / 2);
+  const maneuverInsets = viewport >= 744
+    ? { paddingLeft: insets.left + 18, paddingRight: insets.right + viewport - Math.min(540, viewport * 0.6) }
+    : undefined;
   const horizontalInsets = { paddingLeft: insets.left + inset, paddingRight: insets.right + inset };
   const instrumentBottom = bottomHeight + 10;
 
   return <NavigationAppearance.Provider value={nav}><View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
     {/* Üst: manevra kartı ya da varış */}
-    <View pointerEvents="box-none" style={[styles.top, horizontalInsets, { paddingTop: insets.top + 6 }]} onLayout={(event) => setTopHeight(Math.round(event.nativeEvent.layout.height))}>
+    <View pointerEvents="box-none" style={[styles.top, maneuverInsets ?? horizontalInsets, { paddingTop: insets.top + 6 }]} onLayout={(event) => setTopHeight(Math.round(event.nativeEvent.layout.height))}>
       {arrived ? <ArrivalBanner destination={props.destination} />
         : <ManeuverCard progress={progress} model={props.model} walking={walking} compact={shortViewport} status={status} />}
     </View>
@@ -297,7 +322,7 @@ export function NavigationHUD(props: Props) {
     </Animated.View> : null}
 
     {showSpeed ? <View pointerEvents="none" style={[styles.speed, { bottom: instrumentBottom, left: insets.left + 12 }]}>
-      <SpeedCluster kmh={waiting ? undefined : kmh} limit={props.driving ? limit : undefined} limitEstimated={limitEstimated} driving={props.driving}
+      <SpeedCluster kmh={waiting ? undefined : kmh} limit={props.driving && !waiting ? limit : undefined} limitEstimated={limitEstimated} driving={props.driving}
         compact={shortViewport || room < 112} camera={visibleCamera} signal={visibleSignal} />
     </View> : null}
 
@@ -306,17 +331,18 @@ export function NavigationHUD(props: Props) {
       {gpsBack && !arrived ? <Rise><View style={styles.gpsBack} accessibilityLiveRegion="polite">
         <NavGlass radius={22} />
         <Ionicons name="checkmark-circle" size={18} color={nav.green} />
-        <Text style={styles.gpsBackText}>GPS sinyali geri geldi</Text>
+        <Text style={styles.gpsBackText}>{t('GPS sinyali geri geldi')}</Text>
       </View></Rise> : null}
-      {!props.following && !arrived ? <Pressable accessibilityRole="button" accessibilityLabel="Konumuma dön" onPress={props.onRecenter}
+      {!props.following && !arrived ? <Pressable accessibilityRole="button" accessibilityLabel={t('Konumuma dön')} onPress={props.onRecenter}
         style={({ pressed }) => [styles.recenter, pressed && styles.recenterPressed]}>
-        <NavSymbol name="locate" size={21} color={nav.onBlue} /><Text style={styles.recenterText}>Konumuma dön</Text>
+        <NavGlass radius={22} />
+        <NavSymbol name="locate" size={21} color={nav.label} /><Text style={styles.recenterText}>{t('Konumuma dön')}</Text>
       </Pressable> : null}
       {reporting && props.onReport && !arrived ? <Rise><View style={styles.reportPicker}>
         <NavGlass radius={22} />
         <View style={styles.reportHead}>
-          <Text style={styles.fasterTitle}>Yol durumu</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Bildirimi kapat" style={styles.dismissButton} onPress={() => setReporting(false)}>
+          <Text style={styles.fasterTitle}>{t('Yol durumu')}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('Bildirimi kapat')} style={styles.dismissButton} onPress={() => setReporting(false)}>
             <Ionicons name="close" size={20} color={nav.secondary} />
           </Pressable>
         </View>
@@ -328,7 +354,7 @@ export function NavigationHUD(props: Props) {
             <View style={[styles.reportBadge, { backgroundColor: reportMeta[kind].color }]}>
               <Ionicons name={reportMeta[kind].icon} size={24} color="#FFFFFF" />
             </View>
-            <Text style={styles.reportChoiceText} numberOfLines={2}>{reportMeta[kind].label}</Text>
+            <Text style={styles.reportChoiceText} numberOfLines={2}>{tx(reportMeta[kind].label)}</Text>
           </Pressable>)}
         </ScrollView>
         <Text style={styles.reportNote}>{reportsShared ? 'Bildirimin bu yoldan geçen bütün sürücülere gider.' : 'Bildirimin bu cihazda görünür.'}</Text>
@@ -336,21 +362,21 @@ export function NavigationHUD(props: Props) {
       {reportSent && !reporting && !arrived ? <Rise><View style={styles.gpsBack} accessibilityLiveRegion="polite">
         <NavGlass radius={22} />
         <Ionicons name="checkmark-circle" size={18} color={nav.green} />
-        <Text style={styles.gpsBackText}>{reportMeta[reportSent].label} bildirildi{reportsShared ? ' · sürücülere iletildi' : ''}</Text>
+        <Text style={styles.gpsBackText}>{tx(reportMeta[reportSent].label)} · {reportsShared?t('Sürücülere iletildi'):t('Bildirildi')}</Text>
       </View></Rise> : null}
       {props.report && !reporting && !arrived ? <Rise><View style={styles.faster} accessibilityLiveRegion="polite">
         <NavGlass radius={22} />
         <View style={[styles.fasterIcon, { backgroundColor: reportMeta[props.report.kind].color }]}><Ionicons name={reportMeta[props.report.kind].icon} size={18} color="#FFFFFF" /></View>
         <View style={styles.flex}>
-          <Text style={styles.fasterTitle}>{reportMeta[props.report.kind].ahead}</Text>
-          <Text style={styles.fasterText}>{props.report.distance <= 200 ? 'Hâlâ var mı?' : formatDistance(props.report.distance) + ' sonra · sürücü bildirimi'}</Text>
+          <Text style={styles.fasterTitle}>{navText(props.report.kind)||tx(reportMeta[props.report.kind].ahead)}</Text>
+          <Text style={styles.fasterText}>{props.report.distance <= 200 ? t('Hâlâ var mı?') : formatDistance(props.report.distance) + ' · '+t('Sürücü bildirimi')}</Text>
         </View>
         {props.report.distance <= 200 && props.onVoteReport ? <>
-          <Pressable accessibilityRole="button" accessibilityLabel="Bildirim artık yok" style={styles.dismissButton} onPress={() => { haptics.selection(); props.onVoteReport?.(props.report!.id, false); }}>
-            <Text style={styles.fasterStay}>Yok</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('Bildirim artık yok')} style={styles.dismissButton} onPress={() => { haptics.selection(); props.onVoteReport?.(props.report!.id, false); }}>
+            <Text style={styles.fasterStay}>{t('Yok')}</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Bildirim hâlâ var" onPress={() => { haptics.success(); props.onVoteReport?.(props.report!.id, true); }} style={styles.fasterGo}>
-            <Text style={styles.fasterGoText}>Var</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('Bildirim hâlâ var')} onPress={() => { haptics.success(); props.onVoteReport?.(props.report!.id, true); }} style={styles.fasterGo}>
+            <Text style={styles.fasterGoText}>{t('Var')}</Text>
           </Pressable>
         </> : null}
       </View></Rise> : null}
@@ -358,33 +384,36 @@ export function NavigationHUD(props: Props) {
         <NavGlass radius={22} />
         <View style={styles.fasterIcon}><Ionicons name="flash" size={18} color={nav.green} /></View>
         <View style={styles.flex}>
-          <Text style={styles.fasterTitle}>{formatDuration(props.fasterRoute.savedSeconds)} kazandıran yol</Text>
-          <Text style={styles.fasterText}>Trafiksiz süre tahminine göre daha kısa</Text>
+          <Text style={styles.fasterTitle}>{t('{time} daha hızlı',{time:formatDuration(props.fasterRoute.savedSeconds)})}</Text>
+          <Text style={styles.fasterText}>{t('Trafiksiz süre tahminine göre daha kısa')}</Text>
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="Bu yolda kal" style={styles.dismissButton} onPress={() => { haptics.selection(); props.onDismissFaster?.(); }}>
-          <Text style={styles.fasterStay}>Kalsın</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('Bu yolda kal')} style={styles.dismissButton} onPress={() => { haptics.selection(); props.onDismissFaster?.(); }}>
+          <Text style={styles.fasterStay}>{t('Kalsın')}</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Daha hızlı yola geç" onPress={() => { haptics.success(); props.onAcceptFaster?.(); }} style={styles.fasterGo}>
-          <Text style={styles.fasterGoText}>Geç</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('Daha hızlı yola geç')} onPress={() => { haptics.success(); props.onAcceptFaster?.(); }} style={styles.fasterGo}>
+          <Text style={styles.fasterGoText}>{t('Geç')}</Text>
         </Pressable>
       </View></Rise> : null}
       {advisory && !arrived ? <Rise><View style={styles.advisory} accessibilityLiveRegion="polite">
         <NavGlass radius={22} />
         <Ionicons name={advisory.cue === 'night' ? 'moon' : 'cafe'} size={20} color={nav.orange} />
         <View style={styles.flex}>
-          <Text style={styles.advisoryTitle}>{advisory.title}</Text>
-          <Text style={styles.advisoryText}>{advisory.message}</Text>
+          <Text style={styles.advisoryTitle}>{advisory.cue === 'night' ? navText('nightTitle') : navText('break')}</Text>
+          <Text style={styles.advisoryText}>{advisory.cue === 'night' ? navText('advice') : tx(advisory.message)}</Text>
           {advisory.cue !== 'night' ? <Pressable accessibilityRole="button" onPress={() => { setPanel('rest'); dismiss(); }} style={styles.advisoryAction}>
-            <Text style={styles.advisoryLink}>Mola yerlerini göster</Text>
+            <Text style={styles.advisoryLink}>{t('Mola yerlerini göster')}</Text>
           </Pressable> : null}
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="Hatırlatmayı kapat" onPress={dismiss} style={styles.dismissButton}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('Hatırlatmayı kapat')} onPress={dismiss} style={styles.dismissButton}>
           <Ionicons name="close" size={18} color={nav.secondary} />
         </Pressable>
       </View></Rise> : null}
+      {/* Durunca küçük reklam bandı: başka bir uyarı/panel açıkken gösterilmez. */}
+      {props.driving && !arrived ? <NavAdBanner province={startRegion.current}
+        stopped={!waiting && !updating && kmh !== undefined && kmh < 3 && !reporting && !props.report && !props.fasterRoute && !advisory && !detailsOpen && !panel} /> : null}
       {currentRoad && !shortViewport && !detailsOpen && !arrived && !updating && !waiting ? <View style={styles.roadPill} accessibilityLabel={'Şu an ' + currentRoad}>
         <NavGlass radius={16} />
-        <Text style={styles.roadPillText} numberOfLines={1}>{currentRoad}</Text>
+        <Text style={styles.roadPillText} numberOfLines={1}>{tx(currentRoad)}</Text>
       </View> : null}
       {arrived ? <ArrivalCard trip={props.trip} visited={props.visited} note={props.arrivalNote}
         onMarkVisited={props.onMarkVisited} onExplore={props.onExplore} onExit={props.onExit} />
@@ -392,7 +421,7 @@ export function NavigationHUD(props: Props) {
           towns={props.towns ?? noTowns} services={services} servicesLoading={props.servicesLoading} servicesError={props.servicesError}
           onRetryServices={props.onRetryServices} panel={panel} onPanel={setPanel} onFocusService={props.onFocusService} onAddService={props.onAddService}
           stops={props.stops} onRemoveStop={props.onRemoveStop}
-          voice={voice} onVoice={changeVoice} northUp={props.northUp} onToggleNorthUp={props.onToggleNorthUp} onShareEta={props.onShareEta}
+          voice={voice} speaking={speaking} onVoice={changeVoice} northUp={props.northUp} onToggleNorthUp={props.onToggleNorthUp} onShareEta={props.onShareEta}
           onOverview={props.onOverview} onExit={props.onExit} compact={calm} onReveal={revealControls} onExpandedChange={setDetailsOpen}
           onToggleVoice={() => changeVoice(voice === 'off' ? alertsOnly ? 'alerts' : 'full' : 'off')}
           onOpenWalkingAr={props.onOpenWalkingAr} onToggleReport={props.onReport ? controlActions.current.toggleReport : undefined} />}
@@ -419,9 +448,9 @@ function makeStyles(nav: NavPalette) { return StyleSheet.create({
   speed: { position: 'absolute', alignItems: 'flex-start' },
   bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, gap: spacing.xs },
   recenter: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 15, minHeight: 46,
-    borderRadius: 22, borderCurve: 'continuous', backgroundColor: nav.blue, ...navShadow },
+    borderRadius: 22, borderCurve: 'continuous', backgroundColor: navSurfaceBackground, ...navShadow },
   recenterPressed: { opacity: 0.82 },
-  recenterText: { flexShrink: 1, fontSize: 15, fontWeight: '800', color: nav.onBlue },
+  recenterText: { flexShrink: 1, fontSize: 15, fontWeight: '800', color: nav.label },
   faster: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm, borderRadius: 22, backgroundColor: navSurfaceBackground,
     borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, ...navShadow },
   fasterIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: nav.raised },

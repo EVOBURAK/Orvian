@@ -1,3 +1,7 @@
+import { cleanDisplayName } from '../../services/social/identity';
+import { MotionGlyph } from '../../components/OrvianMotion';
+import { IntroTour } from '../IntroTour';
+import { BeamFill, TravelOrb } from '../../components/OrvianMotion';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -17,9 +21,10 @@ import { downloadGooglePhoto } from '../../services/googleSignIn';
 import { haptics } from '../../services/haptics';
 import { spacing } from '../../theme';
 import { TravelMaterial, travel } from '../../components/TravelUI';
-import { brandWordmark } from '../../data/entryArtwork';
+import { Orvian } from '../../components/Orvian';
 import { openLegal } from '../../components/LegalSheet';
 
+import { t, tx } from '../../i18n';
 type Mode = 'signUp' | 'signIn';
 type Busy = Mode | 'apple' | 'google' | 'reset';
 
@@ -113,61 +118,74 @@ function Welcome({ busy, error, onApple, onGoogle, onEmail }: {
   const availableHeight = height - top - bottom;
   const compact = availableHeight < 735 || width - left - right < 365 || fontScale > 1.5;
   const shortScreen = availableHeight < 570 || (availableHeight < 660 && fontScale > 1.25);
-  const artworkWidth = Math.min(width - left - right - 26, 500);
+  const usable = width - left - right;
+  const splitWelcome = usable >= 744 && fontScale <= 1.35;
+  const artworkWidth = splitWelcome ? Math.floor(Math.min(usable, 1080) * 0.48) - 28 : Math.min(usable - (compact ? 18 : 26), 500);
   const artworkHeight = Math.round(Math.max(132, Math.min(artworkWidth * 0.66, availableHeight * (compact ? 0.31 : 0.34), 314)));
   const headerTop = shortScreen ? 5 : compact ? 9 : Math.round(Math.max(13, Math.min(height * 0.083, 78) - top));
   const disabled = Boolean(busy);
+  const [showTour,setShowTour]=useState(false);
+  if (showTour) return <IntroTour replay onDone={()=>setShowTour(false)}/>;
 
   return <SafeAreaView style={styles.welcome} edges={['top', 'left', 'right', 'bottom']}>
     <StatusBar style="dark" />
     <AuthBackground glow />
-    <View style={[styles.welcomePage, compact && styles.welcomePageCompact, { paddingTop: headerTop }]}>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}
+      alwaysBounceVertical={false} bounces={false} showsVerticalScrollIndicator={false}>
+    <View style={splitWelcome ? styles.tabletWelcome : { flexGrow: 1 }}>
+    <View style={splitWelcome ? { width: '48%', paddingHorizontal: 24 } : { paddingHorizontal: compact ? 19 : 23, paddingTop: headerTop, width: '100%', maxWidth: 532, alignSelf: 'center' }}>
       <Rise style={styles.welcomeHeader}>
-        <Image source={brandWordmark} style={[styles.wordmark, compact && styles.wordmarkCompact, shortScreen && styles.wordmarkShort]}
-          resizeMode="contain" accessible accessibilityLabel="Orvian" />
+        <Orvian width={shortScreen ? 116 : compact ? 130 : 154} />
+        <SpringPressable accessibilityRole="button" accessibilityLabel={t('Tanıtımı yeniden göster')} onPress={()=>setShowTour(true)} disabled={disabled}
+          style={{minHeight:42,paddingHorizontal:13,gap:6,alignItems:'center',flexDirection:'row',borderRadius:23,backgroundColor:'#e6efff',flexShrink:1}}>
+          <MotionGlyph name="Compass" repeatMs={5000} size={18} color="#123da9" />
+          <Text style={{fontSize:14,color:'#123da9',fontWeight:'600',flexShrink:1}}>{t('Tanıtım')}</Text>
+        </SpringPressable>
       </Rise>
 
       <WelcomeCarousel width={artworkWidth} height={artworkHeight} busy={disabled} />
+    </View>
+    <View style={[styles.welcomePage, compact && styles.welcomePageCompact, splitWelcome && styles.tabletSignIn]}>
 
       <Rise delay={80}>
         <Text accessibilityRole="header" maxFontSizeMultiplier={shortScreen ? 1.3 : compact ? 1.4 : 1.65}
           style={[styles.welcomeTitle, compact && styles.welcomeTitleCompact, shortScreen && styles.welcomeTitleShort]}>
-          Keşfet, planla,{'\n'}<Text style={styles.welcomeTitleAccent}>yola çık.</Text>
+          {t('Keşfet, planla,')}{'\n'}<Text style={styles.welcomeTitleAccent}>{t('yola çık.')}</Text>
         </Text>
         <Text maxFontSizeMultiplier={compact ? 1.4 : 1.65} style={[styles.welcomeLead, compact && styles.welcomeLeadCompact]}>
-          {shortScreen ? 'Yeni yerler keşfet ve gezilerini planla.'
-            : 'Yeni şehirler keşfet, rotanı planla,' + (compact ? ' ' : '\n') + 'seyahatlerini kaydet ve toplulukla paylaş.'}
+          {shortScreen ? t('Yeni yerler keşfet ve gezilerini planla.') : t('Yeni şehirler keşfet, rotanı planla, seyahatlerini kaydet ve toplulukla paylaş.')}
         </Text>
       </Rise>
 
       <Rise delay={150} style={[styles.welcomeActions, compact && styles.welcomeActionsCompact]}>
-        <PrimaryButton title="Hesap oluştur" compact={compact} disabled={disabled} onPress={() => onEmail('signUp')} />
-        <SpringPressable accessibilityRole="button" accessibilityLabel="Giriş yap" accessibilityState={{ disabled }} disabled={disabled} scaleTo={0.97}
+        <PrimaryButton title={t('Hesap oluştur')} compact={compact} disabled={disabled} onPress={() => onEmail('signUp')} />
+        <SpringPressable accessibilityRole="button" accessibilityLabel={t('Giriş yap')} accessibilityState={{ disabled }} disabled={disabled} scaleTo={0.97}
           onPress={() => onEmail('signIn')} style={[styles.signInButton, compact && styles.buttonCompact, disabled && styles.dimmed]}>
-          <Text maxFontSizeMultiplier={compact ? 1.4 : 1.65} style={styles.signInText}>Giriş yap</Text>
+          <Text maxFontSizeMultiplier={compact ? 1.4 : 1.65} style={styles.signInText}>{t('Giriş yap')}</Text>
         </SpringPressable>
       </Rise>
 
-      <Rise delay={220} style={styles.welcomeSocial}>
+      {onApple || onGoogle ? <Rise delay={220} style={styles.welcomeSocial}>
         <View style={[styles.welcomeDivider, compact && styles.welcomeDividerCompact]}>
-          <View style={styles.rule} /><Text maxFontSizeMultiplier={1.4} style={styles.dividerText}>veya hızlıca devam et</Text><View style={styles.rule} />
+          <View style={styles.rule} /><Text maxFontSizeMultiplier={1.4} style={styles.dividerText}>{t('veya hızlıca devam et')}</Text><View style={styles.rule} />
         </View>
         <View style={styles.socialRow}>
-          <SocialButton provider="Apple" busy={busy === 'apple'} compact={compact} disabled={disabled} onPress={onApple} />
-          <SocialButton provider="Google" busy={busy === 'google'} compact={compact} disabled={disabled} onPress={onGoogle} />
-          <SocialButton provider="Facebook" compact={compact} disabled={disabled} />
+          {onApple ? <SocialButton provider="Apple" busy={busy === 'apple'} compact={compact} disabled={disabled} onPress={onApple} /> : null}
+          {onGoogle ? <SocialButton provider="Google" busy={busy === 'google'} compact={compact} disabled={disabled} onPress={onGoogle} /> : null}
         </View>
-      </Rise>
+      </Rise> : null}
       {error ? <ErrorBanner error={error} /> : null}
 
       <View style={[styles.welcomeFooter, compact && styles.welcomeFooterCompact]}>
         {shortScreen ? <Text maxFontSizeMultiplier={1.4} style={styles.welcomeLegal}>
-          <LegalLink kind="terms" label="Kullanım Koşulları" /> · <LegalLink kind="privacy" label="Gizlilik Politikası" />
+          <LegalLink kind="terms" label={t('Kullanım Koşulları')} /> · <LegalLink kind="privacy" label={t('Gizlilik Politikası')} />
         </Text> : <Text maxFontSizeMultiplier={compact ? 1.4 : 1.65} style={styles.welcomeLegal}>
-          Devam ederek <LegalLink kind="terms" label="Kullanım Koşulları" />’nı ve{compact ? ' ' : '\n'}<LegalLink kind="privacy" label="Gizlilik Politikası" />’nı kabul etmiş olursun.
+          {t('Devam ederek bu koşulları kabul edersin.')} {' '}<LegalLink kind="terms" label={t('Kullanım Koşulları')} /> · <LegalLink kind="privacy" label={t('Gizlilik Politikası')} />
         </Text>}
       </View>
     </View>
+    </View>
+    </ScrollView>
   </SafeAreaView>;
 }
 
@@ -279,7 +297,7 @@ function WelcomeCarousel({ width, height, busy }: { width: number; height: numbe
         </Animated.View>;
       })}
     </View>
-    <Pressable style={styles.dots} accessibilityRole="adjustable" accessibilityLabel="Karşılama görselleri"
+    <Pressable style={styles.dots} accessibilityRole="adjustable" accessibilityLabel={t('Karşılama görselleri')}
       accessibilityValue={{ now: scene.index + 1, min: 1, max: welcomeScenes.length, text: current.place }}
       accessibilityActions={[
         { name: 'increment', label: 'Sonraki görsel' }, { name: 'decrement', label: 'Önceki görsel' },
@@ -303,13 +321,12 @@ function WelcomeCarousel({ width, height, busy }: { width: number; height: numbe
 }
 
 function SocialButton({ provider, onPress, busy, disabled, compact }: {
-  provider: 'Apple' | 'Google' | 'Facebook'; onPress?: () => void; busy?: boolean; disabled: boolean; compact: boolean;
+  provider: 'Apple' | 'Google'; onPress: () => void; busy?: boolean; disabled: boolean; compact: boolean;
 }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={provider + ' ile devam et'}
-    accessibilityHint={onPress ? undefined : 'Bu giriş seçeneğinin durumunu gösterir'}
+  return <Pressable accessibilityRole="button" accessibilityLabel={t('{provider} ile devam et',{provider})}
     accessibilityState={{ disabled, busy }} disabled={disabled}
     style={({ pressed }) => [styles.socialButton, compact && styles.socialButtonCompact, pressed && styles.dimmed]}
-    onPress={onPress ?? (() => Alert.alert(provider + ' ile giriş', 'Bu giriş seçeneği şu anda kullanılamıyor. E-posta ile devam edebilirsin.'))}>
+    onPress={onPress}>
     {busy ? <ActivityIndicator color={travel.ink} /> : <Image source={socialIcons[provider]} resizeMode="contain" accessible={false}
       style={provider === 'Apple' ? styles.appleMark : styles.socialMark} />}
   </Pressable>;
@@ -319,7 +336,6 @@ const socialIcons = {
   Apple: require('../../../assets/experience/auth-apple.png'),
   // Google marka kuralları: standart dört renkli "G" (degradeli ya da yeniden renklendirilmiş logo kullanılmaz).
   Google: require('../../../assets/experience/auth-google-g.png'),
-  Facebook: require('../../../assets/experience/auth-facebook.png'),
 };
 
 function AuthBackground({ glow }: { glow?: boolean }) {
@@ -383,13 +399,13 @@ function ResetScreen({ initialEmail, busy, error, onBack, onClearError, onReques
   return <SafeAreaView style={styles.formScreen} edges={['top', 'left', 'right', 'bottom']}>
     <StatusBar style="dark" />
     <AuthBackground />
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={styles.flex} behavior="padding">
       <View style={styles.formHeader}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Geri" disabled={busy} onPress={onBack} style={styles.back}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('Geri')} disabled={busy} onPress={onBack} style={styles.back}>
           <TravelMaterial radius={22} floating />
           <Ionicons name="chevron-back" size={22} color={travel.ink} />
         </Pressable>
-        <Image source={brandWordmark} style={styles.headerBrand} resizeMode="contain" accessible accessibilityLabel="Orvian" />
+        <Orvian width={106} />
         <View style={styles.back} />
       </View>
       <ScrollView contentContainerStyle={styles.formScroll} keyboardShouldPersistTaps="handled"
@@ -402,11 +418,11 @@ function ResetScreen({ initialEmail, busy, error, onBack, onClearError, onReques
               : 'Hesabının e-postasını yaz, sana bir kod gönderelim.'}</Text>
             <View style={styles.fields}>
               {sent ? <>
-                <Field label="Kod" icon="keypad-outline" value={code} editable={!busy}
+                <Field label={t('Kod')} icon="keypad-outline" value={code} editable={!busy}
                   onChangeText={change((value) => setCode(value.replace(/\D/g, '').slice(0, 6)))}
                   keyboardType="number-pad" textContentType="oneTimeCode" autoComplete="one-time-code" maxLength={6}
-                  returnKeyType="next" onSubmitEditing={() => passwordRef.current?.focus()} />
-                <Field inputRef={passwordRef} label="Yeni şifre" icon="lock-closed-outline" value={password} editable={!busy}
+                  returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => passwordRef.current?.focus()} />
+                <Field inputRef={passwordRef} label={t('Yeni şifre')} icon="lock-closed-outline" value={password} editable={!busy}
                   onChangeText={change(setPassword)} secureTextEntry={!show} autoCapitalize="none" autoCorrect={false}
                   textContentType="newPassword" autoComplete="new-password" returnKeyType="go" onSubmitEditing={send}
                   hint={password && password.length < 8 ? 'En az 8 karakter.' : undefined}
@@ -417,7 +433,7 @@ function ResetScreen({ initialEmail, busy, error, onBack, onClearError, onReques
                 <Pressable accessibilityRole="button" disabled={busy || cooldown > 0} onPress={() => { void request(); }} style={styles.forgot} hitSlop={6}>
                   <Text style={[styles.link, cooldown > 0 && { color: travel.muted }]}>{cooldown > 0 ? `Kodu tekrar gönder (${cooldown})` : 'Kodu tekrar gönder'}</Text>
                 </Pressable>
-              </> : <Field label="E-posta" icon="mail-outline" value={email} editable={!busy} onChangeText={change(setEmail)}
+              </> : <Field label={t('E-posta')} icon="mail-outline" value={email} editable={!busy} onChangeText={change(setEmail)}
                 keyboardType="email-address" autoCapitalize="none" autoCorrect={false} textContentType="emailAddress"
                 autoComplete="email" returnKeyType="send" onSubmitEditing={send} valid={emailOk} />}
             </View>
@@ -456,8 +472,12 @@ function EmailScreen({ mode, busy, error, onMode, onBack, onClearError, onApple,
     { label: 'Rakam ya da sembol', ok: /\d|[^A-Za-z0-9ÇĞİÖŞÜçğıöşü\s]/.test(password) },
   ], [password]);
   const emailOk = isValidEmail(email);
-  const nameOk = name.trim().length >= 2;
-  const ready = creating ? nameOk && emailOk && password.length >= 8 && agreed : emailOk && password.length > 0;
+  const displayName=cleanDisplayName(name);
+  const nameOk = displayName.length >= 2 && displayName.length<=40;
+  const submitLock=useRef(false);
+  useEffect(()=>{ if(!busy)submitLock.current=false; },[busy,mode]);
+  useEffect(()=>{setShow(false);setTouched({});setAgreed(false);},[mode]);
+  const ready = creating ? nameOk && emailOk && password.length >= 8 && password.length<=200 && agreed : emailOk && password.length > 0;
   const strength = passwordStrength(password);
   const strengthLabel = ['Çok kısa', 'Zayıf', 'İyi', 'Güçlü'][strength] ?? 'Çok kısa';
   const strengthColor = [travel.muted, travel.muted, '#6A4F9E', travel.pine][strength] ?? travel.muted;
@@ -466,7 +486,10 @@ function EmailScreen({ mode, busy, error, onMode, onBack, onClearError, onApple,
   const send = () => {
     setTouched({ name: true, email: true, password: true });
     if (!ready || disabled) { haptics.error(); return; }
-    onSubmit({ name, email, password });
+    if(submitLock.current)return;
+    submitLock.current=true;
+    try {onSubmit({ name:displayName, email:email.trim(), password });}
+    finally {setTimeout(()=>{submitLock.current=false;},700);}
   };
 
   // Kayıt ol / Giriş yap geçişinde kayan seçim göstergesi.
@@ -483,13 +506,13 @@ function EmailScreen({ mode, busy, error, onMode, onBack, onClearError, onApple,
   return <SafeAreaView style={styles.formScreen} edges={['top', 'left', 'right', 'bottom']}>
     <StatusBar style="dark" />
     <AuthBackground />
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={styles.flex} behavior="padding">
       <View style={styles.formHeader}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Geri" disabled={disabled} onPress={onBack} style={styles.back}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('Geri')} disabled={disabled} onPress={onBack} style={styles.back}>
           <TravelMaterial radius={22} floating />
           <Ionicons name="chevron-back" size={22} color={travel.ink} />
         </Pressable>
-        <Image source={brandWordmark} style={styles.headerBrand} resizeMode="contain" accessible accessibilityLabel="Orvian" />
+        <Orvian width={106} />
         <View style={styles.back} />
       </View>
 
@@ -510,17 +533,17 @@ function EmailScreen({ mode, busy, error, onMode, onBack, onClearError, onApple,
             <Text style={styles.formLead}>{creating ? 'Kaydettiğin yerler, rotaların ve pasaportun hep seninle.' : 'Kayıtlı yerlerine ve rotalarına kaldığın yerden dön.'}</Text>
 
             <View style={styles.fields}>
-              {creating ? <Field label="Adın" icon="person-outline" value={name} editable={!disabled} onChangeText={change(setName)}
+              {creating ? <Field label={t('Adın')} icon="person-outline" value={name} editable={!disabled} onChangeText={change(setName)}
                 onBlur={() => setTouched((value) => ({ ...value, name: true }))}
-                hint={touched.name && !nameOk ? 'Adını yaz (en az 2 harf).' : undefined} valid={nameOk}
-                autoCapitalize="words" textContentType="name" autoComplete="name" returnKeyType="next"
+                hint={touched.name && !nameOk ? 'Adın 2–40 karakter olmalı.' : undefined} valid={nameOk}
+                autoCapitalize="words" textContentType="name" autoComplete="name" returnKeyType="next" submitBehavior="submit"
                 onSubmitEditing={() => emailRef.current?.focus()} /> : null}
-              <Field inputRef={emailRef} label="E-posta" icon="mail-outline" value={email} editable={!disabled} onChangeText={change(setEmail)}
+              <Field inputRef={emailRef} label={t('E-posta')} icon="mail-outline" value={email} editable={!disabled} onChangeText={change(setEmail)}
                 onBlur={() => setTouched((value) => ({ ...value, email: true }))}
-                hint={touched.email && email && !emailOk ? 'E-posta adresi eksik ya da hatalı görünüyor.' : undefined} valid={emailOk}
+                hint={touched.email && !emailOk ? 'E-posta adresi eksik ya da hatalı görünüyor.' : undefined} valid={emailOk}
                 keyboardType="email-address" autoCapitalize="none" autoCorrect={false} textContentType={creating ? 'username' : 'emailAddress'}
-                autoComplete="email" returnKeyType="next" onSubmitEditing={() => passwordRef.current?.focus()} />
-              <Field inputRef={passwordRef} label="Şifre" icon="lock-closed-outline" value={password} editable={!disabled} onChangeText={change(setPassword)}
+                autoComplete="email" returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => passwordRef.current?.focus()} />
+              <Field inputRef={passwordRef} label={t('Şifre')} icon="lock-closed-outline" value={password} editable={!disabled} onChangeText={change(setPassword)}
                 onBlur={() => setTouched((value) => ({ ...value, password: true }))}
                 secureTextEntry={!show} autoCapitalize="none" autoCorrect={false}
                 textContentType={creating ? 'newPassword' : 'password'} autoComplete={creating ? 'new-password' : 'current-password'}
@@ -530,39 +553,40 @@ function EmailScreen({ mode, busy, error, onMode, onBack, onClearError, onApple,
                   <Ionicons name={show ? 'eye-off-outline' : 'eye-outline'} size={20} color={travel.muted} />
                 </Pressable>} />
 
-              {creating && !password ? <Text style={styles.passwordHint}>En az 8 karakter. Büyük ve küçük harflerle rakam kullanabilirsin.</Text> : null}
+              {creating && touched.password && (password.length<8 || password.length>200 || !agreed) ? <Text accessibilityLiveRegion="polite" style={[styles.passwordHint,{color:'#A42542'}]}>{t(password.length<8 || password.length>200?'Şifren 8–200 karakter olmalı.':'Devam etmek için koşulları kabul et.')}</Text> : null}
+              {creating && !password && !touched.password ? <Text style={styles.passwordHint}>{t('En az 8 karakter. Büyük ve küçük harflerle rakam kullanabilirsin.')}</Text> : null}
               {creating && password ? <View style={styles.strength}>
                 <View style={styles.strengthBars}>{[1, 2, 3].map((level) => <View key={level}
                   style={[styles.strengthBar, { backgroundColor: password && strength >= level ? strengthColor : travel.line }]} />)}</View>
-                {password ? <Text style={[styles.strengthLabel, { color: strengthColor }]}>{strengthLabel}</Text> : null}
+                {password ? <Text style={[styles.strengthLabel, { color: strengthColor }]}>{tx(strengthLabel)}</Text> : null}
                 <View style={styles.rules}>{rules.map((rule) => <View key={rule.label} style={styles.rule2}>
                   <Ionicons name={rule.ok ? 'checkmark-circle' : 'ellipse-outline'} size={15} color={rule.ok ? travel.ink : travel.muted} />
-                  <Text style={[styles.ruleText, rule.ok && styles.ruleOk]}>{rule.label}</Text>
+                  <Text style={[styles.ruleText, rule.ok && styles.ruleOk]}>{tx(rule.label)}</Text>
                 </View>)}</View>
               </View> : creating ? null : <Pressable accessibilityRole="button" disabled={disabled} onPress={() => onForgot(email.trim())}
                 style={styles.forgot} hitSlop={6}>
-                <Text style={styles.link}>Şifremi unuttum</Text>
+                <Text style={styles.link}>{t('Şifremi unuttum')}</Text>
               </Pressable>}
             </View>
 
             {creating ? <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: agreed }} disabled={disabled}
-              accessibilityLabel="Kullanım koşullarını ve gizlilik ilkelerini okudum, kabul ediyorum"
+              accessibilityLabel={t('Kullanım koşullarını ve gizlilik ilkelerini okudum, kabul ediyorum')}
               onPress={() => { haptics.selection(); setAgreed((value) => !value); onClearError(); }} style={styles.consent}>
               <View style={[styles.checkbox, agreed && styles.checkboxOn, touched.name && !agreed && styles.checkboxMissing]}>
                 {agreed ? <Ionicons name="checkmark" size={15} color="#FFFFFF" /> : null}
               </View>
-              <Text style={styles.consentText}><LegalLink kind="terms" /> ve <LegalLink kind="privacy" /> okudum, kabul ediyorum.</Text>
+              <Text style={styles.consentText}>{t('Kullanım koşullarını ve gizlilik ilkelerini okudum, kabul ediyorum')}{' '}<LegalLink kind="terms" label={t('Kullanım Koşulları')} /> · <LegalLink kind="privacy" label={t('Gizlilik Politikası')} /></Text>
             </Pressable> : null}
 
             {onApple || onGoogle ? <>
-              <View style={styles.divider}><View style={styles.rule} /><Text style={styles.dividerText}>ya da</Text><View style={styles.rule} /></View>
+              <View style={styles.divider}><View style={styles.rule} /><Text style={styles.dividerText}>{t('ya da')}</Text><View style={styles.rule} /></View>
               {onApple ? <AppleButton disabled={disabled} busy={busy === 'apple'} onPress={onApple} /> : null}
               {onGoogle ? <GoogleButton disabled={disabled} busy={busy === 'google'} onPress={onGoogle} /> : null}
             </> : null}
 
             <View style={styles.trust}>
               <Ionicons name="shield-checkmark-outline" size={15} color={travel.muted} />
-              <Text style={styles.trustText}>Şifren şifrelenmiş olarak saklanır. Gezi kayıtların hesabına yedeklenir, yeni telefonda geri gelir.</Text>
+              <Text style={styles.trustText}>{t('Şifren şifrelenmiş olarak saklanır. Gezi kayıtların hesabına yedeklenir, yeni telefonda geri gelir.')}</Text>
             </View>
           </View>
         </Rise>
@@ -587,21 +611,21 @@ function Field({ label, icon, inputRef, trailing, hint, valid, onFocus, onBlur, 
   const [focused, setFocused] = useState(false);
   const invalid = Boolean(hint);
   return <View>
-    <Text style={styles.fieldLabel}>{label}</Text>
+    <Text style={styles.fieldLabel}>{tx(label)}</Text>
     <View style={[styles.field, focused && styles.fieldFocused, invalid && styles.fieldInvalid]}>
       <Ionicons name={icon} size={19} color={invalid ? travel.muted : focused ? travel.ink : travel.muted} />
       <TextInput ref={inputRef} accessibilityLabel={label} placeholderTextColor={travel.faint} style={styles.input}
         onFocus={(event) => { setFocused(true); onFocus?.(event); }} onBlur={(event) => { setFocused(false); onBlur?.(event); }} {...props} />
       {trailing ?? (valid && props.value ? <Ionicons name="checkmark-circle" size={19} color="#4F2C8D" /> : null)}
     </View>
-    {hint ? <Text accessibilityLiveRegion="polite" style={styles.hint}>{hint}</Text> : null}
+    {hint ? <Text accessibilityLiveRegion="polite" style={styles.hint}>{tx(hint)}</Text> : null}
   </View>;
 }
 
 function ErrorBanner({ error }: { error: string }) {
   return <Rise><View accessibilityRole="alert" style={styles.error}>
     <Ionicons name="alert-circle" size={18} color={travel.muted} />
-    <Text style={styles.errorText}>{error}</Text>
+    <Text style={styles.errorText}>{tx(error)}</Text>
   </View></Rise>;
 }
 
@@ -618,12 +642,12 @@ function AppleButton({ disabled, busy, onPress }: { disabled: boolean; busy: boo
  * #1F1F1F yazı, solda standart dört renkli G (20 pt), logo ile yazı arasında 10 pt. Logo ve yazı değiştirilmez.
  */
 function GoogleButton({ disabled, busy, onPress }: { disabled: boolean; busy: boolean; onPress: () => void }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel="Google ile devam et" accessibilityState={{ disabled, busy }}
+  return <Pressable accessibilityRole="button" accessibilityLabel={t('Google ile devam et')} accessibilityState={{ disabled, busy }}
     disabled={disabled} onPress={onPress}
     style={({ pressed }) => [styles.googleButton, pressed && styles.googlePressed, disabled && !busy && styles.dimmed]}>
     {busy ? <ActivityIndicator color="#1F1F1F" /> : <>
       <Image source={socialIcons.Google} resizeMode="contain" accessible={false} style={styles.googleMark} />
-      <Text maxFontSizeMultiplier={1.6} style={styles.googleText}>Google ile devam et</Text>
+      <Text maxFontSizeMultiplier={1.6} style={styles.googleText}>{t('Google ile devam et')}</Text>
     </>}
   </Pressable>;
 }
@@ -633,7 +657,7 @@ function LegalLink({ kind, label: custom }: { kind: 'terms' | 'privacy'; label?:
   const label = custom ?? (kind === 'terms' ? 'kullanım koşullarını' : 'gizlilik ilkelerini');
   // Tam metin uygulama içinde (src/data/legal.ts, LegalSheet).
   const open = () => openLegal(kind);
-  return <Text accessibilityRole="link" onPress={open} style={styles.legalLink}>{label}</Text>;
+  return <Text accessibilityRole="link" onPress={open} style={styles.legalLink}>{tx(label)}</Text>;
 }
 
 function PrimaryButton({ title, onPress, busy, disabled, dim, compact }: {
@@ -641,11 +665,10 @@ function PrimaryButton({ title, onPress, busy, disabled, dim, compact }: {
 }) {
   return <SpringPressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled, busy }} disabled={disabled}
     onPress={onPress} scaleTo={0.98} style={[styles.primary, compact && styles.buttonCompact, (disabled || dim) && !busy && styles.dimmed]}>
-    <LinearGradient pointerEvents="none" colors={['#6135B5', '#4B2799']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-      style={[StyleSheet.absoluteFill, styles.primaryShape, compact && styles.primaryShapeCompact]} />
-    {busy ? <ActivityIndicator color="#FFFFFF" /> : <>
-      <Text maxFontSizeMultiplier={compact ? 1.4 : 1.65} style={styles.primaryText}>{title}</Text>
-      <Ionicons name="arrow-forward" size={20} color="#FFFFFF" style={styles.primaryArrow} />
+    <BeamFill radius={compact ? 23 : 26} colors={['#12338c','#145dcf']} />
+    {busy ? <TravelOrb color="#FFFFFF" /> : <>
+      <Text maxFontSizeMultiplier={compact ? 1.4 : 1.65} style={styles.primaryText}>{tx(title)}</Text>
+      <View style={styles.primaryArrow}><MotionGlyph name="ArrowRight" size={20} color="#FFFFFF" repeatMs={4600} /></View>
     </>}
   </SpringPressable>;
 }
@@ -653,9 +676,11 @@ function PrimaryButton({ title, onPress, busy, disabled, dim, compact }: {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   welcome: { flex: 1, backgroundColor: travel.background },
-  welcomePage: { width: '100%', maxWidth: 532, flex: 1, alignSelf: 'center', paddingHorizontal: 23, paddingBottom: 20 },
+  tabletWelcome: { width: '100%', maxWidth: 1080, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', paddingVertical: 36, paddingRight: 20 },
+  tabletSignIn: { flex: 1, padding: 26, borderRadius: 34, borderCurve: 'continuous', backgroundColor: '#FFFFFFDA', borderWidth: 1, borderColor: '#FFF' },
+  welcomePage: { width: '100%', maxWidth: 532, flexGrow: 1, alignSelf: 'center', paddingHorizontal: 23, paddingBottom: 20 },
   welcomePageCompact: { paddingHorizontal: 19, paddingBottom: 10 },
-  welcomeHeader: { alignItems: 'flex-start', zIndex: 1 },
+  welcomeHeader: { alignItems: 'center', zIndex: 1,flexDirection:'row',justifyContent:'space-between',gap:8 },
   wordmark: { width: 161, height: 59 },
   wordmarkCompact: { width: 131, height: 48 },
   wordmarkShort: { width: 112, height: 41 },
@@ -664,12 +689,12 @@ const styles = StyleSheet.create({
   dots: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', minHeight: 44, minWidth: 66, gap: 7, marginLeft: 5, marginTop: -6 },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#DCD5E7' },
   dotActive: { width: 27, backgroundColor: '#E1D4EF', overflow: 'hidden' },
-  dotStatic: { backgroundColor: travel.pine },
-  dotFill: { ...StyleSheet.absoluteFill, borderRadius: 4, backgroundColor: travel.pine, transformOrigin: 'left center' },
-  welcomeTitle: { fontSize: 40, lineHeight: 44, fontWeight: '900', color: travel.ink, letterSpacing: -1.55 },
+  dotStatic: { backgroundColor: '#132991' },
+  dotFill: { ...StyleSheet.absoluteFill, borderRadius: 4, backgroundColor: '#132991', transformOrigin: 'left center' },
+  welcomeTitle: { fontSize: 40, lineHeight: 44, fontWeight: '800', color: travel.ink, letterSpacing: -0.95 },
   welcomeTitleCompact: { fontSize: 35, lineHeight: 39, letterSpacing: -1.1 },
   welcomeTitleShort: { fontSize: 28, lineHeight: 32, letterSpacing: -0.7 },
-  welcomeTitleAccent: { color: travel.pine },
+  welcomeTitleAccent: { color: '#0968cb' },
   welcomeLead: { color: travel.muted, fontSize: 16, lineHeight: 23, marginTop: 10, maxWidth: 374 },
   welcomeLeadCompact: { fontSize: 15, lineHeight: 20, marginTop: 7 },
   welcomeActions: { gap: 9, marginTop: 24 },
@@ -711,10 +736,8 @@ const styles = StyleSheet.create({
   rule: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: travel.line },
   dividerText: { color: travel.muted, fontSize: 14, fontWeight: '500' },
   // Butonlar
-  primary: { minHeight: 52, paddingHorizontal: 43, paddingVertical: 10, borderRadius: 26, borderCurve: 'continuous', backgroundColor: travel.pine,
+  primary: { minHeight: 52, paddingHorizontal: 43, paddingVertical: 10, borderRadius: 26, borderCurve: 'continuous', backgroundColor: '#132991',
     alignItems: 'center', justifyContent: 'center', boxShadow: '0px 7px 17px #532BA02E' },
-  primaryShape: { borderRadius: 26, borderCurve: 'continuous' },
-  primaryShapeCompact: { borderRadius: 23 },
   primaryText: { color: '#FFFFFF', fontSize: 16, flexShrink: 1, textAlign: 'center', fontWeight: '700' },
   primaryArrow: { position: 'absolute', right: 17 },
   apple: { width: '100%', height: 50 },

@@ -15,6 +15,7 @@ import { useHerePoint } from './daylight';
 import { useStored } from './storage';
 import { toolStyles, ToolChoice } from './ui';
 
+import { t, tx } from '../i18n';
 function useAllPlaces() {
   const { catalogPlaces, userPlaces } = useDiscovery();
   return useMemo(() => [...new Map([...seedPlaces, ...catalogPlaces, ...userPlaces].map((place) => [place.id, place])).values()], [catalogPlaces, userPlaces]);
@@ -62,21 +63,21 @@ export function RandomDiscoveryTool({ onOpenPlace }: { onOpenPlace?: (place: Pla
   const chosen = shown ? pool.find((item) => item.place.id === shown.id) : undefined;
   return <View style={toolStyles.stack}>
     <View style={toolStyles.chips}>
-      <ToolChoice label="Hepsi" selected={filter === 'all'} onPress={() => setFilter('all')} />
-      <ToolChoice icon="sparkles-outline" label="Az bilinen" selected={filter === 'lesser'} onPress={() => setFilter('lesser')} />
-      <ToolChoice icon="business-outline" label="Müze" selected={filter === 'museum'} onPress={() => setFilter('museum')} />
-      <ToolChoice icon="leaf-outline" label="Doğa" selected={filter === 'nature'} onPress={() => setFilter('nature')} />
+      <ToolChoice label={t('Hepsi')} selected={filter === 'all'} onPress={() => setFilter('all')} />
+      <ToolChoice icon="sparkles-outline" label={t('Az bilinen')} selected={filter === 'lesser'} onPress={() => setFilter('lesser')} />
+      <ToolChoice icon="business-outline" label={t('Müze')} selected={filter === 'museum'} onPress={() => setFilter('museum')} />
+      <ToolChoice icon="leaf-outline" label={t('Doğa')} selected={filter === 'nature'} onPress={() => setFilter('nature')} />
     </View>
-    <Pressable accessibilityRole="button" accessibilityLabel="Zarı at" onPress={roll} disabled={rolling || !pool.length} style={styles.dieWrap}>
+    <Pressable accessibilityRole="button" accessibilityLabel={t('Zarı at')} onPress={roll} disabled={rolling || !pool.length} style={styles.dieWrap}>
       <Animated.View style={[styles.die, { transform: [{ rotate }] }]}><Ionicons name="dice" size={44} color={travel.inverse} /></Animated.View>
       <Text style={styles.dieHint}>{pool.length ? (rolling ? 'Seçiliyor…' : 'Dokun, sana bir yer seçeyim') : '50 km içinde bu türde yer bulunamadı'}</Text>
     </Pressable>
     {shown ? <TravelPanel style={toolStyles.card}>
       {placeImage(shown) ? <Image source={placeImage(shown)!} style={styles.cover} /> : null}
-      <Text style={styles.pickTitle}>{shown.name}</Text>
+      <Text style={styles.pickTitle}>{tx(shown.name)}</Text>
       <Text style={toolStyles.muted}>{[shown.typeLabel ?? shown.category, shown.district, chosen ? formatDistance(chosen.distance) : ''].filter(Boolean).join(' · ')}</Text>
-      {shown.description ? <Text style={styles.body} numberOfLines={4}>{shown.description}</Text> : null}
-      {!rolling && onOpenPlace ? <TravelButton title="Haritada aç" icon="map-outline" onPress={() => onOpenPlace(shown)} /> : null}
+      {shown.description ? <Text style={styles.body} numberOfLines={4}>{tx(shown.description)}</Text> : null}
+      {!rolling && onOpenPlace ? <TravelButton title={t('Haritada aç')} icon="map-outline" onPress={() => onOpenPlace(shown)} /> : null}
     </TravelPanel> : null}
     <Text style={toolStyles.muted}>{pool.length} aday · {here.label}</Text>
   </View>;
@@ -111,8 +112,8 @@ export function WorldClockTool() {
         diff = offsetHours(zone, now) - mine;
       } catch { /* saat dilimi desteklenmiyor */ }
       return <TravelPanel key={zone} style={[toolStyles.card, styles.clock]}>
-        <View style={toolStyles.flex}><Text style={toolStyles.itemTitle}>{entry.city}</Text><Text style={toolStyles.muted}>{diff === 0 ? 'Seninle aynı saat' : (diff > 0 ? '+' : '') + diff + ' saat'}</Text></View>
-        <Text style={styles.clockTime}>{time}</Text>
+        <View style={toolStyles.flex}><Text style={toolStyles.itemTitle}>{tx(entry.city)}</Text><Text style={toolStyles.muted}>{diff === 0 ? 'Seninle aynı saat' : (diff > 0 ? '+' : '') + diff + ' saat'}</Text></View>
+        <Text style={styles.clockTime}>{tx(time)}</Text>
       </TravelPanel>;
     })}
     <View style={toolStyles.chips}>{zones.map((item) => <ToolChoice key={item.zone} label={item.city} selected={picked.includes(item.zone)}

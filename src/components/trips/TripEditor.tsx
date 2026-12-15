@@ -9,6 +9,7 @@ import type { GeoPoint } from '../../services/geocoding';
 import { searchLocations } from '../../services/searchIndex';
 import { TravelButton, TravelIconButton, TravelPanel, travel } from '../TravelUI';
 
+import { t, tx } from '../../i18n';
 const quickDestinations = [
   { name: 'Kapadokya', point: { latitude: 38.64, longitude: 34.84 } },
   { name: 'İzmir', point: { latitude: 38.42, longitude: 27.14 } },
@@ -71,14 +72,14 @@ export function TripEditor({ initial, region, regionPoint, firstStopName, onSave
       {firstStopName ? <View style={styles.firstStop}>
         <Ionicons name="location-outline" size={20} color={travel.pine} />
         <View style={styles.flex}>
-          <Text style={styles.meta}>İlk durak</Text>
-          <Text style={styles.label}>{firstStopName}</Text>
+          <Text style={styles.meta}>{t('İlk durak')}</Text>
+          <Text style={styles.label}>{tx(firstStopName)}</Text>
         </View>
       </View> : null}
       <TravelPanel style={styles.fields}>
         <View style={styles.field}>
-          <Text style={styles.label}>Varış yeri</Text>
-          <TextInput accessibilityLabel="Şehir veya bölge" placeholder="Şehir veya bölge" placeholderTextColor={travel.muted}
+          <Text style={styles.label}>{t('Varış yeri')}</Text>
+          <TextInput accessibilityLabel={t('Şehir veya bölge')} placeholder={t('Şehir veya bölge')} placeholderTextColor={travel.muted}
             value={destination} style={styles.input} maxLength={60} onChangeText={(value) => {
               setDestination(value);
               setPoint(undefined);
@@ -91,22 +92,22 @@ export function TripEditor({ initial, region, regionPoint, firstStopName, onSave
               style={({ pressed }) => [styles.result, pressed && styles.pressed]}>
               <Ionicons name="location-outline" size={17} color={travel.ink} />
               <View style={styles.flex}>
-                <Text style={styles.label}>{location.name}</Text>
-                {location.subtitle ? <Text style={styles.meta}>{location.subtitle}</Text> : null}
+                <Text style={styles.label}>{tx(location.name)}</Text>
+                {location.subtitle ? <Text style={styles.meta}>{tx(location.subtitle)}</Text> : null}
               </View>
             </Pressable>)}
           </View> : null}
           {!initial && !destination ? <View style={styles.suggestions}>
             {quickDestinations.map((item) => <Pressable key={item.name} accessibilityRole="button"
               onPress={() => select(item.name, item.point)} style={({ pressed }) => [styles.suggestion, pressed && styles.pressed]}>
-              <Text style={styles.label}>{item.name}</Text>
+              <Text style={styles.label}>{tx(item.name)}</Text>
             </Pressable>)}
           </View> : null}
         </View>
 
         <View style={styles.field}>
-          <Text style={styles.label}>Gezi adı <Text style={styles.meta}>· İsteğe bağlı</Text></Text>
-          <TextInput accessibilityLabel="Gezi adı" placeholder={destination ? destination + ' gezisi' : 'Örneğin bahar gezisi'}
+          <Text style={styles.label}>Gezi adı <Text style={styles.meta}>{t('· İsteğe bağlı')}</Text></Text>
+          <TextInput accessibilityLabel={t('Gezi adı')} placeholder={destination ? destination + ' gezisi' : 'Örneğin bahar gezisi'}
             placeholderTextColor={travel.muted} value={title} style={styles.input} maxLength={60} onChangeText={setTitle} />
         </View>
       </TravelPanel>
@@ -117,7 +118,7 @@ export function TripEditor({ initial, region, regionPoint, firstStopName, onSave
           style={({ pressed }) => [styles.scheduleRow, pressed && styles.pressed]}>
           <View style={styles.dateIcon}><Ionicons name="calendar-outline" size={20} color={travel.ink} /></View>
           <View style={styles.flex}>
-            <Text style={styles.label}>Başlangıç tarihi</Text>
+            <Text style={styles.label}>{t('Başlangıç tarihi')}</Text>
             <Text style={styles.meta}>{shortDate(date)} {date.getFullYear()}</Text>
           </View>
           <Ionicons name={calendar ? 'chevron-up' : 'chevron-down'} size={17} color={travel.muted} />
@@ -127,14 +128,14 @@ export function TripEditor({ initial, region, regionPoint, firstStopName, onSave
           onValueChange={(_, value) => { setDate(value); setCalendar(false); setError(''); }} /> : null}
         <View style={[styles.scheduleRow, styles.stepper]}>
           <View style={styles.flex}><Text style={styles.label}>{dayCount} gün</Text><Text style={styles.meta}>{dateRange(date, dayCount)}</Text></View>
-          <TravelIconButton icon="remove" label="Süreyi bir gün azalt"
+          <TravelIconButton icon="remove" label={t('Süreyi bir gün azalt')}
             onPress={() => { setDayCount((count) => Math.max(1, count - 1)); setError(''); }} />
-          <TravelIconButton icon="add" label="Süreyi bir gün artır"
+          <TravelIconButton icon="add" label={t('Süreyi bir gün artır')}
             onPress={() => { setDayCount((count) => Math.min(30, count + 1)); setError(''); }} />
         </View>
       </TravelPanel>
 
-      {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
+      {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{tx(error)}</Text> : null}
       <TravelButton title={initial ? 'Değişiklikleri kaydet' : 'Gezi oluştur'} onPress={save} />
     </View>
   );

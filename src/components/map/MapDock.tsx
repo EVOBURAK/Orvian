@@ -6,6 +6,7 @@ import type { RootTabParamList } from '../../navigation/types';
 import { haptics } from '../../services/haptics';
 import { TravelMaterial, travel } from '../TravelUI';
 
+import { t } from '../../i18n';
 const fullHeight = 72;
 const compactHeight = 54;
 
@@ -31,8 +32,8 @@ export const MapDock = memo(function MapDock({ width, compact, badge, onExpand, 
     {/* Diğer sekmelerdeki çubukla aynı Liquid Glass (3 Aralık: önce yalnız burası camdı, tutarsız görünüyordu). */}
     <View style={[styles.bar, { width: compact ? compactHeight : width, height, borderRadius: height / 2 }]}>
       <TravelMaterial floating radius={height / 2} />
-      {compact ? <Pressable accessibilityRole="button" accessibilityLabel="Sekme çubuğunu aç"
-        accessibilityHint="Harita filtrelerini ve yakındaki yerleri gösterir"
+      {compact ? <Pressable accessibilityRole="button" accessibilityLabel={t('Sekme çubuğunu aç')}
+        accessibilityHint={t('Harita filtrelerini ve yakındaki yerleri gösterir')}
         onPress={() => { haptics.selection(); onExpand(); }} style={({ pressed }) => [styles.expand, pressed && styles.pressed]}>
         <Ionicons name="map-outline" size={23} color={travel.pine} />
         {badge ? <View style={styles.badge}><Text style={styles.badgeText}>{badge > 9 ? '9+' : badge}</Text></View> : null}

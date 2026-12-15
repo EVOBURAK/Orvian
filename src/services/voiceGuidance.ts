@@ -1,51 +1,63 @@
 import { useEffect, useRef, useState } from 'react';
-import { DEFAULT_NAVIGATION_VOICE, DEFAULT_NAVIGATION_VOICE_SPEED, navigationClips, navigationDetailsClips, navigationExtraClips, NAVIGATION_VOICE_KEY,
-  NAVIGATION_VOICE_SPEED_KEY, navigationEffects, setNavigationVoice } from '../data/navigationAudio';
-import type { NavigationVoiceId } from '../data/navigationAudio';
-import type { DistanceVoiceCue, NavigationVoiceSpeed } from '../data/navigationAudio';
+import { DEFAULT_NAVIGATION_VOICE_SPEED, NAVIGATION_VOICE_SPEED_KEY } from '../data/navigationAudio';
+import { navText } from '../i18n/navigation';
+import type { ReportKind } from './roadReports';
+import type { NavigationVoiceSpeed } from '../data/navigationAudio';
 import type { DrivingAdvisory } from './drivingAdvisories';
 import { useStored } from '../features/storage';
 import type { NavProgress } from './navigation';
+import { renderedSpeech, warmVoice } from './modelSpeech';
 import { useNavigationAudio } from './navigationAudio';
 import { isArrivalCue } from './navigationManeuvers';
-import type { NavigationCue } from './navigationManeuvers';
 import type { RoadService, ServiceKind } from './roadServices';
 
 const GPS_TIMEOUT_MS = 15_000;
 const serviceCues = { fuel: 'service-fuel', ev: 'service-ev', rest: 'service-rest' } as const;
-const effectFor = { start: 'start', reroute: 'reroute', arrival: 'arrival', 'arrival-left': 'arrival', 'arrival-right': 'arrival', 'gps-back': 'gpsBack' } as const;
 const noServices: readonly RoadService[] = [];
 
-/*
- * ÖN UYARI MESAFESİ (8 Aralık 2026, kullanıcı: "500 metre diyor, çok az kalmış"). Eskiden ön uyarı hıza bağlı bir anda
- * (hız × 18 sn) çalıyor, o anki mesafe kayıtlı bir değere (50/100/200/500) denk gelirse o söyleniyordu; denk gelmezse
- * eski sürümde "Yakınınızda görülmeye değer bir yer var" okunuyordu. Şimdi önce hıza göre bir HEDEF mesafe seçilir
- * (otoyolda 500, şehirde 200, yavaşken 100 m) ve anons tam o mesafeye gelince çalar; sesin başlama gecikmesi (~1,2 sn)
- * için hız kadar önce tetiklenir. Söylenen mesafe gerçek mesafenin en fazla ~%25 üstünde olabilir.
- */
-const distanceMarks: Array<{ meters: number; cue: DistanceVoiceCue }> = [
-  { meters: 500, cue: 'distance-500' }, { meters: 200, cue: 'distance-200' }, { meters: 100, cue: 'distance-100' }, { meters: 50, cue: 'distance-50' },
-];
 
-/** Hıza göre ön uyarının yapılacağı hedef mesafe (m). */
+function maneuver(cue:string) {
+  if(cue==='merge-left'||cue==='merge-right')return [navText(cue.replace('merge','keep')),navText('merge')];
+  if(cue.startsWith('continue-'))return [navText('continue')];
+  if(cue.startsWith('roundabout-')&&!renderedSpeech(navText(cue)))return [navText('roundabout')];
+  return [navText(cue)];
+}
+
+/** Kaydı olan ifade (yoksa boş): isteğe bağlı ekler çalınamayan ifade yüzünden bütün anonsu düşürmesin. */
+function optional(text: string) {
+  return text && renderedSpeech(text) ? [text] : [];
+}
+/** "Varışa yaklaşık 25 dakika" / "2 buçuk saat". Kaydı yoksa boş. */
+function tripLength(seconds: number) {
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 2) return [];
+  if (minutes <= 30) return optional(navText('trip-min', minutes));
+  if (minutes <= 90) return optional(navText('trip-min', Math.round(minutes / 5) * 5));
+  const halves = Math.round(minutes / 30);
+  const hours = Math.floor(halves / 2);
+  if (halves % 2) return optional(navText('trip-hour-half', hours));
+  return optional(hours === 1 ? navText('trip-1hour') : navText('trip-hour', hours));
+}
+/** Uzun düz yol: 2–30 km tam sayı, üstü 5'in katı (kayıtlı sayılar). */
+function straightKm(meters: number) {
+  const km = meters / 1000;
+  return km <= 30 ? Math.round(km) : Math.min(100, Math.round(km / 5) * 5);
+}
+
 function prepareMark(speed: number, walking: boolean) {
   if (walking) return 50;
-  const kmh = speed * 3.6;
-  return kmh >= 75 ? 500 : kmh >= 30 ? 200 : 100;
+  return speed >= 21 ? 500 : speed >= 17 ? 400 : speed >= 14 ? 300
+    : speed >= 12 ? 250 : speed >= 9 ? 200 : speed >= 7 ? 150 : 100;
 }
 
-/** Bu mesafede söylenebilecek kayıtlı mesafe (yoksa undefined: yalnız yön söylenir). */
-function distanceClip(distance: number, lead: number): DistanceVoiceCue | undefined {
-  return distanceMarks.find(({ meters }) => distance <= meters + lead && distance >= meters * 0.75)?.cue;
-}
-
-export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = false, effects, speedMs, walking, driving, fixAt, routeRevision, advisory, services = noServices, camera, signal, report, fasterRoute, limit }: {
+export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alertsOnly = false, destination, speedMs, walking, driving, fixAt, routeRevision, advisory, services = noServices, camera, signal, report, fasterRoute, limit, traffic }: {
+  sponsor?: string;
   progress: NavProgress | null;
   rerouting: boolean;
   enabled: boolean;
   /** "Yalnız uyarılar": dönüşler okunmaz; radar, hız, yeniden rota, GPS ve varış okunur. */
   alertsOnly?: boolean;
-  effects: boolean;
+  destination: string;
   speedMs?: number;
   walking: boolean;
   driving: boolean;
@@ -57,21 +69,24 @@ export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = fa
   camera?: { key: string; distance: number; maxspeed?: number };
   /** Sıradaki trafik ışığı. */
   signal?: { key: string; distance: number; more: number };
-  /** Rotadaki en yakın sürücü bildirimi (kaza, çevirme): `text` okunur. */
-  report?: { key: string; distance: number; text: string };
+  /** Rotadaki en yakın sürücü bildirimi (kaza, çevirme): türüne göre okunur. */
+  report?: { key: string; distance: number; kind: ReportKind };
   /** Daha hızlı yol önerisi göründü. */
   fasterRoute?: boolean;
-  /** Bulunulan yolun hız sınırı (km/sa; OSM). Aşılınca hafif bir zil çalar. */
+  /** Bulunulan yolun hız sınırı (km/sa; OSM). Aşılınca sesli uyarı verilir. */
   limit?: number;
+  /** Rotada önündeki yavaş trafik (services/traffic). */
+  traffic?: { key: string; distance: number };
 }) {
   const [voiceSpeed, , voiceSpeedLoaded] = useStored<NavigationVoiceSpeed>(NAVIGATION_VOICE_SPEED_KEY, DEFAULT_NAVIGATION_VOICE_SPEED);
-  // Seçili navigasyon sesi (Esin / Orçun): klip nesneleri çizimde, sesler çalmadan önce güncellenir.
-  const [voiceId, , voiceIdLoaded] = useStored<NavigationVoiceId>(NAVIGATION_VOICE_KEY, DEFAULT_NAVIGATION_VOICE);
-  setNavigationVoice(voiceId);
-  const { play, speak, stop } = useNavigationAudio(voiceSpeed, { enabled: enabled && voiceSpeedLoaded && voiceIdLoaded, prewarm: true });
+  const [speaking,setSpeaking] = useState(false);
+  const { play, stop, stopSponsor } = useNavigationAudio(voiceSpeed, { enabled: enabled && voiceSpeedLoaded, onPlaying:setSpeaking });
+  const activeStep = useRef<string | null>(null);
+  const lastSpeedAlert = useRef(0);
   const announcedCameras = useRef(new Set<string>());
   const announcedSignals = useRef(new Set<string>());
   const announcedReports = useRef(new Set<string>());
+  const announcedTraffic = useRef(new Set<string>());
   const lastSignalTalk = useRef(0);
   const [gpsLost, setGpsLost] = useState(false);
   const announcedSteps = useRef(new Set<string>());
@@ -81,6 +96,9 @@ export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = fa
   const lastServiceAlong = useRef<Partial<Record<ServiceKind, number>>>({});
   const route = useRef(routeRevision);
   const started = useRef(false);
+  const sponsorUntil = useRef(0);
+  const sponsorPlayed = useRef(false);
+  const previouslyMuted = useRef(false);
   const arrived = useRef(false);
   const wasRerouting = useRef(false);
   const wasGpsLost = useRef(false);
@@ -92,154 +110,171 @@ export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = fa
     return () => clearTimeout(timeout);
   }, [fixAt]);
 
+  const speed = Math.max(walking ? 1.3 : 5, speedMs ?? 0);
+  const mark = prepareMark(speed, walking);
+  const directAt = walking ? 12 : Math.min(130, Math.max(25, speed * 4.5));
+  const cue = progress?.next?.cue;
+  const available = enabled && voiceSpeedLoaded;
+  const onRoute = available && !gpsLost && !rerouting && !!progress && !progress.offRoute && !progress.arrived;
+
+  useEffect(()=>{
+    if(available && !alertsOnly && cue)warmVoice([cue],sponsor,mark);
+  },[available,alertsOnly,mark,cue,sponsor]);
+
   useEffect(() => {
-    if (!enabled || !voiceSpeedLoaded || !voiceIdLoaded) {
+    stop();
+  }, [alertsOnly, stop]);
+
+  useEffect(() => {
+    const changed = route.current !== routeRevision;
+    if (changed) {
+      stop();
+      route.current = routeRevision;
+      announcedSteps.current.clear();
+      lastServiceAlong.current = {};
+      arrived.current = false;
+      activeStep.current = null;
+    }
+    if (!available) {
+      if(started.current)previouslyMuted.current=true;
       stop();
       return;
     }
-
-    function announce(cue: NavigationCue, introduction?: number, interrupt = true) {
-      const effect = effectFor[cue as keyof typeof effectFor];
-      const clips = effects && effect ? [navigationEffects[effect]] : [];
-      if (introduction !== undefined) clips.push(introduction);
-      clips.push(navigationClips[cue]);
-      return play(clips, interrupt);
-    }
-
     if (progress?.arrived || arrived.current) {
       if (!arrived.current) {
         arrived.current = true;
-        announce(progress?.arrivalCue ?? 'arrival');
+        play([navText(progress?.arrivalCue ?? 'arrival')]);
       }
       return;
     }
-
-    if (!started.current && !rerouting) {
-      // Orçun'da yürüyüş/bisiklet için kendi başlangıç anonsu var.
-      const modeStart = walking ? navigationExtraClips['walk-start'] : !driving ? navigationExtraClips['bike-start'] : undefined;
-      if (modeStart ? play([...(effects ? [navigationEffects.start] : []), modeStart]) : announce('start')) started.current = true;
-      return;
-    }
-
     if (gpsLost) {
-      if (!wasGpsLost.current) announce('gps-lost');
+      if (!wasGpsLost.current) play([navText('gps-lost')]);
       wasGpsLost.current = true;
       return;
     }
-    if (wasGpsLost.current) {
-      wasGpsLost.current = false;
-      announce('gps-back');
-      return;
-    }
-
+    const recovered = wasGpsLost.current;
+    wasGpsLost.current = false;
     if (rerouting) {
-      if (!wasRerouting.current) announce('reroute');
+      if (!wasRerouting.current) play([navText('reroute')]);
       wasRerouting.current = true;
       return;
     }
     wasRerouting.current = false;
-
-    if (!progress || progress.offRoute) return;
-    if (route.current !== routeRevision) {
-      route.current = routeRevision;
-      announcedSteps.current.clear();
-      lastServiceAlong.current = {};
-      announce('updated');
+    if (!progress || progress.offRoute) {
+      if (activeStep.current !== null) stop();
+      activeStep.current = null;
       return;
     }
 
-    if (progress.waypoint !== undefined) {
-      const key = 'waypoint:' + progress.waypoint;
-      if (!announcedSteps.current.has(key)) {
-        announcedSteps.current.add(key);
-        announce('waypoint');
-        return;
-      }
-    }
-
-    const speed = Math.max(walking ? 1.3 : 5, speedMs && speedMs > 0 ? speedMs : 0);
-    // Ses ~1,2 sn sonra başlar: tetikleme o kadar yol önce.
-    const lead = speed * 1.2;
-    const prepareAt = prepareMark(speed, walking) + lead;
-    const directAt = walking ? 18 : Math.min(130, Math.max(30, speed * 5));
     const distance = progress.toManeuver;
-
-    // RADAR (cihazın Türkçe sesiyle; kaydı yok). Her kamera için bir kez: "400 metre sonra radar. Hız sınırı 70."
-    // Hemen yapılacak bir manevra varsa önce o okunur (radar sonraki konumda). Kameraya 350 m kala hâlâ sınırın
-    // üstündeysen bir kez daha: "Hızınızı düşürün."
-    if (driving && camera && !(progress.next && distance <= directAt * 2)) {
-      const rounded = Math.max(100, Math.round(camera.distance / 100) * 100);
-      if (!announcedCameras.current.has(camera.key)) {
-        const limit = camera.maxspeed ? ' Hız sınırı ' + camera.maxspeed + '.' : '';
-        const clip = navigationExtraClips.camera;
-        if (clip ? play([clip]) : speak(rounded + ' metre sonra radar.' + limit)) announcedCameras.current.add(camera.key);
-        return;
-      }
-      const kmh = (speedMs ?? 0) * 3.6;
-      const slowKey = camera.key + ':slow';
-      if (camera.maxspeed && camera.distance <= 350 && kmh > camera.maxspeed + 5 && !announcedCameras.current.has(slowKey)) {
-        const clip = navigationExtraClips.speeding;
-        if (clip ? play([clip], true) : speak('Hızınızı düşürün.', true)) announcedCameras.current.add(slowKey);
-        return;
-      }
+    const nextKey = String(progress.stepIndex + 1) + ':' + cue;
+    if (activeStep.current !== nextKey) {
+      if (activeStep.current !== null) stop();
+      activeStep.current = nextKey;
     }
-    // SÜRÜCÜ BİLDİRİMİ (8 Aralık 2026): kaza / çevirme, 1,2 km kala bildirim başına bir kez. Hemen yapılacak manevra önce.
-    if (report && report.distance <= 1_200 && report.distance >= 50 && !announcedReports.current.has(report.key)
-      && !(progress.next && distance <= directAt * 2)) {
-      if (speak(report.text, true)) announcedReports.current.add(report.key);
-      return;
-    }
-    // TRAFİK IŞIĞI (2 Aralık 2026, kullanıcı isteği): ileride ışık varsa uyar. Araç hareket hâlindeyken (≥ 15 km/sa)
-    // 300 m kala, ışık başına bir kez; şehir içinde art arda konuşmasın diye en az 30 sn arayla. Önce kısa bir zil, sonra
-    // anons. Hemen yapılacak bir manevra varsa önce o okunur.
-    if (driving && signal && (speedMs ?? 0) >= 4 && signal.distance <= 300 && signal.distance >= 40
-      && !announcedSignals.current.has(signal.key) && Date.now() - lastSignalTalk.current > 30_000 && !(progress.next && distance <= directAt * 2)) {
-      const text = signal.more >= 2 ? 'İleride art arda trafik ışıkları.' : 'İleride trafik ışıkları.';
-      const clip = signal.more >= 1 ? navigationExtraClips.signals : navigationExtraClips.signal;
-      const tick = effects ? [navigationEffects.signal] : [];
-      if (clip ? play([...tick, clip]) : speak(text)) { announcedSignals.current.add(signal.key); lastSignalTalk.current = Date.now(); }
-      return;
-    }
-    // "Yalnız uyarılar" kademesi: buradan sonrası (dönüşler, düz devam, mola/hizmet önerileri) okunmaz.
-    if (alertsOnly) return;
-    const cue = progress.next?.cue;
-    const nextKey = String(progress.stepIndex + 1);
+    const first = !started.current;
+    started.current = true;
+    if(first && !alertsOnly)sponsorUntil.current=Date.now()+60_000;
+    const unmuted=previouslyMuted.current;
+    previouslyMuted.current=false;
     const prepareKey = nextKey + ':prepare';
     const directKey = nextKey + ':direct';
-
-    if (isArrivalCue(cue) && !progress.next?.waypoint && distance <= prepareAt && !announcedSteps.current.has(prepareKey)) {
-      if (announce('approach-arrival', undefined, false)) announcedSteps.current.add(prepareKey);
+    const turns = cue && !isArrivalCue(cue) && cue !== 'continue';
+    const urgent = !alertsOnly && turns && distance <= directAt;
+    // A new GPS sample may jump directly into the turn. Never queue it behind a greeting or an alert.
+    if (urgent && cue) {
+      if (!announcedSteps.current.has(directKey)) {
+        const following = progress.after?.cue;
+        const gap = progress.next?.distanceMeters ?? 0;
+        const then = following && gap > 0 && gap <= (walking ? 25 : speed * 8) ? [navText('then'), ...maneuver(following)] : [];
+        if (play([...maneuver(cue), ...then])) {
+          announcedSteps.current.add(prepareKey);
+          announcedSteps.current.add(directKey);
+        }
+      }
       return;
     }
-    // "Düz devam" adımları (yalnızca yol adı değişiyor) okunmaz: şehir içinde birkaç yüz metrede bir
-    // "Düz devam edin" denmesi yönlendirmeyi gürültüye boğuyordu.
-    if (cue && !isArrivalCue(cue) && cue !== 'continue') {
-      if (distance <= directAt && !announcedSteps.current.has(directKey)) {
-        announcedSteps.current.add(directKey);
-        announcedSteps.current.add(prepareKey);
-        announce(cue);
-        return;
-      }
-      if (distance <= prepareAt && distance > directAt * 2 && !announcedSteps.current.has(prepareKey)) {
-        const detail = distanceClip(distance, lead);
-        // Mesafe kaydı yoksa yalnız yön söylenir (eskiden "Yakınınızda görülmeye değer bir yer var." okunuyordu).
-        const introduction = detail ? navigationDetailsClips[detail] : undefined;
-        if (announce(cue, introduction, false)) announcedSteps.current.add(prepareKey);
+    // Hızlı yolda (≥ 54 km/sa) dönüş 2 km ve 1 km önceden de söylenir; çıkış/ayrımda hangi şeride geçileceğiyle.
+    if (!alertsOnly && driving && turns && cue && speed >= 15) {
+      const early = distance >= 1_850 && distance <= 2_150 ? { key: ':2km', clip: navText('distance-km', 2) }
+        : distance >= 920 && distance <= 1_100 ? { key: ':1km', clip: navText('distance-1km') } : undefined;
+      if (early && renderedSpeech(early.clip) && !announcedSteps.current.has(nextKey + early.key)) {
+        const side = progress.next?.keepSide;
+        const lane = side ? optional(navText(side === 'left' ? 'lane-left' : 'lane-right')) : [];
+        if (play([early.clip, ...maneuver(cue), ...lane], false)) announcedSteps.current.add(nextKey + early.key);
         return;
       }
     }
+    if (!alertsOnly && distance <= mark + speed * 0.45 && !announcedSteps.current.has(prepareKey)) {
+      if (turns && cue && distance > directAt + speed * 2.5) {
+        const step=distance>225?10:5;
+        const distanceClip=navText('distance',Math.round(distance/step)*step);
+        // A bare direction sounds like an immediate turn. Never use it as an advance notice.
+        if(!renderedSpeech(distanceClip))return;
+        const clips = [distanceClip,...maneuver(cue)];
+        if (play(clips)) announcedSteps.current.add(prepareKey);
+        return;
+      }
+      if (isArrivalCue(cue) && !progress.next?.waypoint) {
+        if (play([navText('approach-arrival')])) announcedSteps.current.add(prepareKey);
+        return;
+      }
+    }
+    if (!alertsOnly && turns && distance <= directAt + speed * 2.5) return;
+    if (progress.waypoint !== undefined) {
+      const key = 'waypoint:' + progress.waypoint;
+      if (!announcedSteps.current.has(key) && play([navText('waypoint')], false)) {
+        announcedSteps.current.add(key);
+        return;
+      }
+    }
+    if (changed || recovered || unmuted || (first && !alertsOnly)) {
+      const start = walking ? navText('walk-start') : driving ? navText('start') : navText('bike-start');
+      const intro=changed ? navText('updated') : recovered ? navText('gps-back') : start;
+      // İlk açılışta: "Rota başladı. Varışa yaklaşık 25 dakika. İyi yolculuklar."
+      const extra = first && !changed && !recovered && !unmuted ? [...tripLength(progress.remainingSeconds), ...optional(navText('good-trip'))] : [];
+      play([unmuted ? navText('voice-on') : intro, ...extra], false);
+      return;
+    }
+    if (driving && camera) {
+      if (!announcedCameras.current.has(camera.key)) {
+        const withLimit = camera.maxspeed ? navText('camera-limit', Math.round(camera.maxspeed / 10) * 10) : '';
+        if (play(renderedSpeech(withLimit) ? [withLimit] : [navText('camera')], false)) announcedCameras.current.add(camera.key);
+        return;
+      }
+    }
+    if (report && report.distance <= 1200 && report.distance >= 50 && !announcedReports.current.has(report.key)) {
+      if (play([navText(report.kind)], false)) announcedReports.current.add(report.key);
+      return;
+    }
+    if (driving && traffic && traffic.distance <= 1_500 && traffic.distance >= 80 && !announcedTraffic.current.has(traffic.key)) {
+      if (play([navText('traffic-ahead')], false)) announcedTraffic.current.add(traffic.key);
+      return;
+    }
+    if (driving && signal && (speedMs ?? 0) >= 4 && signal.distance <= 300 && signal.distance >= 40
+      && !announcedSignals.current.has(signal.key) && Date.now() - lastSignalTalk.current > 30_000) {
+      if (play([navText('signal')], false)) {
+        announcedSignals.current.add(signal.key);
+        lastSignalTalk.current = Date.now();
+      }
+      return;
+    }
+    if (alertsOnly) return;
 
     if (driving && (!progress.next || distance > Math.max(300, speed * 30))) {
-      if (advisory && !spokenAdvisories.current.has(advisory.id) && play([navigationDetailsClips[advisory.cue]], false)) {
+      if (advisory && !spokenAdvisories.current.has(advisory.id) && play([navText(advisory.cue)], false)) {
         spokenAdvisories.current.add(advisory.id);
         return;
       }
-      const straight = distance >= 18_500 && distance <= 21_500 ? 'continue-20km'
-        : distance >= 4_500 && distance <= 5_500 ? 'continue-5km' : undefined;
+      // Dönüşten sonra yol uzunsa bir kez: "12 kilometre boyunca düz devam edin".
       const straightKey = nextKey + ':straight';
-      if (straight && !announcedSteps.current.has(straightKey) && play([navigationDetailsClips[straight]], false)) {
-        announcedSteps.current.add(straightKey);
-        return;
+      if (distance >= 2_500 && !announcedSteps.current.has(straightKey)) {
+        const clip = navText('continue-km', straightKm(distance));
+        if (!renderedSpeech(clip)) announcedSteps.current.add(straightKey);
+        else if (play([clip], false)) {
+          announcedSteps.current.add(straightKey);
+          return;
+        }
       }
     }
 
@@ -251,32 +286,54 @@ export function useVoiceGuidance({ progress, rerouting, enabled, alertsOnly = fa
       const previous = lastServiceAlong.current[item.kind];
       return ahead >= 150 && ahead <= Math.max(500, speed * 22) && (previous === undefined || item.alongMeters - previous > 3_000);
     });
-    if (!service || service.kind === 'food' || !play([navigationClips[serviceCues[service.kind]]], false)) return;
+    if (!service || service.kind === 'food' || !play([navText(serviceCues[service.kind])], false)) return;
     announcedServices.current.add(service.id);
     lastServiceTime.current = Date.now();
     lastServiceAlong.current[service.kind] = service.alongMeters;
-  }, [advisory, alertsOnly, camera, signal, report, driving, effects, enabled, gpsLost, play, progress, rerouting, routeRevision, services, speak, speedMs, stop, voiceSpeedLoaded, voiceIdLoaded, walking]);
+  }, [directAt, advisory, alertsOnly, camera, signal, report, traffic, driving, available, mark, cue, speed, destination, gpsLost, play, progress, rerouting, routeRevision, services, speedMs, stop, walking]);
 
   // Daha hızlı yol önerisi bir kez söylenir (öneri kartıyla birlikte).
   const fasterSaid = useRef(false);
   useEffect(() => {
     if (!fasterRoute) { fasterSaid.current = false; return; }
-    if (!enabled || fasterSaid.current || alertsOnly) return;
-    const clip = navigationExtraClips['faster-route'];
-    if (clip ? play([clip], false) : speak('Daha hızlı bir yol bulundu.')) fasterSaid.current = true;
-  }, [fasterRoute, enabled, alertsOnly, play, speak]);
+    if (!onRoute || fasterSaid.current || alertsOnly) return;
+    const clip = navText('faster-route');
+    if (play([clip], false)) fasterSaid.current = true;
+  }, [fasterRoute, onRoute, alertsOnly, play]);
 
-  // HIZ SINIRI ZİLİ (2 Aralık 2026): yolun sınırı 3 km/sa'ten fazla, 2 sn boyunca aşılırsa hafif bir zil; aşım sürdükçe
-  // 25 sn'de bir tekrar. Anonsun sözünü kesmez (sırası gelince çalar). Sınır bilinmiyorsa hiç çalmaz.
+  // An upcoming camera is not a measurement of the current road.
   const overSince = useRef<number | null>(null);
-  const lastChime = useRef(0);
+  useEffect(()=>{overSince.current=null;},[limit]);
   useEffect(() => {
     const kmh = (speedMs ?? 0) * 3.6;
-    if (!enabled || !driving || !limit || kmh <= limit + 3) { overSince.current = null; return; }
+    if (!onRoute || !driving || !limit || kmh <= limit + 3) { overSince.current = null; return; }
     const now = Date.now();
     if (overSince.current === null) { overSince.current = now; return; }
-    if (now - overSince.current >= 2_000 && now - lastChime.current >= 25_000 && play([navigationEffects.speeding], false)) lastChime.current = now;
-  }, [enabled, driving, limit, speedMs, play]);
+    if (now - overSince.current >= 2000 && now - lastSpeedAlert.current >= 25000
+      && play(renderedSpeech(navText('speeding-limit', limit)) ? [navText('speeding-limit', limit)] : [navText('speeding')], false)) lastSpeedAlert.current = now;
+  }, [onRoute, driving, limit, speedMs, fixAt, play]);
 
-  return { gpsLost, confirmVoice: () => play([navigationClips['voice-on']], false) };
+  // The start prompt, first GPS fix and campaign can arrive in any order. Recheck when
+  // speech finishes even if the vehicle is stationary. Nothing queues behind a maneuver.
+  useEffect(()=>{
+    const distance=progress?.toManeuver ?? 0;
+    const nextKey=String((progress?.stepIndex ?? 0)+1)+':'+cue;
+    const prepared=announcedSteps.current.has(nextKey+':prepare');
+    const nextPrompt=!cue || cue==='continue' ? 0 : prepared ? directAt : mark;
+    const seconds=3+(sponsor?.length ?? 0)/10;
+    const stationary=speedMs!=null && speedMs<0.5 && prepared;
+    const hazard=(driving && camera && !announcedCameras.current.has(camera.key))
+      || (report && report.distance<=1200 && !announcedReports.current.has(report.key))
+      || (driving && limit && (speedMs??0)*3.6>limit+3);
+    if(!onRoute || alertsOnly || !sponsor || hazard || distance<=directAt
+      || (!stationary && distance<=nextPrompt+speed*seconds)){
+      stopSponsor();
+      return;
+    }
+    if(speaking || sponsorPlayed.current || Date.now()>=sponsorUntil.current)return;
+    play([sponsor],false,true,()=>{sponsorPlayed.current=true;});
+  },[onRoute,alertsOnly,sponsor,speaking,progress,cue,mark,speed,voiceSpeed,directAt,
+    driving,camera,report,limit,speedMs,play,stopSponsor]);
+
+  return { gpsLost, speaking };
 }

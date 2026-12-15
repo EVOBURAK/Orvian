@@ -6,6 +6,7 @@ import { PassportStampHost } from './PassportStamp';
 import { colors } from '../theme';
 import { TravelBackdrop, TravelIconButton, travel } from './TravelUI';
 
+import { t, tx } from '../i18n';
 type Props = PropsWithChildren<{
   title: string; visible: boolean; onClose: () => void; onDismiss?: () => void; onBack?: () => void;
   swipeToClose?: boolean; appearance?: 'minimal' | 'paper'; avoidKeyboard?: boolean;
@@ -29,9 +30,9 @@ function NativeSheet({ title, visible, onClose, onDismiss, onBack, swipeToClose,
         {minimal ? <TravelBackdrop /> : null}
         <View style={[styles.grabber, minimal && styles.minimalGrabber, paper && styles.paperGrabber]} />
         <View style={[styles.header, styles.nativeHeader, (minimal || paper) && styles.minimalHeader]}>
-          {onBack ? <Button icon="chevron-back" label="Geri dön" onPress={onBack} /> : null}
-          <Text accessibilityRole="header" accessibilityLanguage="tr-TR" style={paper ? styles.paperTitle : minimal ? styles.minimalTitle : ui.section} numberOfLines={2}>{title}</Text>
-          <Button icon="close" label="Kapat" onPress={onClose} />
+          {onBack ? <Button icon="chevron-back" label={t('Geri dön')} onPress={onBack} /> : null}
+          <Text accessibilityRole="header" accessibilityLanguage="tr-TR" style={paper ? styles.paperTitle : minimal ? styles.minimalTitle : ui.section} numberOfLines={2}>{tx(title)}</Text>
+          <Button icon="close" label={t('Kapat')} onPress={onClose} />
         </View>
         <ScrollView key={title} style={styles.flex} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
           contentContainerStyle={styles.nativeContent} automaticallyAdjustKeyboardInsets={false}>
@@ -58,9 +59,9 @@ function BottomSheet({ title, visible, onClose, onBack, appearance, avoidKeyboar
           {minimal ? <TravelBackdrop /> : null}
           <View style={[styles.grabber, minimal && styles.minimalGrabber, paper && styles.paperGrabber]} />
           <View style={[styles.header, (minimal || paper) && styles.minimalHeader]}>
-            {onBack ? <Button icon="chevron-back" label="Geri dön" onPress={onBack} /> : null}
-            <Text accessibilityRole="header" accessibilityLanguage="tr-TR" style={paper ? styles.paperTitle : minimal ? styles.minimalTitle : ui.section}>{title}</Text>
-            <Button icon="close" label="Kapat" onPress={onClose} />
+            {onBack ? <Button icon="chevron-back" label={t('Geri dön')} onPress={onBack} /> : null}
+            <Text accessibilityRole="header" accessibilityLanguage="tr-TR" style={paper ? styles.paperTitle : minimal ? styles.minimalTitle : ui.section}>{tx(title)}</Text>
+            <Button icon="close" label={t('Kapat')} onPress={onClose} />
           </View>
           <ScrollView key={title} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
             contentContainerStyle={{ paddingBottom: Math.max(bottom, 16) + 8 }}>

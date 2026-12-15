@@ -4,8 +4,9 @@ import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { PropsWithChildren } from 'react';
-import { ActivityIndicator, Alert, Animated, Easing, FlatList, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, SectionList, Share, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import type { ComponentRef, PropsWithChildren, RefObject } from 'react';
+import { ActivityIndicator, Alert, Animated, BackHandler, Easing, FlatList, Image, Keyboard, LayoutAnimation, Modal, Platform, Pressable, SectionList, Share, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import type { KeyboardEvent } from 'react-native';
 import type { FlatListProps } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSocial } from '../../context/SocialContext';
@@ -19,7 +20,9 @@ import { friendMessagePhotoMaxBytes, friendMessagePhotoMaxPixels, friendMessageP
 import type { FriendConversation, FriendMessage, FriendMessagePhotoUpload } from '../../services/social/messages';
 import { ChatMark } from './ChatMark';
 import { PersonAvatar } from './PeopleSheet';
+import { PersonProfileBody } from './PersonProfileSheet';
 
+import { t, tx } from '../../i18n';
 const timeFormat = new Intl.DateTimeFormat('tr-TR', { hour: '2-digit', minute: '2-digit' });
 const dateFormat = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
 const shortDate = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short' });
@@ -68,39 +71,112 @@ function ChatThreadView({ visible, friend, onBack, back }: { visible: boolean; f
   const closePhoto = useCallback(() => setViewer(undefined), []);
   const foreground = useAppForeground();
   const [typing, setTyping] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const openProfile = useCallback(() => { Keyboard.dismiss(); haptics.selection(); setProfileOpen(true); }, []);
+  const closeProfile = useCallback(() => setProfileOpen(false), []);
+  useEffect(() => { if (!visible) setProfileOpen(false); }, [visible]);
   const image = visible && foreground && bearer && viewer?.owner === owner ? viewer.uri : undefined;
   useEffect(() => { if (!visible || !bearer || !foreground) closePhoto(); }, [bearer, closePhoto, foreground, visible]);
   return <View style={styles.chatColumn}>
     <View style={styles.chatHeader}>
-      {back === 'back' ? <ChatIcon icon="chevron-back" label="Mesajlara dön" onPress={onBack} /> : null}
-      <PersonAvatar name={friend.name} avatar={friend.avatar} size={46} />
-      <View style={styles.spread}>
-        <Text accessibilityRole="header" style={styles.chatTitle} numberOfLines={1}>{friend.name}</Text>
-        <Text style={[styles.meta, typing && styles.typingMeta]} numberOfLines={1}>{typing ? 'yazıyor…' : '@' + friend.handle}</Text>
-      </View>
-      {back === 'close' ? <ChatIcon icon="close" label="Sohbeti kapat" onPress={onBack} /> : null}
+      {back === 'back' ? <ChatIcon icon="chevron-back" label={t('Mesajlara dön')} onPress={onBack} /> : null}
+      {/* Kişiye dokununca profili ayrı sayfa açılmadan sohbetin içinde görünür (12 Aralık 2026). */}
+      <Pressable accessibilityRole="button" accessibilityLabel={friend.name + ' profilini göster'} onPress={openProfile}
+        style={({ pressed }) => [styles.headerPerson, pressed && styles.pressed]}>
+        <PersonAvatar name={friend.name} avatar={friend.avatar} size={46} />
+        <View style={styles.spread}>
+          <Text accessibilityRole="header" style={styles.chatTitle} numberOfLines={1}>{tx(friend.name)}</Text>
+          <Text style={[styles.meta, typing && styles.typingMeta]} numberOfLines={1}>{typing ? 'yazıyor…' : '@' + friend.handle + ' · profili gör'}</Text>
+        </View>
+      </Pressable>
+      {back === 'close' ? <ChatIcon icon="close" label={t('Sohbeti kapat')} onPress={onBack} /> : null}
     </View>
     <Thread key={owner} visible={visible} friendId={friend.id} meId={me?.id} bearer={bearer} onViewPhoto={openPhoto} onRevoke={closePhoto} onTyping={setTyping} />
+    <ChatProfile open={profileOpen} friend={friend} onClose={closeProfile} onBlocked={onBack} />
     {image ? <View style={styles.viewer} accessibilityViewIsModal>
       <StatusBar style="light" />
-      <View style={styles.viewerControls}><ChatIcon icon="close" label="Fotoğrafı kapat" onPress={closePhoto} light /></View>
-      <Image accessibilityLabel="Sohbet fotoğrafı" source={{ uri: image }} style={styles.viewerImage} resizeMode="contain" />
+      <View style={styles.viewerControls}><ChatIcon icon="close" label={t('Fotoğrafı kapat')} onPress={closePhoto} light /></View>
+      <Image accessibilityLabel={t('Sohbet fotoğrafı')} source={{ uri: image }} style={styles.viewerImage} resizeMode="contain" />
     </View> : null}
   </View>;
+}
+
+/** Sohbetin içinde sağdan kayan kişi profili (Profil sayfasıyla aynı kartlar). Geri: başlıktaki ok ya da Android geri tuşu. */
+function ChatProfile({ open, friend, onClose, onBlocked }: { open: boolean; friend: SocialPerson; onClose: () => void; onBlocked: () => void }) {
+  const { width } = useWindowDimensions();
+  const reduce = useReduceMotion();
+  const [shown, setShown] = useState(open);
+  const [slide] = useState(() => new Animated.Value(open ? 0 : 1));
+  useEffect(() => {
+    if (open) setShown(true);
+    const done = () => { if (!open) setShown(false); };
+    if (reduce) { slide.setValue(open ? 0 : 1); done(); return; }
+    Animated.spring(slide, { toValue: open ? 0 : 1, damping: 26, stiffness: 260, mass: 0.9, useNativeDriver: true }).start(done);
+  }, [open, reduce, slide]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { onClose(); return true; });
+    return () => subscription.remove();
+  }, [onClose, open]);
+  if (!shown) return null;
+  return <Animated.View accessibilityViewIsModal={open} style={[styles.profileLayer, { transform: [{ translateX: slide.interpolate({ inputRange: [0, 1], outputRange: [0, width] }) }] }]}>
+    <LinearGradient pointerEvents="none" colors={['#F5EEFF', background, '#FBF6F1']} locations={[0, 0.37, 1]} style={StyleSheet.absoluteFill} />
+    <View style={styles.chatHeader}>
+      <ChatIcon icon="chevron-back" label={t('Sohbete dön')} onPress={onClose} />
+      <View style={styles.spread}>
+        <Text accessibilityRole="header" style={styles.chatTitle} numberOfLines={1}>{t('Profil')}</Text>
+        <Text style={styles.meta} numberOfLines={1}>{tx(friend.name)}</Text>
+      </View>
+    </View>
+    <View style={styles.profileBody}>
+      <PersonProfileBody person={friend} onBlocked={onBlocked} />
+    </View>
+  </Animated.View>;
+}
+
+/**
+ * Klavye açılınca sayfanın altı klavyenin üstüne kalkar (12 Aralık 2026). KeyboardAvoidingView alt boşluk (padding)
+ * veriyordu; Mesajlar'da sohbet mutlak konumlu bir katman olduğundan boşluğu görmüyor, yazma çubuğu klavyenin altında
+ * kalıyordu. Burada alt KENAR BOŞLUĞU (margin) verilir: mutlak katmanlar da küçülür. Pencere kendisi küçüldüyse
+ * (Android adjustResize) çakışma 0 çıkar, iki kez kaldırılmaz.
+ */
+export function useKeyboardLift(column: RefObject<ComponentRef<typeof View> | null>) {
+  const [lift, setLift] = useState(0);
+  const current = useRef(0);
+  useEffect(() => {
+    const apply = (next: number, event?: KeyboardEvent) => {
+      if (Math.abs(next - current.current) < 1) return;
+      current.current = next;
+      if (Platform.OS === 'ios') LayoutAnimation.configureNext({ duration: event?.duration || 250, update: { type: LayoutAnimation.Types.keyboard } });
+      setLift(next);
+    };
+    const show = (event: KeyboardEvent) => {
+      const top = event.endCoordinates.screenY;
+      column.current?.measureInWindow((_x, y, _width, height) => apply(Math.max(0, Math.round(y + height + current.current - top)), event));
+    };
+    const hide = (event?: KeyboardEvent) => apply(0, event);
+    const subscriptions = Platform.OS === 'ios'
+      ? [Keyboard.addListener('keyboardWillChangeFrame', show), Keyboard.addListener('keyboardWillHide', hide)]
+      : [Keyboard.addListener('keyboardDidShow', show), Keyboard.addListener('keyboardDidHide', hide)];
+    return () => subscriptions.forEach((subscription) => subscription.remove());
+  }, [column]);
+  return lift;
 }
 
 /** Mesajlar ayrı, tam ekran bir sayfa (11 Aralık 2026; eskiden yarım açılan kart sayfası). */
 function ChatWindow({ children, visible, onClose, onDismiss }: PropsWithChildren<{
   visible: boolean; onClose: () => void; onDismiss?: () => void;
 }>) {
+  const column = useRef<ComponentRef<typeof View>>(null);
+  const lift = useKeyboardLift(column);
   return <Modal visible={visible} animationType="slide" presentationStyle="fullScreen"
     onRequestClose={onClose} onDismiss={onDismiss}>
     <SafeAreaView style={styles.chatSurface} edges={['top', 'bottom', 'left', 'right']} accessibilityViewIsModal>
       {visible ? <StatusBar style="dark" /> : null}
       <LinearGradient pointerEvents="none" colors={['#F5EEFF', background, '#FBF6F1']} locations={[0, 0.37, 1]} style={StyleSheet.absoluteFill} />
-      <KeyboardAvoidingView style={styles.chatColumn} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <View ref={column} style={[styles.chatColumn, { marginBottom: lift }]}>
         {children}
-      </KeyboardAvoidingView>
+      </View>
     </SafeAreaView>
   </Modal>;
 }
@@ -443,17 +519,17 @@ function Thread({ visible, friendId, meId, bearer, onViewPhoto, onRevoke, onTypi
           onDiscard={item.outgoing?.status === 'failed' ? () => discard(item.outgoing as Outgoing) : undefined} />;
       }}
       ListFooterComponent={ready && more ? <Pressable accessibilityRole="button" onPress={() => { void loadEarlier(); }} disabled={loadingOlder} style={styles.textButton}>
-        {loadingOlder ? <ActivityIndicator color={accent} /> : <Text style={styles.link}>Önceki mesajlar</Text>}
+        {loadingOlder ? <ActivityIndicator color={accent} /> : <Text style={styles.link}>{t('Önceki mesajlar')}</Text>}
       </Pressable> : undefined}
       ListEmptyComponent={<View style={styles.empty}>
         {loading && ready ? <ActivityIndicator color={accent} /> : <View style={styles.emptyMark}><ChatMark size={33} /></View>}
         <Text style={styles.emptyTitle}>{forbidden ? 'Sohbet açılamadı' : !ready ? 'Oturum bekleniyor' : loading ? 'Mesajlar yükleniyor' : failure ? 'Mesajlar açılamadı' : 'Henüz mesaj yok'}</Text>
         {!failure && ready && !loading ? <>
-          <Text style={styles.emptyHint}>İlk mesajı sen gönder. Çift dokunarak mesaja kalp bırakabilirsin.</Text>
+          <Text style={styles.emptyHint}>{t('İlk mesajı sen gönder. Çift dokunarak mesaja kalp bırakabilirsin.')}</Text>
           <View style={styles.quickRow}>
             {quickStarts.map((text) => <SpringPressable key={text} accessibilityRole="button" accessibilityLabel={text + ' gönder'}
               onPress={() => enqueue(text)} style={styles.quickChip}>
-              <Text style={styles.quickText}>{text}</Text>
+              <Text style={styles.quickText}>{tx(text)}</Text>
             </SpringPressable>)}
           </View>
         </> : null}
@@ -462,16 +538,16 @@ function Thread({ visible, friendId, meId, bearer, onViewPhoto, onRevoke, onTypi
     {failure ? <Notice text={failure} onRetry={bearer ? reload : undefined} /> : null}
     {pickFailure ? <Notice text={pickFailure} /> : null}
     {photo ? <View style={styles.attachmentDraft}>
-      <Image source={{ uri: photo.localUri }} resizeMode="cover" style={styles.draftImage} accessibilityLabel="Gönderilecek fotoğraf" />
+      <Image source={{ uri: photo.localUri }} resizeMode="cover" style={styles.draftImage} accessibilityLabel={t('Gönderilecek fotoğraf')} />
       <View style={styles.spread}>
-        <Text style={styles.friendName}>Fotoğraf hazır</Text>
-        <Text style={styles.meta}>İstersen bir açıklama yaz.</Text>
+        <Text style={styles.friendName}>{t('Fotoğraf hazır')}</Text>
+        <Text style={styles.meta}>{t('İstersen bir açıklama yaz.')}</Text>
       </View>
-      <ChatIcon icon="close" label="Fotoğrafı kaldır" disabled={picking} onPress={() => { setPhoto(undefined); setPickFailure(undefined); }} />
+      <ChatIcon icon="close" label={t('Fotoğrafı kaldır')} disabled={picking} onPress={() => { setPhoto(undefined); setPickFailure(undefined); }} />
     </View> : null}
     <View style={styles.composer}>
-      {picking ? <View style={styles.iconButton}><ActivityIndicator color={accent} accessibilityLabel="Fotoğraf seçiliyor" /></View>
-        : <ChatIcon icon="image-outline" label="Galeriden fotoğraf ekle" onPress={() => { void pickPhoto(); }} disabled={!canCompose} />}
+      {picking ? <View style={styles.iconButton}><ActivityIndicator color={accent} accessibilityLabel={t('Fotoğraf seçiliyor')} /></View>
+        : <ChatIcon icon="image-outline" label={t('Galeriden fotoğraf ekle')} onPress={() => { void pickPhoto(); }} disabled={!canCompose} />}
       <TextInput accessibilityLabel={photo ? 'Fotoğraf açıklaması' : 'Mesaj'} placeholder={photo ? 'Açıklama yaz' : 'Mesaj yaz'} placeholderTextColor={muted}
         multiline maxLength={messageMaxLength} value={draft} editable={ready} onChangeText={typed}
         style={styles.input} />
@@ -487,7 +563,7 @@ function SendButton({ enabled, onPress }: { enabled: boolean; onPress: () => voi
     Animated.spring(scale, { toValue: enabled ? 1 : 0.82, damping: 13, stiffness: 320, mass: 0.6, useNativeDriver: true }).start();
   }, [enabled, scale]);
   return <Animated.View style={{ transform: [{ scale }] }}>
-    <Pressable accessibilityRole="button" accessibilityLabel="Mesajı gönder" accessibilityState={{ disabled: !enabled }} disabled={!enabled}
+    <Pressable accessibilityRole="button" accessibilityLabel={t('Mesajı gönder')} accessibilityState={{ disabled: !enabled }} disabled={!enabled}
       onPress={onPress} style={({ pressed }) => [styles.send, !enabled && styles.sendDisabled, pressed && styles.pressed]}>
       <Ionicons name="arrow-up" size={24} color="#FFFFFF" />
     </Pressable>
@@ -508,7 +584,7 @@ function TypingBubble({ reduceMotion }: { reduceMotion: boolean }) {
     loop.start();
     return () => loop.stop();
   }, [dots, enter, reduceMotion]);
-  return <Animated.View accessibilityLabel="Yazıyor" accessibilityLiveRegion="polite"
+  return <Animated.View accessibilityLabel={t('Yazıyor')} accessibilityLiveRegion="polite"
     style={[styles.bubble, styles.theirs, styles.typing, { opacity: enter, transform: [{ scale: enter.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1] }) }] }]}>
     {dots.map((dot, index) => <Animated.View key={index} style={[styles.typingDot, {
       opacity: dot.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }),
@@ -543,7 +619,7 @@ function MessageBubble({ message, mine, dayLabel: day, joinsOlder, joinsNewer, s
   function menu() {
     haptics.medium();
     if (onRetry) {
-      Alert.alert('Mesaj gönderilemedi', error, [
+      Alert.alert(t('Mesaj gönderilemedi'), error, [
         { text: 'Tekrar gönder', onPress: onRetry },
         { text: 'Sil', style: 'destructive', onPress: onDiscard },
         { text: 'Vazgeç', style: 'cancel' },
@@ -559,7 +635,7 @@ function MessageBubble({ message, mine, dayLabel: day, joinsOlder, joinsNewer, s
   const statusText = status === 'sending' ? 'Gönderiliyor…' : status === 'failed' ? 'Gönderilmedi · Tekrar dene'
     : status === 'seen' ? 'Görüldü' : status === 'sent' ? 'Gönderildi' : undefined;
   return <View>
-    {day ? <Text style={styles.date}>{day}</Text> : null}
+    {day ? <Text style={styles.date}>{tx(day)}</Text> : null}
     <Animated.View style={[mine ? styles.mineRow : styles.theirsRow, joinsNewer ? styles.grouped : styles.groupEnd, heartCount > 0 && styles.heartSpace, {
       opacity: enter,
       transform: [
@@ -575,13 +651,13 @@ function MessageBubble({ message, mine, dayLabel: day, joinsOlder, joinsNewer, s
           <Image accessible={false} source={{ uri: localPhoto }} style={styles.messageImage} resizeMode="cover" fadeDuration={0} />
         </View> : message.photo ? <PrivatePhoto {...message.photo} friendId={friendId} messageId={message.id} bearer={bearer}
           onOpen={onOpen} onRevoke={onRevoke} /> : null}
-        {message.text ? <Text style={[styles.body, mine && styles.mineBody, Boolean(message.photo) && styles.caption]}>{message.text}</Text> : null}
+        {message.text ? <Text style={[styles.body, mine && styles.mineBody, Boolean(message.photo) && styles.caption]}>{tx(message.text)}</Text> : null}
         {!joinsNewer ? <Text style={[styles.clock, mine && styles.mineClock]}>{timeFormat.format(message.createdAt)}</Text> : null}
         {heartCount ? <HeartBadge count={heartCount} mine={mine} /> : null}
       </Pressable>
     </Animated.View>
     {statusText ? <Text style={[styles.status, status === 'failed' && styles.statusFailed, status === 'seen' && styles.statusSeen]}
-      onPress={onRetry} accessibilityRole={onRetry ? 'button' : undefined}>{statusText}</Text> : null}
+      onPress={onRetry} accessibilityRole={onRetry ? 'button' : undefined}>{tx(statusText)}</Text> : null}
   </View>;
 }
 
@@ -594,7 +670,7 @@ function HeartBadge({ count, mine }: { count: number; mine: boolean }) {
   }, [count, pop]);
   return <Animated.View accessibilityLabel={count + ' kalp'} style={[styles.heart, mine ? styles.heartMine : styles.heartTheirs, { transform: [{ scale: pop }] }]}>
     <Ionicons name="heart" size={13} color="#E5484D" />
-    {count > 1 ? <Text style={styles.heartCount}>{count}</Text> : null}
+    {count > 1 ? <Text style={styles.heartCount}>{tx(count)}</Text> : null}
   </Animated.View>;
 }
 
@@ -628,14 +704,14 @@ function PrivatePhoto({ width, height, friendId, messageId, bearer, onOpen, onRe
       onError={() => { if (bearer) setResult({ bearer, error: true }); }} />
       : bearer && !displayed?.error ? <ActivityIndicator color={accent} />
       : <><Ionicons name={displayed?.error ? 'refresh-outline' : 'image-outline'} size={25} color={accent} />
-        {displayed?.error ? <Text style={styles.link}>Tekrar yükle</Text> : null}</>}
+        {displayed?.error ? <Text style={styles.link}>{t('Tekrar yükle')}</Text> : null}</>}
   </Pressable>;
 }
 
 function Notice({ text, onRetry }: { text: string; onRetry?: () => void }) {
   return <View style={styles.notice} accessibilityLiveRegion="polite">
-    <Text style={styles.noticeText}>{text}</Text>
-    {onRetry ? <Pressable accessibilityRole="button" onPress={onRetry} style={styles.textButton}><Text style={styles.link}>Tekrar dene</Text></Pressable> : null}
+    <Text style={styles.noticeText}>{tx(text)}</Text>
+    {onRetry ? <Pressable accessibilityRole="button" onPress={onRetry} style={styles.textButton}><Text style={styles.link}>{t('Tekrar dene')}</Text></Pressable> : null}
   </View>;
 }
 
@@ -725,14 +801,14 @@ export function FriendInboxSheet({ visible, onClose, openChat }: { visible: bool
       <View style={styles.inboxTop}>
         <View style={styles.inboxTitleRow}>
           <View style={styles.spread}>
-            <Text accessibilityRole="header" style={styles.inboxTitle}>Mesajlar</Text>
-            <Text style={styles.meta}>Arkadaşlarınla özel sohbet</Text>
+            <Text accessibilityRole="header" style={styles.inboxTitle}>{t('Mesajlar')}</Text>
+            <Text style={styles.meta}>{t('Arkadaşlarınla özel sohbet')}</Text>
           </View>
-          <ChatIcon icon="close" label="Mesajları kapat" onPress={onClose} />
+          <ChatIcon icon="close" label={t('Mesajları kapat')} onPress={onClose} />
         </View>
         <View style={styles.search}>
           <Ionicons name="search-outline" size={21} color={accent} />
-          <TextInput accessibilityLabel="Arkadaş ara" placeholder="Arkadaş ara" placeholderTextColor={muted}
+          <TextInput accessibilityLabel={t('Arkadaş ara')} placeholder={t('Arkadaş ara')} placeholderTextColor={muted}
             value={query} onChangeText={setQuery} autoCorrect={false} style={styles.searchInput} />
         </View>
       </View>
@@ -740,7 +816,7 @@ export function FriendInboxSheet({ visible, onClose, openChat }: { visible: bool
       <SectionList<InboxRow> sections={sections} keyboardShouldPersistTaps="handled" style={styles.messageList}
         contentContainerStyle={styles.inboxRows} showsVerticalScrollIndicator={false} stickySectionHeadersEnabled={false}
         keyExtractor={({ friend }) => friend.id} renderItem={({ item }) => <ConversationRow {...item} onOpen={open} />}
-        renderSectionHeader={({ section }) => <Text accessibilityRole="header" style={styles.groupTitle}>{section.title}</Text>}
+        renderSectionHeader={({ section }) => <Text accessibilityRole="header" style={styles.groupTitle}>{tx(section.title)}</Text>}
         ListEmptyComponent={error ? undefined : <View style={styles.inboxEmpty}>
           {loading && bearer ? <ActivityIndicator color={accent} /> : <View style={styles.emptyMark}><ChatMark size={34} /></View>}
           <Text style={styles.emptyTitle}>{!bearer ? enabled ? 'Topluluk bağlantısı bekleniyor' : 'Topluluk bağlantısı kapalı'
@@ -748,7 +824,7 @@ export function FriendInboxSheet({ visible, onClose, openChat }: { visible: bool
           {!loading || !bearer ? <Text style={styles.emptyHint}>{!bearer ? 'Arkadaşlarınla sohbet etmek için topluluk bağlantısı gerekiyor.'
             : term ? 'Başka bir ad ya da kullanıcı adı dene.' : 'Kabul ettiğin arkadaşlarınla buradan sohbet başlatabilirsin.'}</Text> : null}
           {!bearer && status === 'error' && enabled ? <Pressable accessibilityRole="button" onPress={connect} style={styles.textButton}>
-            <Text style={styles.link}>Yeniden bağlan</Text>
+            <Text style={styles.link}>{t('Yeniden bağlan')}</Text>
           </Pressable> : null}
         </View>}
       />
@@ -767,7 +843,7 @@ function ConversationRow({ friend, preview, time, unread, onOpen }: InboxRow & {
     scaleTo={0.97} style={[styles.conversation, Boolean(unread) && styles.unreadRow]}>
     <PersonAvatar name={friend.name} avatar={friend.avatar} size={46} />
     <View style={styles.spread}>
-      <Text style={styles.friendName} numberOfLines={1}>{friend.name}</Text>
+      <Text style={styles.friendName} numberOfLines={1}>{tx(friend.name)}</Text>
       <Text numberOfLines={1} style={[styles.meta, Boolean(unread) && styles.unreadPreview]}>{preview ?? '@' + friend.handle}</Text>
     </View>
     {time !== undefined ? <View style={styles.rowEnd}>
@@ -785,6 +861,9 @@ const styles = StyleSheet.create({
   chatHeader: { minHeight: 68, paddingHorizontal: 16, paddingVertical: 7, flexDirection: 'row', alignItems: 'center', gap: 11,
     borderBottomColor: '#DDD2ED', borderBottomWidth: StyleSheet.hairlineWidth },
   spread: { flex: 1, minWidth: 0, gap: 3 },
+  headerPerson: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 11 },
+  profileLayer: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: background, zIndex: 5 },
+  profileBody: { flex: 1, paddingHorizontal: 20, paddingTop: 14 },
   chatTitle: { color: ink, fontSize: 22, fontWeight: '900', letterSpacing: -0.45 },
   meta: { color: muted, fontSize: 13, lineHeight: 18 },
   iconButton: { width: 46, height: 46, borderRadius: 17, justifyContent: 'center', alignItems: 'center', backgroundColor: violet },

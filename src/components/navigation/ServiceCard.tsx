@@ -1,12 +1,13 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { formatDistance } from '../../routing';
+import { formatDistance } from '../../i18n/routeUnits';
 import { haptics } from '../../services/haptics';
 import { serviceMeta } from '../../services/roadServices';
 import type { RoadService } from '../../services/roadServices';
 import { colors, radius, spacing } from '../../theme';
 import { Rise, SpringPressable } from '../motion';
 
+import { t, tx } from '../../i18n';
 /**
  * YOL ÜSTÜ HİZMET KARTI (1 Aralık 2026): haritada ya da panelde bir benzinliğe, lokantaya, mola yerine veya şarj
  * noktasına dokununca açılır (eskiden harita yalnız oraya kayıyordu, hiçbir seçenek yoktu).
@@ -36,18 +37,18 @@ export function ServiceCard({ service, added, along, night, onAdd, onDestination
     <View style={styles.head}>
       <View style={[styles.icon, { backgroundColor: meta.color }]}><Ionicons name={meta.icon} size={22} color={colors.onDark} /></View>
       <View style={styles.flex}>
-        <Text style={[styles.title, night && styles.onDark]} numberOfLines={1}>{title}</Text>
-        <Text style={[styles.sub, night && styles.onDarkMuted]} numberOfLines={1}>{subtitle}</Text>
+        <Text style={[styles.title, night && styles.onDark]} numberOfLines={1}>{tx(title)}</Text>
+        <Text style={[styles.sub, night && styles.onDarkMuted]} numberOfLines={1}>{tx(subtitle)}</Text>
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel="Kartı kapat" hitSlop={10} onPress={onClose} style={[styles.close, night && styles.closeNight]}>
+      <Pressable accessibilityRole="button" accessibilityLabel={t('Kartı kapat')} hitSlop={10} onPress={onClose} style={[styles.close, night && styles.closeNight]}>
         <Ionicons name="close" size={18} color={night ? colors.onDarkMuted : colors.muted} />
       </Pressable>
     </View>
     <View style={styles.whereRow}>
-      <Ionicons name="navigate-circle" size={16} color={night ? '#8FE36A' : '#2E8B1F'} />
-      <Text style={[styles.where, night && styles.onDark]} numberOfLines={1}>{where}</Text>
+      <Ionicons name="navigate-circle" size={16} color={night ? '#FFFFFF' : '#151515'} />
+      <Text style={[styles.where, night && styles.onDark]} numberOfLines={1}>{tx(where)}</Text>
     </View>
-    {facts.length ? <View style={styles.facts}>{facts.map((fact) => <Text key={fact} style={[styles.fact, night && styles.factNight]} numberOfLines={1}>{fact}</Text>)}</View> : null}
+    {facts.length ? <View style={styles.facts}>{facts.map((fact) => <Text key={fact} style={[styles.fact, night && styles.factNight]} numberOfLines={1}>{tx(fact)}</Text>)}</View> : null}
     <View style={styles.actions}>
       <SpringPressable accessibilityRole="button" accessibilityState={{ selected: added }} disabled={added}
         onPress={() => { haptics.success(); onAdd(); }} style={[styles.primary, added && styles.primaryDone]}>
@@ -56,7 +57,7 @@ export function ServiceCard({ service, added, along, night, onAdd, onDestination
       </SpringPressable>
       {onDestination ? <Pressable accessibilityRole="button" onPress={() => { haptics.selection(); onDestination(); }} style={[styles.secondary, night && styles.secondaryNight]}>
         <Ionicons name="flag" size={16} color={night ? colors.onDark : colors.ink} />
-        <Text style={[styles.secondaryText, night && styles.onDark]}>Buraya git</Text>
+        <Text style={[styles.secondaryText, night && styles.onDark]}>{t('Buraya git')}</Text>
       </Pressable> : null}
       {service.phone ? <Pressable accessibilityRole="button" accessibilityLabel={'Ara: ' + service.phone}
         onPress={() => { void Linking.openURL('tel:' + service.phone!.replace(/[^\d+]/g, '')).catch(() => undefined); }} style={[styles.round, night && styles.secondaryNight]}>
@@ -72,7 +73,7 @@ const styles = StyleSheet.create({
   onDarkMuted: { color: colors.onDarkMuted },
   card: { padding: spacing.md, gap: 10, borderRadius: radius.xl, backgroundColor: colors.surface,
     shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 8 },
-  cardNight: { backgroundColor: '#1E2129F7' },
+  cardNight: { backgroundColor: '#101011F5' },
   head: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   icon: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 18, fontWeight: '800', color: colors.ink },
@@ -85,8 +86,8 @@ const styles = StyleSheet.create({
   fact: { overflow: 'hidden', paddingHorizontal: 9, paddingVertical: 4, borderRadius: 8, fontSize: 12, fontWeight: '600', color: colors.ink, backgroundColor: colors.paperDeep },
   factNight: { color: colors.onDark, backgroundColor: '#FFFFFF14' },
   actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  primary: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 48, borderRadius: 16, backgroundColor: '#2E9A1F' },
-  primaryDone: { backgroundColor: '#5E8F55' },
+  primary: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 48, borderRadius: 16, backgroundColor: '#19191B' },
+  primaryDone: { backgroundColor: '#414144' },
   primaryText: { fontSize: 16, fontWeight: '800', color: colors.onDark },
   secondary: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, paddingHorizontal: 14, borderRadius: 16, backgroundColor: colors.paperDeep },
   secondaryNight: { backgroundColor: '#FFFFFF1A' },

@@ -9,6 +9,7 @@ import { travel } from '../TravelUI';
 import { ChatMark } from './ChatMark';
 import { PeopleSheet } from './PeopleSheet';
 
+import { t } from '../../i18n';
 export function FriendsCard({ onMessages, onChat }: { onMessages: () => void; onChat: (friend: SocialPerson) => void }) {
   const social = useSocial();
   const [open, setOpen] = useState<'list' | 'search'>();
@@ -38,13 +39,13 @@ export function FriendsCard({ onMessages, onChat }: { onMessages: () => void; on
 
   return <>
     <View style={styles.card}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Mesajlar" onPress={() => { haptics.selection(); onMessages(); }}
+      <Pressable accessibilityRole="button" accessibilityLabel={t('Mesajlar')} onPress={() => { haptics.selection(); onMessages(); }}
         style={({ pressed }) => [styles.entry, pressed && styles.pressed]}>
         <LinearGradient pointerEvents="none" colors={['#FFFDFC', '#FCE9D6']} style={StyleSheet.absoluteFill} />
         <View style={[styles.entryIcon, styles.messageIcon]}><ChatMark size={23} color="#5D3929" surface="#F9DFBF" /></View>
         <View style={styles.copy}>
-          <Text style={styles.title}>Mesajlar</Text>
-          <Text style={styles.note}>Özel sohbet</Text>
+          <Text style={styles.title}>{t('Mesajlar')}</Text>
+          <Text style={styles.note}>{t('Özel sohbet')}</Text>
         </View>
       </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={'Arkadaşlar, ' + summary + (requests ? ', ' + requests + ' yeni istek' : '')}
@@ -55,7 +56,7 @@ export function FriendsCard({ onMessages, onChat }: { onMessages: () => void; on
           {requests ? <View style={styles.requestDot} /> : null}
         </View>
         <View style={styles.copy}>
-          <Text style={styles.title}>Arkadaşlar</Text>
+          <Text style={styles.title}>{t('Arkadaşlar')}</Text>
           <Text style={styles.note}>{requests ? requests + ' yeni istek' : social.enabled && social.status === 'ready' && !social.friends.length ? 'Arkadaş bul' : summary}</Text>
         </View>
       </Pressable>

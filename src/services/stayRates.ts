@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import { addDays, daysFromToday, parseISODate, toISODate } from './dates';
 import type { GeoPoint } from './geocoding';
 import { requestJson } from './request';
+import { apiBase } from './social/api';
 
 export const stayCurrencies = ['TRY', 'EUR', 'USD', 'GBP'] as const;
 export type StayCurrency = typeof stayCurrencies[number];
@@ -14,6 +15,11 @@ export type StayOffer = {
   url: string;
   total: number;
   currency: string;
+  latitude?: number;
+  longitude?: number;
+  stars?: number;
+  /** Booking misafir puanı (10 üzerinden). */
+  review?: number;
 };
 
 export function defaultStayRequest(): StayRequest {
@@ -21,7 +27,8 @@ export function defaultStayRequest(): StayRequest {
   return { checkin: toISODate(tomorrow), checkout: toISODate(addDays(tomorrow, 2)), adults: 2, rooms: 1, currency: 'TRY' };
 }
 
-const endpoint = process.env.EXPO_PUBLIC_STAY_RATES_URL?.trim();
+// 15 Aralık 2026: ayrı servis yoksa Orvian sunucusu (server/api /v1/stays/rates; Booking anahtarları sunucu sırrında).
+const endpoint = process.env.EXPO_PUBLIC_STAY_RATES_URL?.trim() || (apiBase ? apiBase + '/v1/stays/rates' : undefined);
 export const stayRatesEnabled = Boolean(endpoint);
 
 export function nightsFor(dates: StayDates) {
@@ -62,19 +69,27 @@ function validOffer(value: unknown): value is StayOffer {
     && (offer.address === undefined || typeof offer.address === 'string')
     && typeof offer.url === 'string' && /^https:\/\/(?:www\.)?booking\.com\//i.test(offer.url)
     && typeof offer.total === 'number' && Number.isFinite(offer.total) && offer.total > 0
-    && typeof offer.currency === 'string' && /^[A-Z]{3}$/.test(offer.currency);
+    && typeof offer.currency === 'string' && /^[A-Z]{3}$/.test(offer.currency)
+    && (offer.latitude === undefined || Number.isFinite(offer.latitude)) && (offer.longitude === undefined || Number.isFinite(offer.longitude));
 }
 
-export async function getStayRates(point: GeoPoint, stay: StayRequest, signal: AbortSignal): Promise<StayOffer[]> {
-  if (!endpoint || !validStay(stay)) throw new Error('Konaklama araması hazır değil.');
+/** Fiyat sağlayıcısı sunucuda henüz kurulmadı (Booking ortaklık anahtarı yok): arayüz Booking.com aramasına yönlendirir. */
+export class StayRatesUnavailable extends Error {}
+
+export async function getStayRates(point: GeoPoint, stay: StayRequest, signal: AbortSignal, radiusKm = 10): Promise<StayOffer[]> {
+  if (!endpoint) throw new StayRatesUnavailable('Fiyat sağlayıcısı yok.');
+  if (!validStay(stay)) throw new Error('Konaklama araması hazır değil.');
   const response = await requestJson<{ offers?: unknown }>(endpoint, {
     method: 'POST',
     signal,
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ ...stay, latitude: point.latitude, longitude: point.longitude, platform: Platform.OS }),
-  }, 18_000);
+    body: JSON.stringify({ ...stay, latitude: point.latitude, longitude: point.longitude, platform: Platform.OS, radius: radiusKm }),
+  }, 18_000).catch((error: unknown) => {
+    if (error instanceof Error && /yanıtı: 503$/.test(error.message)) throw new StayRatesUnavailable('Fiyat sağlayıcısı yapılandırılmadı.');
+    throw error;
+  });
   if (!Array.isArray(response.offers)) throw new Error('Konaklama yanıtı alınamadı.');
-  return response.offers.filter(validOffer).slice(0, 20);
+  return response.offers.filter(validOffer).slice(0, 40);
 }
 
 export function formatStayPrice(amount: number, currency: string) {

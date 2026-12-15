@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Place } from '../data/places';
 import { colors, cardShadow } from '../theme';
 
+import { tx } from '../i18n';
 type Props = {
   place: Place;
   saved?: boolean;
@@ -34,11 +35,11 @@ export function PlaceCard({ place, saved = false, onToggleSave, onAddToRoute, is
             </Pressable>
           ) : null}
         </View>
-        <Text style={styles.name} numberOfLines={compact ? 1 : 2}>{place.name}</Text>
-        {!compact ? <Text style={styles.description} numberOfLines={2}>{place.description}</Text> : null}
+        <Text style={styles.name} numberOfLines={compact ? 1 : 2}>{tx(place.name)}</Text>
+        {!compact ? <Text style={styles.description} numberOfLines={2}>{tx(place.description)}</Text> : null}
         <View style={styles.bottomRow}>
           <View style={[styles.badge, kindStyle(place.kind)]}><Text style={styles.badgeText}>{place.kind.toLocaleUpperCase('tr-TR')}</Text></View>
-          <Text style={styles.duration} numberOfLines={1}>{place.duration}</Text>
+          <Text style={styles.duration} numberOfLines={1}>{tx(place.duration)}</Text>
           {onAddToRoute ? (
             <Pressable accessibilityRole="button" onPress={onAddToRoute} style={[styles.routeButton, isPlanned && styles.routeActive]}>
               <Ionicons name={isPlanned ? 'checkmark' : 'add'} size={14} color={isPlanned ? '#fff' : colors.green} />
@@ -47,7 +48,7 @@ export function PlaceCard({ place, saved = false, onToggleSave, onAddToRoute, is
           ) : null}
         </View>
         {!compact && place.verificationLabel.includes('demo') || (!compact && place.verificationLabel.includes('doğrulan')) ? (
-          <Text style={styles.verifyNote} numberOfLines={1}>{place.verificationLabel}</Text>
+          <Text style={styles.verifyNote} numberOfLines={1}>{tx(place.verificationLabel)}</Text>
         ) : null}
       </View>
     </View>

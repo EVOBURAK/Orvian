@@ -9,6 +9,7 @@ import { radius, spacing, type } from '../theme';
 import { PassportBanner, PassportPortrait } from './PassportAppearance';
 import { TravelButton, travel } from './TravelUI';
 
+import { t, tx } from '../i18n';
 const covers = Object.keys(passportCovers) as PassportCoverId[];
 const frames = Object.keys(passportFrames) as PassportFrameId[];
 
@@ -24,11 +25,11 @@ export function PassportDesigner({ value, name, uri, onSave }: {
         <PassportBanner cover={draft.cover} compact />
         <View style={styles.previewBody}>
           <PassportPortrait uri={uri} name={name} frame={draft.frame} accent={cover.ink} size={56} />
-          <Text style={[styles.name, { color: cover.ink }]} numberOfLines={2}>{name}</Text>
+          <Text style={[styles.name, { color: cover.ink }]} numberOfLines={2}>{tx(name)}</Text>
         </View>
       </View>
 
-      <Text accessibilityRole="header" style={styles.heading}>Kapak</Text>
+      <Text accessibilityRole="header" style={styles.heading}>{t('Kapak')}</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.options}>
         {covers.map((id) => {
           const current = passportCovers[id];
@@ -46,7 +47,7 @@ export function PassportDesigner({ value, name, uri, onSave }: {
         })}
       </ScrollView>
 
-      <Text accessibilityRole="header" style={styles.heading}>Fotoğraf çerçevesi</Text>
+      <Text accessibilityRole="header" style={styles.heading}>{t('Fotoğraf çerçevesi')}</Text>
       <View style={styles.frames}>
         {frames.map((id) => {
           const selected = draft.frame === id;
@@ -61,7 +62,7 @@ export function PassportDesigner({ value, name, uri, onSave }: {
           );
         })}
       </View>
-      <TravelButton icon="checkmark" title="Tasarımı kaydet" onPress={() => { haptics.success(); onSave(draft); }} />
+      <TravelButton icon="checkmark" title={t('Tasarımı kaydet')} onPress={() => { haptics.success(); onSave(draft); }} />
     </View>
   );
 }
@@ -69,7 +70,7 @@ export function PassportDesigner({ value, name, uri, onSave }: {
 function OptionLabel({ title, selected }: { title: string; selected: boolean }) {
   return (
     <View style={styles.labelRow}>
-      <Text style={styles.label}>{title}</Text>
+      <Text style={styles.label}>{tx(title)}</Text>
       {selected ? <Ionicons name="checkmark-circle" size={14} color={travel.ink} /> : null}
     </View>
   );

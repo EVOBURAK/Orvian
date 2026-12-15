@@ -8,7 +8,7 @@ import { File, UploadTask } from 'expo-file-system';
 export const apiBase = (process.env.EXPO_PUBLIC_ORVIAN_API_URL ?? '').replace(/\/+$/, '');
 export const apiEnabled = Boolean(apiBase);
 
-export type SocialUser = { id: string; name: string; handle: string; avatar: string | null; bio: string | null };
+export type SocialUser = { chosen?:boolean; id: string; name: string; handle: string; avatar: string | null; bio: string | null };
 export type Relation = 'none' | 'friend' | 'outgoing' | 'incoming' | 'self';
 export type SocialPerson = SocialUser & { relation?: Relation; since?: number; posts?: number; friends?: number };
 export type RemotePost = {
@@ -20,12 +20,19 @@ export type RemotePost = {
   visibility: 'public' | 'friends'; story: boolean; createdAt: number;
   likes: number; comments: number; liked: boolean;
 };
-export type RemoteComment = { id: string; text: string; createdAt: number; mine: boolean; author: { id: string; name: string; handle: string; avatar: string | null } };
+export type RemoteComment = { id: string; text: string; createdAt: number; mine: boolean; author: { id: string; name: string; handle: string; avatar: string | null };
+  /** 12 Aralık 2026: yanıtın bağlı olduğu üst yorum (tek seviye), sabitli mi (gönderi sahibi), beğeni. Eski sunucuda yok. */
+  parent?: string | null; pinned?: boolean; likes?: number; liked?: boolean };
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
 
+const suspensionListeners = new Set<() => void>();
+export function onAccountSuspended(callback: () => void) {
+  suspensionListeners.add(callback);
+  return () => { suspensionListeners.delete(callback); };
+}
 let token: string | undefined;
 export function setApiToken(value: string | undefined) { token = value; }
 export function hasApiToken() { return Boolean(token); }
@@ -34,6 +41,7 @@ export function apiToken() { return token; }
 /** Zaman aşımlı JSON isteği. Sunucunun Türkçe hata metni ApiError olarak döner. */
 export async function api<T>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal; auth?: boolean; timeoutMs?: number; bearer?: string } = {}): Promise<T> {
   if (!apiBase) throw new ApiError('Sunucu tanımlı değil', 0);
+  const sentToken = init.auth === false ? undefined : init.bearer ?? token;
   const controller = new AbortController();
   const outer = init.signal;
   const cancel = () => controller.abort();
@@ -50,7 +58,10 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       signal: controller.signal,
     });
-    const data = await response.json().catch(() => ({})) as T & { error?: string };
+    const data = await response.json().catch(() => ({})) as T & { error?: string; code?: string };
+    if (response.status === 403 && data.code === 'ACCOUNT_SUSPENDED' && sentToken && sentToken === token) {
+      suspensionListeners.forEach(listener => listener());
+    }
     if (!response.ok) throw new ApiError(data.error ?? 'Sunucu yanıtı: ' + response.status, response.status);
     return data;
   } catch (error) {

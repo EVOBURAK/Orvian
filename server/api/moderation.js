@@ -1,0 +1,164 @@
+// Rotate sponsor files when the acoustic profile changes. Existing turn files stay hot.
+export async function voiceClipId(sha256,lang,line) {
+  const revision=/^(Sponsor mesajı|Sponsored message)\. /.test(line)?'sponsor-v2':'voice-v1';
+  return (await sha256(revision+':'+lang+':'+line)).slice(0,32);
+}
+
+// The console has its own credentials. User tokens never grant moderation privileges.
+export async function consoleRoute(request, db, { json, fail, sha256, newId, cleanText, fold, randomToken, passwordHash, accountDeletion }) {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  const read = request.method === 'GET';
+  const now = Date.now();
+  const ads = async () => (await db.prepare('SELECT c.*,d.province,d.speech,d.lang FROM campaigns c LEFT JOIN campaign_details d ON c.id=d.id ORDER BY c.created_at DESC LIMIT 50').all()).results;
+  if (read && path.startsWith('/v1/campaigns/')) {
+    const row=await db.prepare('SELECT banner FROM campaign_details WHERE id=?').bind(path.split('/').pop()).first();
+    if (!row?.banner) return fail(404,'Görsel bulunamadı.');
+    return new Response(new Uint8Array(row.banner),{headers:{'Content-Type':'image/jpeg','Cache-Control':'public, max-age=300','X-Content-Type-Options':'nosniff'}});
+  }
+  if (read && path === '/v1/campaigns') {
+    // Legacy builds must not show local campaigns to a national audience.
+    const modern=url.searchParams.get('v')==='2';
+    return json({ ads:(await ads()).filter(a=>modern || !a.province).slice(0,6) });
+  }
+  const key = /^Bearer ([a-f0-9]{64})$/.exec(request.headers.get('Authorization') || '');
+  if (!key) return fail(403, 'Yetki gerekli');
+  const hash = await sha256(key[1]);
+  if (!await db.prepare('SELECT 1 FROM console_keys WHERE digest=?').bind(hash).first()) return fail(403, 'Yetki geçersiz');
+  const action = path.slice('/v1/console/'.length);
+  const offset = Math.max(0, Math.min(1000000, Number.parseInt(url.searchParams.get('offset'),10) || 0));
+  const page = ' LIMIT 50 OFFSET ?';
+  const stmt = (sql, ...values) => db.prepare(sql).bind(...values);
+  const rows = async (sql,...params) => json({ rows:(await stmt(sql + page,...params,offset).all()).results });
+  if (read && action==='voice')return json({rows:(await db.prepare('SELECT id,language,phrase FROM voice_work WHERE audio IS NULL ORDER BY requested LIMIT 12').all()).results});
+  if (read) {
+    if (action === 'flags') return rows(`SELECT f.target, group_concat(DISTINCT f.reason) AS reason, count(*) AS reports,
+      max(f.created_at) created_at, coalesce(p.title, ph.name, c.text, u.name, 'Silinmiş içerik') title,
+      coalesce(p.text,c.text,u.bio) AS text, coalesce(p.media,ph.media,u.avatar) media,
+      u.id member,u.name,u.handle,u.bio,s.reason banned
+      FROM flags f LEFT JOIN posts p ON p.id=substr(f.target,6) AND f.target LIKE 'post:%'
+      LEFT JOIN comments c ON c.id=substr(f.target,9) AND f.target LIKE 'comment:%'
+      LEFT JOIN place_photos ph ON ph.id=substr(f.target,7) AND f.target LIKE 'photo:%'
+      LEFT JOIN users u ON u.id=coalesce(p.author,c.author,ph.owner,CASE WHEN f.target LIKE 'user:%' THEN substr(f.target,6) END)
+      LEFT JOIN suspended_accounts s ON s.member=u.id GROUP BY f.target ORDER BY created_at DESC,f.target`);
+    if (action === 'posts') return rows(`SELECT 'post:'||p.id target,p.title,p.text,p.media,p.created_at,p.author member,u.name,u.handle,u.bio,s.reason banned,p.visibility
+      FROM posts p JOIN users u ON u.id=p.author LEFT JOIN suspended_accounts s ON s.member=u.id
+      WHERE p.visibility='public' OR EXISTS (SELECT 1 FROM flags WHERE target='post:'||p.id) ORDER BY p.created_at DESC,p.id`);
+    if (action === 'users') {
+      const q = cleanText(url.searchParams.get('q'),80) || '';
+      return rows(`SELECT 'user:'||u.id target,u.id member,u.name,u.handle,u.bio,u.avatar media,u.created_at,s.reason banned,
+        EXISTS(SELECT 1 FROM email_logins WHERE user=u.id AND verified=1) has_password
+        FROM users u LEFT JOIN suspended_accounts s ON s.member=u.id
+        WHERE instr(u.search,?)>0 OR u.id=? OR u.handle=? ORDER BY u.created_at DESC,u.id`,fold(q),q,q);
+    }
+    if (action === 'ads') return json({rows:await ads()});
+    return fail(404,'Bulunamadı');
+  }
+  if (request.method !== 'POST') return fail(405,'Yöntem');
+  const body = await request.json().catch(() => null);
+  if(action==='render'){
+    if(!/^[a-f0-9]{32}$/.test(body?.id)||typeof body.mp3!=='string'||body.mp3.length>300000)return fail(400,'Geçersiz ses');
+    const bytes=Uint8Array.from(atob(body.mp3),c=>c.charCodeAt(0));
+    if(bytes.length<500||bytes[0]!==73||bytes[1]!==68||bytes[2]!==51)return fail(400,'MP3 bekleniyor.');
+    await stmt('UPDATE voice_work SET audio=? WHERE id=? AND audio IS NULL',bytes.buffer,body.id).run();
+    return json({ok:true});
+  }
+  const target = String(body?.target || '');
+  const note = cleanText(body?.note, 240);
+  const log = id => stmt('INSERT INTO moderation_log(operator,action,target,note,created_at) VALUES (?,?,?,?,?)',hash.slice(0,12),action,id,note,now);
+  if (action === 'publish') {
+    const title = cleanText(body.title,52), subtitle = cleanText(body.subtitle,105);
+    const valid = v => {
+      try { const u = new URL(v); return v.length <= 1024 && u.protocol === 'https:' && !u.username && !u.password; } catch { return false; }
+    };
+    const province=cleanText(body.province,48)||null;
+    const speech=cleanText(body.speech,100)||null;
+    const lang=body.lang || 'tr';
+    if(speech && lang!=='tr' && lang!=='en')return fail(400,'Sesli anonslar yalnızca Türkçe ve İngilizce olarak yayınlanabilir.');
+    if(speech && lang==='en' && /\b(?:keyifli|iyi)\s+yolculuklar\b/i.test(speech))
+      return fail(400,'Anons Türkçe görünüyor. Lütfen dil olarak Türkçe seçin.');
+    if (!['tr','en','fr','de','it','az','es','ru','zh','ja','ko'].includes(lang)) return fail(400,'Dil geçersiz.');
+    if (!title || !subtitle || !valid(body.url) || (body.speech||'').length>100) return fail(400,'Başlığı, açıklamayı ve hedefi kontrol edin.');
+    const id = newId();
+    let banner=null, image=body.image;
+    if(body.jpeg){
+      if(typeof body.jpeg!=='string'||body.jpeg.length>750000||!body.jpeg.startsWith('/9j/')) return fail(400,'JPEG geçersiz veya çok büyük.');
+      try {banner=Uint8Array.from(atob(body.jpeg), c=>c.charCodeAt(0)).buffer;} catch {return fail(400,'JPEG geçersiz.');}
+      image=url.origin+'/v1/campaigns/'+id;
+    }
+    if(!valid(image))return fail(400,'Banner görselini seçin.');
+    // Start rendering on publish, before a driver requests the first navigation prompt.
+    const render=[];
+    if(speech && (lang==='tr'||lang==='en')){
+      const line=(lang==='tr'?'Sponsor mesajı. ':'Sponsored message. ')+speech;
+      const key=await voiceClipId(sha256,lang,line);
+      render.push(stmt('INSERT OR IGNORE INTO voice_work(id,language,phrase,requested) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM campaigns WHERE id=?)',key,lang,line,now,id));
+    }
+    const [result] = await db.batch([stmt('INSERT INTO campaigns SELECT ?,?,?,?,?,? WHERE (SELECT count(*) FROM campaigns)<6',id,title,subtitle,image,body.url,now),
+      stmt('INSERT INTO campaign_details SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM campaigns WHERE id=?)',id,province,speech,lang,banner,id),...render,log('ad:'+id)]);
+    if (!result.meta.changes) return fail(409,'Altı aktif reklam var. Önce birini kaldırın.');
+    return json({ok:true,id});
+  }
+  if (!/^(post|photo|comment|user|ad):[a-zA-Z0-9]+$/.test(target)) return fail(400,'Hedef geçersiz');
+  const [kind,id] = target.split(':');
+  const ops = [];
+  if (kind==='user' && ['erase-account','revoke-sessions','change-password'].includes(action)) {
+    const member=await stmt('SELECT handle FROM users WHERE id=?',id).first();
+    if (!member) return fail(404,'Kullanıcı bulunamadı');
+    if (action==='erase-account') {
+      if (body.handle!==member.handle) return fail(409,'Kullanıcı adı eşleşmedi. Listeyi yenileyin.');
+      ops.push(...accountDeletion(db,id));
+    } else {
+      if(action==='change-password') {
+        if(!await stmt('SELECT 1 FROM email_logins WHERE user=? AND verified=1',id).first())
+          return fail(409,'Yalnızca doğrulanmış e-posta hesaplarında şifre değişir.');
+        if(typeof body.password!=='string'||body.password.trim().length<12||body.password.length>200)
+          return fail(400,'12–200 karakterlik yeni şifre gerekli.');
+        const salt=randomToken().slice(0,22);
+        ops.push(stmt('UPDATE email_logins SET salt=?,hash=? WHERE user=? AND verified=1',salt,await passwordHash(body.password,salt),id));
+      }
+      ops.push(stmt('UPDATE users SET token_hash=? WHERE id=?',await sha256(randomToken()),id),
+        stmt('DELETE FROM tokens WHERE user=?',id),stmt('DELETE FROM push_tokens WHERE user=?',id),
+        stmt('DELETE FROM email_codes WHERE user=? OR email IN (SELECT email FROM email_logins WHERE user=?)',id,id));
+    }
+    ops.push(stmt('INSERT INTO moderation_log(operator,action,target,note,created_at) VALUES(?,?,?,?,?)',hash.slice(0,12),action,target,'',now));
+    await db.batch(ops);
+    return json({ok:true});
+  }
+  if (action === 'withdraw' && kind === 'ad') ops.push(stmt('DELETE FROM campaigns WHERE id=?',id));
+  else if (kind === 'user' && (action === 'ban' || action === 'unban')) {
+    if (!await stmt('SELECT id FROM users WHERE id=?',id).first()) return fail(404,'Kullanıcı bulunamadı');
+    if (action === 'ban') {
+      if (!note) return fail(400,'Gerekçe gerekli');
+      ops.push(stmt('INSERT OR REPLACE INTO suspended_accounts VALUES(?,?,?)',id,note,now),
+        stmt('DELETE FROM push_tokens WHERE user=?',id));
+    } else ops.push(stmt('DELETE FROM suspended_accounts WHERE member=?',id));
+  } else if ((action === 'dismiss' || action === 'delete') && kind !== 'ad') {
+    if (action === 'dismiss') {
+      if (kind === 'post' || kind === 'photo') ops.push(stmt('UPDATE '+(kind==='post'?'posts':'place_photos')+' SET flags=0 WHERE id=?',id));
+    } else {
+      if (kind === 'user') return fail(400,'Hesap silinemez');
+      if (kind === 'comment') ops.push(
+        stmt('DELETE FROM comment_likes WHERE comment IN (SELECT id FROM comments WHERE id=? OR parent=?)',id,id),
+        stmt("DELETE FROM flags WHERE target IN (SELECT 'comment:'||id FROM comments WHERE parent=?)",id),
+        stmt('DELETE FROM comments WHERE id=? OR parent=?',id,id));
+      else {
+        const table = kind==='post'?'posts':'place_photos';
+        const item = await stmt('SELECT media FROM '+table+' WHERE id=?',id).first();
+        if (!item) return fail(404,'İçerik artık mevcut değil');
+        if (kind==='post') ops.push(stmt('DELETE FROM likes WHERE post=?',id),
+          stmt('DELETE FROM comment_likes WHERE comment IN (SELECT id FROM comments WHERE post=?)',id),
+          stmt("DELETE FROM flags WHERE target IN (SELECT 'comment:'||id FROM comments WHERE post=?)",id),
+          stmt('DELETE FROM comments WHERE post=?',id));
+        ops.push(stmt('DELETE FROM '+table+' WHERE id=?',id));
+        if (item.media) {
+          const orphan = ' WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM posts WHERE media=?1) AND NOT EXISTS(SELECT 1 FROM place_photos WHERE media=?1) AND NOT EXISTS(SELECT 1 FROM users WHERE avatar=?1) AND NOT EXISTS(SELECT 1 FROM backup_photos WHERE media=?1)';
+          ops.push(stmt('DELETE FROM media_parts'+orphan,item.media),stmt('DELETE FROM media'+orphan,item.media));
+        }
+      }
+    }
+    ops.push(stmt('DELETE FROM flags WHERE target=?',target));
+  } else return fail(400,'İşlem geçersiz');
+  await db.batch([...ops,log(target)]);
+  return json({ok:true});
+}

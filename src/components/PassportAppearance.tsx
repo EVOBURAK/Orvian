@@ -1,3 +1,4 @@
+import { Orvian } from './Orvian';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
@@ -7,6 +8,7 @@ import { passportCovers } from '../data/passportStyle';
 import type { PassportCoverId, PassportFrameId } from '../data/passportStyle';
 import { colors, radius, spacing, type } from '../theme';
 
+import { t } from '../i18n';
 export function PassportBanner({ cover, compact = false, onArtReady }: {
   cover: PassportCoverId; compact?: boolean; onArtReady?: () => void;
 }) {
@@ -17,8 +19,8 @@ export function PassportBanner({ cover, compact = false, onArtReady }: {
       {art ? <Image source={art} style={styles.fillImage} resizeMode="cover" accessible={false} onLoadEnd={onArtReady} fadeDuration={0} /> : null}
       <LinearGradient pointerEvents="none" colors={['#101D16E8', '#15251A54', '#11211800']} locations={[0, 0.48, 1]}
         start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={StyleSheet.absoluteFill} />
-      <Text style={[styles.brand, compact && styles.brandCompact]}>Orvian</Text>
-      <Text style={styles.bannerTitle}>Gezgin pasaportu</Text>
+      <Orvian width={compact ? 78 : 105} />
+      <Text style={styles.bannerTitle}>{t('Gezgin pasaportu')}</Text>
     </View>
   );
 }
@@ -41,7 +43,7 @@ export function PassportPortrait({ uri, name, frame, accent, size = 88, onPhotoR
       <View style={[styles.portraitContent, { borderRadius: innerRadius, backgroundColor: accent + '19', borderColor },
         ring && styles.innerRing]}>
         {hasPhoto ? <Image source={{ uri }} style={styles.fillImage} resizeMode="cover" fadeDuration={0}
-          onError={() => setFailed(uri)} onLoadEnd={onPhotoReady} accessibilityLabel="Profil fotoğrafı" />
+          onError={() => setFailed(uri)} onLoadEnd={onPhotoReady} accessibilityLabel={t('Profil fotoğrafı')} />
           : <Text style={[styles.initials, { color: accent, fontSize: Math.round(size * 0.31) }]}>{profileInitials(name)}</Text>}
       </View>
       {archival ? ['tl', 'tr', 'bl', 'br'].map((corner) => (

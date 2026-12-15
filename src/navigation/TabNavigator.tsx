@@ -26,7 +26,7 @@ function MapDiscovery({ children }: PropsWithChildren) {
 }
 
 function deferredTab<P extends object>(
-  load: () => ComponentType<P>, label: string, DiscoveryBoundary = TabDiscovery, immediate = false,
+  load: () => ComponentType<P>, label: string, DiscoveryBoundary = TabDiscovery, immediate = false, warmAfterMs?: number,
 ) {
   let Screen: ComponentType<P> | undefined;
   function prepare() {
@@ -41,10 +41,26 @@ function deferredTab<P extends object>(
     const focused = useIsFocused();
     const [ready, setReady] = useState(immediate);
     const shown = useRef(immediate);
-    const showContent = ready && (focused || shown.current);
+    const [warmed, setWarmed] = useState(false);
+    const showContent = ready && (focused || shown.current || warmed);
     useLayoutEffect(() => {
       if (showContent) shown.current = true;
     }, [showContent]);
+    // Harita (15 Aralık 2026, "harita çok geç yükleniyor"): açılıştan biraz sonra, boş bir anda arka planda kurulur.
+    // WebView + MapLibre (1,1 MB) sekmeye geçmeden hazır olur. Konum/tarama gibi işler ekran odakta değilken çalışmaz.
+    useEffect(() => {
+      if (!warmAfterMs || ready || focused) return;
+      let idle: number | undefined;
+      const timer = setTimeout(() => {
+        const warm = () => startTransition(() => { setReady(true); setWarmed(true); });
+        if (typeof requestIdleCallback === 'function') idle = requestIdleCallback(warm, { timeout: 2_500 });
+        else warm();
+      }, warmAfterMs);
+      return () => {
+        clearTimeout(timer);
+        if (idle !== undefined) cancelIdleCallback(idle);
+      };
+    }, [ready, focused]);
     useEffect(() => {
       if (ready || !focused) return;
       let secondFrame: number | undefined;
@@ -81,7 +97,7 @@ function TabLoading({ label, focused }: { label: string; focused: boolean }) {
 
 // Sekmeler ilk açılışa yük bindirmez. Ekran modülleri daha sonra, boş karelerde hazırlanabilir.
 const SafeHome = deferredTab(() => (require('../screens/DiscoverScreen') as typeof import('../screens/DiscoverScreen')).DiscoverScreen, 'Keşfet', TabDiscovery, true);
-const SafeMap = deferredTab(() => (require('../screens/MapScreen') as typeof import('../screens/MapScreen')).MapScreen, 'Harita', MapDiscovery);
+const SafeMap = deferredTab(() => (require('../screens/MapScreen') as typeof import('../screens/MapScreen')).MapScreen, 'Harita', MapDiscovery, false, 3_000);
 const SafeTrips = deferredTab(() => (require('../screens/TripsScreen') as typeof import('../screens/TripsScreen')).TripsScreen, 'Geziler');
 const SafeFeed = deferredTab(() => (require('../screens/FeedScreen') as typeof import('../screens/FeedScreen')).FeedScreen, 'Akış');
 const SafeProfile = deferredTab(() => (require('../screens/ProfileScreen') as typeof import('../screens/ProfileScreen')).ProfileScreen, 'Profil');
@@ -149,6 +165,8 @@ export function TabNavigator() {
     <Tab.Navigator initialRouteName="Ana Menü" tabBar={renderTabBar} screenListeners={{ focus: rememberTabSwitch }} screenOptions={({ route }) => ({
       headerShown: false,
       freezeOnBlur: route.name !== 'Harita',
+      // Harita açılışta (görünmeden) kurulur; diğer sekmeler ilk açılışta.
+      lazy: route.name !== 'Harita',
       sceneStyle: { backgroundColor: route.name === 'Harita' ? colors.background : travel.background },
       ...(reduceMotion ? { animation: 'none' } : {
         animation: 'fade', transitionSpec: tabTransition,

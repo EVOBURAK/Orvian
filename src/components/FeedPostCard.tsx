@@ -14,6 +14,7 @@ import { brand, cardShadow, colors, radius, spacing, type } from '../theme';
 import { PhotoCredit } from './PhotoCredit';
 import { ui } from './ScreenKit';
 
+import { t, tx } from '../i18n';
 export type FeedPhotoPreview = { title: string; source: ImageSourcePropType; credit?: PlacePhoto };
 
 type Props = {
@@ -61,7 +62,7 @@ export function FeedPostCard({ post, place, mine, featured, author, avatarUri, a
       }
       await Share.share({ message: [title, post.text, shownLocation, link].filter(Boolean).join('\n\n') || 'Orvian keşif notu' });
     } catch {
-      Alert.alert('Paylaşım açılamadı', 'Tekrar deneyebilirsin.');
+      Alert.alert(t('Paylaşım açılamadı'), t('Tekrar deneyebilirsin.'));
     }
   }
 
@@ -83,13 +84,13 @@ export function FeedPostCard({ post, place, mine, featured, author, avatarUri, a
       <View style={styles.byline}>
         <AuthorAvatar uri={avatarUri} initials={mine ? profileInitials(author) : post.initials} tint={post.color} accent={accent} />
         <View style={ui.flex}>
-          <Text style={styles.author} numberOfLines={1}>{author}</Text>
-          <Text style={styles.meta}>{byline}</Text>
+          <Text style={styles.author} numberOfLines={1}>{tx(author)}</Text>
+          <Text style={styles.meta}>{tx(byline)}</Text>
         </View>
         {post.routeId ? <View style={styles.routeLabel}>
-          <Ionicons name="navigate-outline" size={13} color={brand.goldInk} /><Text style={styles.routeText}>Rota</Text>
+          <Ionicons name="navigate-outline" size={13} color={brand.goldInk} /><Text style={styles.routeText}>{t('Rota')}</Text>
         </View> : null}
-        {onDelete || (onRoute && onMap) ? <CardAction icon="ellipsis-horizontal" label="Not seçenekleri" onPress={options} /> : null}
+        {onDelete || (onRoute && onMap) ? <CardAction icon="ellipsis-horizontal" label={t('Not seçenekleri')} onPress={options} /> : null}
       </View>
 
       {photo ? <Pressable accessibilityRole="button" accessibilityLabel={photoTitle + ', fotoğrafı aç'}
@@ -98,12 +99,12 @@ export function FeedPostCard({ post, place, mine, featured, author, avatarUri, a
       </Pressable> : null}
 
       {title || shownLocation || post.text || (photo && credit) ? <View style={styles.copy}>
-        {title ? <Text accessibilityRole="header" style={[styles.title, featured && styles.featureTitle]}>{title}</Text> : null}
+        {title ? <Text accessibilityRole="header" style={[styles.title, featured && styles.featureTitle]}>{tx(title)}</Text> : null}
         {shownLocation ? <View style={styles.location}>
           <Ionicons name="location-outline" size={15} color={brand.goldInk} />
-          <Text style={styles.locationText}>{shownLocation}</Text>
+          <Text style={styles.locationText}>{tx(shownLocation)}</Text>
         </View> : null}
-        {post.text ? <Text style={styles.note}>{post.text}</Text> : null}
+        {post.text ? <Text style={styles.note}>{tx(post.text)}</Text> : null}
         {credit && photo ? <PhotoCredit photo={credit} /> : null}
       </View> : null}
 
@@ -112,7 +113,7 @@ export function FeedPostCard({ post, place, mine, featured, author, avatarUri, a
           <CardAction icon={liked ? 'heart' : 'heart-outline'} label={liked ? 'Beğeniyi kaldır' : 'Beğen'}
             selected={liked} color={liked ? '#A33C44' : undefined} onPress={onLike} />
           <CardAction icon={saved ? 'bookmark' : 'bookmark-outline'} label={saved ? 'Kaydı kaldır' : 'Kaydet'} selected={saved} onPress={onSave} />
-          <CardAction icon="share-outline" label="Notu paylaş" onPress={() => { void share(); }} />
+          <CardAction icon="share-outline" label={t('Notu paylaş')} onPress={() => { void share(); }} />
         </View>
         {onPlan || onRoute || onMap ? <View style={styles.group}>
           {onPlan ? <CardAction icon={planned ? 'checkmark-circle' : 'add-circle-outline'} label={planned ? 'Rota durağını kaldır' : 'Rotaya durak ekle'}
@@ -132,7 +133,7 @@ function AuthorAvatar({ uri, initials, tint, accent }: { uri?: string; initials:
   const [failed, setFailed] = useState<string>();
   return <View accessible={false} style={[styles.avatar, { backgroundColor: tint }]}>
     {uri && failed !== uri ? <Image source={{ uri }} style={styles.fill} onError={() => setFailed(uri)} />
-      : <Text style={[styles.initials, { color: accent }]}>{initials}</Text>}
+      : <Text style={[styles.initials, { color: accent }]}>{tx(initials)}</Text>}
   </View>;
 }
 

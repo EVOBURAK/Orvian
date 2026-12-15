@@ -4,6 +4,7 @@ import type { ComponentType, ErrorInfo, ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, radius, spacing, type } from '../theme';
 
+import { t } from '../i18n';
 type State = { error: Error | null; attempt: number };
 
 /** Bir ekranda beklenmeyen hata olursa uygulamanın tamamı kapanmaz; ekran kendini yeniden kurabilir. */
@@ -22,10 +23,10 @@ export class ErrorBoundary extends Component<{ name: string; children: ReactNode
     if (!this.state.error) return <View key={this.state.attempt} style={styles.fill}>{this.props.children}</View>;
     return <View style={[styles.fill, styles.center]}>
       <View style={styles.icon}><Ionicons name="refresh" size={26} color={colors.green} /></View>
-      <Text style={styles.title}>Bir şeyler ters gitti</Text>
+      <Text style={styles.title}>{t('Bir şeyler ters gitti')}</Text>
       <Text style={styles.body}>{this.props.name} ekranı beklenmedik bir hatayla karşılaştı. Verilerin güvende; ekranı yeniden yükleyebilirsin.</Text>
       <Pressable accessibilityRole="button" onPress={() => this.setState((state) => ({ error: null, attempt: state.attempt + 1 }))} style={styles.button}>
-        <Text style={styles.buttonText}>Yeniden yükle</Text>
+        <Text style={styles.buttonText}>{t('Yeniden yükle')}</Text>
       </Pressable>
     </View>;
   }

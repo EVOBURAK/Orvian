@@ -1,14 +1,16 @@
+import { MotionGlyph } from '../OrvianMotion';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { memo, useState } from 'react';
 import { Animated, Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import type { ImageSourcePropType } from 'react-native';
+import { Scout } from '../AnimatedArtwork';
 import { profileInitials } from '../../context/DiscoveryContext';
 import { DiscoverNotifications } from '../DiscoverNotifications';
 import { editorialScale, useEditorialPulse } from './editorialMotion';
 
+import { t, tx } from '../../i18n';
 export type DiscoverEditorialIntroProps = {
-  artwork: ImageSourcePropType;
+  frameWidth?: number;
   animate?: boolean;
   city: string;
   nearMe?: boolean;
@@ -29,16 +31,16 @@ const searchLabel = 'Şehir, ülke veya yer ara';
 const subtitle = 'Yakınındaki rotaları, saklı noktaları ve yeni deneyimleri bul.';
 const subtitleLines = 'Yakınındaki rotaları, saklı\nnoktaları ve yeni deneyimleri bul.';
 
-export const DiscoverEditorialIntro = memo(function DiscoverEditorialIntro({ artwork, animate = false, city, nearMe, profileName, profilePhotoUri,
+export const DiscoverEditorialIntro = memo(function DiscoverEditorialIntro({ frameWidth, animate = false, city, nearMe, profileName, profilePhotoUri,
   weatherLabel, onLocation, onSearch, onFilters, onProfile, onOpenTrip }: DiscoverEditorialIntroProps) {
   const { width, fontScale } = useWindowDimensions();
   const [failedPhoto, setFailedPhoto] = useState<string>();
-  const availableWidth = Math.min(width, 740);
+  const availableWidth = frameWidth ?? Math.min(width, 740);
   const side = Math.max(14, Math.min(24, availableWidth * 0.046));
   const largeText = fontScale > 1.18;
   const heroWidth = Math.min(availableWidth * 0.55, 370);
   const heroHeight = Math.max(136, Math.min(218, availableWidth * 0.369));
-  const artHeight = heroWidth * 0.83;
+  const artHeight = heroHeight;
   const titleSize = Math.max(35, Math.min(54, availableWidth * 0.105));
   const locationLabel = [nearMe ? 'Konumuna yakın, ' + city : city, weatherLabel, 'Bölgeyi değiştir'].filter(Boolean).join(', ');
   const pulse = useEditorialPulse(animate, 4_800);
@@ -47,13 +49,13 @@ export const DiscoverEditorialIntro = memo(function DiscoverEditorialIntro({ art
     <View style={styles.header}>
       <Pressable accessibilityRole="button" accessibilityLabel={locationLabel} accessibilityLanguage="tr-TR" onPress={onLocation}
         style={({ pressed }) => [styles.location, pressed && styles.pressed]}>
-        <Ionicons name="location-outline" size={19} color={violet} />
-        <Text style={styles.city} numberOfLines={1} maxFontSizeMultiplier={1.45}>{city}</Text>
+        <MotionGlyph name="MapPin" trigger={animate} repeatMs={5800} size={19} color={violet} />
+        <Text style={styles.city} numberOfLines={1} maxFontSizeMultiplier={1.45}>{tx(city)}</Text>
         <Ionicons name="chevron-down" size={14} color={ink} />
       </Pressable>
       <View style={styles.headerActions}>
         <DiscoverNotifications onOpenTrip={onOpenTrip} badgeColor="#F93159" />
-        <Pressable accessibilityRole="button" accessibilityLabel="Profil" onPress={onProfile}
+        <Pressable accessibilityRole="button" accessibilityLabel={t('Profil')} onPress={onProfile}
           style={({ pressed }) => [styles.avatarButton, pressed && styles.pressed]}>
           <View style={styles.avatar}>
             {profilePhotoUri && failedPhoto !== profilePhotoUri ? <Image source={{ uri: profilePhotoUri }}
@@ -75,7 +77,9 @@ export const DiscoverEditorialIntro = memo(function DiscoverEditorialIntro({ art
         <LinearGradient colors={['#FFD68E', '#FFC09D', '#FCA8C3', '#FBC3DD00']} locations={[0, 0.36, 0.68, 1]}
           start={{ x: 0.31, y: 0.02 }} end={{ x: 0.78, y: 0.98 }} style={styles.peach} />
         <View style={[styles.heroClip, { height: heroHeight - 1 }]}>
-          <Image accessible={false} source={artwork} resizeMode="contain" style={[styles.heroImage, { height: artHeight }]} fadeDuration={0} />
+          <View style={{position:'absolute',right:heroWidth*.053,top:-heroHeight*.013}}>
+            <Scout scene="compass" size={heroHeight*1.065} active={animate}/>
+          </View>
         </View>
       </View>
       <View style={[styles.copy, { width: Math.min(availableWidth * 0.55, 365) }, largeText && styles.wideCopy]}>
@@ -86,7 +90,7 @@ export const DiscoverEditorialIntro = memo(function DiscoverEditorialIntro({ art
           </Animated.View>)}
         </View>
         <Text accessibilityRole="header" accessibilityLanguage="tr-TR" maxFontSizeMultiplier={1.65}
-          style={[styles.title, { fontSize: titleSize, lineHeight: titleSize * 1.12 }]}>Keşfet</Text>
+          style={[styles.title, { fontSize: titleSize, lineHeight: titleSize * 1.12 }]}>{t('Keşfet')}</Text>
         <Text style={styles.subtitle} accessibilityLanguage="tr-TR">
           {availableWidth >= 366 && availableWidth <= 460 && !largeText ? subtitleLines : subtitle}
         </Text>
@@ -96,12 +100,12 @@ export const DiscoverEditorialIntro = memo(function DiscoverEditorialIntro({ art
     <View style={styles.search}>
       <Pressable accessibilityRole="search" accessibilityLabel={searchLabel} accessibilityLanguage="tr-TR" onPress={onSearch}
         style={({ pressed }) => [styles.searchAction, pressed && styles.pressed]}>
-        <Ionicons name="search-outline" size={24} color={ink} />
-        <Text style={styles.searchLabel} numberOfLines={1}>{searchLabel}</Text>
+        <MotionGlyph name="Search" trigger={animate} repeatMs={8900} size={24} color={ink} />
+        <Text style={styles.searchLabel} numberOfLines={1}>{tx(searchLabel)}</Text>
       </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Keşif filtreleri" onPress={onFilters}
+      <Pressable accessibilityRole="button" accessibilityLabel={t('Keşif filtreleri')} onPress={onFilters}
         style={({ pressed }) => [styles.filters, pressed && styles.pressed]}>
-        <View style={styles.filterChip}><Ionicons name="options-outline" size={22} color={violet} /></View>
+        <View style={styles.filterChip}><MotionGlyph name="SlidersHorizontal" size={22} color={violet} /></View>
       </Pressable>
     </View>
   </View>;
@@ -135,7 +139,6 @@ const styles = StyleSheet.create({
   quietIllustration: { opacity: 0.2 },
   peach: { position: 'absolute', top: '13%', right: '-29%', width: '66%', height: '101%', borderRadius: 78, borderCurve: 'continuous' },
   heroClip: { position: 'absolute', top: 0, left: 0, right: 0, overflow: 'hidden' },
-  heroImage: { position: 'absolute', top: 0, left: 0, width: '100%' },
   copy: { paddingLeft: 7 },
   wideCopy: { width: '94%', maxWidth: 535 },
   dots: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 14, marginBottom: 7 },

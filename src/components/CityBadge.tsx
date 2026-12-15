@@ -7,6 +7,7 @@ import type { Place } from '../data/places';
 import { colors, radius, spacing, type } from '../theme';
 import { ui } from './ScreenKit';
 
+import { tx } from '../i18n';
 export function CityBadge({ city, earned, size = 60 }: { city: BadgeCity; earned: boolean; size?: number }) {
   const art = cityArtwork[city.id];
   return (
@@ -14,7 +15,7 @@ export function CityBadge({ city, earned, size = 60 }: { city: BadgeCity; earned
       <View style={[styles.seal, { width: size, height: size, borderRadius: size / 2, borderColor: city.ink, backgroundColor: city.paper }, !earned && styles.locked]}>
         <View style={[styles.sealInset, { borderColor: city.ink + '42' }]} />
         {art ? <Image source={art} style={{ width: size * 0.87, height: size * 0.87 }} resizeMode="contain" fadeDuration={0} />
-          : <Text allowFontScaling={false} style={[styles.monogram, { fontSize: size * 0.37, lineHeight: size * 0.48, color: city.ink }]}>{city.mark}</Text>}
+          : <Text allowFontScaling={false} style={[styles.monogram, { fontSize: size * 0.37, lineHeight: size * 0.48, color: city.ink }]}>{tx(city.mark)}</Text>}
       </View>
       {earned ? null : <View style={styles.lock}><Ionicons name="lock-closed" size={11} color={colors.muted} /></View>}
     </View>
@@ -30,8 +31,8 @@ export function CityBadgeNotice({ place, visited }: { place: Place; visited: boo
     <View accessible accessibilityLabel={title + '. ' + detail} accessibilityLiveRegion="polite" style={[styles.notice, visited && styles.noticeEarned]}>
       <CityBadge city={city} earned={visited} size={45} />
       <View style={ui.flex}>
-        <Text style={[ui.itemTitle, styles.noticeTitle]}>{title}</Text>
-        <Text style={ui.muted}>{detail}</Text>
+        <Text style={[ui.itemTitle, styles.noticeTitle]}>{tx(title)}</Text>
+        <Text style={ui.muted}>{tx(detail)}</Text>
       </View>
     </View>
   );

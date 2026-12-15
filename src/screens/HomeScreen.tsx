@@ -1,3 +1,4 @@
+import { Orvian } from '../components/Orvian';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
@@ -22,7 +23,7 @@ import { StaysSheet } from '../components/StaysSheet';
 import { useDiscovery } from '../context/DiscoveryContext';
 import type { RegionSelection } from '../context/DiscoveryContext';
 import { discoveryArtwork } from '../data/badgeArtwork';
-import { brandSymbol, homeEntryArtwork } from '../data/entryArtwork';
+import { homeEntryArtwork } from '../data/entryArtwork';
 import { getPlaceCoordinates, getPlacesForRegion } from '../data/places';
 import { destinationPhoto, placePhotos } from '../data/placePhotos';
 import { heritageGroupId } from '../data/worldHeritage';
@@ -324,8 +325,7 @@ export function HomeScreen() {
         active={focused && !searchOpen && !selected && !weatherOpen} />
       <View style={styles.heroTop}>
         <View style={styles.brand}>
-          <Image source={brandSymbol} accessible={false} style={styles.brandSymbol} />
-          <Text style={styles.brandText}>Orvian</Text>
+          <Orvian width={112} />
         </View>
         {!broad ? <Glass dark clear style={styles.weatherChip}>
           <Pressable accessibilityRole="button" accessibilityLabel={currentWeather
@@ -576,7 +576,6 @@ const styles = StyleSheet.create({
   hero: { minHeight: 252, paddingHorizontal: spacing.lg - 4, paddingBottom: spacing.lg, justifyContent: 'space-between', backgroundColor: colors.greenDark },
   heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  brandSymbol: { width: 24, height: 24 },
   brandText: { fontFamily: type.title.fontFamily, color: colors.onDark, fontSize: 19, letterSpacing: 0.2 },
   weatherChip: { maxWidth: '60%', borderRadius: radius.pill },
   weatherText: { color: colors.onDark, fontSize: 15, fontWeight: '700' },

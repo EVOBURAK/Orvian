@@ -12,6 +12,7 @@ import { useReduceMotion } from '../motion';
 import { PhotoCredit } from '../PhotoCredit';
 import { TravelButton, TravelIconButton, travel } from '../TravelUI';
 
+import { t, tx } from '../../i18n';
 export type FeedStory = {
   id: string;
   title: string;
@@ -50,14 +51,14 @@ export const FeedStoryRail = memo(function FeedStoryRail({ stories, onAdd, onOpe
   const { fontScale } = useWindowDimensions();
   const tileWidth = Math.round(75 * Math.min(Math.max(1, fontScale), 1.65));
   const add = <View style={styles.storyStarter}>
-    <Pressable accessibilityRole="button" accessibilityLabel="Hikâye ekle" onPress={onAdd}
+    <Pressable accessibilityRole="button" accessibilityLabel={t('Hikâye ekle')} onPress={onAdd}
       style={({ pressed }) => [styles.tile, styles.addTile, { width: tileWidth }, pressed && styles.pressed]}>
       <View style={styles.addSurface}>
         <View style={styles.addIcon}><Ionicons name="add" size={20} color="#432A24" /></View>
       </View>
-      <Text style={styles.addLabel}>Hikâye ekle</Text>
+      <Text style={styles.addLabel}>{t('Hikâye ekle')}</Text>
     </Pressable>
-    {!stories.length ? <Text style={styles.storyHint}>Hikâyeler 24 saat görünür.</Text> : null}
+    {!stories.length ? <Text style={styles.storyHint}>{t('Hikâyeler 24 saat görünür.')}</Text> : null}
   </View>;
 
   return (
@@ -186,7 +187,7 @@ export function FeedStoryViewer({ stories, start, active = true, onClose, isSave
             <TravelIconButton icon={paused ? 'play' : 'pause'} dark color={travel.inverse}
               label={paused ? 'Oynat' : 'Duraklat'} onPress={() => setPaused(!paused)} />
           ) : null}
-          <TravelIconButton icon="close" label="Kapat" dark color={travel.inverse} onPress={onClose} />
+          <TravelIconButton icon="close" label={t('Kapat')} dark color={travel.inverse} onPress={onClose} />
         </View>
 
         <View style={styles.media}>
@@ -198,7 +199,7 @@ export function FeedStoryViewer({ stories, start, active = true, onClose, isSave
               onLongPress={() => setHolding(true)} onPressOut={() => setHolding(false)} delayLongPress={180} />
           </View>
           <View pointerEvents="box-none" style={styles.viewerArrows}>
-            <TravelIconButton icon="chevron-back" label="Önceki hikâye" dark floating color={travel.inverse} onPress={previous} />
+            <TravelIconButton icon="chevron-back" label={t('Önceki hikâye')} dark floating color={travel.inverse} onPress={previous} />
             <TravelIconButton icon="chevron-forward" label={index + 1 === stories.length ? 'Bitir' : 'Sonraki hikâye'}
               dark floating color={travel.inverse} onPress={next} />
           </View>
@@ -207,15 +208,15 @@ export function FeedStoryViewer({ stories, start, active = true, onClose, isSave
         <View style={styles.details}>
           <ScrollView key={current.id} style={[styles.detailsScroll, { maxHeight: Math.max(112, height * 0.42) }]}
             contentContainerStyle={styles.detailsContent} onScrollBeginDrag={() => setPaused(true)}>
-            {current.location ? <Text style={styles.location}>{current.location}</Text> : null}
-            <Text style={styles.title} accessibilityRole="header">{current.title}</Text>
-            {current.description ? <Text style={styles.description}>{current.description}</Text> : null}
+            {current.location ? <Text style={styles.location}>{tx(current.location)}</Text> : null}
+            <Text style={styles.title} accessibilityRole="header">{tx(current.title)}</Text>
+            {current.description ? <Text style={styles.description}>{tx(current.description)}</Text> : null}
             {current.credit ? <View style={styles.credit}><PhotoCredit photo={current.credit} /></View> : null}
           </ScrollView>
           {place || current.post ? (
             <View style={styles.actions}>
               {place && getPlaceCoordinates(place) ? (
-                <TravelButton title="Haritada gör" icon="map-outline" onPress={() => onMap(place)} />
+                <TravelButton title={t('Haritada gör')} icon="map-outline" onPress={() => onMap(place)} />
               ) : null}
               <TravelIconButton icon={saved ? 'bookmark' : 'bookmark-outline'} label={saved ? 'Kayıttan çıkar' : 'Kaydet'}
                 selected={saved} onPress={() => onSave(current)} />

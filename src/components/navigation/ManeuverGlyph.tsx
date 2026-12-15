@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { NavStroke as Stroke, NavSymbol } from './NavSymbol';
 import type { Glyph } from './navFormat';
 
+import { tx } from '../../i18n';
 type Props = { glyph: Glyph; size: number; color: string; ghostColor: string };
 type Point = readonly [x: number, y: number];
 
@@ -26,7 +27,7 @@ export const ManeuverGlyph = memo(function ManeuverGlyph({ glyph, size, color, g
       <View style={[styles.ring, { width: ring, height: ring, borderRadius: ring / 2, borderColor: color, borderWidth: weight }]} />
       <Stroke from={[0.66, 0.34]} to={tip} size={size} weight={weight} color={color} />
       <ArrowHead tip={tip} angle={45} length={0.15} size={size} weight={weight} color={color} />
-      {exit ? <Text allowFontScaling={false} style={[styles.exit, { color, fontSize: size * 0.205, lineHeight: size * 0.27 }]}>{exit}</Text> : null}
+      {exit ? <Text allowFontScaling={false} style={[styles.exit, { color, fontSize: size * 0.205, lineHeight: size * 0.27 }]}>{tx(exit)}</Text> : null}
     </View>;
   }
   if (glyph.kind === 'icon' && glyph.icon !== 'return-down-back') {

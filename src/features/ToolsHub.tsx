@@ -15,13 +15,14 @@ import { AudioGuideTool, PhrasebookTool, RegionalFoodTool } from './guide';
 import { UnitsTool } from './money';
 import { EmergencyTool, NearbyEssentialsTool, ShareLocationTool } from './safety';
 
+import { t, tx } from '../i18n';
 type ToolProps = { onOpenPlace?: (place: Place) => void; onDirections?: (target: { name: string; latitude: number; longitude: number }) => void };
 type Tool = { id: string; title: string; subtitle: string; icon: LordiconKey; group: 'Keşif' | 'Planlama' | 'Güvenlik'; component: ComponentType<ToolProps> };
 
 /** Araçlar: 11 özellik (3 Aralık 2026 sadeleştirme: anı, para ve kopya planlama araçları kaldırıldı). Her biri kendi dosyasında, verisi cihazda (roamly.tool.*). */
 export const tools: Tool[] = [
   { id: 'random', title: 'Bugün nereye?', subtitle: 'Yakında rastgele bir keşif', icon: 'target', group: 'Keşif', component: RandomDiscoveryTool },
-  { id: 'audio', title: 'Sesli rehber', subtitle: 'Yakındaki yerleri dinle', icon: 'consultation', group: 'Keşif', component: AudioGuideTool },
+  { id: 'audio', title: 'Sesli rehber', subtitle: 'Sesli keşifler ve yer özetleri', icon: 'consultation', group: 'Keşif', component: AudioGuideTool },
   { id: 'food', title: 'Yöresel lezzetler', subtitle: 'İl il ne yenir?', icon: 'tea', group: 'Keşif', component: RegionalFoodTool },
   { id: 'golden', title: 'Altın saat', subtitle: 'Fotoğraf için en güzel ışık', icon: 'clockTime', group: 'Keşif', component: GoldenHourTool },
   { id: 'air', title: 'Hava kalitesi ve UV', subtitle: 'Dışarı çıkmadan önce', icon: 'eye', group: 'Keşif', component: AirQualityTool },
@@ -38,8 +39,8 @@ function Tile({ tool, divided, onPress }: { tool: Tool; divided: boolean; onPres
     onPress={() => { haptics.light(); onPress(); }} style={[styles.tile, divided && styles.divided]}>
     <View style={styles.tileIcon}><Ionicons name={lordicons[tool.icon].fallback} size={21} color={travel.ink} /></View>
     <View style={styles.tileCopy}>
-      <Text style={styles.tileTitle}>{tool.title}</Text>
-      <Text style={styles.tileSub}>{tool.subtitle}</Text>
+      <Text style={styles.tileTitle}>{tx(tool.title)}</Text>
+      <Text style={styles.tileSub}>{tx(tool.subtitle)}</Text>
     </View>
     <Ionicons name="chevron-forward" size={16} color={travel.muted} />
   </SpringPressable>;
@@ -84,19 +85,19 @@ export function TravelToolsSheet({ visible, onClose, onOpenPlace, onDirections }
       <View style={styles.search}>
         <TravelMaterial radius={24} />
         <Ionicons name="search-outline" size={19} color={travel.muted} />
-        <TextInput accessibilityLabel="Araç ara" value={query} onChangeText={setQuery} placeholder="Araç ara"
+        <TextInput accessibilityLabel={t('Araç ara')} value={query} onChangeText={setQuery} placeholder={t('Araç ara')}
           placeholderTextColor={travel.muted} autoCorrect={false} returnKeyType="search" style={styles.input} />
       </View>
       {groups.map((group) => {
         const items = shown.filter((tool) => tool.group === group);
         return items.length ? <View key={group} style={styles.group}>
-          <Text accessibilityRole="header" style={styles.groupLabel}>{group}</Text>
+          <Text accessibilityRole="header" style={styles.groupLabel}>{tx(group)}</Text>
           <TravelPanel style={styles.list}>
             {items.map((tool, index) => <Tile key={tool.id} tool={tool} divided={index < items.length - 1} onPress={() => setOpen(tool)} />)}
           </TravelPanel>
         </View> : null;
       })}
-      {shown.length ? null : <Text accessibilityLiveRegion="polite" style={styles.tileSub}>Aramana uygun araç bulunamadı.</Text>}
+      {shown.length ? null : <Text accessibilityLiveRegion="polite" style={styles.tileSub}>{t('Aramana uygun araç bulunamadı.')}</Text>}
     </>}
   </Sheet>;
 }

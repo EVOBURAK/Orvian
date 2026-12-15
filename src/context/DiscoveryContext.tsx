@@ -139,7 +139,6 @@ type DiscoveryContextValue = Omit<PersistedState, 'catalogPlaces'> & {
   addRecentSearch: (item: RecentSearch) => void;
   clearRecentSearches: () => void;
   completeOnboarding: () => void;
-  restartOnboarding: () => void;
   /** Zaman Çizelgesi noktalarını ekler, eşleşen yerleri gidildi olarak işaretler. */
   importTravel: (points: TravelPoint[], visitedIds: string[]) => void;
   clearTravel: () => void;
@@ -531,7 +530,6 @@ export function DiscoveryProvider({ children, accountId, accountName }: PropsWit
     })),
     clearRecentSearches: () => setState((current) => ({ ...current, recentSearches: [] })),
     completeOnboarding: () => setState((current) => ({ ...current, onboarded: true, memberSince: current.memberSince ?? new Date().toISOString() })),
-    restartOnboarding: () => setState((current) => ({ ...current, onboarded: false })),
     importTravel: (points, visitedIds) => setState((current) => {
       const merged = new Map(current.travelPoints.map((point) => [point.latitude.toFixed(3) + ',' + point.longitude.toFixed(3), point]));
       for (const point of points) {

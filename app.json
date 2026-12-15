@@ -55,7 +55,8 @@
         {
           "icon": "./assets/brand/orvian-notification.png",
           "color": "#1F4FB8",
-          "defaultChannel": "social",
+          "defaultChannel": "social-v2",
+          "sounds": ["./assets/brand/orvian.wav"],
           "mode": "production"
         }
       ]
@@ -80,9 +81,9 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/brand/veroya-adaptive-foreground.png",
-        "monochromeImage": "./assets/brand/veroya-monochrome.png",
-        "backgroundColor": "#F4EAFC"
+        "foregroundImage": "./assets/brand/orvian-foreground.png",
+        "monochromeImage": "./assets/brand/orvian-monochrome.png",
+        "backgroundColor": "#03144A"
       },
       "permissions": [
         "ACCESS_COARSE_LOCATION",
@@ -91,9 +92,9 @@
       ]
     },
     "web": {
-      "favicon": "./assets/brand/veroya-favicon.png"
+      "favicon": "./assets/brand/orvian-favicon.png"
     },
-    "backgroundColor": "#F4EAFC",
+    "backgroundColor": "#FFFFFF",
     "primaryColor": "#522AA2"
   }
 }

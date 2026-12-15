@@ -1,3 +1,5 @@
+import voiceCommands from './voiceCommands.js';
+import { consoleRoute, voiceClipId } from './moderation.js';
 import mailHero from './mail/hero.jpg';
 import mailLogo from './mail/logo.png';
 import mailHeroes from './mail/heroes.js';
@@ -54,8 +56,12 @@ const mailIcons = {
 //   POST   /v1/media                  ham JPEG/PNG/WebP (≤6 MB, 1,5 MB'lık parçalarla saklanır) → { id, url }      GET /m/:id
 //   GET    /v1/feed?scope=all|friends|mine|user&user=&before=&limit=
 //   POST   /v1/posts · GET|DELETE /v1/posts/:id · POST|DELETE /v1/posts/:id/like
-//   GET|POST /v1/posts/:id/comments · DELETE /v1/comments/:id
+//   GET|POST /v1/posts/:id/comments { text, parent? } · DELETE /v1/comments/:id
+//   POST|DELETE /v1/comments/:id/pin (gönderi sahibi) · POST|DELETE /v1/comments/:id/like
 //   POST   /v1/flags { target: 'post:<id>'|'comment:<id>'|'user:<id>', reason }  (3 şikâyette gönderi gizlenir)
+//   GET    /v1/traffic?cells=… · POST /v1/traffic (anonim hız örnekleri)
+//   POST   /v1/stays/rates           { latitude, longitude, checkin, checkout, adults, rooms, currency } → { offers } (Booking Demand API;
+//                                    BOOKING_DEMAND_TOKEN + BOOKING_AFFILIATE_ID sırları yoksa 503)
 //   GET    /v1/road-reports?bbox=güney,batı,kuzey,doğu · POST /v1/road-reports · POST /v1/road-reports/:id/vote
 //   POST   /v1/photos { places: [{ key, id, name, file, wikidata, wiki, lat, lon }] }   toplu yer fotoğrafı (30 gün önbellek)
 //   GET    /v1/places/:id/photos · POST /v1/places/:id/photos { media, name, lat, lon } · DELETE /v1/place-photos/:id
@@ -316,6 +322,75 @@ async function who(request, env) {
 }
 
 /** true: sınır aşıldı. `windowMs` dilimi içinde en çok `max` işlem. */
+// ---------- otel fiyatları (Booking.com Demand API 3.3)
+const STAY_CURRENCIES = new Set(['TRY', 'EUR', 'USD', 'GBP']);
+const STAY_PLATFORMS = new Set(['ios', 'android', 'desktop', 'mobile', 'tablet']);
+function stayDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return NaN;
+  const date = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(Number(date)) && date.toISOString().slice(0, 10) === value ? Number(date) : NaN;
+}
+function validStayRequest(input, now) {
+  if (!input || typeof input !== 'object') return false;
+  const { latitude, longitude, checkin, checkout, adults, rooms, currency } = input;
+  const day = 86_400_000, first = stayDate(checkin), last = stayDate(checkout), today = Math.floor(now / day) * day;
+  return Number.isFinite(latitude) && Math.abs(latitude) <= 90 && Number.isFinite(longitude) && Math.abs(longitude) <= 180
+    && first >= today - day && last <= today + 500 * day && last - first >= day && last - first <= 90 * day
+    && Number.isInteger(adults) && adults >= 1 && adults <= 8 && Number.isInteger(rooms) && rooms >= 1 && rooms <= Math.min(adults, 4)
+    && STAY_CURRENCIES.has(currency);
+}
+function stayText(value) {
+  if (typeof value === 'string') return value.trim();
+  if (!value || typeof value !== 'object') return '';
+  return [value['tr-tr'], value.tr, value['en-gb'], value['en-us'], ...Object.values(value)]
+    .find((item) => typeof item === 'string' && item.trim())?.trim() ?? '';
+}
+function stayPrice(item) {
+  const total = item.price?.total;
+  for (const [field, currency] of [['booker_currency', item.currency?.booker], ['accommodation_currency', item.currency?.accommodation]]) {
+    if (Number.isFinite(total?.[field]) && total[field] > 0 && /^[A-Z]{3}$/.test(currency ?? '')) return { total: total[field], currency };
+  }
+}
+async function lookupStays(stay, config) {
+  async function demand(path, body) {
+    const response = await fetch('https://demandapi.booking.com/3.3' + path, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + config.token, 'X-Affiliate-Id': config.affiliate, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(8_000),
+    });
+    if (!response.ok) throw new Error('Booking HTTP ' + response.status);
+    const { data } = await response.json();
+    if (!Array.isArray(data)) throw new Error('Booking yanıt biçimi');
+    return data;
+  }
+  const found = await demand('/accommodations/search', {
+    booker: { country: config.bookerCountry, platform: STAY_PLATFORMS.has(stay.platform) ? stay.platform : 'mobile' },
+    checkin: stay.checkin, checkout: stay.checkout,
+    coordinates: { latitude: stay.latitude, longitude: stay.longitude, radius: Math.min(25, Math.max(2, Number(stay.radius) || 10)) },
+    guests: { number_of_adults: stay.adults, number_of_rooms: stay.rooms },
+    currency: stay.currency, rows: 40, sort: { by: 'price', direction: 'ascending' },
+  });
+  const valid = found.flatMap((item) => {
+    const price = stayPrice(item);
+    return Number.isSafeInteger(item.id) && item.id > 0 && price && /^https:\/\/(?:www\.)?booking\.com\//i.test(item.url ?? '')
+      ? [{ id: item.id, url: item.url, ...price }] : [];
+  });
+  if (!valid.length) return [];
+  const details = await demand('/accommodations/details', { accommodations: [...new Set(valid.map((item) => item.id))], languages: ['tr-tr', 'en-gb'] });
+  const byId = new Map(details.map((item) => [item.id, item]));
+  return valid.flatMap((offer) => {
+    const info = byId.get(offer.id);
+    const name = stayText(info?.name);
+    if (!name) return [];
+    const point = info?.location?.coordinates;
+    const stars = Number(info?.rating?.stars);
+    const review = Number(info?.rating?.review_score);
+    return [{ ...offer, name, address: stayText(info?.location?.address) || undefined,
+      latitude: Number.isFinite(point?.latitude) ? point.latitude : undefined, longitude: Number.isFinite(point?.longitude) ? point.longitude : undefined,
+      stars: Number.isFinite(stars) && stars > 0 ? stars : undefined, review: Number.isFinite(review) && review > 0 ? review : undefined }];
+  });
+}
+
 async function limited(env, action, subject, max, windowMs) {
   const slot = Math.floor(Date.now() / windowMs);
   const row = await env.DB.prepare('INSERT INTO rate (key, count, until) VALUES (?1, 1, ?2) ON CONFLICT(key) DO UPDATE SET count = count + 1 RETURNING count')
@@ -323,6 +398,10 @@ async function limited(env, action, subject, max, windowMs) {
   return (row?.count ?? 0) > max;
 }
 
+class Suspended extends Error {}
+async function checkAccount(env, member) {
+  if (await env.DB.prepare('SELECT 1 FROM suspended_accounts WHERE member=?').bind(member).first()) throw new Suspended();
+}
 async function authenticate(request, env) {
   const header = request.headers.get('Authorization') ?? '';
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
@@ -331,6 +410,7 @@ async function authenticate(request, env) {
   let user = await env.DB.prepare('SELECT * FROM users WHERE token_hash = ?1').bind(hash).first();
   // Ek cihaz anahtarları (Google ile başka cihazdan giriş). Tablo henüz kurulmadıysa yok sayılır.
   if (!user) user = await env.DB.prepare('SELECT u.* FROM tokens t JOIN users u ON u.id = t.user WHERE t.hash = ?1').bind(hash).first().catch(() => null);
+  if (user) await checkAccount(env, user.id);
   if (user && (!user.seen_at || Date.now() - user.seen_at > 3_600_000)) {
     await env.DB.prepare('UPDATE users SET seen_at = ?2 WHERE id = ?1').bind(user.id, Date.now()).run();
   }
@@ -396,6 +476,7 @@ async function verifyGoogleToken(token, audiences) {
 
 /** Bir profile yeni cihaz anahtarı verir; profil başına en yeni 10 anahtar tutulur. */
 async function issueToken(env, userId) {
+  await checkAccount(env, userId);
   const token = randomToken();
   await env.DB.batch([
     env.DB.prepare('INSERT INTO tokens (hash, user, created_at) VALUES (?1, ?2, ?3)').bind(await sha256(token), userId, Date.now()),
@@ -458,6 +539,37 @@ const CODE_MS = 15 * 60_000;
 const normalizeEmail = (value) => String(value ?? '').trim().toLocaleLowerCase('en-US');
 const validEmail = (value) => value.length <= 160 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value);
 const hexOf = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+// The same atomic cleanup applies to account owners and console operators.
+function accountDeletion(db,meId) {
+  return [
+    db.prepare("DELETE FROM flags WHERE target='user:'||?1 OR target IN (SELECT 'photo:'||id FROM place_photos WHERE owner=?1 UNION ALL SELECT 'post:'||id FROM posts WHERE author=?1 UNION ALL SELECT 'comment:'||id FROM comments WHERE author=?1 OR post IN (SELECT id FROM posts WHERE author=?1))").bind(meId),
+    db.prepare('DELETE FROM chat_state WHERE member=?1 OR other=?1').bind(meId),
+    db.prepare('DELETE FROM direct_message_hearts WHERE member=?1').bind(meId),
+    db.prepare('DELETE FROM direct_messages WHERE a=?1 OR b=?1').bind(meId),
+    db.prepare('DELETE FROM likes WHERE user = ?1 OR post IN (SELECT id FROM posts WHERE author = ?1)').bind(meId),
+    db.prepare('DELETE FROM comment_likes WHERE user = ?1 OR comment IN (SELECT id FROM comments WHERE author = ?1 OR post IN (SELECT id FROM posts WHERE author = ?1))').bind(meId),
+    db.prepare('UPDATE comments SET parent=NULL WHERE parent IN (SELECT id FROM comments WHERE author=?1)').bind(meId),
+    db.prepare('DELETE FROM comments WHERE author = ?1 OR post IN (SELECT id FROM posts WHERE author = ?1)').bind(meId),
+    db.prepare('DELETE FROM posts WHERE author = ?1').bind(meId),
+    db.prepare('DELETE FROM place_photos WHERE owner = ?1').bind(meId),
+    db.prepare('DELETE FROM media_parts WHERE id IN (SELECT id FROM media WHERE owner = ?1)').bind(meId),
+    db.prepare('DELETE FROM media WHERE owner = ?1').bind(meId),
+    db.prepare('DELETE FROM friendships WHERE a = ?1 OR b = ?1').bind(meId),
+    db.prepare('DELETE FROM blocks WHERE user = ?1 OR blocked = ?1').bind(meId),
+    db.prepare('DELETE FROM flags WHERE reporter = ?1').bind(meId),
+    db.prepare('DELETE FROM push_tokens WHERE user = ?1').bind(meId),
+    db.prepare('DELETE FROM identities WHERE user = ?1').bind(meId),
+    db.prepare('DELETE FROM media_parts WHERE id IN (SELECT media FROM backup_photos WHERE user = ?1)').bind(meId),
+    db.prepare('DELETE FROM backup_photos WHERE user = ?1').bind(meId),
+    db.prepare('DELETE FROM backup_parts WHERE user = ?1').bind(meId),
+    db.prepare('DELETE FROM backups WHERE user = ?1').bind(meId),
+    db.prepare('DELETE FROM email_codes WHERE user = ?1 OR email IN (SELECT email FROM email_logins WHERE user = ?1)').bind(meId),
+    db.prepare('DELETE FROM email_logins WHERE user = ?1').bind(meId),
+    db.prepare('DELETE FROM tokens WHERE user = ?1').bind(meId),
+    db.prepare('DELETE FROM users WHERE id = ?1').bind(meId),
+  ];
+}
 
 async function passwordHash(password, salt) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
@@ -915,9 +1027,9 @@ async function notifyUser(env, ctx, { to, from, title, body, data, topic }) {
       const blocked = await env.DB.prepare('SELECT 1 FROM blocks WHERE (user = ?1 AND blocked = ?2) OR (user = ?2 AND blocked = ?1)').bind(to, from).first();
       if (blocked) return;
     }
-    const { results } = await env.DB.prepare(`SELECT token FROM push_tokens WHERE user = ?1
+    const { results } = await env.DB.prepare(`SELECT token, (SELECT lang FROM push_preferences WHERE token=push_tokens.token) AS lang FROM push_tokens WHERE user = ?1
       AND (?2 = '' OR mute IS NULL OR instr(',' || mute || ',', ',' || ?2 || ',') = 0) ORDER BY updated_at DESC LIMIT 10`).bind(to, topic ?? '').all();
-    await sendPush(env, results.map((row) => ({ to: row.token, title, body, data, sound: 'default', priority: 'high', channelId: 'social' })));
+    await sendPush(env, results.map((row) => ({ to: row.token, title, body, data, sound: row.lang ? 'orvian.wav' : 'default', priority: 'high', channelId: row.lang ? 'social-v2' : 'social' })));
   })().catch((error) => console.error('push', String(error)));
   if (ctx?.waitUntil) ctx.waitUntil(job); else await job;
 }
@@ -963,6 +1075,40 @@ async function route(request, env, ctx) {
   const segments = path.split('/').filter(Boolean);
 
   if (method === 'OPTIONS') return new Response(null, { headers: cors });
+
+  // Sesli yönlendirme kayıtları (15 Aralık 2026'dan beri uygulama paketinde değil, buradan indirilir).
+  // Kimlik = sha256(sürüm:dil:cümle) → içerik değişirse kimlik de değişir; uçta (Cloudflare önbelleği) bir yıl tutulur.
+  if (method==='GET' && /^\/v1\/guidance\/[a-f0-9]{32}$/.test(path)) {
+    const cacheKey=new Request(url.origin+path);
+    const cached=await caches.default.match(cacheKey);
+    if (cached) return cached;
+    const row=await db.prepare('SELECT audio FROM voice_work WHERE id=?').bind(segments[2]).first();
+    if (!row?.audio) return fail(404,'Hazır değil');
+    const response=new Response(new Uint8Array(row.audio),{headers:{'Content-Type':'audio/mpeg','Cache-Control':'public, max-age=31536000, immutable'}});
+    ctx.waitUntil(caches.default.put(cacheKey,response.clone()));
+    return response;
+  }
+  // Hazır kayıtların toplu yüklenmesi (scripts/upload-voice-clips.mjs). Yalnız VOICE_UPLOAD_KEY sırrını bilen yükler.
+  if (method==='POST' && path==='/v1/guidance/upload') {
+    const key=request.headers.get('x-upload-key')??'';
+    if (!env.VOICE_UPLOAD_KEY || key.length<32 || key!==env.VOICE_UPLOAD_KEY) return fail(403,'Yetki yok');
+    const body=await request.json().catch(()=>null);
+    if (body?.list) {
+      const { results }=await db.prepare('SELECT id FROM voice_work WHERE audio IS NOT NULL').all();
+      return json({ ids: results.map((row)=>row.id) });
+    }
+    const lang=body?.lang, phrase=typeof body?.phrase==='string'?body.phrase:'';
+    if (!['tr','en'].includes(lang)||!phrase||phrase.length>600||typeof body.mp3!=='string'||body.mp3.length>400000) return fail(400,'Geçersiz ses');
+    const id=await voiceClipId(sha256,lang,phrase);
+    const bytes=Uint8Array.from(atob(body.mp3),(c)=>c.charCodeAt(0));
+    if (bytes.length<500||bytes[0]!==73||bytes[1]!==68||bytes[2]!==51) return fail(400,'MP3 bekleniyor');
+    await db.prepare('INSERT INTO voice_work(id,language,phrase,requested,audio) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(id) DO UPDATE SET audio=excluded.audio')
+      .bind(id,lang,phrase,now,bytes.buffer).run();
+    return json({ id });
+  }
+  if (path.startsWith('/v1/campaigns/') || path === '/v1/campaigns' || path.startsWith('/v1/console/')) {
+    return consoleRoute(request, db, { json, fail, sha256, newId, cleanText, fold, randomToken, passwordHash, accountDeletion });
+  }
 
   // --- sayfalar
   if (method === 'GET' && path === '/') return page(env, { title: 'Orvian', subtitle: 'Keşfet, yol bul, paylaş.', buttons: [], url: url.href });
@@ -1095,6 +1241,71 @@ async function route(request, env, ctx) {
       return json({ ok: true });
     }
     return fail(404, 'bulunamadı');
+  }
+
+  // --- otel fiyatları (15 Aralık 2026): Booking.com Demand API (resmî ortaklık; fiyat kazıma YOK). scripts/stay-rates-server.mjs'in
+  // sunucu karşılığı. Anahtarlar yalnız Worker sırrında; uygulamaya gitmez. Aynı sorgu 30 dk kenar önbelleğinde.
+  if (segments[0] === 'v1' && segments[1] === 'stays' && segments[2] === 'rates' && segments.length === 3 && method === 'POST') {
+    const token = env.BOOKING_DEMAND_TOKEN?.trim(), affiliate = env.BOOKING_AFFILIATE_ID?.trim();
+    if (!token || !/^\d+$/.test(affiliate ?? '')) return fail(503, 'Fiyat sağlayıcısı yapılandırılmadı.');
+    const input = await request.json().catch(() => null);
+    if (!validStayRequest(input, now)) return fail(400, 'Tarih, konum veya konuk bilgisi geçersiz.');
+    const ip = await who(request, env);
+    if (await limited(env, 'stays', ip, 60, 3_600_000)) return fail(429, 'Biraz sonra tekrar dene.');
+    const stay = { ...input, latitude: Math.round(input.latitude * 500) / 500, longitude: Math.round(input.longitude * 500) / 500 };
+    const cacheKey = new Request('https://cache.orvian/stays/' + encodeURIComponent(JSON.stringify([stay.latitude, stay.longitude, stay.checkin,
+      stay.checkout, stay.adults, stay.rooms, stay.currency])));
+    const cached = await caches.default.match(cacheKey);
+    if (cached) return json(await cached.json());
+    try {
+      const offers = await lookupStays(stay, { token, affiliate, bookerCountry: (env.BOOKING_BOOKER_COUNTRY || 'tr').toLowerCase() });
+      const body = { offers };
+      ctx.waitUntil(caches.default.put(cacheKey, new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1800' } })));
+      return json(body);
+    } catch {
+      return fail(502, 'Fiyat sağlayıcısı şu anda yanıt vermiyor.');
+    }
+  }
+
+  // --- trafik (15 Aralık 2026): Orvian sürücülerinin anonim hız örnekleri. Kimlik, rota, konum geçmişi YOK:
+  // yalnız ~220 m'lik ızgara hücresi, 8'li yön dilimi, ortalama hız ve o yolun sınırı. Son 20 dakika okunur.
+  if (segments[0] === 'v1' && segments[1] === 'traffic' && segments.length === 2) {
+    const cellPattern = /^-?\d{1,6}_-?\d{1,6}$/;
+    if (method === 'POST') {
+      const body = await request.json().catch(() => null);
+      const samples = Array.isArray(body?.samples) ? body.samples.slice(0, 40) : [];
+      const ip = await who(request, env);
+      if (await limited(env, 'traffic', ip, 120, 3_600_000)) return fail(429, 'çok sık');
+      const minute = Math.floor(now / 60_000);
+      const rows = samples.filter((s) => typeof s?.c === 'string' && cellPattern.test(s.c) && Number.isInteger(s.d) && s.d >= 0 && s.d < 8
+        && Number.isFinite(s.s) && s.s >= 0 && s.s <= 200 && Number.isFinite(s.r) && s.r >= 10 && s.r <= 150);
+      if (rows.length) await db.batch(rows.map((s) => db.prepare('INSERT INTO traffic (cell, dir, minute, speed, ref) VALUES (?1, ?2, ?3, ?4, ?5)')
+        .bind(s.c, s.d, minute, Math.round(s.s * 10) / 10, Math.round(s.r))));
+      // Bir saatten eski örnekler arada bir silinir.
+      if (Math.random() < 0.05) ctx.waitUntil(db.prepare('DELETE FROM traffic WHERE minute < ?1').bind(minute - 60).run());
+      return json({ ok: true, saved: rows.length });
+    }
+    if (method === 'GET') {
+      const cells = [...new Set((url.searchParams.get('cells') ?? '').split(',').filter((c) => cellPattern.test(c)))].slice(0, 300);
+      if (!cells.length) return json({ cells: [] });
+      const since = Math.floor(now / 60_000) - 20;
+      const { results } = await db.prepare('SELECT cell, dir, speed, ref, minute FROM traffic WHERE minute >= ?1 AND cell IN (' + cells.map((_, i) => '?' + (i + 2)).join(',') + ')')
+        .bind(since, ...cells).all();
+      const groups = new Map();
+      for (const row of results) {
+        const key = row.cell + '|' + row.dir;
+        const list = groups.get(key) ?? [];
+        list.push(Math.min(1.3, row.speed / Math.max(10, row.ref)));
+        groups.set(key, list);
+      }
+      const out = [];
+      for (const [key, list] of groups) {
+        list.sort((a, b) => a - b);
+        const [cell, dir] = key.split('|');
+        out.push([cell, Number(dir), Math.round(list[Math.floor(list.length / 2)] * 100) / 100, list.length]);
+      }
+      return new Response(JSON.stringify({ cells: out }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60', ...cors } });
+    }
   }
 
   // --- yer fotoğrafları (kimliksiz okunur)
@@ -1288,23 +1499,29 @@ async function route(request, env, ctx) {
     return json({ user: userView(origin, user), token: await issueToken(env, user.id), verified: true });
   }
 
-  if (method === 'POST' && path === '/v1/users') {
-    const body = await request.json().catch(() => null);
-    const name = cleanText(body?.name, 40);
-    if (!name || name.length < 2) return fail(400, 'Ad en az 2 harf olmalı.');
-    if (offensive(name)) return fail(400, 'Bu ad kullanılamaz.');
-    if (await limited(env, 'signup', await who(request, env), Number(env.SIGNUP_LIMIT ?? 6), 3_600_000)) return fail(429, 'çok sık');
-    const token = randomToken();
-    const id = newId();
-    const handle = await uniqueHandle(env, cleanText(body?.handle, 24) ?? name);
-    await db.prepare('INSERT INTO users (id, token_hash, name, handle, search, created_at, seen_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)')
-      .bind(id, await sha256(token), name, handle, fold(name + ' ' + handle), now).run();
-    return json({ user: { id, name, handle, avatar: null, bio: null }, token }, 201);
-  }
+  // Retired: a revoked session must never silently create an anonymous account.
+  if (method==='POST' && path==='/v1/users') return fail(410,'Lütfen yeniden giriş yapın.');
 
   const me = await authenticate(request, env);
   if (!me) return fail(401, 'Oturum geçersiz');
   const meId = me.id;
+  if(path === '/v1/guidance' && method === 'POST'){
+    const body=await request.json().catch(()=>null);
+    const lang=body?.lang;
+    if(!['tr','en'].includes(lang)||!Array.isArray(body?.texts)||body.texts.length>12)return fail(400,'Dil veya metin geçersiz');
+    if(await limited(env,'voice',meId,180,3600000))return fail(429,'çok sık');
+    const words=voiceCommands[lang];
+    const allowed=new Set(Object.values(words));
+    for(let n=1;n<=12;n++)allowed.add(words.circle.replace('#',n));
+    for(let n=5;n<=550;n+=5)allowed.add(words.distance.replace('#',n));
+    for (const row of (await db.prepare('SELECT speech FROM campaign_details WHERE lang=? AND speech IS NOT NULL').bind(lang).all()).results)
+      allowed.add((lang==='tr'?'Sponsor mesajı':'Sponsored message')+'. '+row.speech);
+    const texts=[...new Set(body.texts.filter(text=>allowed.has(text)))];
+    const items=await Promise.all(texts.map(async text=>({text,id:await voiceClipId(sha256,lang,text)})));
+    if (items.length) await db.batch(items.map(({id,text})=>db.prepare('INSERT OR IGNORE INTO voice_work(id,language,phrase,requested) VALUES(?,?,?,?)').bind(id,lang,text,now)));
+    const ready=items.length?(await db.prepare('SELECT id FROM voice_work WHERE audio IS NOT NULL AND id IN ('+items.map(()=>'?').join(',')+')').bind(...items.map(i=>i.id)).all()).results:[];
+    return json({items:items.map(i=>({...i,ready:ready.some(r=>r.id===i.id)}))});
+  }
 
   if (path === '/v1/messages' && method === 'GET') {
     const includePhotos = url.searchParams.get('photos') === '1';
@@ -1356,41 +1573,45 @@ async function route(request, env, ctx) {
   }
 
   if (path === '/v1/me') {
-    if (method === 'GET') return json({ user: userView(origin, me) });
+    if (method === 'GET') {
+      const chosen = await db.prepare('SELECT handle FROM chosen_handles WHERE member=?').bind(meId).first();
+      return json({ user: {...userView(origin, me), chosen: chosen?.handle === me.handle} });
+    }
     if (method === 'PATCH') {
       const body = await request.json().catch(() => ({}));
       const name = body.name === undefined ? me.name : cleanText(body.name, 40);
-      if (!name || name.length < 2 || offensive(name)) return fail(400, 'Bu ad kullanılamaz.');
+      if (body.name !== undefined && (!name || name.length < 2 || offensive(name))) return fail(400, 'Bu ad kullanılamaz.');
       const bio = body.bio === undefined ? me.bio : cleanText(body.bio, 160);
       if (bio && offensive(bio)) return fail(400, 'Uygunsuz ifade');
-      const handle = body.handle === undefined ? me.handle : await uniqueHandle(env, body.handle, meId);
+      const handle = body.handle === undefined ? me.handle : String(body.handle).trim().toLowerCase();
+      if (body.handle !== undefined && (!/^[a-z0-9][a-z0-9_.]{1,16}[a-z0-9]$/.test(handle) || offensive(handle))) return fail(400,'Geçersiz kullanıcı adı.');
+      if (body.handle !== undefined && await db.prepare('SELECT 1 FROM users WHERE handle=? AND id!=?').bind(handle,meId).first()) return fail(409,'Kullanıcı adı alınmış.');
       const avatar = body.avatar === undefined ? me.avatar : (body.avatar ? String(body.avatar).replace(/^.*\/m\//, '') : null);
-      await db.prepare('UPDATE users SET name = ?2, handle = ?3, bio = ?4, avatar = ?5, search = ?6 WHERE id = ?1')
-        .bind(meId, name, handle, bio, avatar, fold(name + ' ' + handle)).run();
-      return json({ user: userView(origin, { ...me, name, handle, bio, avatar }) });
+      // Only patch supplied columns. A concurrent avatar sync must not roll back a chosen handle.
+      const changes = [];
+      const values = [];
+      for (const [key,value] of Object.entries({name,handle,bio,avatar})) {
+        if (body[key] === undefined) continue;
+        changes.push(key+'=?');
+        values.push(value);
+      }
+      if(!changes.length)return fail(400,'Güncellenecek alan yok.');
+      const writes=[db.prepare('UPDATE users SET '+changes.join(',')+' WHERE id=?').bind(...values,meId)];
+      if (body.handle !== undefined) writes.push(db.prepare('INSERT OR REPLACE INTO chosen_handles(member,handle) VALUES(?,?)').bind(meId,handle));
+      if (body.name!==undefined || body.handle!==undefined) writes.push(db.prepare('UPDATE users SET search=? WHERE id=?').bind(fold(name+' '+handle),meId));
+      const read=db.prepare('SELECT u.id,u.name,u.handle,u.bio,u.avatar,h.handle AS picked FROM users u LEFT JOIN chosen_handles h ON u.id=h.member WHERE u.id=?').bind(meId);
+      try {
+        const result=await db.batch([...writes,read]);
+        const user=result[result.length-1].results[0];
+        if (!user)return fail(401,'Oturum geçersiz');
+        return json({user:{...userView(origin,user),chosen:user.picked===user.handle}});
+      } catch (e) {
+        if (String(e).includes('UNIQUE constraint failed: users.handle')) return fail(409,'Kullanıcı adı alınmış.');
+        throw e;
+      }
     }
     if (method === 'DELETE') {
-      await db.batch([
-        db.prepare('DELETE FROM likes WHERE user = ?1 OR post IN (SELECT id FROM posts WHERE author = ?1)').bind(meId),
-        db.prepare('DELETE FROM comments WHERE author = ?1 OR post IN (SELECT id FROM posts WHERE author = ?1)').bind(meId),
-        db.prepare('DELETE FROM posts WHERE author = ?1').bind(meId),
-        db.prepare('DELETE FROM place_photos WHERE owner = ?1').bind(meId),
-        db.prepare('DELETE FROM media_parts WHERE id IN (SELECT id FROM media WHERE owner = ?1)').bind(meId),
-        db.prepare('DELETE FROM media WHERE owner = ?1').bind(meId),
-        db.prepare('DELETE FROM friendships WHERE a = ?1 OR b = ?1').bind(meId),
-        db.prepare('DELETE FROM blocks WHERE user = ?1 OR blocked = ?1').bind(meId),
-        db.prepare('DELETE FROM flags WHERE reporter = ?1').bind(meId),
-        db.prepare('DELETE FROM push_tokens WHERE user = ?1').bind(meId),
-        db.prepare('DELETE FROM identities WHERE user = ?1').bind(meId),
-        db.prepare('DELETE FROM media_parts WHERE id IN (SELECT media FROM backup_photos WHERE user = ?1)').bind(meId),
-        db.prepare('DELETE FROM backup_photos WHERE user = ?1').bind(meId),
-        db.prepare('DELETE FROM backup_parts WHERE user = ?1').bind(meId),
-        db.prepare('DELETE FROM backups WHERE user = ?1').bind(meId),
-        db.prepare('DELETE FROM email_codes WHERE email IN (SELECT email FROM email_logins WHERE user = ?1)').bind(meId),
-        db.prepare('DELETE FROM email_logins WHERE user = ?1').bind(meId),
-        db.prepare('DELETE FROM tokens WHERE user = ?1').bind(meId),
-        db.prepare('DELETE FROM users WHERE id = ?1').bind(meId),
-      ]);
+      await db.batch(accountDeletion(db,meId));
       return json({ ok: true });
     }
   }
@@ -1525,6 +1746,11 @@ async function route(request, env, ctx) {
     }
     if (path === '/v1/backup' && method === 'PUT') {
       if (await limited(env, 'backup', meId, 40, 3_600_000)) return fail(429, 'çok sık');
+      const expected=request.headers.get('X-Revision');
+      if (expected!=null) {
+        const row=await db.prepare('SELECT updated_at FROM backups WHERE user=?').bind(meId).first();
+        if (Number(expected)!==(row?.updated_at??0))return fail(409,'Bulut yedeği değişti');
+      }
       const raw = new Uint8Array(await request.arrayBuffer());
       if (!raw.byteLength || raw.byteLength > MAX_BACKUP) return fail(413, 'Yedek çok büyük');
       try { JSON.parse(new TextDecoder().decode(raw)); } catch { return fail(400, 'Yedek bozuk'); }
@@ -1673,6 +1899,7 @@ async function route(request, env, ctx) {
       if (!post || post.author !== meId) return fail(404, 'bulunamadı');
       await db.batch([
         db.prepare('DELETE FROM likes WHERE post = ?1').bind(post.id),
+        db.prepare('DELETE FROM comment_likes WHERE comment IN (SELECT id FROM comments WHERE post = ?1)').bind(post.id),
         db.prepare('DELETE FROM comments WHERE post = ?1').bind(post.id),
         db.prepare('DELETE FROM media_parts WHERE id = ?1 AND EXISTS (SELECT 1 FROM media WHERE id = ?1 AND owner = ?2)').bind(post.media ?? '', meId),
         db.prepare('DELETE FROM media WHERE id = ?1 AND owner = ?2').bind(post.media ?? '', meId),
@@ -1707,9 +1934,14 @@ async function route(request, env, ctx) {
     }
     if (segments[3] === 'comments') {
       if (method === 'GET') {
-        const { results } = await db.prepare(`SELECT c.*, u.name, u.handle, u.avatar FROM comments c JOIN users u ON u.id = c.author
-          WHERE c.post = ?2 AND ${notBlocked('c.author')} ORDER BY c.created_at LIMIT 200`).bind(meId, post.id).all();
-        return json({ comments: results.map((row) => ({ id: row.id, text: row.text, createdAt: row.created_at,
+        const { results } = await db.prepare(`SELECT c.*, u.name, u.handle, u.avatar,
+          (SELECT COUNT(*) FROM comment_likes k WHERE k.comment = c.id) AS like_count,
+          EXISTS (SELECT 1 FROM comment_likes k WHERE k.comment = c.id AND k.user = ?1) AS liked
+          FROM comments c JOIN users u ON u.id = c.author
+          WHERE c.post = ?2 AND ${notBlocked('c.author')}
+          AND (SELECT count(*) FROM flags WHERE target='comment:'||c.id)<3 ORDER BY c.created_at LIMIT 300`).bind(meId, post.id).all();
+        return json({ comments: results.map((row) => ({ id: row.id, text: row.text, createdAt: row.created_at, parent: row.parent ?? null,
+          pinned: Boolean(row.pinned), likes: row.like_count ?? 0, liked: Boolean(row.liked),
           author: { id: row.author, name: row.name, handle: row.handle, avatar: mediaUrl(origin, row.avatar) }, mine: row.author === meId })) });
       }
       if (method === 'POST') {
@@ -1718,18 +1950,51 @@ async function route(request, env, ctx) {
         if (!text) return fail(400, 'Yorum boş');
         if (offensive(text)) return fail(400, 'Yorumda uygunsuz bir ifade var.');
         if (await limited(env, 'comment', meId, 60, 3_600_000)) return fail(429, 'Çok sık yorum');
+        // Yanıt tek seviye: yanıta yanıt verilirse en üstteki yoruma bağlanır.
+        let parent = null;
+        if (body?.parent) {
+          const above = await db.prepare('SELECT id, author, parent FROM comments WHERE id = ?1 AND post = ?2').bind(String(body.parent), post.id).first();
+          if (!above) return fail(404, 'Yanıtlanan yorum silinmiş');
+          parent = above.parent || above.id;
+          if (above.author !== meId && above.author !== post.author) await notifyUser(env, ctx, { to: above.author, from: meId,
+            title: me.name + ' yorumunu yanıtladı', body: clip(text, 160), data: { type: 'comment', postId: post.id } });
+        }
         const id = newId();
-        await db.prepare('INSERT INTO comments (id, post, author, text, created_at) VALUES (?1, ?2, ?3, ?4, ?5)').bind(id, post.id, meId, text, now).run();
-        await notifyUser(env, ctx, { to: post.author, from: meId, title: me.name + ' yorum yaptı', body: clip(text, 160),
+        await db.prepare('INSERT INTO comments (id, post, author, text, created_at, parent) VALUES (?1, ?2, ?3, ?4, ?5, ?6)').bind(id, post.id, meId, text, now, parent).run();
+        await notifyUser(env, ctx, { to: post.author, from: meId, title: me.name + (parent ? ' yorumlara yanıt verdi' : ' yorum yaptı'), body: clip(text, 160),
           data: { type: 'comment', postId: post.id } });
-        return json({ comment: { id, text, createdAt: now, author: { id: meId, name: me.name, handle: me.handle, avatar: mediaUrl(origin, me.avatar) }, mine: true } }, 201);
+        return json({ comment: { id, text, createdAt: now, parent, pinned: false, likes: 0, liked: false,
+          author: { id: meId, name: me.name, handle: me.handle, avatar: mediaUrl(origin, me.avatar) }, mine: true } }, 201);
       }
     }
+  }
+  if (segments[1] === 'comments' && segments[2] && (segments[3] === 'pin' || segments[3] === 'like') && (method === 'POST' || method === 'DELETE')) {
+    const row = await db.prepare('SELECT c.id, c.post, c.author, c.parent, p.author AS owner FROM comments c JOIN posts p ON p.id = c.post WHERE c.id = ?1').bind(segments[2]).first();
+    if (!row) return fail(404, 'Yorum silinmiş');
+    if (segments[3] === 'pin') {
+      if (row.owner !== meId) return fail(403, 'Yalnız gönderi sahibi sabitleyebilir');
+      if (method === 'POST') await db.batch([
+        db.prepare('UPDATE comments SET pinned = 0 WHERE post = ?1').bind(row.post),
+        db.prepare('UPDATE comments SET pinned = 1 WHERE id = ?1').bind(row.parent || row.id),
+      ]);
+      else await db.prepare('UPDATE comments SET pinned = 0 WHERE id = ?1').bind(row.parent || row.id).run();
+      return json({ ok: true, pinned: method === 'POST' ? (row.parent || row.id) : null });
+    }
+    if (method === 'POST') {
+      if (await limited(env, 'comment-like', meId, 300, 3_600_000)) return fail(429, 'Çok sık');
+      await db.prepare('INSERT OR IGNORE INTO comment_likes (comment, user, created_at) VALUES (?1, ?2, ?3)').bind(row.id, meId, now).run();
+    } else await db.prepare('DELETE FROM comment_likes WHERE comment = ?1 AND user = ?2').bind(row.id, meId).run();
+    const count = await db.prepare('SELECT COUNT(*) AS n FROM comment_likes WHERE comment = ?1').bind(row.id).first();
+    return json({ likes: count.n, liked: method === 'POST' });
   }
   if (method === 'DELETE' && segments[1] === 'comments' && segments[2]) {
     const row = await db.prepare('SELECT c.id, c.author, p.author AS owner FROM comments c JOIN posts p ON p.id = c.post WHERE c.id = ?1').bind(segments[2]).first();
     if (!row || (row.author !== meId && row.owner !== meId)) return fail(404, 'bulunamadı');
-    await db.prepare('DELETE FROM comments WHERE id = ?1').bind(row.id).run();
+    // Yanıtlarıyla birlikte silinir.
+    await db.batch([
+      db.prepare('DELETE FROM comment_likes WHERE comment = ?1 OR comment IN (SELECT id FROM comments WHERE parent = ?1)').bind(row.id),
+      db.prepare('DELETE FROM comments WHERE id = ?1 OR parent = ?1').bind(row.id),
+    ]);
     return json({ ok: true });
   }
 
@@ -1770,8 +2035,10 @@ async function route(request, env, ctx) {
       // Cihaz başka bir hesaba bağlıysa (aynı telefonda hesap değişti) bu hesaba geçer.
       await db.prepare(`INSERT INTO push_tokens (token, user, platform, created_at, updated_at, mute) VALUES (?1, ?2, ?3, ?4, ?4, ?5)
         ON CONFLICT(token) DO UPDATE SET user = ?2, platform = ?3, updated_at = ?4, mute = ?5`).bind(token, meId, platform, now, mute).run();
+      if (body.tone === 2) await db.prepare('INSERT OR REPLACE INTO push_preferences(token,lang) VALUES(?,?)').bind(token,cleanText(body.lang,5) || 'tr').run();
+      else await db.prepare('DELETE FROM push_preferences WHERE token=?').bind(token).run();
       // Hesap başına en çok 10 cihaz: eskiler düşer.
-      await db.prepare('DELETE FROM push_tokens WHERE user = ?1 AND token NOT IN (SELECT token FROM push_tokens WHERE user = ?1 ORDER BY updated_at DESC LIMIT 10)').bind(meId).run();
+      await db.prepare('DELETE FROM push_tokens WHERE user = ?1 AND token NOT IN (SELECT token, (SELECT lang FROM push_preferences WHERE token=push_tokens.token) AS lang FROM push_tokens WHERE user = ?1 ORDER BY updated_at DESC LIMIT 10)').bind(meId).run();
       return json({ ok: true });
     }
     if (method === 'DELETE') {
@@ -1825,10 +2092,6 @@ async function route(request, env, ctx) {
     const inserted = await db.prepare('INSERT OR IGNORE INTO flags (target, reporter, reason, created_at) VALUES (?1, ?2, ?3, ?4)')
       .bind(target, meId, cleanText(body.reason, 200), now).run();
     if (inserted.meta.changes && target.startsWith('post:')) await db.prepare('UPDATE posts SET flags = flags + 1 WHERE id = ?1').bind(target.slice(5)).run();
-    if (inserted.meta.changes && target.startsWith('comment:')) {
-      const count = await db.prepare('SELECT COUNT(*) AS n FROM flags WHERE target = ?1').bind(target).first();
-      if (count.n >= 3) await db.prepare('DELETE FROM comments WHERE id = ?1').bind(target.slice(8)).run();
-    }
     if (inserted.meta.changes && target.startsWith('photo:')) await db.prepare('UPDATE place_photos SET flags = flags + 1 WHERE id = ?1').bind(target.slice(6)).run();
     return json({ ok: true });
   }
@@ -1841,6 +2104,7 @@ export default {
     try {
       return await route(request, env, ctx);
     } catch (error) {
+      if (error instanceof Suspended) return json({error:'Hesabın askıya alındı.',code:'ACCOUNT_SUSPENDED'},403);
       console.error(error);
       return fail(500, 'Sunucu hatası');
     }

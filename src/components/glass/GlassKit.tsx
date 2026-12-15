@@ -14,6 +14,7 @@ import { Glass } from '../Glass';
 import { SpringPressable } from '../motion';
 import { usePlacePhoto } from '../usePlacePhoto';
 
+import { tx } from '../../i18n';
 /*
  * VEYORA × APPLE LIQUID GLASS TASARIM KİTİ (2 Aralık 2026) — bütün ekranların ortak dili, sıfırdan.
  *
@@ -42,8 +43,8 @@ export const glass = {
 export function LargeTitle({ eyebrow, title, trailing }: { eyebrow?: string; title: string; trailing?: ReactNode }) {
   return <View style={styles.largeTitle}>
     <View style={styles.flex}>
-      {eyebrow ? <Text style={styles.eyebrow} numberOfLines={1}>{eyebrow}</Text> : null}
-      <Text accessibilityRole="header" style={styles.title} numberOfLines={1} adjustsFontSizeToFit>{title}</Text>
+      {eyebrow ? <Text style={styles.eyebrow} numberOfLines={1}>{tx(eyebrow)}</Text> : null}
+      <Text accessibilityRole="header" style={styles.title} numberOfLines={1} adjustsFontSizeToFit>{tx(title)}</Text>
     </View>
     {trailing ? <View style={styles.trailing}>{trailing}</View> : null}
   </View>;
@@ -53,12 +54,12 @@ export function LargeTitle({ eyebrow, title, trailing }: { eyebrow?: string; tit
 export function SectionTitle({ title, subtitle, action, onAction }: { title: string; subtitle?: string; action?: string; onAction?: () => void }) {
   return <View style={styles.section}>
     <View style={styles.flex}>
-      <Text accessibilityRole="header" style={styles.sectionTitle} numberOfLines={1}>{title}</Text>
-      {subtitle ? <Text style={styles.sectionSubtitle} numberOfLines={1}>{subtitle}</Text> : null}
+      <Text accessibilityRole="header" style={styles.sectionTitle} numberOfLines={1}>{tx(title)}</Text>
+      {subtitle ? <Text style={styles.sectionSubtitle} numberOfLines={1}>{tx(subtitle)}</Text> : null}
     </View>
     {action && onAction ? <Pressable accessibilityRole="button" accessibilityLabel={title + ', ' + action} hitSlop={10} onPress={() => { haptics.selection(); onAction(); }}
       style={styles.sectionAction}>
-      <Text style={styles.sectionActionText}>{action}</Text>
+      <Text style={styles.sectionActionText}>{tx(action)}</Text>
       <Ionicons name="chevron-forward" size={14} color={colors.green} />
     </Pressable> : null}
   </View>;
@@ -73,7 +74,7 @@ export function GlassIconButton({ icon, label, onPress, size = 44, prominent, co
   return <Glass interactive prominent={prominent} tint={prominent ? colors.green : undefined} style={{ width: size, height: size, borderRadius: size / 2 }}>
     <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={6} onPress={() => { haptics.selection(); onPress(); }} style={styles.center}>
       {image ? <Image source={image} style={{ width: size - 6, height: size - 6, borderRadius: (size - 6) / 2 }} />
-        : initials ? <Text style={styles.initials}>{initials}</Text>
+        : initials ? <Text style={styles.initials}>{tx(initials)}</Text>
           : icon ? <Ionicons name={icon} size={Math.round(size * 0.45)} color={prominent ? colors.onDark : color ?? colors.ink} /> : null}
     </Pressable>
   </Glass>;
@@ -86,7 +87,7 @@ export function GlassCapsule({ icon, text, onPress, label, prominent, trailingIc
   const ink = prominent ? colors.onDark : colors.ink;
   const body = <>
     {icon ? <Ionicons name={icon} size={15} color={prominent ? colors.onDark : colors.green} /> : null}
-    <Text style={[styles.capsuleText, { color: ink }]} numberOfLines={1}>{text}</Text>
+    <Text style={[styles.capsuleText, { color: ink }]} numberOfLines={1}>{tx(text)}</Text>
     {trailingIcon ? <Ionicons name={trailingIcon} size={13} color={prominent ? colors.onDarkMuted : colors.muted} /> : null}
   </>;
   return <Glass interactive={Boolean(onPress)} prominent={prominent} tint={prominent ? colors.green : undefined} style={[styles.capsule, style]}>
@@ -100,7 +101,7 @@ export function GlassSearchField({ placeholder, onPress, trailing }: { placehold
   return <Glass interactive style={styles.search}>
     <Pressable accessibilityRole="search" accessibilityLabel={placeholder} onPress={() => { haptics.selection(); onPress(); }} style={styles.searchHit}>
       <Ionicons name="search" size={19} color={colors.muted} />
-      <Text style={styles.searchText} numberOfLines={1}>{placeholder}</Text>
+      <Text style={styles.searchText} numberOfLines={1}>{tx(placeholder)}</Text>
       {trailing}
     </Pressable>
   </Glass>;
@@ -117,7 +118,7 @@ export function GlassChips<T extends string>({ items, value, onChange }: {
         <Pressable accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={item.label}
           onPress={() => { if (!active) { haptics.selection(); onChange(item.id); } }} style={styles.chipHit}>
           {item.icon ? <Ionicons name={item.icon} size={15} color={active ? colors.onDark : colors.green} /> : null}
-          <Text style={[styles.chipText, active && styles.onDark]}>{item.label}</Text>
+          <Text style={[styles.chipText, active && styles.onDark]}>{tx(item.label)}</Text>
         </Pressable>
       </Glass>;
     })}
@@ -132,7 +133,7 @@ export function GlassButton({ title, icon, onPress, secondary, busy, style }: {
     <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ busy }} disabled={busy}
       onPress={() => { haptics.light(); onPress(); }} style={styles.buttonHit}>
       {icon ? <Ionicons name={icon} size={18} color={secondary ? colors.green : colors.onDark} /> : null}
-      <Text style={[styles.buttonText, secondary && { color: colors.green }]}>{title}</Text>
+      <Text style={[styles.buttonText, secondary && { color: colors.green }]}>{tx(title)}</Text>
     </Pressable>
   </Glass>;
 }
@@ -144,8 +145,8 @@ export function GlassTile({ icon, color, title, subtitle, onPress }: { icon: Ico
     <Glass pointerEvents="none" style={StyleSheet.absoluteFill} />
     <View style={[styles.tileIcon, { backgroundColor: color }]}><Ionicons name={icon} size={19} color={colors.onDark} /></View>
     <View>
-      <Text style={styles.tileTitle} numberOfLines={1}>{title}</Text>
-      {subtitle ? <Text style={styles.tileSubtitle} numberOfLines={1}>{subtitle}</Text> : null}
+      <Text style={styles.tileTitle} numberOfLines={1}>{tx(title)}</Text>
+      {subtitle ? <Text style={styles.tileSubtitle} numberOfLines={1}>{tx(subtitle)}</Text> : null}
     </View>
   </SpringPressable>;
 }
@@ -155,8 +156,8 @@ export function GlassStat({ value, label, onPress }: { value: string | number; l
   return <Pressable accessibilityRole={onPress ? 'button' : 'text'} accessibilityLabel={value + ' ' + label} disabled={!onPress}
     onPress={onPress ? () => { haptics.selection(); onPress(); } : undefined} style={({ pressed }) => [styles.stat, pressed && styles.pressed]}>
     <Glass pointerEvents="none" style={StyleSheet.absoluteFill} />
-    <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
-    <Text style={styles.statLabel} numberOfLines={1}>{label}</Text>
+    <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>{tx(value)}</Text>
+    <Text style={styles.statLabel} numberOfLines={1}>{tx(label)}</Text>
   </Pressable>;
 }
 
@@ -167,7 +168,7 @@ export function InsetGroup({ title, footer, children }: PropsWithChildren<{ titl
   return <View style={styles.groupWrap}>
     {title ? <Text style={styles.groupTitle}>{title.toLocaleUpperCase('tr-TR')}</Text> : null}
     <View style={styles.group}>{children}</View>
-    {footer ? <Text style={styles.groupFooter}>{footer}</Text> : null}
+    {footer ? <Text style={styles.groupFooter}>{tx(footer)}</Text> : null}
   </View>;
 }
 
@@ -180,10 +181,10 @@ export function ListRow({ icon, color = colors.green, title, subtitle, value, on
     {icon ? <View style={[styles.rowIcon, { backgroundColor: destructive ? '#E5484D' : color }]}><Ionicons name={icon} size={17} color={colors.onDark} /></View> : null}
     <View style={[styles.rowBody, !last && styles.rowDivider]}>
       <View style={styles.flex}>
-        <Text style={[styles.rowTitle, destructive && { color: '#E5484D' }]} numberOfLines={1}>{title}</Text>
-        {subtitle ? <Text style={styles.rowSubtitle} numberOfLines={2}>{subtitle}</Text> : null}
+        <Text style={[styles.rowTitle, destructive && { color: '#E5484D' }]} numberOfLines={1}>{tx(title)}</Text>
+        {subtitle ? <Text style={styles.rowSubtitle} numberOfLines={2}>{tx(subtitle)}</Text> : null}
       </View>
-      {value ? <Text style={styles.rowValue} numberOfLines={1}>{value}</Text> : null}
+      {value ? <Text style={styles.rowValue} numberOfLines={1}>{tx(value)}</Text> : null}
       {trailing ?? (onPress ? <Ionicons name="chevron-forward" size={16} color="#C4C4C7" /> : null)}
     </View>
   </Pressable>;
@@ -240,8 +241,8 @@ export const PhotoCard = memo(function PhotoCard({ place, width, height, distanc
     </View>
     <Glass clear dark pointerEvents="none" style={[styles.caption, large && styles.captionLarge]}>
       <Text style={styles.captionMeta} numberOfLines={1}>{meta.toLocaleUpperCase('tr-TR')}</Text>
-      <Text style={[styles.captionTitle, large && styles.captionTitleLarge]} numberOfLines={2}>{place.name}</Text>
-      {large && place.description ? <Text style={styles.captionText} numberOfLines={2}>{place.description}</Text> : null}
+      <Text style={[styles.captionTitle, large && styles.captionTitleLarge]} numberOfLines={2}>{tx(place.name)}</Text>
+      {large && place.description ? <Text style={styles.captionText} numberOfLines={2}>{tx(place.description)}</Text> : null}
     </Glass>
   </SpringPressable>;
 });
@@ -256,8 +257,8 @@ export const PlaceListRow = memo(function PlaceListRow({ place, distance, saved,
     <PlaceImage place={place} style={styles.placeThumb} iconSize={34} />
     <View style={[styles.rowBody, !last && styles.rowDivider]}>
       <View style={styles.flex}>
-        <Text style={styles.rowTitle} numberOfLines={1}>{place.name}</Text>
-        <Text style={styles.rowSubtitle} numberOfLines={1}>{meta}</Text>
+        <Text style={styles.rowTitle} numberOfLines={1}>{tx(place.name)}</Text>
+        <Text style={styles.rowSubtitle} numberOfLines={1}>{tx(meta)}</Text>
       </View>
       {visited ? <Ionicons name="checkmark-circle" size={18} color={colors.green} /> : null}
       {onSave ? <Pressable accessibilityRole="button" accessibilityLabel={saved ? 'Kayıtlardan çıkar' : 'Kaydet'} hitSlop={10}
@@ -272,8 +273,8 @@ export const PlaceListRow = memo(function PlaceListRow({ place, distance, saved,
 export function EmptyGlass({ icon, title, body, action }: { icon: IconName; title: string; body?: string; action?: ReactNode }) {
   return <View style={styles.empty}>
     <Glass style={styles.emptyIcon}><View style={styles.center}><Ionicons name={icon} size={30} color={colors.green} /></View></Glass>
-    <Text style={styles.emptyTitle}>{title}</Text>
-    {body ? <Text style={styles.emptyBody}>{body}</Text> : null}
+    <Text style={styles.emptyTitle}>{tx(title)}</Text>
+    {body ? <Text style={styles.emptyBody}>{tx(body)}</Text> : null}
     {action}
   </View>;
 }

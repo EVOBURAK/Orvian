@@ -9,6 +9,7 @@ import { Sheet } from '../Sheet';
 import { useKeepMounted } from '../useKeepMounted';
 import { TravelMaterial, travel } from '../TravelUI';
 
+import { t, tx } from '../../i18n';
 /*
  * ARKADAŞLAR (8 Aralık 2026): kişi arama (ad ya da @kullanıcıadı), gelen istekler, arkadaşlar, gönderilen istekler.
  * Profil ekranındaki "Arkadaşlar" kartından ve Akış'taki kişi düğmesinden açılır. Sunucu yoksa açıklama gösterir.
@@ -27,24 +28,24 @@ export function PeopleSheet({ visible, onClose, onDismiss, startWithSearch, onCh
   }, [visible]);
 
   const searchingNow = query.trim().length >= 2;
-  return <Sheet title="Arkadaşlar" visible={visible} onClose={onClose} onDismiss={onDismiss} appearance="minimal" swipeToClose>
-    {!social.enabled ? <Notice icon="cloud-offline-outline" title="Topluluk henüz açılmadı" detail="Arkadaş ekleme ve ortak akış, Orvian sunucusu açılınca çalışır." />
-      : social.status === 'connecting' ? <View style={styles.center}><ActivityIndicator color={travel.pine} /><Text style={styles.muted}>Bağlanıyor…</Text></View>
-        : social.status === 'error' ? <Notice icon="wifi-outline" title="Bağlanılamadı" detail={social.error ?? 'İnternet bağlantını kontrol et.'} action={['Tekrar dene', social.connect]} />
+  return <Sheet title={t('Arkadaşlar')} visible={visible} onClose={onClose} onDismiss={onDismiss} appearance="minimal" swipeToClose>
+    {!social.enabled ? <Notice icon="cloud-offline-outline" title={t('Topluluk henüz açılmadı')} detail={t('Arkadaş ekleme ve ortak akış, Orvian sunucusu açılınca çalışır.')} />
+      : social.status === 'connecting' ? <View style={styles.center}><ActivityIndicator color={travel.pine} /><Text style={styles.muted}>{t('Bağlanıyor…')}</Text></View>
+        : social.status === 'error' ? <Notice icon="wifi-outline" title={t('Bağlanılamadı')} detail={social.error ?? 'İnternet bağlantını kontrol et.'} action={['Tekrar dene', social.connect]} />
           : <View style={styles.section}>
             {social.me ? <Text style={styles.me}>Senin kullanıcı adın <Text style={styles.handle}>@{social.me.handle}</Text></Text> : null}
             <View style={styles.searchBar}>
               <TravelMaterial radius={22} />
               <Ionicons name="search-outline" size={19} color={travel.pine} />
-              <TextInput accessibilityLabel="Kişi ara" placeholder="Ad ya da @kullanıcıadı" placeholderTextColor={travel.faint}
+              <TextInput accessibilityLabel={t('Kişi ara')} placeholder={t('Ad ya da @kullanıcıadı')} placeholderTextColor={travel.faint}
                 value={query} onChangeText={setQuery} autoFocus={startWithSearch} autoCapitalize="none" autoCorrect={false}
                 returnKeyType="search" style={styles.input} />
-              {searching ? <ActivityIndicator color={travel.pine} style={styles.spinner} /> : query ? <Pressable accessibilityRole="button" accessibilityLabel="Aramayı temizle"
+              {searching ? <ActivityIndicator color={travel.pine} style={styles.spinner} /> : query ? <Pressable accessibilityRole="button" accessibilityLabel={t('Aramayı temizle')}
                 onPress={() => setQuery('')} hitSlop={10} style={styles.clear}><Ionicons name="close-circle" size={19} color={travel.faint} /></Pressable> : null}
             </View>
 
             {searchingNow ? <Group title={results.length ? 'Sonuçlar' : undefined}>
-              {failed ? <Text style={styles.empty}>{failed}</Text>
+              {failed ? <Text style={styles.empty}>{tx(failed)}</Text>
                 : !results.length && !searching ? <Text style={styles.empty}>“{query.trim()}” ile kimse bulunamadı.</Text>
                   : results.map((person, index) => <PersonRow key={person.id} person={person} divider={index > 0} onChat={onChat} />)}
             </Group> : <>
@@ -55,11 +56,11 @@ export function PeopleSheet({ visible, onClose, onDismiss, startWithSearch, onCh
                 {social.friends.length ? social.friends.map((person, index) => <PersonRow key={person.id} person={person} divider={index > 0} onChat={onChat} />)
                   : <View style={styles.emptyBlock}>
                     <Ionicons name="people-outline" size={26} color={travel.pine} />
-                    <Text style={styles.emptyTitle}>Henüz arkadaşın yok</Text>
-                    <Text style={styles.muted}>Yukarıdan adını yazarak arkadaşlarını bul. Arkadaşların, yalnız arkadaşlara açık paylaşımlarını görür.</Text>
+                    <Text style={styles.emptyTitle}>{t('Henüz arkadaşın yok')}</Text>
+                    <Text style={styles.muted}>{t('Yukarıdan adını yazarak arkadaşlarını bul. Arkadaşların, yalnız arkadaşlara açık paylaşımlarını görür.')}</Text>
                   </View>}
               </Group>
-              {social.outgoing.length ? <Group title="Gönderdiğin istekler">
+              {social.outgoing.length ? <Group title={t('Gönderdiğin istekler')}>
                 {social.outgoing.map((person, index) => <PersonRow key={person.id} person={person} divider={index > 0} />)}
               </Group> : null}
             </>}
@@ -94,7 +95,7 @@ export function PeopleSearchResults({ query }: { query: string }) {
   const social = useSocial();
   const { results, searching } = usePeopleSearch(social.status === 'ready' ? query : '');
   if (!results.length && !searching) return null;
-  return <Group title="Kişiler">
+  return <Group title={t('Kişiler')}>
     {searching && !results.length ? <ActivityIndicator color={travel.pine} style={styles.inlineSpinner} />
       : results.slice(0, 5).map((person, index) => <PersonRow key={person.id} person={person} divider={index > 0} />)}
   </Group>;
@@ -134,7 +135,7 @@ export function PersonRow({ person, divider, onChat }: { person: SocialPerson; d
       await social.setFriend(person, action);
       if (action === 'add') haptics.success(); else haptics.selection();
     } catch (problem) {
-      Alert.alert('Olmadı', problem instanceof Error ? problem.message : 'Tekrar dene.');
+      Alert.alert(t('Olmadı'), problem instanceof Error ? problem.message : 'Tekrar dene.');
     } finally {
       if (mounted.current) setBusy(false);
     }
@@ -153,7 +154,7 @@ export function PersonRow({ person, divider, onChat }: { person: SocialPerson; d
     Alert.alert(person.name, '@' + person.handle, [
       ...(relation === 'incoming' ? [{ text: 'İsteği reddet', onPress: () => { void run('remove'); } }] : []),
       ...(relation === 'friend' && onChat ? [{ text: 'Arkadaşlıktan çıkar', onPress: press }] : []),
-      { text: 'Şikâyet et', onPress: () => { void social.report('user:' + person.id, 'kişi').then(() => Alert.alert('Teşekkürler', 'Şikâyetin incelenecek.')).catch(() => undefined); } },
+      { text: 'Şikâyet et', onPress: () => { void social.report('user:' + person.id, 'kişi').then(() => Alert.alert(t('Teşekkürler'), t('Şikâyetin incelenecek.'))).catch(() => undefined); } },
       { text: 'Engelle', style: 'destructive', onPress: () => {
         Alert.alert(person.name + ' engellensin mi?', 'Birbirinizin paylaşımlarını görmezsiniz ve arkadaşlığınız biter.', [
           { text: 'Vazgeç', style: 'cancel' },
@@ -169,9 +170,9 @@ export function PersonRow({ person, divider, onChat }: { person: SocialPerson; d
     <Pressable accessibilityRole="button" accessibilityLabel={person.name + ' profilini aç'} onPress={() => { haptics.selection(); setProfileOpen(true); }}>
       <PersonAvatar name={person.name} avatar={person.avatar} />
     </Pressable>
-    <Pressable accessibilityRole="button" accessibilityLabel={person.name + ' profilini aç'} accessibilityHint="Seçenekler için basılı tut"
+    <Pressable accessibilityRole="button" accessibilityLabel={person.name + ' profilini aç'} accessibilityHint={t('Seçenekler için basılı tut')}
       onPress={() => { haptics.selection(); setProfileOpen(true); }} onLongPress={more} style={styles.copy}>
-      <Text style={styles.name} numberOfLines={1}>{person.name}</Text>
+      <Text style={styles.name} numberOfLines={1}>{tx(person.name)}</Text>
       <Text style={styles.muted} numberOfLines={1}>@{person.handle}{relation === 'incoming' ? ' · seni eklemek istiyor' : ''}</Text>
     </Pressable>
     {onChat && relation === 'friend' ? <Pressable accessibilityRole="button" accessibilityLabel={person.name + ' ile mesajlaş'}
@@ -182,7 +183,7 @@ export function PersonRow({ person, divider, onChat }: { person: SocialPerson; d
       style={({ pressed }) => [styles.action, button.primary ? styles.actionPrimary : styles.actionQuiet, pressed && styles.pressed]}>
       {busy ? <ActivityIndicator size="small" color={button.primary ? travel.inverse : travel.pine} />
         : <Ionicons name={button.icon} size={15} color={button.primary ? travel.inverse : travel.pine} />}
-      <Text style={[styles.actionText, !button.primary && styles.actionTextQuiet]}>{button.label}</Text>
+      <Text style={[styles.actionText, !button.primary && styles.actionTextQuiet]}>{tx(button.label)}</Text>
     </Pressable> : null}
     {Profile ? <Profile person={profileOpen ? person : null} onClose={() => setProfileOpen(false)} /> : null}
   </View>;
@@ -190,7 +191,7 @@ export function PersonRow({ person, divider, onChat }: { person: SocialPerson; d
 
 function Group({ title, children }: { title?: string; children: React.ReactNode }) {
   return <View style={styles.groupWrap}>
-    {title ? <Text style={styles.groupTitle}>{title}</Text> : null}
+    {title ? <Text style={styles.groupTitle}>{tx(title)}</Text> : null}
     <View style={styles.group}><TravelMaterial radius={23} />{children}</View>
   </View>;
 }
@@ -198,10 +199,10 @@ function Group({ title, children }: { title?: string; children: React.ReactNode 
 function Notice({ icon, title, detail, action }: { icon: 'cloud-offline-outline' | 'wifi-outline'; title: string; detail: string; action?: [string, () => void] }) {
   return <View style={styles.emptyBlock}>
     <Ionicons name={icon} size={28} color={travel.pine} />
-    <Text style={styles.emptyTitle}>{title}</Text>
-    <Text style={styles.muted}>{detail}</Text>
+    <Text style={styles.emptyTitle}>{tx(title)}</Text>
+    <Text style={styles.muted}>{tx(detail)}</Text>
     {action ? <Pressable accessibilityRole="button" onPress={action[1]} style={[styles.action, styles.actionPrimary, styles.noticeAction]}>
-      <Text style={styles.actionText}>{action[0]}</Text>
+      <Text style={styles.actionText}>{tx(action[0])}</Text>
     </Pressable> : null}
   </View>;
 }

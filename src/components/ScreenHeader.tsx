@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { IconName } from '../icons';
 import { colors, spacing } from '../theme';
 
+import { tx } from '../i18n';
 type Props = {
   eyebrow: string;
   title: string;
@@ -15,7 +16,7 @@ export function ScreenHeader({ eyebrow, title, actionIcon, onAction }: Props) {
     <View style={styles.row}>
       <View style={styles.copy}>
         <Text style={styles.eyebrow}>{eyebrow.toLocaleUpperCase('tr-TR')}</Text>
-        <Text style={styles.title}>{title}</Text>
+        <Text style={styles.title}>{tx(title)}</Text>
       </View>
       {actionIcon ? (
         <Pressable accessibilityRole="button" onPress={onAction} style={styles.action}>

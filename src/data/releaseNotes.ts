@@ -9,12 +9,13 @@ export type ReleaseNote = { icon: IconName; title: string; detail: string };
 export type Release = { id: string; title: string; notes: ReleaseNote[] };
 
 export const currentRelease: Release = {
-  id: '2026-12-11-mesajlar-1',
-  title: 'Yenilikler',
-  notes: [
-    { icon: 'chatbubbles-outline', title: 'Yeni mesajlaşma', detail: 'Görüldü, yazıyor…, kalp ve anında gönderim.' },
-    { icon: 'swap-vertical-outline', title: 'Kaydırılan rota paneli', detail: 'Apple Haritalar gibi üç kademede durur.' },
-    { icon: 'map-outline', title: 'Navigasyon haritası hızlı', detail: 'Önündeki yol önceden yükleniyor, boşluk kalmıyor.' },
-    { icon: 'sparkles-outline', title: 'Akıcı animasyonlar', detail: 'Kartlar ve bölümler yaylanarak beliriyor.' },
+  id:'orvian-hotels-2026-12-15',
+  title:'Yenilikler',
+  notes:[
+    {icon:'navigate-outline',title:'Daha akıllı navigasyon',detail:'Dönüş okları, yola göre hız sınırı, trafik durumu ve çok daha fazla sesli uyarı.'},
+    {icon:'bed-outline',title:'Oteller haritada',detail:'Üst şeritteki Oteller düğmesiyle tek dokunuşta aç.'},
+    {icon:'pricetag-outline',title:'Gezi otelleri',detail:'Konaklama listesi artık hızlı açılıyor; fiyatlara tek dokunuşla bak.'},
+    {icon:'trash-outline',title:'Gezi silme',detail:'Yaklaşan gezini listeden silebilir, istersen geri alabilirsin.'},
+    {icon:'map-outline',title:'Daha hızlı harita',detail:'Harita arka planda hazırlanır, sekmeye geçince hemen açılır.'},
   ],
 };

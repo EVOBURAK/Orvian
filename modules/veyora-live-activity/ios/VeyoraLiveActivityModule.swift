@@ -1,5 +1,41 @@
 import ActivityKit
 import ExpoModulesCore
+import UIKit
+
+/// ActivityKit outlives the React runtime. Only process launch and termination
+/// should sweep the system list. Backgrounding and screen lock keep guidance.
+public final class NavigationActivityAppDelegateSubscriber: ExpoAppDelegateSubscriber {
+  public func application(
+    _ application: UIApplication,
+    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+  ) -> Bool {
+    // Snapshot before starting async work so a fresh route cannot be swept up.
+    let leftovers = Activity<VeyoraNavigationAttributes>.activities
+    if !leftovers.isEmpty {
+      Task.detached(priority: .userInitiated) {
+        for activity in leftovers {
+          await activity.end(nil, dismissalPolicy: .immediate)
+        }
+      }
+    }
+    return true
+  }
+
+  public func applicationWillTerminate(_ application: UIApplication) {
+    let pending = Activity<VeyoraNavigationAttributes>.activities
+    guard !pending.isEmpty else { return }
+    // UIKit may exit as soon as this delegate returns. Give ActivityKit a
+    // bounded window off the main actor, only when the process is exiting.
+    let finished = DispatchSemaphore(value: 0)
+    Task.detached(priority: .high) {
+      defer { finished.signal() }
+      for activity in pending {
+        await activity.end(nil, dismissalPolicy: .immediate)
+      }
+    }
+    _ = finished.wait(timeout: .now() + .milliseconds(800))
+  }
+}
 
 /// JS'ten gelen navigasyon durumu (src/services/liveActivity.ts → LiveNavState).
 struct NavStateRecord: Record {
@@ -25,15 +61,16 @@ struct NavStateRecord: Record {
 private actor NavigationActivityDriver {
   private var requestedId: String?
   private var active: (id: String, activity: Activity<VeyoraNavigationAttributes>)?
+  private var invalidated = false
 
   func start(id: String, destination: String, state: VeyoraNavigationAttributes.ContentState) async -> Bool {
-    guard ActivityAuthorizationInfo().areActivitiesEnabled else { return false }
+    guard !invalidated, ActivityAuthorizationInfo().areActivitiesEnabled else { return false }
     requestedId = id
     active = nil
     for old in Activity<VeyoraNavigationAttributes>.activities {
       await old.end(nil, dismissalPolicy: .immediate)
     }
-    guard requestedId == id else { return false }
+    guard !invalidated, requestedId == id else { return false }
     do {
       let activity = try Activity.request(
         attributes: VeyoraNavigationAttributes(destination: destination),
@@ -50,6 +87,17 @@ private actor NavigationActivityDriver {
   func update(id: String, state: VeyoraNavigationAttributes.ContentState) async {
     guard let active, active.id == id else { return }
     await active.activity.update(liveContent(state))
+  }
+
+  // A bridge reload can destroy the module before JS runs its cleanup.
+  // Only dismiss the activity owned by this bridge, never a newer bridge's.
+  func invalidate() async {
+    invalidated = true
+    requestedId = nil
+    if let current = active {
+      active = nil
+      await current.activity.end(nil, dismissalPolicy: .immediate)
+    }
   }
 
   func end(id: String, state: VeyoraNavigationAttributes.ContentState?, immediate: Bool) async {
@@ -106,6 +154,7 @@ public final class VeyoraLiveActivityModule: Module {
     }
 
     OnDestroy {
+      Task { [activities = self.activities] in await activities.invalidate() }
       DispatchQueue.main.async { [location = self.location] in location.stop() }
     }
   }

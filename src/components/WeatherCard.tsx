@@ -10,6 +10,7 @@ import { ActionButton, ui } from './ScreenKit';
 import { Sheet } from './Sheet';
 import { TravelButton, TravelPanel, travel } from './TravelUI';
 
+import { t, tx } from '../i18n';
 type ThemeKey = WeatherKind | 'night' | 'neutral';
 type WeatherTheme = { art: ImageSourcePropType; tint: [string, string]; accent: string; icon: IconName };
 const themes: Record<ThemeKey, WeatherTheme> = {
@@ -37,21 +38,21 @@ export function WeatherCard({ location, report, loading, stale, onPress }: Props
     : loading ? 'Güncelleniyor' : report?.days.length ? 'Günlük tahmin hazır' : 'Veri alınamadı';
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={['Hava durumu', location, detail, stale ? 'Son alınan veri' : ''].filter(Boolean).join(', ')}
-      accessibilityHint="Hava durumu ayrıntılarını açar" onPress={onPress}
+      accessibilityHint={t('Hava durumu ayrıntılarını açar')} onPress={onPress}
       style={({ pressed }) => [styles.card, pressed && ui.pressed]}>
       <LinearGradient colors={theme.tint} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0.65 }} style={styles.summary}>
         <Image source={theme.art} resizeMode="contain" accessible={false} style={styles.artwork} />
         <View style={styles.summaryCopy}>
-          <Text style={[styles.sectionLabel, { color: theme.accent }]}>Hava durumu</Text>
+          <Text style={[styles.sectionLabel, { color: theme.accent }]}>{t('Hava durumu')}</Text>
           {current ? <Text style={styles.temperature}>{degree(current.temperature)}</Text> : null}
           <Text style={styles.condition}>{current?.label ?? detail}</Text>
-          <Text style={styles.location} numberOfLines={2}>{location}</Text>
+          <Text style={styles.location} numberOfLines={2}>{tx(location)}</Text>
         </View>
       </LinearGradient>
       <View style={styles.footer}>
         <View style={styles.footerText}>
           <Text style={styles.openText}>{report?.days.length ? report.days.length + ' günlük tahmin' : 'Hava durumu ayrıntıları'}</Text>
-          {stale ? <Text style={ui.muted}>Son alınan veri</Text> : null}
+          {stale ? <Text style={ui.muted}>{t('Son alınan veri')}</Text> : null}
         </View>
         {loading && !report ? <ActivityIndicator size="small" color={colors.greenDark} />
           : <Ionicons name="chevron-forward" size={17} color={colors.greenDark} />}
@@ -76,31 +77,31 @@ export function WeatherForecastSheet({ location, report, loading, stale, visible
   const high = days.length ? Math.max(...days.map((day) => day.max)) : low;
   const spread = Math.max(1, high - low);
   return (
-    <Sheet title="Hava durumu" visible={visible} onClose={onClose} appearance={appearance} swipeToClose>
+    <Sheet title={t('Hava durumu')} visible={visible} onClose={onClose} appearance={appearance} swipeToClose>
       {visible ? <View style={styles.sheet}>
         <LinearGradient colors={minimal ? ['#D8CEE9E0', '#EAF2F7'] : theme.tint} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0.7 }}
           style={[styles.summary, minimal && styles.glassSummary]}>
           {minimal ? <View style={styles.weatherMark}><Ionicons name={theme.icon} size={39} color={travel.ink} /></View>
             : <Image source={theme.art} resizeMode="contain" accessible={false} style={styles.artwork} />}
           <View style={styles.summaryCopy}>
-            <Text style={[styles.sectionLabel, { color: minimal ? travel.muted : theme.accent }]}>{location}</Text>
+            <Text style={[styles.sectionLabel, { color: minimal ? travel.muted : theme.accent }]}>{tx(location)}</Text>
             {current ? <Text style={styles.temperature}>{degree(current.temperature)}</Text> : null}
             <Text style={styles.condition}>{current?.label ?? 'Hava durumu'}</Text>
             {current?.apparentTemperature !== undefined ? <Text style={styles.location}>Hissedilen {degree(current.apparentTemperature)}</Text> : null}
             {current?.windKmh !== undefined ? <Text style={styles.location}>Rüzgâr {current.windKmh} km/sa</Text> : null}
           </View>
         </LinearGradient>
-        {stale ? <Text accessibilityLiveRegion="polite" style={ui.muted}>Bağlantı kurulamadı. Son alınan hava durumu gösteriliyor.</Text> : null}
+        {stale ? <Text accessibilityLiveRegion="polite" style={ui.muted}>{t('Bağlantı kurulamadı. Son alınan hava durumu gösteriliyor.')}</Text> : null}
         {days.length ? (
           <ForecastPanel minimal={minimal}>
             <Text accessibilityRole="header" style={styles.forecastTitle}>{days.length} günlük tahmin</Text>
             {days.map((day) => <ForecastRow key={day.date} day={day} today={day.date === report?.forecastStart} low={low} spread={spread} minimal={minimal} />)}
           </ForecastPanel>
         ) : null}
-        {!report && loading ? <View style={styles.status}><ActivityIndicator color={colors.greenDark} /><Text style={ui.muted}>Hava durumu güncelleniyor</Text></View> : null}
-        {!report && !loading ? <Text accessibilityLiveRegion="polite" style={ui.muted}>Hava durumu şu anda alınamadı.</Text> : null}
-        <UpdateButton secondary title="Güncelle" icon="refresh-outline" busy={loading} onPress={onRetry} />
-        <Text style={styles.credit}>Hava durumu verisi · Open-Meteo</Text>
+        {!report && loading ? <View style={styles.status}><ActivityIndicator color={colors.greenDark} /><Text style={ui.muted}>{t('Hava durumu güncelleniyor')}</Text></View> : null}
+        {!report && !loading ? <Text accessibilityLiveRegion="polite" style={ui.muted}>{t('Hava durumu şu anda alınamadı.')}</Text> : null}
+        <UpdateButton secondary title={t('Güncelle')} icon="refresh-outline" busy={loading} onPress={onRetry} />
+        <Text style={styles.credit}>{t('Hava durumu verisi · Open-Meteo')}</Text>
       </View> : null}
     </Sheet>
   );
@@ -123,7 +124,7 @@ function ForecastRow({ day, today, low, spread, minimal }: { day: DailyForecast;
       ...(day.rainChance === undefined ? [] : ['Yağış olasılığı yüzde ' + day.rainChance]),
     ].join(', ')} style={styles.forecastRow}>
       <View style={styles.dayLabel}>
-        <Text style={styles.day}>{label}</Text>
+        <Text style={styles.day}>{tx(label)}</Text>
         {day.rainChance !== undefined && day.rainChance > 0 ? <Text style={[styles.rain, minimal && styles.neutralRain]}>Yağış %{day.rainChance}</Text> : null}
       </View>
       <Ionicons name={theme.icon} size={19} color={accent} />

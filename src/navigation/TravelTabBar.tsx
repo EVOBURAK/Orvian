@@ -1,7 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
-import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { Animated, Easing, I18nManager, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Easing, I18nManager, PixelRatio, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TravelMaterial, travel } from '../components/TravelUI';
 import { useReduceMotion } from '../components/motion';
@@ -11,6 +11,7 @@ import { useTabBarHidden } from './chrome';
 import { travelTabs } from './travelTabs';
 import type { RootTabParamList } from './types';
 
+import { t } from '../i18n';
 type TabRoute = keyof RootTabParamList;
 
 export function TravelTabBar({ state, navigation }: BottomTabBarProps) {
@@ -82,17 +83,65 @@ export const TravelTabItems = memo(function TravelTabItems({ current, stopCount 
   </View>;
 });
 
+const art = {
+  'Ana Menü': require('../../assets/animations/tab-home.png'),
+  'Harita': require('../../assets/animations/tab-map.png'),
+  'Akış': require('../../assets/animations/tab-feed.png'),
+  'Geziler': require('../../assets/animations/tab-trips.png'),
+  'Profil': require('../../assets/animations/tab-profile.png'),
+} satisfies Record<TabRoute, number>;
+
+// The selected icon alone mounts a 36-pose strip. Position changes are native,
+// and the surrounding badge, touch area and sliding glass indicator stay still.
+const TabGlyph = memo(function TabGlyph({tab, replay}: {
+  tab: (typeof travelTabs)[number]; replay:number;
+}) {
+  const [ready, setReady] = useState(false);
+  const [frame] = useState(() => new Animated.Value(0));
+  const side = PixelRatio.roundToNearestPixel(30);
+  const translateX = useMemo(() => {
+    const inputRange = [], outputRange = [];
+    for (let i = 0; i < 36; i++) {
+      inputRange.push(i, i + .9999);
+      outputRange.push(-side*i, -side*i);
+    }
+    return frame.interpolate({inputRange, outputRange, extrapolate:'clamp'});
+  },[side,frame]);
+  useLayoutEffect(() => {
+    if (!ready) return;
+    frame.setValue(0);
+    const play = Animated.timing(frame, {toValue:36, duration:600, easing:Easing.linear,
+      isInteraction:false, useNativeDriver:Platform.OS !== 'web'});
+    play.start();
+    return () => play.stop();
+  },[ready,frame,replay]);
+  return <View pointerEvents="none" style={{width:side,height:side,margin:(25-side)/2,overflow:'hidden',direction:'ltr'}}>
+    {!ready && <View style={{alignSelf:'center',marginTop:(side-25)/2}}>
+      <Ionicons name={tab.active} size={25} color={travel.pine}/>
+    </View>}
+    <Animated.Image source={art[tab.route]} resizeMode="stretch" fadeDuration={0} accessible={false}
+      onLoad={()=>setReady(true)} style={{position:'absolute',top:0,left:0,width:side*36,height:side,
+        opacity:ready?1:0,tintColor:travel.pine,transform:[{translateX}]}}/>
+  </View>;
+});
+
 const TabItem = memo(function TabItem({ tab, selected, highlight, stops, onNavigate }: {
   tab: (typeof travelTabs)[number]; selected: boolean; highlight: boolean; stops: number; onNavigate: (name: TabRoute) => void;
 }) {
+  const reduce = useReduceMotion();
+  const [replay,setReplay] = useState(0);
   return <Pressable accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLanguage="tr-TR"
-    accessibilityLabel={tab.label + (stops ? ', ' + stops + ' planlı durak' : '')}
-    onPress={() => onNavigate(tab.route)} style={({ pressed }) => [styles.item, highlight && styles.active, pressed && styles.pressed]}>
+    accessibilityLabel={t(tab.label) + (stops ? ', ' + t('{n} planlı durak', { n: stops }) : '')}
+    onPress={() => {
+      if (selected && !reduce) setReplay(n => n + 1);
+      onNavigate(tab.route);
+    }} style={({ pressed }) => [styles.item, highlight && styles.active, pressed && styles.pressed]}>
     <View>
-      <Ionicons name={selected ? tab.active : tab.idle} size={25} color={selected ? travel.pine : travel.ink} />
+      {selected && !reduce ? <TabGlyph tab={tab} replay={replay}/>
+        : <Ionicons name={selected ? tab.active : tab.idle} size={25} color={selected ? travel.pine : travel.ink} />}
       {stops ? <View style={styles.badge}><Text style={styles.badgeText}>{stops > 9 ? '9+' : stops}</Text></View> : null}
     </View>
-    <Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={[styles.label, selected && styles.selected]}>{tab.label}</Text>
+    <Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={[styles.label, selected && styles.selected]}>{t(tab.label)}</Text>
   </Pressable>;
 });
 

@@ -1,130 +1,112 @@
-import { Ionicons } from '@react-native-vector-icons/ionicons';
+import { Scout } from '../components/WelcomeMotion';
+import { BeamFill, TravelOrb } from '../components/OrvianMotion';
+import { type ComponentRef, useRef, useState } from 'react';
+import { handleIssue, normalizeHandle } from '../services/social/identity';
+import { Image,KeyboardAvoidingView,Pressable,ScrollView,StyleSheet,Text,TextInput,useWindowDimensions,View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect, useRef, useState } from 'react';
-import type { ComponentRef } from 'react';
-import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { TravelBackdrop, TravelButton, TravelMaterial, TravelPanel, travel } from '../components/TravelUI';
+import { Ionicons } from '@react-native-vector-icons/ionicons';
+import { Orvian } from '../components/Orvian';
+import { Glass } from '../components/Glass';
+import { Rise, SpringPressable } from '../components/motion';
+import { useAuth } from '../context/AuthContext';
+import { useSocial } from '../context/SocialContext';
 import { useDiscovery } from '../context/DiscoveryContext';
-import { brandWordmark, onboardingArtwork } from '../data/entryArtwork';
+import { ApiError } from '../services/social/api';
 import { haptics } from '../services/haptics';
+import { t } from '../i18n';
 
-const slides = [
-  { art: 'discover', icon: 'compass-outline', title: 'Yeni yerler keşfet', body: 'Şehirleri, müzeleri ve seyir noktalarını ara. İlgini çeken yerleri kaydet.' },
-  { art: 'plan', icon: 'trail-sign-outline', title: 'Rotanı planla', body: 'Durakları sırala, gezini günlere ayır ve hazır olduğunda yol tarifini aç.' },
-  { art: 'passport', icon: 'book-outline', title: 'Yolculuklarını biriktir', body: 'Gittiğin yerleri işaretle. Fotoğrafların, notların ve şehir rozetlerin pasaportunda biriksin.' },
-  { art: 'name', icon: 'person-outline', title: 'Sana nasıl seslenelim?', body: 'İstersen pasaportunda görünecek bir ad seç.' },
-] as const;
-
-export function OnboardingScreen() {
-  const { width, height } = useWindowDimensions();
-  const artworkHeight = Math.max(132, Math.min(230, height * 0.25));
-  const { completeOnboarding, updateProfile } = useDiscovery();
-  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
-  const currentPage = useRef(0);
-  const [page, setPage] = useState(0);
-  const [name, setName] = useState('');
-  const lastIndex = slides.length - 1;
-  const last = page === lastIndex;
-
-  useEffect(() => {
-    scroller.current?.scrollTo({ x: currentPage.current * width, animated: false });
-  }, [width]);
-
-  function selectPage(index: number) {
-    const next = Math.max(0, Math.min(lastIndex, index));
-    currentPage.current = next;
-    setPage(next);
+export function OnboardingScreen(){
+  const {height,width}=useWindowDimensions();
+  const {completeOnboarding}=useDiscovery();
+  const {signOut}=useAuth();
+  const social=useSocial();
+  const [focused,setFocused]=useState(false);
+  const [input,setInput]=useState('');
+  const [error,setError]=useState('');
+  const [busy,setBusy]=useState(false);
+  const online=social.status==='ready';
+  const connecting=social.status==='connecting';
+  const sending=useRef(false);
+  const issue=handleIssue(input);
+  const valid=!!input&&!issue;
+  const nameField=useRef<ComponentRef<typeof TextInput>>(null);
+  const done=social.me?.chosen;
+  async function save(){
+    if(busy||connecting||sending.current)return;
+    if(!online){social.connect();return;}
+    if(!valid&&!done){nameField.current?.focus();return;}
+    sending.current=true;
+    setError('');setBusy(true);
+    try{
+      if(!done)await social.chooseHandle(input);
+      haptics.success();
+      completeOnboarding();
+    }catch(e){
+      haptics.error();
+      const status=e instanceof ApiError?e.status:0;
+      setError(status===409?t('Bu kullanıcı adı alınmış.'):status===400?t('Bu kullanıcı adı kullanılamaz.'):t('Kullanıcı adı kaydedilemedi. Tekrar dene.'));
+      if(status===409 || status===400)nameField.current?.focus();
+    }finally{sending.current=false;setBusy(false);}
   }
-
-  function goTo(index: number) {
-    haptics.selection();
-    selectPage(index);
-    scroller.current?.scrollTo({ x: currentPage.current * width, animated: true });
-  }
-
-  function finish() {
-    haptics.success();
-    if (name.trim()) updateProfile({ name });
-    completeOnboarding();
-  }
-
-  return (
-    <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
-      <TravelBackdrop />
-      <View style={styles.header}>
-        <Image source={brandWordmark} style={styles.brand} accessible accessibilityLabel="Orvian" />
-        {!last ? <Pressable accessibilityRole="button" onPress={() => goTo(lastIndex)}
-          style={({ pressed }) => [styles.skip, pressed && styles.pressed]}>
-          <TravelMaterial radius={22} />
-          <Text style={styles.skipText}>Atla</Text>
-        </Pressable> : null}
-      </View>
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView ref={scroller} horizontal pagingEnabled showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
-          onMomentumScrollEnd={(event) => selectPage(Math.round(event.nativeEvent.contentOffset.x / Math.max(1, width)))}
-          style={styles.flex}>
-          {slides.map((item, index) => (
-            <View key={item.icon} style={{ width }} accessibilityElementsHidden={page !== index}
-              importantForAccessibility={page === index ? 'auto' : 'no-hide-descendants'}>
-              <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
-                contentContainerStyle={styles.content}>
-                <TravelPanel style={styles.slidePanel}>
-                  <View style={[styles.artworkFrame, { height: artworkHeight }]}>
-                    <LinearGradient pointerEvents="none" colors={['#DCD5E9', '#F5F8F7']} start={{ x: 0.08, y: 0 }} end={{ x: 0.88, y: 1 }} style={StyleSheet.absoluteFill} />
-                    <Image source={onboardingArtwork[item.art]} style={styles.artwork} resizeMode="contain" accessible={false} />
-                    <View style={styles.mark} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                      <TravelMaterial radius={22} />
-                      <Ionicons name={item.icon} size={21} color={travel.ink} />
-                    </View>
-                  </View>
-                  <View style={styles.slideCopy}>
-                    <Text accessibilityRole="header" style={styles.title}>{item.title}</Text>
-                    <Text style={styles.body}>{item.body}</Text>
-                    {index === lastIndex ? <TextInput accessibilityLabel="Adın" value={name} onChangeText={setName} maxLength={48}
-                      placeholder="Adın (isteğe bağlı)" placeholderTextColor={travel.muted}
-                      returnKeyType="done" onSubmitEditing={finish} style={styles.input} /> : null}
-                  </View>
-                </TravelPanel>
-              </ScrollView>
+  if(connecting)return <View style={{flex:1,alignItems:'center',justifyContent:'center',gap:24,backgroundColor:'#fff'}}><Orvian width={170}/><TravelOrb state="searching" size={32}/></View>;
+  return <LinearGradient colors={['#eaf7ff','#f4f5ff','#e3faf7']} style={{flex:1}}>
+    <SafeAreaView style={{flex:1}}>
+    <KeyboardAvoidingView style={{flex:1}} behavior="padding">
+      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.content}>
+        <View style={{width:'100%',maxWidth:540}}>
+          <Rise style={styles.top}><Orvian width={141}/>
+            <Pressable disabled={busy} hitSlop={10} onPress={()=>void signOut()} accessibilityRole="button"><Text style={styles.logout}>{t('Çıkış yap')}</Text></Pressable>
+          </Rise>
+          <Rise delay={65} style={{overflow:'hidden',borderRadius:36,borderCurve:'continuous'}}>
+            <Image source={require('../../assets/experience/orvian-route-bodrum.webp')} style={{width:'100%',height:focused?Math.min(115,height*.15):Math.min(295,width*.60,height*.30)}} resizeMode="cover"/>
+            <View style={{position:'absolute',right:'5%',bottom:9}}>
+              <Scout scene="journal" active={!focused} size={focused?Math.min(95,height*.14):Math.min(196,width*.4,height*.24)}/>
             </View>
-          ))}
-        </ScrollView>
-        <View style={styles.footer}>
-          <TravelPanel style={styles.footerPanel}>
-            <View accessible accessibilityLabel={(page + 1) + ' / ' + slides.length + ' adım'} style={styles.progress}>
-              {slides.map((item, index) => <View key={item.icon} style={[styles.segment, index === page && styles.segmentCurrent]} />)}
-            </View>
-            <TravelButton title={last ? 'Keşfetmeye başla' : 'Devam'} icon="arrow-forward-outline" onPress={last ? finish : () => goTo(page + 1)} />
-          </TravelPanel>
+          </Rise>
+          <Rise delay={115} style={styles.card}>
+            <Glass pointerEvents="none" radius={32} tint="#ffffffab" style={[StyleSheet.absoluteFill,{borderRadius:32}]}/>
+            <Text accessibilityRole="header" style={styles.title}>{done?t('Yolculuk başlıyor'):t('Kullanıcı adını seç')}</Text>
+            <Text style={styles.body}>{done?t('Rotan, kayıtların ve anıların tek yerde.'):t('Arkadaşların seni bu adla bulabilir.')}</Text>
+            {online&&!done?<View style={{gap:6,marginTop:7}}>
+              <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8}}>
+                <Text style={{fontWeight:'600',color:'#152c52',fontSize:14,flexShrink:1}}>{t('Kullanıcı adı')}</Text>
+                <Text style={styles.hint}>{input.length}/18</Text>
+              </View>
+              <View style={[styles.field,focused?{borderColor:'#216bdb',backgroundColor:'#fff',boxShadow:'0 0 0 3px #2684ff20'}:null,error?{borderColor:'#c0314f'}:null]}>
+              <Text style={styles.at}>@</Text>
+              <TextInput ref={nameField} onFocus={()=>setFocused(true)} onBlur={()=>setFocused(false)} accessibilityLabel={t('Kullanıcı adı')} value={input} editable={!busy} autoCorrect={false} autoCapitalize="none" maxLength={64} spellCheck={false} autoComplete="off" textContentType="none"
+                placeholder="yolgezeri" placeholderTextColor="#8794ac" style={styles.input} returnKeyType="done"
+                onChangeText={v=>{setInput(normalizeHandle(v));setError('');}} onSubmitEditing={save}/>
+              {input&&!busy?<Pressable accessibilityRole="button" accessibilityLabel={t('Temizle')} hitSlop={10} onPress={()=>{setInput('');setError('');nameField.current?.focus();}}><Ionicons name="close-circle" color="#687894" size={22}/></Pressable>:null}
+              </View>
+            </View>:null}
+            <Text accessibilityLiveRegion="polite" style={[styles.hint,error||issue?{color:'#b91b49'}:null]}>{error||(issue?t(issue):'')||
+              (connecting?t('Hesabına bağlanılıyor…'):!online?t('Bağlantını kontrol et.'):done?'@'+social.me?.handle:t('3–18 karakter. a–z, 0–9, nokta veya alt çizgi.'))}</Text>
+            {error && valid && input.length<=16?<View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>
+              {['01','_7','24'].map(suffix=><Pressable key={suffix} accessibilityRole="button" onPress={()=>{setInput(input+suffix);setError('');}} style={{backgroundColor:'#ecf2ff',borderRadius:18,padding:10}}><Text style={styles.hint}>@{input+suffix}</Text></Pressable>)}
+            </View>:null}
+            <SpringPressable disabled={busy||connecting||(online&&!done&&!valid)} onPress={save} accessibilityRole="button"
+              style={[styles.button,online&&!done&&!valid?{backgroundColor:'#61769d'}:null]}>
+              {online&&(valid||done)&&!error?<BeamFill radius={30} colors={['#12338c','#145dcf']}/>:null}
+              {busy||connecting?<TravelOrb color="white"/>:<><Text style={styles.action}>{online?t('Keşfetmeye başla'):t('Tekrar dene')}</Text><Ionicons name="arrow-forward" color="white" size={21}/></>}
+            </SpringPressable>
+          </Rise>
         </View>
-      </KeyboardAvoidingView>
+      </ScrollView>
+    </KeyboardAvoidingView>
     </SafeAreaView>
-  );
+  </LinearGradient>;
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: travel.mint },
-  flex: { flex: 1 },
-  header: { minHeight: 55, width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: 22, flexDirection: 'row',
-    alignItems: 'center', justifyContent: 'space-between' },
-  brand: { width: 111, height: 41, resizeMode: 'contain' },
-  skip: { minHeight: 44, paddingHorizontal: 14, borderRadius: 22, justifyContent: 'center' },
-  skipText: { color: travel.ink, fontSize: 14, fontWeight: '700' },
-  pressed: { opacity: 0.72 },
-  content: { flexGrow: 1, justifyContent: 'center', width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: 20, paddingVertical: 10 },
-  slidePanel: { padding: 9, borderRadius: 30 },
-  artworkFrame: { justifyContent: 'center', alignItems: 'center', overflow: 'hidden', borderRadius: 23, backgroundColor: '#E7F2EB' },
-  artwork: { width: '100%', height: '100%' },
-  mark: { position: 'absolute', left: 11, top: 11, width: 43, height: 43, borderRadius: 22, justifyContent: 'center', alignItems: 'center' },
-  slideCopy: { paddingHorizontal: 12, paddingTop: 14, paddingBottom: 12, gap: 8 },
-  title: { color: travel.ink, fontSize: 33, lineHeight: 39, fontWeight: '800', letterSpacing: -0.95 },
-  body: { color: travel.muted, fontSize: 15, lineHeight: 22, maxWidth: 380 },
-  input: { minHeight: 50, backgroundColor: '#FFFFFFC9', borderRadius: 16, borderWidth: 1, borderColor: travel.line,
-    color: travel.ink, fontSize: 16, paddingHorizontal: 13, paddingVertical: 8, marginTop: 4 },
-  footer: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 5, paddingBottom: 11 },
-  footerPanel: { padding: 10, borderRadius: 26, gap: 11 },
-  progress: { justifyContent: 'center', flexDirection: 'row', alignItems: 'center', minHeight: 9, gap: 6 },
-  segment: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#BDB6C9' },
-  segmentCurrent: { width: 22, backgroundColor: '#3C2E55' },
+const styles=StyleSheet.create({
+  content:{flexGrow:1,padding:18,paddingBottom:32,justifyContent:'center',alignItems:'center'},
+  top:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:20,gap:12},
+  logout:{color:'#445671',fontSize:14,fontWeight:'600'},
+  card:{overflow:'hidden',marginTop:-18,padding:23,borderRadius:32,borderCurve:'continuous',backgroundColor:'#ffffffde',gap:11},
+  title:{fontWeight:'800',fontSize:30,color:'#0b1a49',letterSpacing:-1},
+  body:{fontSize:16,lineHeight:22,color:'#52627e'},
+  field:{minHeight:56,flexDirection:'row',alignItems:'center',borderWidth:1.5,borderColor:'#bddafa',borderRadius:20,paddingHorizontal:16,gap:5,backgroundColor:'#f3f9ff'},
+  at:{fontSize:22,color:'#176ac4',fontWeight:'800'},input:{flex:1,minHeight:53,fontSize:19,color:'#101b48',fontWeight:'600'},
+  hint:{fontSize:13,lineHeight:19,color:'#486080'},button:{minHeight:56,paddingHorizontal:20,paddingVertical:12,backgroundColor:'#12298e',flexDirection:'row',gap:10,alignItems:'center',justifyContent:'center',borderRadius:30},
+  action:{color:'#fff',fontWeight:'700',fontSize:17,flexShrink:1}
 });

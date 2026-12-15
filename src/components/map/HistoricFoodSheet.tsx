@@ -12,6 +12,7 @@ import { formatDistance } from '../../services/routing';
 import { Sheet } from '../Sheet';
 import { TravelButton, travel } from '../TravelUI';
 
+import { t, tx } from '../../i18n';
 /*
  * TARİHÎ VE YÖRESEL LEZZETLER (10 Aralık 2026). Haritada görünen bölgedeki asırlık esnaf, tarihî yapıdaki
  * restoranlar ve o ilin yemeklerini yapan yerler (services/historicFood.ts). Üstte bölgenin yöresel yemekleri; her
@@ -41,7 +42,7 @@ const isHistoric = (spot: FoodSpot) => spot.reasons.some((reason) => reason.kind
 const isRegional = (spot: FoodSpot) => spot.reasons.some((reason) => reason.kind === 'dish' || reason.kind === 'regional');
 
 export function HistoricFoodSheet({ visible, onClose, ...props }: Props) {
-  return <Sheet appearance="minimal" visible={visible} onClose={onClose} swipeToClose title="Tarihî ve yöresel lezzetler">
+  return <Sheet appearance="minimal" visible={visible} onClose={onClose} swipeToClose title={t('Tarihî ve yöresel lezzetler')}>
     {visible ? <FoodContent key={props.area.latitude.toFixed(3) + ':' + props.area.longitude.toFixed(3) + ':' + props.area.latitudeDelta.toFixed(3)} {...props} /> : null}
   </Sheet>;
 }
@@ -70,10 +71,10 @@ function FoodContent({ area, from, fromLabel, onShow }: Omit<Props, 'visible' | 
   const dishCounts = useMemo(() => new Map(dishes.map((item) => [item.name, spots.filter((spot) => spot.dish === item.name).length])), [dishes, spots]);
 
   return <View style={styles.content}>
-    <Text style={styles.lead}>Haritada görünen bölgedeki asırlık esnaf, tarihî yapılardaki restoranlar ve yörenin yemeklerini yapan yerler.</Text>
+    <Text style={styles.lead}>{t('Haritada görünen bölgedeki asırlık esnaf, tarihî yapılardaki restoranlar ve yörenin yemeklerini yapan yerler.')}</Text>
 
     {dishes.length ? <View style={styles.dishBox}>
-      <Text style={styles.dishTitle}>Bu yörede ne yenir?</Text>
+      <Text style={styles.dishTitle}>{t('Bu yörede ne yenir?')}</Text>
       <View style={styles.chips}>
         {dishes.map((item) => {
           const count = dishCounts.get(item.name) ?? 0;
@@ -98,10 +99,10 @@ function FoodContent({ area, from, fromLabel, onShow }: Omit<Props, 'visible' | 
       })}
     </View>
 
-    {status === 'loading' ? <View style={styles.state}><ActivityIndicator color={travel.pine} /><Text style={styles.stateText}>Asırlık dükkânlar aranıyor…</Text></View> : null}
+    {status === 'loading' ? <View style={styles.state}><ActivityIndicator color={travel.pine} /><Text style={styles.stateText}>{t('Asırlık dükkânlar aranıyor…')}</Text></View> : null}
     {status === 'error' ? <View style={styles.state}>
-      <Text style={styles.stateText}>Lezzet listesine ulaşılamadı.</Text>
-      <TravelButton title="Tekrar dene" icon="refresh" secondary onPress={() => setRetry((value) => value + 1)} />
+      <Text style={styles.stateText}>{t('Lezzet listesine ulaşılamadı.')}</Text>
+      <TravelButton title={t('Tekrar dene')} icon="refresh" secondary onPress={() => setRetry((value) => value + 1)} />
     </View> : null}
     {status === 'ready' && !listed.length ? <Text style={styles.stateText}>
       {spots.length ? 'Bu süzgeçle eşleşen yer yok.' : 'Bu bölgede kayıtlı tarihî ya da yöresel lezzet durağı bulunamadı. Haritada şehir merkezine yaklaşıp yeniden dene.'}
@@ -114,27 +115,27 @@ function FoodContent({ area, from, fromLabel, onShow }: Omit<Props, 'visible' | 
         style={({ pressed }) => [styles.row, index > 0 && styles.divided, pressed && styles.pressed]}>
         <View style={styles.rowIcon}><Ionicons name={spot.year || isHistoric(spot) ? 'hourglass-outline' : 'restaurant-outline'} size={20} color="#B4462B" /></View>
         <View style={styles.flex}>
-          <Text style={styles.rowTitle} numberOfLines={2}>{spot.place.name}</Text>
+          <Text style={styles.rowTitle} numberOfLines={2}>{tx(spot.place.name)}</Text>
           <Text style={styles.rowMeta} numberOfLines={1}>{[spot.place.typeLabel, formatDistance(distanceMeters(from, spot.point)) + ' ' + fromLabel].filter(Boolean).join(' · ')}</Text>
           <View style={styles.badges}>
             {spot.reasons.map((reason) => {
               const tone = reasonTone[reason.kind];
               return <View key={reason.label} style={[styles.badge, { backgroundColor: tone.background }]}>
                 <Ionicons name={tone.icon as 'leaf-outline'} size={12} color={tone.color} />
-                <Text style={[styles.badgeText, { color: tone.color }]}>{reason.label}</Text>
+                <Text style={[styles.badgeText, { color: tone.color }]}>{tx(reason.label)}</Text>
               </View>;
             })}
           </View>
         </View>
         {spot.place.details?.website ? <Pressable accessibilityRole="link" accessibilityLabel={spot.place.name + ', web sitesi'} hitSlop={6}
-          onPress={() => { void Linking.openURL(spot.place.details!.website!).catch(() => Alert.alert('Sayfa açılamadı', 'Bağlantıyı kontrol edip tekrar deneyebilirsin.')); }}
+          onPress={() => { void Linking.openURL(spot.place.details!.website!).catch(() => Alert.alert(t('Sayfa açılamadı'), t('Bağlantıyı kontrol edip tekrar deneyebilirsin.'))); }}
           style={({ pressed }) => [styles.web, pressed && styles.pressed]}>
           <Ionicons name="globe-outline" size={20} color={travel.pine} />
         </Pressable> : <Ionicons name="chevron-forward" size={18} color={travel.faint} />}
       </Pressable>)}
     </View> : null}
     {listed.length > limit ? <TravelButton title={'Daha fazla göster (' + (listed.length - limit) + ')'} secondary onPress={() => setLimit((value) => value + 20)} /> : null}
-    <Text style={styles.credit}>Veri: © OpenStreetMap katkıcıları. Kuruluş yılı işletmenin kaydından ya da adından; gitmeden çalışma saatlerine bak.</Text>
+    <Text style={styles.credit}>{t('Veri: © OpenStreetMap katkıcıları. Kuruluş yılı işletmenin kaydından ya da adından; gitmeden çalışma saatlerine bak.')}</Text>
   </View>;
 }
 

@@ -9,8 +9,8 @@ export const onboardingArtwork: Record<'discover' | 'plan' | 'passport' | 'name'
 };
 
 export const homeEntryArtwork: ImageSourcePropType = require('../../assets/experience/home-entry.jpg');
-export const brandSymbol: ImageSourcePropType = require('../../assets/brand/orvian-symbol.png');
-export const brandWordmark: ImageSourcePropType = require('../../assets/brand/orvian-wordmark.png');
+export const appIcon: ImageSourcePropType = require('../../assets/brand/orvian-icon.png');
+export const brandWordmark: ImageSourcePropType = require('../../assets/brand/orvian-route.png');
 
 export const passportCoverArtwork: Record<PassportCoverId, ImageSourcePropType> = {
   coast: require('../../assets/experience/cover-coast.jpg'),

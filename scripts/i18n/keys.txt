@@ -1,0 +1,1028 @@
+· İsteğe bağlı
+“Gidildi” işaretlerin kalır
+{emoji} ekle
+{method} ile giriş yapıldı
+{n} dk
+{n} g
+{n} hf
+{n} planlı durak
+{n} sa
+{n} yanıtı da silinecek.
+{n} yanıtı daha gör
+{n} yorum
+{name} için bir yorum yaz…
+{name} profilini aç
+{name} sabitledi
+{name} yanıtlanıyor
+/ 81 il
+Abone ol
+Abonelik önizlemesi. Satın alma, mağazaya bağlı uygulama sürümünde açılır.
+Acil numaralar ücretsizdir; kontörün bitmiş olsa da aranabilir. Avrupa Birliği ülkelerinde de acil numara 112’dir.
+Ad
+Ad ya da @kullanıcıadı
+Adım adım navigasyon için Ayarlar’dan Orvian’a kesin konum izni ver.
+Adım adım yol tarifi
+Adın
+Adın (isteğe bağlı)
+Adres, mahalle, dükkân, şehir veya koordinat
+Adresler ve işletmeler
+Akış
+Akışı aç
+Akışta ara
+Alternatif yollar aranıyor…
+Anı ekle
+Apple Haritalar
+Apple hesabını bağla
+Araç ara
+Araç yolu yere kadar gitmiyor; rota en yakın yolda biter.
+Araçla
+Arama geçmişini temizle
+Arama metnini temizle
+Arama sonuçları
+Aramana uygun araç bulunamadı.
+Aramayı temizle
+Aranıyor…
+Arkadaş ara
+Arkadaş bul
+Arkadaş ekle; herkese ya da arkadaşlara açık paylaşımları burada görünür.
+Arkadaş ekleme ve ortak akış, Orvian sunucusu açılınca çalışır.
+Arkadaşın
+Arkadaşlar
+Arkadaşlarından paylaşım yok
+Arkadaşlarınla özel sohbet
+Arkadaşlık isteği ve kabulü, gönderine gelen beğeni ve yorumlar telefonuna bildirim olarak gelir; navigasyon arka plandayken varışta da haber verilir. Sunucuya yalnızca bu cihazın bildirim anahtarı gider.
+Arkadaşlık isteğin kabul edilince, gönderilerine beğeni ve yorum gelince telefonuna haber verelim. Uygulama kapalıyken de gelir.
+Arkadaşlık istekleri
+Arkadaşlık istekleri, beğeniler ve yorumlar burada görünür.
+Arkadaşlık istekleri, beğeniler, yorumlar ve 7 gün içinde başlayacak gezilerin burada görünür.
+Asırlık dükkânlar aranıyor…
+Asırlık esnaf ve bu yörenin yemekleri
+Aşağı taşı
+Atla
+Ayar bulunamadı
+Ayarlar
+Ayarlara geri dön
+Ayarlarda ara
+Ayarları kapat
+Az bilinen
+Bağla ve kod gönder
+Bağlanamadı
+Bağlanılamadı
+Bağlanıyor…
+Bağlantı kurulamadı. Son alınan hava durumu gösteriliyor.
+Bağlantıyı kontrol edip tekrar dene.
+Bağlantıyı kontrol edip tekrar deneyebilirsin.
+Basılı tut: seçenekler
+Başka bir kategori seçebilirsin.
+Başka bir yer adı veya etiket dene.
+Başka güne taşı
+Başlangıcı, varışı ve duraklarını seç.
+Başlangıç tarihi
+Başlangıç ve varışı değiştir
+Başlangıç yap
+Başlangıç, rota yenileme ve varış
+Başlat
+Beğen
+Beğeniyi kaldır
+Bildirim artık yok
+Bildirim hâlâ var
+Bildirim izni kapalı
+Bildirimi kapat
+Bildirimler
+Bildirimler için bağlantı bekleniyor…
+Bildirimler yükleniyor
+Bildirimleri aç?
+Bildirimleri açmak için telefonun Ayarlar › Orvian › Bildirimler bölümünden izin ver.
+Bilet saati, mola veya hatırlatma
+Bir fotoğraf veya ziyaret kaydı ekle.
+Bir gezinin gününe yerleştir
+Bir şeyler ters gitti
+Biraz sonra tekrar dene.
+Biraz sonra tekrar deneyebilirsin.
+Birkaç saniye içinde bu cihaza gelir
+Bisiklet
+Bisiklet yolları, şeritleri ve rotaları
+Bitir
+Bitti
+Booking.com’da ara
+Booking.com’da fiyatlara bak
+Bölge
+Bölge önbelleğini temizle
+Bölgeler bir sonraki açılışta güncel veriyle yeniden taranacak.
+Bu ay
+Bu bölgede kayıtlı otel bulunamadı. Haritada şehir merkezine yaklaşıp yeniden dene.
+Bu bölgede uygun durak bulunamadı. Haritada bölgeyi gezip tekrar dene.
+Bu bölgeyi haritada açar
+Bu cihazda
+Bu çevrede plan çıkmadı
+Bu güne henüz durak eklenmedi.
+Bu günü otomatik planla
+Bu planla rotayı çiz
+Bu sürüm güncel değil
+Bu tarihlerde listelenen müsait konaklama bulunamadı.
+Bu telefondaki gezi, kayıt ve rota verileri buluttaki yedekle değişir. Uygulama sonra yeniden başlar.
+Bu yer için eklediğin kopya cihazdan kaldırılacak.
+Bu yerin fotoğrafı henüz yok
+Bu yerin haritadaki konumu henüz eklenmemiş.
+Bu yolculuk
+Bu yolda kal
+Bu yörede ne yenir?
+Bugün ne gezeyim?
+Bugün ne gezeyim? Gün planı
+Bulunduğun yerin çevresi
+Bulut yedeği silinsin mi?
+Bulut yedeğini sil
+Buluttaki yedek bir sonraki yedeklemede bu telefondaki verilerle değişir.
+Burada buluşalım
+Burada neyi keşfettin?
+Buradan başla
+Buradayım
+Buraya git
+Canlı patikaları yeniden yükle
+Canlı trafik yoğunluğu
+Çevreyi keşfet
+Çevrimdışı Türkiye verisi
+Çıkar
+Çıkış yap
+Daha fazla anı göster
+Daha fazla göster
+Daha fazla konaklama yeri
+Daha fazla konum
+Daha fazla paylaşım yükleniyor
+Daha fazla paylaşımı tekrar yükle
+Daha fazla şehir
+Daha fazla yer
+Daha hızlı yola geç
+Değer
+Değişiklikleri kaydet
+Deneme bildirimi gönder
+Dışa aktarılamadı
+Diğer işlemler
+Diğer seçenekler
+Doğa
+Doğrula
+Doğrulama kodu
+Dokununca telefonun kendi sesiyle telaffuz edilir. İnternet gerekmez.
+Dosya paylaşılamadı
+Durağı çıkar
+Durağı yukarı taşı
+Durak ara
+Durak ekle
+Durak seçeneklerine dön
+Duraklar
+Duraksız
+Durdur
+Dünya
+E-posta
+E-postanı doğrula
+Earth’te 3B
+Emin misin?
+En az 8 karakter. Büyük ve küçük harflerle rakam kullanabilirsin.
+Engellenemedi
+Enlem −90 ile 90, boylam −180 ile 180 arasında olmalı.
+Eşleşme yok. Daha geniş bir arama için internette ara.
+Farklı bir hesapla gir
+Fiyata bak
+Fotoğraf çerçevesi
+Fotoğraf ekle
+Fotoğraf eklenemedi
+Fotoğraf galerisini kapat
+Fotoğraf hazır
+Fotoğraf incelenecek.
+Fotoğraf kaldırılamadı
+Fotoğraf kaldırılsın mı?
+Fotoğraf kaynakları
+Fotoğraf seçiliyor
+Fotoğraf veya keşif notu ekle.
+Fotoğraf yüklenemedi
+Fotoğrafa, adına ya da yazına dokunarak düzenle.
+Fotoğrafı kaldır
+Fotoğrafı kapat
+Fotoğrafı tam ekran aç
+Fotoğraflar
+Fotoğraflara erişimi veya cihazındaki boş alanı kontrol edip tekrar dene.
+Fotoğraflarım
+Galeriden fotoğraf ekle
+Geç
+Geçen süre
+Genel bakış
+Geri
+Geri al
+Geri dön
+Geri yüklenemedi
+Gezgin pasaportu
+Gezi adı
+Gezi ayrıntılarını açar
+Gezi bulunamadı
+Gezi hatırlatmaları
+Gezi oluştur
+Gezi planını paylaş
+Gezi silinsin mi?
+Geziler
+Gezilerime git
+Gezinin yeri belli değil
+Geziye ekle
+Geziyi düzenle
+Geziyi sil
+Gidildi
+Giriş kodu
+Giriş kodunu gir
+Giriş yap
+GİTTİM
+Gizlilik
+Gizlilik Politikası
+Google Earth · Street View
+Google Haritalar
+GOOGLE İLE BAK
+Google ile devam et
+Google Maps bağlantısı
+Google Maps bağlantısında tüm durakların korunması için en fazla üç ara durak kullan.
+Göl kıyısında bir akşam
+Gönder
+Gönderdiğin istekler
+Gönderi açılamadı
+Gönderi seçenekleri
+Gönderilecek fotoğraf
+Gönderilemedi
+Gönderiliyor…
+Görünüm
+Gösterilen bölge
+GPS sinyali geri geldi
+GPX durakları yok
+GPX duraklarını paylaş
+Gün batımı
+Gün doğumu
+Gün ışığı
+Gün notu
+Gün planı
+Güncelle
+Günlüğü temizle
+Güvendeyim
+Hakkında
+Harita açıkken bir yerin yanında yaklaşık 1,5 dakika kalınca o yer “gidildi” olur, bulunduğun il pasaportuna işlenir.
+Harita açılamadı
+Harita ayarları
+Harita ayarlarını kapat
+Harita filtrelerini ve yakındaki yerleri gösterir
+Harita kaynağı
+Harita verisi
+Haritada
+Haritada aç
+Haritada ara
+Haritada gör
+Haritada görünen bölgedeki asırlık esnaf, tarihî yapılardaki restoranlar ve yörenin yemeklerini yapan yerler.
+Haritada göster
+Haritada yer, adres veya koordinat ara
+Haritalar
+Haritalarda Gör
+Haritaya dön
+Hatırlatmayı kapat
+Hava durumu
+Hava durumu ayrıntılarını açar
+Hava durumu güncelleniyor
+Hava durumu şu anda alınamadı.
+Hava durumu verisi · Open-Meteo
+HAVA KALİTESİ · AVRUPA ENDEKSİ
+Hava kalitesi alınamadı. İnternet bağlantını kontrol et.
+Henüz anı yok
+Henüz arkadaşın yok
+Henüz bildirim yok
+Henüz gezin yok
+Henüz keşif notun yok
+Henüz paylaşım yok
+Henüz rota kaydetmedin
+Henüz rota notun yok
+Henüz yer kaydetmedin
+Henüz yorum yok
+Henüz yorum yok.
+Henüz ziyaret işaretlemedin
+Hepsi
+Herkesle paylaşılıyor…
+Herkesle paylaşılsın mı?
+Hesabı sil
+Hesabın silinsin mi?
+Hesabını sunucuya bağlayalım: başka telefondan e-postanla girebilir, şifreni unutursan sıfırlayabilirsin. Onay için şifreni yaz.
+Hesap
+Hesap çekirdeği
+Hesap oluştur
+Hız kamerası
+Hızlı araçlar
+Hikâye ekle
+Hikâyeler
+Hikâyeler 24 saat görünür.
+İki kez dokun: beğen
+İlk durak
+İlk mesajı sen gönder. Çift dokunarak mesaja kalp bırakabilirsin.
+İndirilen bölgeler
+İnternet bağlantını kontrol edip tekrar dene.
+İnternet sonuçları
+İnternetsiz · Wikidata (CC0) · ören yeri, kale, müze, cami, şelale…
+İpucu: haritada bir yere basılı tut, “Ev yap” ya da “İş yap” de; burada tek dokunuşla çıkar.
+İsteğe bağlı
+İsteğe bağlı · popülerlik puanı
+İstersen bir açıklama yaz.
+İşaretli yürüyüş rotaları ve yakın patikalar
+JSON olarak paylaş veya Dosyalar’a kaydet
+Kabul et
+Kalan süre
+Kalan yol
+Kaldırılamadı
+Kalsın
+Kamera açılamadı
+Kapak
+Kapak ve çerçeveyi değiştir
+Kapat
+Karşılama görselleri
+Karşılaştır
+Kartı kapat
+Kartı küçült
+Kat edilen
+Kaydedilen konum noktaları bu cihazdan silinir. “Gidildi” işaretlediğin yerler kalır.
+Kayıtlı yerler, rotalar, geziler, keşif notların, fotoğrafların ve profilin bu cihazdan kalıcı olarak silinir. Bu işlem geri alınamaz.
+Kayıtlı yerler, rotalar, geziler, notlar, fotoğraflar ve profil bu cihazdan kalıcı olarak silinir.
+Kayıtlı yerlerini, gezilerini ve pasaportunu bu telefondan silmek için “Verilerim ve gizlilik” bölümünü kullan.
+Kayıtlı yürüyüş rotaları gösteriliyor.
+Kaynak
+Kaynaklar
+kendi yorumun
+Kendinden kısaca bahset
+Kesin konum gerekli
+Keşfe dön
+Keşfet
+Keşif filtreleri
+Keşif haritası
+Keşif noktaları
+Keşif notlarımı aç
+Keşif notu
+Keşif notu silinsin mi?
+Keşif olarak ekle
+Keşif ve hatırlatmalar senin verinle telefonunda hazırlanır: konumun, gezilerin ve planların hiçbir yere gönderilmez.
+Kısa tanıtımını ekle
+Kısaca
+Kimler görsün?
+Kişi ara
+Kişiler
+Kod
+Konaklama
+Konaklama toplamı
+Konaklama yerleri yüklenemedi. Tekrar dokun.
+Konaklamanı planla
+Konum
+Konum ayarları
+Konum bilgisi bulunamadı
+Konum geçmişi silinsin mi?
+Konum geçmişini sil
+Konum izni kapalı
+Konum kartını kapat
+Konum yaklaşık: kaynak yakındaki yerleşimi gösteriyor olabilir.
+Konumu düzelt
+Konumu paylaş
+Konumuma dön
+Konumuma git
+Konumuma göre öner
+Konumumu kullan
+Konumun
+KONUMUN (ARAYANA SÖYLE)
+Konumuna ulaşılamadı. Aramadan bir şehir seçebilirsin.
+Konumunu haritada göstermek ve oradan rota çizmek için Ayarlar’dan konum iznini aç.
+Koordinatı kullan
+Kullanım koşulları
+Kullanım Koşulları
+Kullanım koşullarını ve gizlilik ilkelerini okudum, kabul ediyorum
+Lezzet listesine ulaşılamadı.
+Liste güncelleniyor…
+Listeye dön
+Lütfen tekrar dene.
+Mağaza planları yükleniyor…
+Mağazada şu anda bir abonelik planı bulunamadı.
+Mağazaya yeniden bağlan
+Mekâna fotoğraf ekle
+Mesaj gönderilemedi
+Mesajı gönder
+Mesajlar
+Mesajlara dön
+Mesajları kapat
+Metin olarak paylaş
+Metinler Wikipedia’dan (CC BY-SA). Ses telefonunun kendi sesiyle okunur.
+Mevcut konum
+Mola yerlerini göster
+Müsait konaklamalar
+Müsaitlik ve koşullar rezervasyon sayfasında güncellenebilir.
+Müze
+Nasıl gezeceksin?
+Navigasyon sesi
+Navigasyonu başlat
+Ne kadar vaktin var?
+Neden şikâyet ediyorsun?
+Neler gelsin?
+Nereden
+Nereye
+Neye bakalım?
+Not ekle
+Not seçenekleri
+Notu paylaş
+Notun
+Nöbetçi eczane bilgisi için il eczacı odasının sitesine veya e-Devlet’e bak; buradaki liste tüm eczaneleri gösterir.
+Oda
+Olmadı
+OpenFreeMap · OpenStreetMap · 3B arazi
+OpenTripMap
+Orçun yapay zekâ ile (ElevenLabs) üretildi. Manevraları, radar, trafik ışığı ve hız uyarılarını okur.
+Ort. hız
+ORVIAN · şimdi
+Orvian
+Orvian haritası
+Orvian haritası · 3B arazi
+Orvian haritası OpenStreetMap verisini kullanır. 3B arazi ve gölge, Mapterhorn yükseklik verisiyle çizilir.
+Orvian Plus
+Orvian Plus ile dosyaya aktar
+Orvian’ı paylaş
+Otel listesine ulaşılamadı.
+Otel, pansiyon, hostel, kamp
+Oteller
+Oteller aranıyor…
+Otelleri görmek için yakınlaş.
+Otomatik
+Otomatik check-in
+Otomatik plan hazırlanıyor…
+Otomatik plan için geziyi düzenleyip bir varış noktası seç.
+Otomatik planı geri al
+Otomatik yedekle
+Otoyol ve köprü geçişleri dışlanır
+Otoyol ve köprü gişeleri · yalnızca araç rotalarında
+Oturum kapalı
+Önbellek temizlendi
+Önce geziye konumu bulunan bir yer ekle.
+Önceki fotoğraf
+Önceki hikâye
+Önceki mesajlar
+Önerilen Rotalar
+Önerilen rotaların tümünü gör
+Örnek rota
+Özel sohbet
+Özel sohbetlerini açar
+P
+Pasaportu aç
+Patikalar
+Paylaş
+Paylaş (WhatsApp, Mesajlar…)
+Paylaşılamadı
+Paylaşım
+Paylaşım açılamadı
+Paylaşım fotoğrafı
+Paylaşım incelenecek ve senden gizlendi.
+Paylaşım silinsin mi?
+Paylaşım yalnız cihazında kaldı
+Paylaşımın detayını açar
+Paylaşımlar
+Paylaşımlar burada görünecek.
+Paylaşımlar yükleniyor
+PeakVisor Türkiye yürüyüş rehberi
+Plan çıkmadı
+Plan hazırlanamadı
+Plan paylaşılamadı
+Planı dosya olarak paylaş
+Planları yeniden yükle
+PM10 (µg/m³)
+PM2,5 (µg/m³)
+Popüler şehirler
+Profil
+Profil açılamadı
+Profil fotoğrafı
+Profil fotoğrafını düzenle
+Profil fotoğrafını ekle
+Profil rengi
+Profili düzenle
+Profili paylaş
+Profilini paylaş
+Reklam
+Rota
+Rota hesapla
+Rota hesaplamayı iptal et
+Rota işlemleri
+Rota notlarım
+Rota planla
+Rota Planla
+Rota yaklaşık varış noktasına çizildi.
+Rota, kameranın görüntüsünde yere çizilir. Kamera erişimine izin ver.
+Rotaya genel bakış
+Rotayı aç
+Rotayı bitir
+Rotayı sil
+Rust · harita, rota, navigasyon ve işaret hesapları
+Sabitlemeyi kaldır
+Sabitlenemedi
+Sana Özel Rotalar
+Satın alımları geri yükle
+Sayfa açılamadı
+seçenekler
+Seçenekler için basılı tut
+Seçenekler için yukarı sürükle ya da dokun
+Seçili fotoğraf
+Seçili hızda örnek anonsu dinle
+Sekme çubuğunu aç
+Sen
+Ses efektleri
+Sesli yönlendirme
+Seyahat günlüğü
+Seyahat planların ve geçmiş gezilerin
+Sınır aşıldı
+Sil
+Silinemedi
+Sohbet fotoğrafı
+Sohbete dön
+Sohbeti kapat
+Sohbeti sen başlat.
+Son alınan veri
+Son aramalar
+Son aramaları temizle
+Son rozetler
+Son şehir rozetlerini ekle
+Son yedek
+Sonra
+Sonraki adımlar
+Sonraki fotoğraf
+Street View
+Sunucudaki yedek ve yedeklenen fotoğraflar kalıcı olarak silinir. Bu telefondaki verilere dokunulmaz.
+Sunucudan silinemedi
+Sunucuya bağlanılıyor…
+Süre
+Süreyi bir gün artır
+Süreyi bir gün azalt
+Sürüm {version}
+Sürüş günlüğü
+Sürüş günlüğü silinsin mi?
+Şehir odağını kapat
+Şehir seç
+Şehir veya bölge
+Şehir veya bölge ara
+Şehir veya plaka ara
+Şehir, ülke veya yer
+Şehirler ve bölgeler
+Şifre
+Şifremi unuttum
+Şifren
+Şifren şifrelenmiş olarak saklanır. Gezi kayıtların hesabına yedeklenir, yeni telefonda geri gelir.
+Şikâyet et
+Şikâyetin incelenecek.
+şimdi
+Şimdi yedekle
+Tamamlanan yolculuklar bu cihazda kalır. Bir kayda dokunarak silebilirsin.
+Tanıtımı yeniden göster
+Taranmış bölgeler bir sonraki açılışta yeniden taranır
+Tarihî ve yöresel lezzetler
+Tarihî ve yöresel lezzetler, bu bölgede
+Tasarımı kaydet
+Taşınacak günü seç
+Tekrar dene
+Tekrar dene veya rota noktalarını elle gir.
+Tekrar dene.
+Tekrar deneyebilirsin.
+Tekrar yükle
+Telefon bildirimleri
+Temizle
+Teşekkürler
+Toplam
+Topluluğa şu an bağlanılamadı. Bağlantı gelince yeniden paylaşabilirsin.
+Topluluk akışı yüklenemedi, tekrar dene
+Topluluk henüz açılmadı
+Topluluk paylaşımları yüklenemedi · Tekrar dene
+Trafik
+Trafik ışığı
+Trafiksiz süre tahminine göre daha kısa
+Tüm anıları gör
+Tüm bildirimleri okundu olarak işaretle
+Tüm rotaları gör
+Tüm veriler silinsin mi?
+Tüm verileri sil
+Tüm yerleri gör
+Tümü
+Tümünü Gör
+Tümünü okundu işaretle
+Türkiye
+Türkiye’de ziyaretlerin
+Ulaşım türü
+UV İNDEKSİ · BUGÜNÜN EN YÜKSEĞİ
+Uygulama
+Uygulama seçtiğin dille yeniden açılır. Yer adları ve kullanıcı paylaşımları olduğu gibi kalır.
+Uygulamadan çıkınca, veri değiştiyse
+Uygun patikalar yürüyüş ağına göre seçilir. Zemin ve erişim bilgisi yerel kayıtlara bağlıdır.
+Uzaklaştır
+Ücretli yoldan kaçın
+Ücretli yollardan kaçın
+Üyeliği yönet
+Üyelik
+Var
+Vardın
+Varış
+Varış yap
+Varış yeri
+Varışı paylaş
+Varsayılan ulaşım
+Vazgeç
+Veri: © OpenStreetMap katkıcıları. Kuruluş yılı işletmenin kaydından ya da adından; gitmeden çalışma saatlerine bak.
+Verilerimi dışa aktar
+veya hızlıca devam et
+Vitrin
+Vitrindeki yerleri ekle
+Web sitesi
+Wikipedia ↗
+ya da
+YAKINDA
+Yakında Wikipedia kaydı olan yer bulunamadı. Ana menüde bir bölgeyi tarayınca liste dolar.
+YAKINDAKİ ANLATIMLI YERLER
+Yakındaki konaklama yerleri
+Yakındaki yerler alınamadı. Tekrar dene.
+Yakındaki yerleri haritada gör
+Yakınlaştır
+Yanıtı iptal et
+Yanıtını yaz…
+Yanıtla
+Yanıtları gizle
+Yaya AR
+Yaya AR modunu aç
+Yazar
+Yazıyor
+Yedeğin bulundu
+Yedeğin yükleniyor
+Yedek geri yüklensin mi?
+Yedekleme ve giriş
+Yedeklenemedi
+Yedekten geri yükle
+Yeni Gezi
+Yeni Gezi ile ilk planını oluşturabilirsin.
+Yeni gezi oluştur
+Yeni rotalar bu tercihlerle başlar. Rota ekranında her seferinde değiştirebilirsin.
+Yeni şifre
+Yeni telefonda aynı profil ve yedek için
+Yeniden bağlan
+Yeniden dene
+Yeniden dinle
+Yeniden yükle
+Yer ara
+Yer bilgisi: Google Maps
+Yer detayını açar
+Yer detayını kapat
+Yer detayları
+Yer kartından 3B ve sokak görünümü · anahtar gerekmez
+Yer kartını kapat
+Yer ve hava verileri · © OpenStreetMap katkıcıları · Wikidata · Wikipedia · Open-Meteo
+Yer, adres, mahalle, dükkân veya koordinat
+Yeri paylaş
+Yerler yükleniyor
+Yetişkin
+Yoğun gösterim
+Yok
+Yol
+Yol durumu
+Yol durumu bildir
+Yol tarifi
+Yol tarifi al
+Yol üstü
+Yol üstü hizmetler
+Yol üstü hizmetleri yeniden yükle
+Yol üstü şehirler
+YOL ÜSTÜNDEKİ ŞEHİRLER
+Yol üstündeki yöresel lokantaları rota ekranındaki “Lezzet” sekmesinde bulabilirsin.
+yola çık.
+Yolculuğunu paylaş
+Yolculuk
+Yolculuk özeti
+Yolu kamerada gör
+Yorum
+Yorum ekle
+Yorum gönderilemedi
+Yorum incelenecek ve senden gizlendi.
+Yorum silinsin mi?
+Yorum yaz
+Yorum yaz…
+Yorumlar
+Yorumlar yüklenemedi
+Yorumlara cevap yaz…
+Yorumların bu cihazda saklanır.
+Yorumu sabitle
+Yorumu sil
+Yukarı taşı
+Yukarıdan adını yazarak arkadaşlarını bul. Arkadaşların, yalnız arkadaşlara açık paylaşımlarını görür.
+Yürüyerek
+Zarı at
+Dil
+Hesap ve profil
+Rota ve navigasyon
+Harita
+Gezi geçmişi
+Verilerim ve gizlilik
+Etkin
+Her yerde
+Anahtar yok
+Henüz yok
+Boş
+Arşivim
+Gezgin araçları
+Gittiklerim
+Kapak ve çerçeve
+Kaydedilen rotalar
+Kaydedilenler
+Yol ve keşif araçları
+Şehir rozetleri
+Sesli rehber, yakın hizmetler ve daha fazlası
+Karışık
+Tarih
+Tarihî
+Seyir
+Keşif
+Notu sil
+GPS zayıf
+Güncel konum bekleniyor
+Yeni rota
+Rota yeniden hesaplanıyor…
+Rota dışında
+Rota güncellenince yönlendirme sürecek.
+Konum alınıyor
+GPS sinyali bekleniyor
+UNESCO Dünya Mirası
+UNESCO
+Tescilli kültür varlığı
+Tescilli
+Çok ziyaret edilen
+Popüler
+Google 
+Yıldız
+Google puanı
+Saatler
+Giriş
+Rakım
+Tekerlekli sandalye
+Web
+Telefon
+Tescil no
+Herkesten kaldır
+Yalnız bende kalsın
+Kaldır
+Gezi planı dosyası
+Günleri, durakları ve notları tek bir dosyaya aktar.
+GPX durakları
+Kaydettiğin noktaları GPX destekleyen harita uygulamalarına taşı.
+Koordinat
+Bu telefondakini kullan
+Geri yükle
+Yedeği sil
+İşlem tamamlanamadı.
+Kod doğrulanamadı.
+Kod gönderilemedi.
+Fotoğrafın hikâye şeridinde 24 saat görünür.
+Gönderi paylaş
+Bir fotoğraf, konum veya keşif notu ekle.
+Herkes
+Uzaklık (
+Yakındaki gezi durağı
+Oda sayısı
+Erişilebilirlik
+Aç
+Yakında
+Manzara
+Açık Hava
+Tekrar gönder
+Son sohbetler
+Arama yapılamadı
+Ekle
+İstek gitti
+Arkadaş
+İsteği reddet
+Arkadaşlıktan çıkar
+Engelle
+Arkadaşsınız
+İstek gönderildi
+İsteği kabul et
+Arkadaş ekle
+Beğeni
+Kapadokya
+İzmir
+Roma
+Ege Kıyı Rotası
+Karadeniz Keşfi
+Spil Dağı ve Sardes
+Kapadokya Yürüyüşü
+İsviçre Alpleri
+Amalfi Kıyı Rotası
+Norveç Fiyortları
+Uygulama içinden yükleme
+Güncelleme Orvian üzerinden indirilir.
+Otomatik yeniden açılış
+Yükleme tamamlandığında Orvian yeniden açılır.
+Yeni sürümü App Store’dan yükle, ardından Orvian’ı yeniden aç.
+Şimdi değil
+Bugün nereye?
+Yakında rastgele bir keşif
+Sesli rehber
+Yakındaki yerleri dinle
+Yöresel lezzetler
+İl il ne yenir?
+Altın saat
+Fotoğraf için en güzel ışık
+Hava kalitesi ve UV
+Dışarı çıkmadan önce
+Cep sözlüğü
+5 dilde sesli ifadeler
+Dünya saatleri
+Saat farklarını gör
+Birim çevirici
+km, mil, °C, °F…
+Yakınımda
+Eczane, ATM, tuvalet, su
+Acil durum
+112 ve konumun
+Konumumu paylaş
+Tek dokunuşla gönder
+Bulunduğun yer
+Sabah mavi saati
+Şehir ışıkları ve gökyüzü dengede
+Sabah altın saati
+Yumuşak, sıcak ve uzun gölgeler
+Öğle (güneş en tepede)
+Sert ışık; iç mekânlar ve müzeler için iyi
+Akşam altın saati
+Manzara ve portre için en güzel ışık
+Akşam mavi saati
+Silüetler ve şehir manzarası
+İyi
+Makul
+Orta
+Kötü
+Çok kötü
+Aşırı kötü
+Düşük
+Yüksek
+Çok yüksek
+Aşırı
+İngilizce
+Almanca
+Fransızca
+İspanyolca
+İtalyanca
+Uzunluk
+Kilometre
+Mil
+Metre
+Fit
+Ağırlık
+Kilogram
+Libre
+Gram
+Ons
+Hacim
+Litre
+Galon (ABD)
+Mililitre
+Sıvı ons
+Hız
+Knot
+Sıcaklık
+°C
+°F
+Eczane
+Hastane
+ATM
+Tuvalet
+Su çeşmesi
+Otopark
+Polis
+Benzinlik
+Acil Çağrı Merkezi
+Ambulans, itfaiye, polis, jandarma — tek numara
+Polis İmdat
+Şehir merkezleri
+Jandarma
+Kırsal alan ve köy yolları
+Orman yangını
+Duman veya ateş görürsen
+Sahil Güvenlik
+Denizde acil durum
+Sağlık Bakanlığı (SABİM)
+Sağlık danışma ve şikâyet
+Ara
+Tarihi Rota
+Doğa Rotası
+Şehir Turu
+Müzeler
+Saklı Köşeler
+Hafsa Sultan Camii
+Şehzadeler’deki Hafsa Sultan Külliyesi’nin tarihî camisi.
+Bodrum
+Bafa Gölü
+Sardes
+Şehir
+Deneyim
+Notlarım
+Hikâyen
+Daha sonra tekrar dene.
+Uygunsuz içerik
+Spam ya da reklam
+Yanlış ya da tehlikeli bilgi
+Mekân ayrıntıları
+Fotoğrafları gör
+Paylaşımı sil
+Araç
+Yaya
+Trekking
+Katmanlar
+Çevrimdışı
+Öne çıkanlar
+Saklı köşeler
+İbadet
+Cami ve türbe
+Kaydedilen
+Kaydettiklerim
+Gittiğim
+Harita keşfi
+İndirme durduruldu.
+Bölge çok büyük: bir ilçe ya da şehir görünecek kadar yakınlaş.
+Hazırlanıyor…
+İndirilemedi. Tekrar dene.
+Ayarları aç
+Rota servisine ulaşılamadı. Tekrar deneyebilirsin.
+Rotaya durak ekle
+Ayrıntılar
+Tahmini varış 
+Tahmini varış
+Harita merkezi
+Aracım
+Rotayı paylaş
+Rotayı düzenle
+Düzenle
+Yeni yerler keşfet
+Şehirleri, müzeleri ve seyir noktalarını ara. İlgini çeken yerleri kaydet.
+Rotanı planla
+Durakları sırala, gezini günlere ayır ve hazır olduğunda yol tarifini aç.
+Yolculuklarını biriktir
+Gittiğin yerleri işaretle. Fotoğrafların, notların ve şehir rozetlerin pasaportunda biriksin.
+Sana nasıl seslenelim?
+İstersen pasaportunda görünecek bir ad seç.
+Orman
+Deniz
+Mercan
+Lavanta
+Toprak
+Gece
+Kaydedilen yerler
+Gittiğim yerler
+Keşif notlarım
+Usta kâşif
+Kâşif
+Gezgin
+Yolcu
+Yeni gezgin
+İlk iz
+Bir yer kaydet
+Kendi keşfini ekle
+3 yere git
+10 yere git
+Planlayıcı
+Bir gezi oluştur
+Programcı
+3 günü doldur
+Rotacı
+3 rota kaydet
+Hayran
+5 gönderi beğen
+Ziyaret
+Kayıt
+Yedekleme
+Veri kaynakları ve lisanslar
+Sürüm
+OpenStreetMap
+Tarihî yerler, müzeler, seyir noktaları, açılış saatleri
+Wikidata
+Müze, ören yeri, kale, şelale; UNESCO bilgisi ve fotoğraflar
+Wikipedia
+Yer özetleri ve yakın çevre makaleleri
+OpenFreeMap
+Orvian haritasının vektör karoları (OpenMapTiles şeması)
+Mapterhorn
+Dağlar için yükseklik verisi (3B arazi ve gölge)
+Photon · Nominatim
+Adres, işletme ve konum araması
+OSRM · Valhalla
+Araç, yaya ve patika rotaları
+Open-Meteo
+Hava durumu, haftalık tahmin, gün doğumu ve batımı
+Wikimedia Commons
+Fotoğraflar ve dosya lisansları
+Kenney · Interface Sounds
+Navigasyon ses efektleri · CC0
+Apple
+Google
+Orvian verilerim
+Hepsini sil
+Ayarlar’ı aç
+Patika
+Sakin · 0,8×
+Daha yavaş · 0,7×
+Orvian ile tarihî yerleri, müzeleri ve yol üstü manzaralarını keşfet.
+Çevrimdışı Harita
+İşlem tamamlanamadı. Tekrar dene.
+Sonraki görsel
+Önceki görsel
+En az 8 karakter
+Büyük ve küçük harf
+Rakam ya da sembol

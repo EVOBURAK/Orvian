@@ -13,6 +13,7 @@ import { ActionButton, Choice, IconButton, ui } from './ScreenKit';
 import { Sheet } from './Sheet';
 import { TravelButton, TravelIconButton, TravelMaterial, travel } from './TravelUI';
 
+import { t, tx } from '../i18n';
 type Props = {
   visible: boolean;
   region: string;
@@ -116,21 +117,21 @@ export function AddDiscoveryModal({ visible, region, initialPoint, appearance, m
   return <Sheet title={story ? 'Yeni hikâye' : 'Yeni keşif notu'} visible={visible} onClose={onClose} appearance={appearance} swipeToClose>
     <View style={styles.form}>
       <View style={[styles.media, minimal && styles.glassMedia]}>
-        {photo ? <Image source={{ uri: photo.uri }} style={styles.preview} accessibilityLabel="Seçili fotoğraf" /> : null}
+        {photo ? <Image source={{ uri: photo.uri }} style={styles.preview} accessibilityLabel={t('Seçili fotoğraf')} /> : null}
         <Pressable accessibilityRole="button" accessibilityLabel={photo ? 'Fotoğrafı değiştir' : 'Fotoğraf ekle'}
           accessibilityState={{ busy: picking, disabled: picking }} disabled={picking} onPress={() => { void choosePhoto(); }}
           style={({ pressed }) => [photo ? styles.replace : styles.photoButton, pressed && ui.pressed]}>
           {minimal ? <TravelMaterial radius={photo ? 22 : 27} /> : null}
           {picking ? <ActivityIndicator color={minimal ? travel.ink : brand.navy} /> : <Ionicons name={photo ? 'images-outline' : 'image-outline'} size={photo ? 20 : 26} color={minimal ? travel.ink : brand.navy} />}
-          {photo ? null : <Text style={[styles.photoLabel, minimal && styles.minimalText]}>Fotoğraf ekle</Text>}
+          {photo ? null : <Text style={[styles.photoLabel, minimal && styles.minimalText]}>{t('Fotoğraf ekle')}</Text>}
         </Pressable>
         {photo ? <View style={styles.removePhoto}>
-          <RemoveButton icon="close" label="Fotoğrafı kaldır" onPress={() => setPhoto(undefined)} />
+          <RemoveButton icon="close" label={t('Fotoğrafı kaldır')} onPress={() => setPhoto(undefined)} />
         </View> : null}
       </View>
       <Field label={initialPoint || (locationVisible && coordinates.trim()) ? 'Nokta adı' : 'Başlık (isteğe bağlı)'} value={name}
-        onChange={setName} placeholder="Göl kıyısında bir akşam" max={80} minimal={minimal} />
-      <Field label="Keşif notu" value={description} onChange={setDescription} placeholder="Burada neyi keşfettin?" max={420} multiline minimal={minimal} />
+        onChange={setName} placeholder={t('Göl kıyısında bir akşam')} max={80} minimal={minimal} />
+      <Field label={t('Keşif notu')} value={description} onChange={setDescription} placeholder={t('Burada neyi keşfettin?')} max={420} multiline minimal={minimal} />
       {!initialPoint ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: locationVisible }}
         onPress={() => {
           setError('');
@@ -141,16 +142,16 @@ export function AddDiscoveryModal({ visible, region, initialPoint, appearance, m
         {minimal ? <TravelMaterial radius={24} /> : null}
         <Ionicons name="location-outline" size={20} color={minimal ? travel.pine : brand.navy} />
         <Text style={[styles.locationLabel, minimal && styles.minimalText]}>{locationVisible ? 'Konumu kaldır' : 'Konum ekle'}</Text>
-        {locationVisible ? null : <Text style={styles.optional}>İsteğe bağlı</Text>}
+        {locationVisible ? null : <Text style={styles.optional}>{t('İsteğe bağlı')}</Text>}
         <Ionicons name={locationVisible ? 'close' : 'add'} size={18} color={colors.muted} />
       </Pressable> : null}
       {locationVisible ? <View style={styles.locationFields}>
-        <Field label="Bölge" value={area} onChange={setArea} placeholder={region || 'Şehir veya bölge'} max={75} minimal={minimal} />
+        <Field label={t('Bölge')} value={area} onChange={setArea} placeholder={region || 'Şehir veya bölge'} max={75} minimal={minimal} />
         <Field label={initialPoint ? 'Koordinat' : 'Koordinat (isteğe bağlı)'} value={coordinates} onChange={setCoordinates} placeholder="38.59, 27.42" max={45} minimal={minimal} />
         {initialPoint || coordinates.trim() ? <View style={styles.row}>{(['Gizli seyir noktası', 'Keşif adayı'] as const).map((item) =>
           <Choice label={item} key={item} selected={kind === item} onPress={() => setKind(item)} />)}</View> : null}
       </View> : null}
-      {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
+      {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{tx(error)}</Text> : null}
       {minimal ? <TravelButton icon="checkmark" title={submitTitle} busy={picking} onPress={submit} />
         : <ActionButton icon="checkmark" title={submitTitle} busy={picking} onPress={submit} />}
       <Text style={styles.privacy}>{story ? 'Hikâyen bu cihazda saklanır ve hikâye şeridinde 24 saat görünür.' : 'Not ve fotoğraf bu cihazda saklanır.'}</Text>
@@ -162,7 +163,7 @@ function Field({ label, value, onChange, placeholder, max, multiline, minimal }:
   label: string; value: string; onChange: (value: string) => void; placeholder: string; max: number; multiline?: boolean; minimal: boolean;
 }) {
   return <View style={styles.field}>
-    <Text style={[styles.label, minimal && styles.minimalText]}>{label}</Text>
+    <Text style={[styles.label, minimal && styles.minimalText]}>{tx(label)}</Text>
     <TextInput accessibilityLabel={label} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={minimal ? travel.muted : colors.muted}
       maxLength={max} multiline={multiline} style={[styles.input, minimal && styles.glassInput, multiline && styles.multiline]} />
   </View>;

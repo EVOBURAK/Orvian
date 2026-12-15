@@ -77,8 +77,11 @@ CREATE INDEX IF NOT EXISTS posts_time ON posts(created_at DESC);
 CREATE INDEX IF NOT EXISTS posts_author ON posts(author, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS likes (post TEXT NOT NULL, user TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (post, user));
-CREATE TABLE IF NOT EXISTS comments (id TEXT PRIMARY KEY, post TEXT NOT NULL, author TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS comments (id TEXT PRIMARY KEY, post TEXT NOT NULL, author TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, parent TEXT, pinned INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS comments_post ON comments(post, created_at);
+-- 12 Aralık 2026: yanıt (parent = üst yorum), sabitleme (gönderi sahibi, gönderi başına bir), yorum beğenisi.
+-- Var olan veritabanında bir kez: ALTER TABLE comments ADD COLUMN parent TEXT; ALTER TABLE comments ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS comment_likes (comment TEXT NOT NULL, user TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (comment, user));
 
 -- Fotoğraflar: D1 satırı en çok 2 MB, bu yüzden 1,5 MB'lık parçalar halinde.
 CREATE TABLE IF NOT EXISTS media (id TEXT PRIMARY KEY, owner TEXT NOT NULL, type TEXT NOT NULL, size INTEGER NOT NULL, created_at INTEGER NOT NULL);
@@ -157,3 +160,23 @@ CREATE TABLE IF NOT EXISTS email_codes (
 CREATE TABLE IF NOT EXISTS backups (user TEXT PRIMARY KEY, size INTEGER NOT NULL, updated_at INTEGER NOT NULL, device TEXT);
 CREATE TABLE IF NOT EXISTS backup_parts (user TEXT NOT NULL, part INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (user, part));
 CREATE TABLE IF NOT EXISTS backup_photos (user TEXT NOT NULL, name TEXT NOT NULL, media TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (user, name));
+
+CREATE TABLE IF NOT EXISTS console_keys (digest TEXT PRIMARY KEY, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS suspended_accounts (member TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, reason TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS moderation_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, operator TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL, note TEXT, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS campaigns (id TEXT PRIMARY KEY, title TEXT NOT NULL, subtitle TEXT NOT NULL, image TEXT NOT NULL, url TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS flags_by_date ON flags(created_at DESC);
+CREATE INDEX IF NOT EXISTS posts_by_date ON posts(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS campaign_details (
+ id TEXT PRIMARY KEY REFERENCES campaigns(id) ON DELETE CASCADE,
+ province TEXT, speech TEXT, lang TEXT, banner BLOB
+);
+CREATE TABLE IF NOT EXISTS chosen_handles (member TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, handle TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS push_preferences (token TEXT PRIMARY KEY REFERENCES push_tokens(token) ON DELETE CASCADE, lang TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS voice_work (id TEXT PRIMARY KEY, language TEXT NOT NULL, phrase TEXT NOT NULL, requested INTEGER NOT NULL, audio BLOB);
+CREATE INDEX IF NOT EXISTS voice_pending ON voice_work(requested) WHERE audio IS NULL;
+
+-- Trafik (15 Aralık 2026): anonim hız örnekleri, bir saat tutulur.
+CREATE TABLE IF NOT EXISTS traffic (cell TEXT NOT NULL, dir INTEGER NOT NULL, minute INTEGER NOT NULL, speed REAL NOT NULL, ref REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS traffic_cell ON traffic(cell, minute);

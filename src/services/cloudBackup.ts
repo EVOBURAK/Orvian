@@ -16,10 +16,10 @@ import { discoveryStorageKey, LEGACY_DISCOVERY_KEY } from '../context/DiscoveryC
  */
 const STATE_KEY = 'roamly.backup.v1';
 const DEVICE_KEY = 'roamly.backup.device.v1';
-const FIXED_KEYS = ['roamly.discovery.v1', 'roamly.placePhotos.v1'];
+
 const TOOL_PREFIX = 'roamly.tool.';
 /** Cihaza özel ayarlar yedeğe girmez (bildirim izni, bildirim türleri). */
-const SKIP_PREFIXES = ['roamly.tool.push.'];
+
 const PHOTO_FOLDER = 'roamly-photos';
 
 export type BackupInfo = { size: number; updatedAt: number; device: string | null; photos: number };
@@ -78,10 +78,9 @@ function digest(text: string) {
 
 /** Yedekte uygulama verisi eski adıyla (`roamly.discovery.v1`) durur; cihazda hesabın kendi anahtarındadır. */
 async function collect(accountId: string) {
-  const all = await AsyncStorage.getAllKeys();
   const own = discoveryStorageKey(accountId);
-  const keys = all.filter((key) => key === own || (FIXED_KEYS.includes(key) && key !== LEGACY_DISCOVERY_KEY)
-    || (key.startsWith(TOOL_PREFIX) && !SKIP_PREFIXES.some((prefix) => key.startsWith(prefix))));
+  // Only the account's records and cover. Device-wide tools may belong to another login.
+  const keys=[own,TOOL_PREFIX+'profile.cover.'+accountId];
   const pairs = await AsyncStorage.multiGet(keys);
   const values: Record<string, string> = {};
   for (const [key, value] of pairs) if (typeof value === 'string') values[key === own ? LEGACY_DISCOVERY_KEY : key] = value;
@@ -116,19 +115,15 @@ export type BackupDecision = { kind: 'ready' } | { kind: 'offer'; info: BackupIn
  */
 export async function prepareBackup(accountId: string): Promise<BackupDecision> {
   const state = await backupState(accountId);
-  if (state.known) return { kind: 'ready' };
+  if (state.auto === false) return { kind:'offline' };
   let info: BackupInfo | null;
   try { info = await fetchBackupInfo(); } catch { return { kind: 'offline' }; }
-  if (!info || info.device === await thisDevice()) {
-    await patchState(accountId, { known: true });
+  if (!info || info.updatedAt===state.at || info.device === await thisDevice()) {
+    await patchState(accountId, { known: true,at:info?.updatedAt,...(!info?{hash:undefined,photos:{}}:{}) });
     return { kind: 'ready' };
   }
+  await patchState(accountId,{known:false});
   return { kind: 'offer', info };
-}
-
-/** "Bu cihazdakini kullan": buluttaki yedek bir sonraki yedekte bu cihazın verisiyle değişir. */
-export async function keepLocalData(accountId: string) {
-  await patchState(accountId, { known: true });
 }
 
 export async function setAutoBackup(accountId: string, auto: boolean) {
@@ -141,11 +136,13 @@ export type BackupResult = { sent: boolean; at?: number; photos: number; error?:
 /** Yedeği gönderir. `force` yoksa veri değişmediyse bir şey göndermez. Aynı anda tek yedek. */
 export function runBackup(accountId: string, options: { force?: boolean; onProgress?: (text: string) => void } = {}): Promise<BackupResult> {
   if (running) return running;
+  const token=apiToken();
   running = (async (): Promise<BackupResult> => {
     const state = await backupState(accountId);
     if (!state.known && !options.force) return { sent: false, photos: 0 };
-    if (!apiBase || !apiToken()) return { sent: false, photos: 0, error: 'Sunucuya bağlı değilsin.' };
+    if (!apiBase || !token || token!==apiToken()) return { sent: false, photos: 0, error: 'Sunucuya bağlı değilsin.' };
     const values = await collect(accountId);
+    if(!values[LEGACY_DISCOVERY_KEY])return {sent:false,photos:0};
     const text = JSON.stringify(values);
     const photos = usedPhotos(text);
     const uploaded = { ...state.photos };
@@ -156,6 +153,7 @@ export function runBackup(accountId: string, options: { force?: boolean; onProgr
     // Fotoğraflar: önce eksikler (sırayla), sonra artık kullanılmayanlar sunucudan silinir.
     let index = 0;
     for (const file of missing) {
+      if(token!==apiToken())return {sent:false,photos:0};
       index += 1;
       options.onProgress?.(`Fotoğraflar yükleniyor · ${index}/${missing.length}`);
       try {
@@ -166,12 +164,7 @@ export function runBackup(accountId: string, options: { force?: boolean; onProgr
       }
     }
     const used = new Set(photos.map((file) => file.name));
-    const stale = Object.keys(uploaded).filter((name) => !used.has(name));
-    if (stale.length) {
-      await api('/v1/backup/photos/prune', { method: 'POST', body: { keep: [...used] } }).catch(() => undefined);
-      for (const name of stale) delete uploaded[name];
-    }
-
+    const stale = Object.keys(uploaded).filter((name) => !used.has(name) && !text.includes('/'+PHOTO_FOLDER+'/'+name));
     options.onProgress?.('Veriler gönderiliyor');
     const body = JSON.stringify({ v: 1, at: Date.now(), platform: Platform.OS, keys: values });
     const controller = new AbortController();
@@ -179,10 +172,16 @@ export function runBackup(accountId: string, options: { force?: boolean; onProgr
     try {
       const response = await fetch(apiBase + '/v1/backup', {
         method: 'PUT', body, signal: controller.signal,
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiToken(), 'X-Device': await thisDevice() },
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, 'X-Revision':String(state.at??0), 'X-Device': await thisDevice() },
       });
       const data = await response.json().catch(() => ({})) as { updatedAt?: number; error?: string };
       if (!response.ok) throw new ApiError(data.error ?? 'Yedek gönderilemedi', response.status);
+      if(token!==apiToken())return {sent:false,photos:0};
+    if (stale.length && !missing.some(f=>!uploaded[f.name]) && !Object.keys(uploaded).some(n=>!used.has(n)&&text.includes('/'+PHOTO_FOLDER+'/'+n))) {
+      await api('/v1/backup/photos/prune', { method: 'POST', body: { keep: [...used] } }).catch(() => undefined);
+      for (const name of stale) delete uploaded[name];
+    }
+
       const at = data.updatedAt ?? Date.now();
       // Elle "Şimdi yedekle" denince bu cihaz yedeği tanımış olur.
       await patchState(accountId, { at, hash, photos: uploaded, known: true });
@@ -203,6 +202,7 @@ export function runBackup(accountId: string, options: { force?: boolean; onProgr
  */
 export async function restoreBackup(accountId: string, onProgress?: (text: string) => void) {
   if (!apiBase || !apiToken()) throw new Error('Sunucuya bağlı değilsin.');
+  const token=apiToken();
   onProgress?.('Yedek indiriliyor');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 90_000);
@@ -230,13 +230,32 @@ export async function restoreBackup(accountId: string, onProgress?: (text: strin
     try {
       if (!target.exists) await File.downloadFileAsync(photo.url, target, { idempotent: true });
       photos[photo.name] = photo.url;
-    } catch { /* bir fotoğraf inmezse diğerleriyle sür */ }
+    } catch { /* the cloud copy must survive partial downloads */ }
+    photos[photo.name]=photo.url;
   }
 
   onProgress?.('Veriler yazılıyor');
   const entries = Object.entries(keys).filter(([key, value]) => typeof value === 'string'
-    && (FIXED_KEYS.includes(key) || (key.startsWith(TOOL_PREFIX) && !SKIP_PREFIXES.some((prefix) => key.startsWith(prefix)))));
-  await AsyncStorage.multiSet(entries.map(([key, value]) => [key === LEGACY_DISCOVERY_KEY ? discoveryStorageKey(accountId) : key, value] as [string, string]));
+    && (key===LEGACY_DISCOVERY_KEY || key===TOOL_PREFIX+'profile.cover.'+accountId));
+  if(!token || token!==apiToken())throw new Error('Oturum değişti.');
+  const own=discoveryStorageKey(accountId);
+  const previous=await AsyncStorage.getItem(own);
+  if(previous)await AsyncStorage.setItem('orvian.pre-sync.'+accountId,previous);
+  if(!keys[LEGACY_DISCOVERY_KEY])throw new Error('Yedek bozuk.');
+  // Preserve local visits and plans that haven't made it to the cloud yet.
+  const merged=entries.map(([key,raw]):[string,string]=>{
+    if(key!==LEGACY_DISCOVERY_KEY)return [key,raw];
+    const remote=JSON.parse(raw.replace(/file:\/\/[^"\\]*?\/roamly-photos\//g,()=>folder.uri.replace(/\/?$/,'/'))), local=JSON.parse(previous||'{}');
+    for(const field of ['trips','savedPlaceIds','savedRouteIds','userPlaces','savedUserRoutes','visitedPlaceIds','userPosts','travelPoints']){
+      if(!Array.isArray(local[field])||!local[field].length)continue;
+      const items=Array.isArray(remote[field])?remote[field]:[];
+      const id=(v:any)=>v?.id??JSON.stringify(v);
+      const ids=new Set(items.map(id));
+      remote[field]=[...items,...local[field].filter((v:any)=>!ids.has(id(v)))];
+    }
+    return [key,JSON.stringify(remote)];
+  });
+  await AsyncStorage.multiSet(merged.map(([key, value]) => [key === LEGACY_DISCOVERY_KEY ? discoveryStorageKey(accountId) : key, value] as [string, string]));
   await patchState(accountId, { known: true, at: backup.updatedAt, hash: digest(JSON.stringify(Object.fromEntries(entries))), photos });
   await restartApp();
 }

@@ -1,3 +1,6 @@
+import { Scout } from '../components/AnimatedArtwork';
+import { useExternalLink } from '../components/ExternalLinkDialog';
+import { windowLayout } from '../components/windowLayout';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { useIsFocused, useScrollToTop } from '@react-navigation/native';
@@ -8,7 +11,7 @@ import type { ComponentRef } from 'react';
 import { Alert, FlatList, Image, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 import { EnterRow, useReduceMotion } from '../components/motion';
-import { houseAds, openHouseAd } from '../data/houseAds';
+import { houseAds as defaults, useCampaigns } from '../data/houseAds';
 import type { HouseAd } from '../data/houseAds';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TravelButton, TravelMaterial, TravelPanel, travel } from '../components/TravelUI';
@@ -30,10 +33,10 @@ import { haptics } from '../services/haptics';
 import { indexPlaces, searchPlaces } from '../services/searchIndex';
 import { useAppForeground } from '../services/appForeground';
 
+import { t, tx } from '../i18n';
 const tripFilters = ['Planlar', 'Geçmiş'] as const;
 type TripFilter = typeof tripFilters[number];
 const tripFilterIcons: Record<TripFilter, IconName> = { Planlar: 'calendar-outline', Geçmiş: 'time-outline' };
-const plannerArtwork = require('../../assets/experience/orvian-trips-mascot.webp');
 type Panel = { page: 'new'; place?: Place } | { page: 'trip' | 'edit' | 'stops' | 'premium'; id: string };
 const emptyPlaceIndex = new Map<string, Place>();
 const ink = '#111127';
@@ -67,7 +70,9 @@ export function TripsScreen({ navigation, route }: BottomTabScreenProps<RootTabP
   const active = useAppForeground() && focused;
   const scroll = useRef<FlatList<Trip>>(null);
   const afterSheetDismiss = useRef<(() => void) | undefined>(undefined);
-  const { bottom } = useSafeAreaInsets();
+  const { bottom, left, right } = useSafeAreaInsets();
+  const { width, fontScale } = useWindowDimensions();
+  const { split, canvas, rail } = windowLayout(width - left - right, fontScale);
   useScrollToTop(scroll);
   const [panel, setPanel] = useState<Panel>();
   const [filter, setFilter] = useState<TripFilter>('Planlar');
@@ -91,9 +96,17 @@ export function TripsScreen({ navigation, route }: BottomTabScreenProps<RootTabP
   // Liste ilk dolduğunda (ve filtre değişince) kartlar sırayla yükselir.
   const listBorn = useRef(0);
   if (listed.length && !listBorn.current) listBorn.current = Date.now();
+  // Listeden silme (15 Aralık 2026): onay sorulur, sonra "Geri al" çıkar.
+  const removeRef = useRef<(trip: Trip) => void>(() => undefined);
+  const confirmRemove = useCallback((trip: Trip) => {
+    Alert.alert(t('Gezi silinsin mi?'), '“' + trip.title + '” ve günlük planı silinir. Hemen ardından geri alabilirsin.', [
+      { text: t('Vazgeç'), style: 'cancel' },
+      { text: t('Sil'), style: 'destructive', onPress: () => removeRef.current(trip) },
+    ]);
+  }, []);
   const renderTrip = useCallback(({ item, index }: { item: Trip; index: number }) => <EnterRow index={index} since={listBorn.current}>
-    <TripCover trip={item} onPress={() => showTrip(item.id)} />
-  </EnterRow>, [showTrip]);
+    <TripCover trip={item} onPress={() => showTrip(item.id)} onDelete={() => confirmRemove(item)} />
+  </EnterRow>, [showTrip, confirmRemove]);
   const contentStyle = useMemo(() => [styles.content, { paddingBottom: Math.max(bottom, 8) + 98 }], [bottom]);
   const chooseFilter = useCallback((next: TripFilter) => {
     listBorn.current = Date.now();
@@ -130,7 +143,7 @@ export function TripsScreen({ navigation, route }: BottomTabScreenProps<RootTabP
       if (trip) {
         revealInList(trip.startDate, trip.days.length);
         showTrip(trip.id);
-      } else Alert.alert('Gezi bulunamadı');
+      } else Alert.alert(t('Gezi bulunamadı'));
     }
     navigation.setParams({ openTripId: undefined, newTripPlace: undefined });
   }, [focused, route.params?.openTripId, route.params?.newTripPlace, navigation, trips, revealInList, showTrip]);
@@ -191,6 +204,8 @@ export function TripsScreen({ navigation, route }: BottomTabScreenProps<RootTabP
     });
   }
 
+  removeRef.current = remove;
+
   function addToTrip(trip: Trip, place: Place) {
     registerPlaces([place]);
     updateTrip(trip.id, (current) => {
@@ -221,8 +236,8 @@ export function TripsScreen({ navigation, route }: BottomTabScreenProps<RootTabP
   ] satisfies { icon: IconName; title: string; tint: string; onPress: () => void }[], [navigation, planRoute, planning]);
 
   const listHeader = useMemo(() => <View style={styles.listHeader}>
-    {planning ? <TripPlannerStrip onStart={planRoute} /> : null}
-    <QuickTools tools={tools} />
+    {!split && planning ? <TripPlannerStrip onStart={planRoute} /> : null}
+    {!split ? <QuickTools tools={tools} /> : null}
     <View style={styles.sectionHeader}>
       <Text accessibilityRole="header" style={[styles.sectionTitle, styles.sectionTitleFlexible]}>{planning ? 'Yaklaşan Geziler' : 'Geçmiş Geziler'}</Text>
       {planning && upcoming.length > 1 ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: showAll }}
@@ -232,14 +247,14 @@ export function TripsScreen({ navigation, route }: BottomTabScreenProps<RootTabP
         <Ionicons name={showAll ? 'chevron-up' : 'chevron-forward'} size={16} color={accent} />
       </Pressable> : null}
     </View>
-  </View>, [planning, planRoute, showAll, tools, upcoming.length]);
+  </View>, [planning, planRoute, showAll, tools, upcoming.length, split]);
   const empty = useMemo(() => <View style={styles.empty}>
     <View style={styles.emptyIcon}>
       <Ionicons name={planning ? 'calendar-outline' : 'time-outline'} size={23} color={accent} />
     </View>
     <View style={styles.flex}>
       <Text style={styles.emptyLabel}>{planning ? 'Henüz yaklaşan gezi yok' : 'Henüz geçmiş gezi yok'}</Text>
-      {planning ? <Text style={styles.meta}>Yeni Gezi ile ilk planını oluşturabilirsin.</Text> : null}
+      {planning ? <Text style={styles.meta}>{t('Yeni Gezi ile ilk planını oluşturabilirsin.')}</Text> : null}
     </View>
   </View>, [planning]);
   const footer = useMemo(() => planning ? <View style={styles.recommendations}>
@@ -256,14 +271,21 @@ export function TripsScreen({ navigation, route }: BottomTabScreenProps<RootTabP
             start={{ x: 0.04, y: 0.02 }} end={{ x: 1, y: 0.93 }} />
         </View>
         {focused ? <StatusBar style="dark" /> : null}
-        <View style={styles.top}>
+        <View style={[styles.top, { maxWidth: canvas }]}>
           <TripsHeader onNew={newTrip} />
           <TripTabs values={tripFilters} value={filter} onChange={chooseFilter} icons={tripFilterIcons} />
         </View>
-        <FlatList ref={scroll} data={listed} keyExtractor={tripKey} renderItem={renderTrip}
+        <View style={{ flex: 1, width: canvas, alignSelf: 'center', flexDirection: 'row' }}>
+        {split ? <ScrollView style={{ width: rail, flexGrow: 0 }} showsVerticalScrollIndicator={false}
+          contentContainerStyle={[styles.listHeader, { paddingLeft: 18, paddingTop: 12, paddingBottom: bottom + 105 }]}>
+          {planning ? <TripPlannerStrip onStart={planRoute} /> : null}
+          <QuickTools tools={tools} />
+        </ScrollView> : null}
+        <FlatList style={{ flex: 1 }} ref={scroll} data={listed} keyExtractor={tripKey} renderItem={renderTrip}
           ListHeaderComponent={listHeader} ListEmptyComponent={empty} ListFooterComponent={footer} ItemSeparatorComponent={TripSeparator}
           contentContainerStyle={contentStyle} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled"
           initialNumToRender={3} maxToRenderPerBatch={4} windowSize={5} />
+        </View>
       </SafeAreaView>
 
       <Sheet appearance="minimal" title={title} visible={panel?.page === 'new' || Boolean(open)} onClose={() => closeThen()} onDismiss={afterDismiss} swipeToClose avoidKeyboard
@@ -292,11 +314,11 @@ export function TripsScreen({ navigation, route }: BottomTabScreenProps<RootTabP
 function TripsHeader({ onNew }: { onNew: () => void }) {
   return <View style={styles.pageHeader}>
     <View style={styles.headerCopy}>
-      <Text accessibilityRole="header" style={styles.title}>Geziler</Text>
-      <Text style={styles.headerLead}>Seyahat planların ve geçmiş gezilerin</Text>
+      <Text accessibilityRole="header" style={styles.title}>{t('Geziler')}</Text>
+      <Text style={styles.headerLead}>{t('Seyahat planların ve geçmiş gezilerin')}</Text>
     </View>
     <View style={styles.headerButton}>
-      <TripPrimaryAction title="Yeni Gezi" icon="add" onPress={onNew} />
+      <TripPrimaryAction title={t('Yeni Gezi')} icon="add" onPress={onNew} />
     </View>
   </View>;
 }
@@ -312,6 +334,8 @@ function TripPlannerStrip({ onStart }: { onStart: () => void }) {
   const pager = useRef<ComponentRef<typeof ScrollView>>(null);
   const reduceMotion = useReduceMotion();
   const focused = useIsFocused();
+  const {region}=useDiscovery();
+  const houseAds=useCampaigns(focused,region) ?? defaults;
   const count = 1 + houseAds.length;
   useEffect(() => {
     if (!focused || reduceMotion || dragging || !width || count < 2) return undefined;
@@ -330,7 +354,7 @@ function TripPlannerStrip({ onStart }: { onStart: () => void }) {
     {width ? <ScrollView ref={pager} horizontal pagingEnabled showsHorizontalScrollIndicator={false} bounces={false}
       onScrollBeginDrag={() => setDragging(true)} onScrollEndDrag={settle} onMomentumScrollEnd={settle}
       contentContainerStyle={styles.stripRow}>
-      <View style={{ width }}><TripPlannerCard onStart={onStart} /></View>
+      <View style={{ width }}><TripPlannerCard onStart={onStart} active={focused && !dragging && page === 0} /></View>
       {houseAds.map((ad) => <View key={ad.id} style={{ width }}><TripAdCard ad={ad} /></View>)}
     </ScrollView> : <TripPlannerCard onStart={onStart} />}
     {count > 1 ? <View style={styles.stripDots} importantForAccessibility="no-hide-descendants">
@@ -340,6 +364,7 @@ function TripPlannerStrip({ onStart }: { onStart: () => void }) {
 }
 
 function TripAdCard({ ad }: { ad: HouseAd }) {
+  const requestLink=useExternalLink();
   const { fontScale } = useWindowDimensions();
   const largeText = fontScale > 1.2;
   return <View style={[styles.planner, styles.stripCard]}>
@@ -350,16 +375,16 @@ function TripAdCard({ ad }: { ad: HouseAd }) {
       <LinearGradient colors={['#FFF1E2', '#FFF1E200']} start={{ x: 0, y: 0.5 }} end={{ x: 0.45, y: 0.5 }} style={StyleSheet.absoluteFill} />
     </View>
     <View style={[styles.plannerCopy, styles.adCopy, largeText && styles.fullCopy]}>
-      <View style={styles.adBadge}><Ionicons name="megaphone-outline" size={11} color={muted} /><Text style={styles.adBadgeText}>Reklam</Text></View>
-      <Text accessibilityRole="header" style={styles.plannerTitle} numberOfLines={3}>{ad.title}</Text>
-      <Text style={styles.plannerLead} numberOfLines={3}>{ad.subtitle}</Text>
-      <TripPrimaryAction title={ad.action} icon="arrow-forward-outline" trailing onPress={() => openHouseAd(ad.id)} />
+      <View style={styles.adBadge}><Ionicons name="megaphone-outline" size={11} color={muted} /><Text style={styles.adBadgeText}>{t('Reklam')}</Text></View>
+      <Text accessibilityRole="header" style={styles.plannerTitle} numberOfLines={3}>{tx(ad.title)}</Text>
+      <Text style={styles.plannerLead} numberOfLines={3}>{tx(ad.subtitle)}</Text>
+      <TripPrimaryAction title={ad.action} icon="arrow-forward-outline" trailing onPress={() => requestLink(ad.url)} />
     </View>
   </View>;
 }
 
-function TripPlannerCard({ onStart }: { onStart: () => void }) {
-  const { fontScale } = useWindowDimensions();
+function TripPlannerCard({ onStart, active=false }: { onStart: () => void; active?:boolean }) {
+  const { fontScale, width } = useWindowDimensions();
   const largeText = fontScale > 1.2;
   return <View style={[styles.planner, styles.stripCard]}>
     <LinearGradient pointerEvents="none" colors={['#FFFFFF', '#F0E7FF', '#E4E5F9']} locations={[0, 0.51, 1]}
@@ -368,12 +393,12 @@ function TripPlannerCard({ onStart }: { onStart: () => void }) {
       style={[styles.plannerArtwork, largeText && styles.fadedArt]}>
       <LinearGradient colors={['#FFF0CB', '#FBE0F2', '#EDE1FD00']} locations={[0, 0.48, 1]}
         start={{ x: 0.3, y: 0.05 }} end={{ x: 0.95, y: 0.92 }} style={styles.plannerArtGlow} />
-      <Image source={plannerArtwork} resizeMode="contain" accessible={false} style={styles.plannerArt} fadeDuration={0} />
+      <Scout scene="luggage" size={Math.min(162, width*.435)} active={active}/>
     </View>
     <View style={[styles.plannerCopy, largeText && styles.fullCopy]}>
       <Text accessibilityRole="header" style={styles.plannerTitle}>Rotanı{largeText ? ' ' : '\n'}hazırla</Text>
-      <Text style={styles.plannerLead}>Başlangıcı, varışı ve duraklarını seç.</Text>
-      <TripPrimaryAction title="Rota Planla" icon="arrow-forward-outline" trailing onPress={onStart} />
+      <Text style={styles.plannerLead}>{t('Başlangıcı, varışı ve duraklarını seç.')}</Text>
+      <TripPrimaryAction title={t('Rota Planla')} icon="arrow-forward-outline" trailing onPress={onStart} />
     </View>
   </View>;
 }
@@ -383,7 +408,7 @@ function TripPrimaryAction({ icon, title, onPress, trailing }: { icon: IconName;
     style={({ pressed }) => [styles.primaryAction, pressed && styles.pressed]}>
     <LinearGradient pointerEvents="none" colors={['#8061ED', '#5F40D8']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
     {trailing ? null : <Ionicons name={icon} size={19} color={travel.inverse} />}
-    <Text style={styles.primaryText}>{title}</Text>
+    <Text style={styles.primaryText}>{tx(title)}</Text>
     {trailing ? <Ionicons name={icon} size={17} color={travel.inverse} /> : null}
   </Pressable>;
 }
@@ -392,7 +417,7 @@ function QuickTools({ tools }: { tools: { icon: IconName; title: string; tint: s
   const { width, fontScale } = useWindowDimensions();
   const wideLabels = width < 340 || fontScale > 1.3;
   return <View style={styles.section}>
-    <Text accessibilityRole="header" style={styles.sectionTitle}>Hızlı araçlar</Text>
+    <Text accessibilityRole="header" style={styles.sectionTitle}>{t('Hızlı araçlar')}</Text>
     <View style={styles.quickTools}>{tools.map(({ icon, title, tint, onPress }) => (
       <Pressable key={title} accessibilityRole="button" accessibilityLabel={title} onPress={() => { haptics.selection(); onPress(); }}
         style={({ pressed }) => [styles.tool, wideLabels && styles.wideTool, pressed && styles.pressed]}>
@@ -401,7 +426,7 @@ function QuickTools({ tools }: { tools: { icon: IconName; title: string; tint: s
         <View style={[styles.toolIcon, { backgroundColor: tint }]}>
           <Ionicons name={icon} size={22} color={accent} />
         </View>
-        <Text style={styles.toolLabel}>{title}</Text>
+        <Text style={styles.toolLabel}>{tx(title)}</Text>
       </Pressable>
     ))}</View>
   </View>;
@@ -463,14 +488,14 @@ function StopPicker({ trip, all, saved, planned, onSelect, onDone }: {
       <View style={styles.searchRow}>
         <TravelMaterial />
         <Ionicons name="search-outline" size={20} color={travel.ink} />
-        <TextInput value={query} onChangeText={(text) => { setQuery(text); setLimit(16); }} accessibilityLabel="Durak ara"
-          placeholder="Durak ara" placeholderTextColor={travel.muted} style={styles.searchInput} />
-        {query ? <Pressable accessibilityRole="button" accessibilityLabel="Aramayı temizle"
+        <TextInput value={query} onChangeText={(text) => { setQuery(text); setLimit(16); }} accessibilityLabel={t('Durak ara')}
+          placeholder={t('Durak ara')} placeholderTextColor={travel.muted} style={styles.searchInput} />
+        {query ? <Pressable accessibilityRole="button" accessibilityLabel={t('Aramayı temizle')}
           style={styles.clear} onPress={() => { setQuery(''); setLimit(16); }}>
           <Ionicons name="close" size={18} color={travel.ink} />
         </Pressable> : null}
       </View>
-      <TravelButton title="Bitti" onPress={() => { Keyboard.dismiss(); onDone(); }} />
+      <TravelButton title={t('Bitti')} onPress={() => { Keyboard.dismiss(); onDone(); }} />
     </View>
     {added.length ? <Text accessibilityLiveRegion="polite" style={styles.feedback}>{added.join(', ')} eklendi</Text> : null}
     {shown.length ? <TravelPanel style={styles.list}>
@@ -478,14 +503,14 @@ function StopPicker({ trip, all, saved, planned, onSelect, onDone }: {
         accessibilityLabel={place.name + ' durağını ekle'} onPress={() => add(place)}
         style={({ pressed }) => [styles.listItem, index < shown.length - 1 && styles.divided, pressed && styles.pressed]}>
         <View style={styles.flex}>
-          <Text style={styles.listTitle}>{place.name}</Text>
+          <Text style={styles.listTitle}>{tx(place.name)}</Text>
           <Text style={styles.meta}>{[place.typeLabel ?? place.category, place.district, savedIds.has(place.id) ? 'Kayıtlı' : undefined].filter(Boolean).join(' · ')}</Text>
         </View>
         <Ionicons name="add" size={22} color={travel.ink} />
       </Pressable>)}
     </TravelPanel> : <Text style={styles.emptyTitle}>{searchText.length === 1 ? 'Aramak için en az iki karakter yaz'
       : searchText ? 'Eşleşen durak yok' : 'Yakında listelenecek durak yok'}</Text>}
-    {matching.length > limit ? <TravelButton secondary icon="chevron-down" title="Daha fazla yer" onPress={() => setLimit((value) => value + 16)} /> : null}
+    {matching.length > limit ? <TravelButton secondary icon="chevron-down" title={t('Daha fazla yer')} onPress={() => setLimit((value) => value + 16)} /> : null}
   </View>;
 }
 

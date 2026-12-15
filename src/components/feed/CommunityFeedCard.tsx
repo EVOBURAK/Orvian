@@ -10,6 +10,7 @@ import { PhotoCredit } from '../PhotoCredit';
 import { travel } from '../TravelUI';
 import { useReduceMotion } from '../motion';
 
+import { t, tx } from '../../i18n';
 export type CommunityFeedPhoto = {
   source: ImageSourcePropType;
   label?: string;
@@ -122,7 +123,7 @@ export const CommunityFeedCard = memo(function CommunityFeedCard({
           </>}
         </View>
         <View style={styles.authorCopy}>
-          <Text style={styles.author} numberOfLines={2}>{author}</Text>
+          <Text style={styles.author} numberOfLines={2}>{tx(author)}</Text>
           {location || time ? <View style={styles.byline}>
             {location ? <Ionicons name="location-outline" size={13} color={accent} /> : null}
             <Text style={styles.bylineText} numberOfLines={1}>{[location, time].filter(Boolean).join(' · ')}</Text>
@@ -137,16 +138,16 @@ export const CommunityFeedCard = memo(function CommunityFeedCard({
           {followed ? <Ionicons name="checkmark" size={13} color={travel.ink} /> : null}
         </View>
       </Pressable> : null}
-      {onMore ? <CardAction icon="ellipsis-horizontal" accessibilityLabel="Gönderi seçenekleri" onPress={onMore} /> : null}
+      {onMore ? <CardAction icon="ellipsis-horizontal" accessibilityLabel={t('Gönderi seçenekleri')} onPress={onMore} /> : null}
     </View>
 
     {title ? <View style={styles.titleWrap}>
-      {onOpenPlace ? <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityHint="Yer detayını açar"
+      {onOpenPlace ? <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityHint={t('Yer detayını açar')}
         hitSlop={{ top: 6, bottom: 4, left: 2, right: 2 }} onPress={onOpenPlace}>
         <Text style={styles.title}>{title} <Ionicons name="arrow-forward" size={16} color={accent} /></Text>
-      </Pressable> : onOpen ? <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityHint="Paylaşımın detayını açar" onPress={onOpen}>
-        <Text style={styles.title}>{title}</Text>
-      </Pressable> : <Text accessibilityRole="header" style={styles.title}>{title}</Text>}
+      </Pressable> : onOpen ? <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityHint={t('Paylaşımın detayını açar')} onPress={onOpen}>
+        <Text style={styles.title}>{tx(title)}</Text>
+      </Pressable> : <Text accessibilityRole="header" style={styles.title}>{tx(title)}</Text>}
     </View> : null}
 
     {photos.length ? <View style={[styles.media, { aspectRatio: showCollage ? 1.92 : ratio }]}>
@@ -159,9 +160,9 @@ export const CommunityFeedCard = memo(function CommunityFeedCard({
       </Animated.View>
     </View> : null}
 
-    {body ? onOpen ? <Pressable accessibilityRole="button" accessibilityHint="Paylaşımın detayını açar" onPress={onOpen}>
-      <Text style={styles.body} numberOfLines={6}>{body}</Text>
-    </Pressable> : <Text style={styles.body}>{body}</Text> : null}
+    {body ? onOpen ? <Pressable accessibilityRole="button" accessibilityHint={t('Paylaşımın detayını açar')} onPress={onOpen}>
+      <Text style={styles.body} numberOfLines={6}>{tx(body)}</Text>
+    </Pressable> : <Text style={styles.body}>{tx(body)}</Text> : null}
 
     {tags.length > 0 || credits.length > 0 ? <View style={styles.metadata}>
       {tags.length ? <View style={styles.tags}>
@@ -169,7 +170,7 @@ export const CommunityFeedCard = memo(function CommunityFeedCard({
       </View> : null}
       {credits.length ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: creditsOpen }}
         onPress={() => setCreditsOpen((open) => !open)} style={({ pressed }) => [styles.creditButton, pressed && styles.pressed]}>
-        <Text style={styles.creditLabel}>Fotoğraf kaynakları</Text>
+        <Text style={styles.creditLabel}>{t('Fotoğraf kaynakları')}</Text>
         <Ionicons name={creditsOpen ? 'chevron-up' : 'chevron-down'} size={12} color={travel.muted} />
       </Pressable> : null}
     </View> : null}
@@ -178,8 +179,8 @@ export const CommunityFeedCard = memo(function CommunityFeedCard({
     <View style={styles.actions}>
       <CardAction icon={liked ? 'heart' : 'heart-outline'} count={likeCount} selected={liked}
         accessibilityLabel={liked ? 'Beğeniyi kaldır' : 'Beğen'} onPress={onLike} />
-      {onComment ? <CardAction icon="chatbubble-outline" count={commentCount} accessibilityLabel="Yorumlar" onPress={onComment} /> : null}
-      <CardAction icon="arrow-redo-outline" accessibilityLabel="Paylaş" onPress={onShare} />
+      {onComment ? <CardAction icon="chatbubble-outline" count={commentCount} accessibilityLabel={t('Yorumlar')} onPress={onComment} /> : null}
+      <CardAction icon="arrow-redo-outline" accessibilityLabel={t('Paylaş')} onPress={onShare} />
       <View style={styles.spacer} />
       <CardAction icon={saved ? 'bookmark' : 'bookmark-outline'} selected={saved} accessibilityLabel={saved ? 'Kayıttan çıkar' : 'Kaydet'} onPress={onSave} />
     </View>
@@ -200,12 +201,12 @@ function PhotoTile({ photo, location, remaining, position, opensPhoto, onPress, 
       : <Ionicons name="image-outline" size={23} color={travel.faint} />}
     {location ? <View pointerEvents="none" style={styles.photoLocation}>
       <Ionicons name="location" size={12} color={travel.inverse} />
-      <Text style={styles.photoLocationText} numberOfLines={1}>{location}</Text>
+      <Text style={styles.photoLocationText} numberOfLines={1}>{tx(location)}</Text>
     </View> : null}
     {remaining ? <View pointerEvents="none" style={styles.remaining}>
       <Text style={styles.remainingText}>+{remaining}</Text>
     </View> : null}
-    {position ? <Text style={styles.position}>{position}</Text> : null}
+    {position ? <Text style={styles.position}>{tx(position)}</Text> : null}
   </Pressable>;
 }
 
@@ -217,7 +218,7 @@ function CardAction({ icon, count, selected, accessibilityLabel, onPress }: {
     accessibilityState={selected === undefined ? undefined : { selected }} onPress={onPress}
     style={({ pressed }) => [styles.action, selected && styles.actionSelected, pressed && styles.pressed]}>
     <Ionicons name={icon} size={21} color={selected ? accent : ink} />
-    {countText !== undefined ? <Text style={styles.count}>{countText}</Text> : null}
+    {countText !== undefined ? <Text style={styles.count}>{tx(countText)}</Text> : null}
   </Pressable>;
 }
 

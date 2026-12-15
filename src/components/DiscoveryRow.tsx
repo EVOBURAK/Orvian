@@ -12,6 +12,7 @@ import { PhotoCredit } from './PhotoCredit';
 import { travel } from './TravelUI';
 import { usePlacePhoto } from './usePlacePhoto';
 
+import { tx } from '../i18n';
 const kindTone: Record<Place['kind'], { wash: string; ink: string; label: string }> = {
   'Bilinen tarihî yer': { wash: colors.paleAmber, ink: colors.amber, label: 'Tarihî' },
   'Gizli seyir noktası': { wash: colors.paleCoral, ink: colors.coral, label: 'Seyir' },
@@ -41,8 +42,8 @@ export function DiscoveryRow({ place, onOpen, saved, onSave, last, visited, dist
           {visited ? <View style={styles.visited}><Ionicons name="checkmark" size={11} color={colors.onDark} /></View> : null}
         </View>
         <View style={styles.copy}>
-          <Text style={[styles.title, minimal && styles.neutralTitle]} numberOfLines={2}>{place.name}</Text>
-          <Text style={[styles.meta, { color: muted }]} numberOfLines={2}>{subtitle}</Text>
+          <Text style={[styles.title, minimal && styles.neutralTitle]} numberOfLines={2}>{tx(place.name)}</Text>
+          <Text style={[styles.meta, { color: muted }]} numberOfLines={2}>{tx(subtitle)}</Text>
           <PlaceBadges place={place} max={2} minimal={minimal} />
           {credit && image ? <PhotoCredit photo={credit} /> : null}
         </View>

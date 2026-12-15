@@ -200,8 +200,8 @@ export function rescheduleSmartNotifications(input: SmartInput) {
     for (const item of planSmartNotifications(input, state)) {
       await N.scheduleNotificationAsync({
         identifier: PREFIX + item.id,
-        content: { title: item.title, body: item.body, sound: 'default', data: item.data },
-        trigger: { type: N.SchedulableTriggerInputTypes.DATE, date: item.date, ...(Platform.OS === 'android' ? { channelId: 'discovery' } : null) },
+        content: { title: item.title, body: item.body, sound: 'orvian.wav', data: item.data },
+        trigger: { type: N.SchedulableTriggerInputTypes.DATE, date: item.date, ...(Platform.OS === 'android' ? { channelId: 'discovery-v2' } : null) },
       }).catch(() => undefined);
     }
   }).catch(() => undefined);

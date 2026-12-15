@@ -20,6 +20,7 @@ import { Sheet } from '../Sheet';
 import { TravelMaterial, travel } from '../TravelUI';
 import { PeopleSheet, PersonAvatar } from './PeopleSheet';
 
+import { t, tx } from '../../i18n';
 /**
  * Uygulama geneli bildirim merkezi: yeni bildirim gelince üstte kayan cam afiş (4 sn) ve bildirim listesi.
  * Arkadaşlık isteği listeden kabul edilir ya da reddedilir; beğeni/yorum dokununca Akış'ta gönderi açılır.
@@ -110,7 +111,7 @@ export function NotificationCenter() {
   return <>
     <NotificationBanner />
     <PeopleSheet visible={peopleOpen} onClose={() => setPeopleOpen(false)} />
-    <Sheet title="Bildirimler" visible={social.notificationsOpen} onClose={social.closeNotifications} appearance="minimal" swipeToClose>
+    <Sheet title={t('Bildirimler')} visible={social.notificationsOpen} onClose={social.closeNotifications} appearance="minimal" swipeToClose>
       <NotificationList onOpen={openItem} />
     </Sheet>
   </>;
@@ -131,25 +132,25 @@ export function NotificationList({ onOpen, embedded }: { onOpen: (item: RemoteNo
     } catch { haptics.error(); } finally { setBusy(undefined); }
   }
   if (embedded && (social.status !== 'ready' || (!requests.length && !others.length))) return null;
-  if (social.status !== 'ready') return <Text style={styles.empty}>Bildirimler için bağlantı bekleniyor…</Text>;
+  if (social.status !== 'ready') return <Text style={styles.empty}>{t('Bildirimler için bağlantı bekleniyor…')}</Text>;
   if (!requests.length && !others.length) return <View style={styles.emptyBox}>
     <Ionicons name="notifications-outline" size={34} color={travel.faint} />
-    <Text style={styles.emptyTitle}>Henüz bildirim yok</Text>
-    <Text style={styles.empty}>Arkadaşlık istekleri, beğeniler ve yorumlar burada görünür.</Text>
+    <Text style={styles.emptyTitle}>{t('Henüz bildirim yok')}</Text>
+    <Text style={styles.empty}>{t('Arkadaşlık istekleri, beğeniler ve yorumlar burada görünür.')}</Text>
   </View>;
   return <View style={styles.list}>
     {requests.length ? <View style={styles.group}>
       <TravelMaterial radius={22} />
-      <Text style={styles.groupTitle}>Arkadaşlık istekleri</Text>
+      <Text style={styles.groupTitle}>{t('Arkadaşlık istekleri')}</Text>
       {requests.map((item) => <View key={item.id} style={styles.row}>
         <PersonAvatar name={item.user.name} avatar={item.user.avatar} size={44} />
         <View style={styles.copy}>
-          <Text style={styles.name} numberOfLines={1}>{item.user.name}</Text>
+          <Text style={styles.name} numberOfLines={1}>{tx(item.user.name)}</Text>
           <Text style={styles.detail} numberOfLines={1}>@{item.user.handle} · {timeAgo(item.at)}</Text>
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel={item.user.name + ' isteğini kabul et'} disabled={busy === item.id}
           onPress={() => { void answer(item, true); }} style={({ pressed }) => [styles.accept, pressed && styles.pressed]}>
-          <Text style={styles.acceptText}>Kabul et</Text>
+          <Text style={styles.acceptText}>{t('Kabul et')}</Text>
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel={item.user.name + ' isteğini reddet'} disabled={busy === item.id} hitSlop={6}
           onPress={() => { void answer(item, false); }} style={({ pressed }) => [styles.decline, pressed && styles.pressed]}>
@@ -166,7 +167,7 @@ export function NotificationList({ onOpen, embedded }: { onOpen: (item: RemoteNo
           <View style={[styles.kind, { backgroundColor: kindColor[item.type] }]}><Ionicons name={kindIcon[item.type]} size={11} color="#FFFFFF" /></View>
         </View>
         <Text style={styles.sentence} numberOfLines={3}>
-          <Text style={styles.name}>{item.user.name}</Text> {notificationText(item)} <Text style={styles.time}>{timeAgo(item.at)}</Text>
+          <Text style={styles.name}>{tx(item.user.name)}</Text> {notificationText(item)} <Text style={styles.time}>{timeAgo(item.at)}</Text>
         </Text>
         {item.post?.photo ? <Image source={{ uri: item.post.photo }} style={styles.thumb} /> : null}
       </Pressable>)}
@@ -207,8 +208,8 @@ function NotificationBanner() {
       <TravelMaterial radius={24} floating />
       <PersonAvatar name={shown.user.name} avatar={shown.user.avatar} size={38} />
       <View style={styles.copy}>
-        <Text style={styles.bannerApp}>ORVIAN · şimdi</Text>
-        <Text style={styles.bannerText} numberOfLines={2}><Text style={styles.name}>{shown.user.name}</Text> {notificationText(shown)}</Text>
+        <Text style={styles.bannerApp}>{t('ORVIAN · şimdi')}</Text>
+        <Text style={styles.bannerText} numberOfLines={2}><Text style={styles.name}>{tx(shown.user.name)}</Text> {notificationText(shown)}</Text>
       </View>
     </Pressable>
   </Animated.View>;

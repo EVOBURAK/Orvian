@@ -1,20 +1,22 @@
+import { isNavigationRunning } from '../../navigation/chrome';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, Modal, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
 import { useSocial } from '../../context/SocialContext';
-import { backupState, keepLocalData, prepareBackup, restoreBackup, runBackup } from '../../services/cloudBackup';
+import { backupState, prepareBackup, restoreBackup, runBackup } from '../../services/cloudBackup';
 import { haptics } from '../../services/haptics';
 import { apiEnabled } from '../../services/social/api';
 import { colors, displayFont, radius, spacing } from '../../theme';
 import { EmailVerifySheet } from './EmailVerifySheet';
 
+import { t, tx } from '../../i18n';
 const VERIFY_PROMPTED = 'roamly.verify.prompted.v1:';
 const AUTO_GAP_MS = 2 * 60_000;
 
 /**
  * Oturum açıkken arka planda çalışan hesap işleri:
- *  - Bulutta başka cihazdan yedek varsa bir kez "geri yükleyelim mi?" sorusu (yanıt verilmeden otomatik yedek yok).
+ *  - Bulutta başka cihazdan yedek varsa otomatik olarak eşitlenir.
  *  - Uygulama arka plana geçince (en çok 2 dakikada bir) otomatik yedek; veri değişmediyse bir şey gönderilmez.
  *  - E-postayla yeni açılan hesapta bir kez doğrulama sayfası.
  */
@@ -23,38 +25,37 @@ export function AccountHost() {
   const social = useSocial();
   const [restoring, setRestoring] = useState<string>();
   const [verifyOpen, setVerifyOpen] = useState(false);
-  const asked = useRef<string | undefined>(undefined);
+
   const lastAuto = useRef(0);
   const accountId = account?.id;
   const ready = social.status === 'ready';
 
-  // Yedek kararı: hesap başına oturumda bir kez.
   useEffect(() => {
-    if (!ready || !accountId || asked.current === accountId) return;
-    asked.current = accountId;
-    void prepareBackup(accountId).then((decision) => {
-      if (decision.kind !== 'offer') return;
-      const date = new Date(decision.info.updatedAt).toLocaleString('tr-TR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
-      const photos = decision.info.photos ? ` ve ${decision.info.photos} fotoğraf` : '';
-      Alert.alert('Yedeğin bulundu', `${date} tarihli yedekte gezilerin, kayıtların${photos} var. Bu telefona yükleyelim mi?`, [
-        { text: 'Bu telefondakini kullan', style: 'destructive', onPress: () => {
-          Alert.alert('Emin misin?', 'Buluttaki yedek bir sonraki yedeklemede bu telefondaki verilerle değişir.', [
-            { text: 'Vazgeç', style: 'cancel', onPress: () => { asked.current = undefined; } },
-            { text: 'Bu telefondakini kullan', style: 'destructive', onPress: () => { void keepLocalData(accountId); } },
-          ]);
-        } },
-        { text: 'Geri yükle', style: 'default', onPress: () => {
-          setRestoring('Yedek indiriliyor');
-          void restoreBackup(accountId, setRestoring).catch((failure) => {
-            setRestoring(undefined);
-            haptics.error();
-            Alert.alert('Geri yüklenemedi', failure instanceof Error ? failure.message : 'Tekrar dene.');
-            asked.current = undefined;
-          });
-        } },
-      ]);
-    });
-  }, [accountId, ready]);
+    if (!ready || !accountId) return;
+    let alive=true, syncing=false, settled=false;
+    async function sync(id:string) {
+      if(isNavigationRunning()||syncing||!alive||AppState.currentState==='background')return;
+      syncing=true;
+      try {
+        if(settled){
+          const state=await backupState(id);
+          if(alive && state.auto!==false && state.known)await runBackup(id);
+          return;
+        }
+        const decision=await prepareBackup(id);
+        if(!alive || decision.kind==='offline')return;
+        if(decision.kind==='offer'){
+          setRestoring(t('Seyahatlerin eşitleniyor'));
+          await restoreBackup(id,text=>{if(alive)setRestoring(text);});
+        }else if(alive){settled=true;await runBackup(id);}
+      }catch{if(alive)setRestoring(undefined);}
+      finally{syncing=false;}
+    }
+    void sync(accountId);
+    const first=setTimeout(()=>{if(settled)void sync(accountId);},15000);
+    const timer=setInterval(()=>{if(AppState.currentState==='active')void sync(accountId);},180000);
+    return ()=>{alive=false;clearTimeout(first);clearInterval(timer);};
+  },[accountId,ready]);
 
   // Otomatik yedek: arka plana geçerken.
   useEffect(() => {
@@ -63,7 +64,7 @@ export function AccountHost() {
       if (next !== 'background' || Date.now() - lastAuto.current < AUTO_GAP_MS) return;
       lastAuto.current = Date.now();
       void backupState(accountId).then((state) => {
-        if (state.known && state.auto !== false) void runBackup(accountId);
+        if (state.known && state.auto !== false) void runBackup(accountId).catch(()=>{});
       });
     });
     return () => subscription.remove();
@@ -86,8 +87,8 @@ export function AccountHost() {
       <View style={styles.scrim} accessibilityViewIsModal>
         <View style={styles.card} accessibilityLiveRegion="polite">
           <ActivityIndicator color={colors.green} size="large" />
-          <Text style={styles.title}>Yedeğin yükleniyor</Text>
-          <Text style={styles.detail}>{restoring}</Text>
+          <Text style={styles.title}>{t('Bulut eşitleme')}</Text>
+          <Text style={styles.detail}>{tx(restoring)}</Text>
         </View>
       </View>
     </Modal>

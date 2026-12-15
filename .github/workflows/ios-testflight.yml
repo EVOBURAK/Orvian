@@ -1,0 +1,53 @@
+# iOS derlemesi GitHub'ın Mac sunucusunda (15 Aralık 2026).
+# Expo bulutunun ücretsiz iOS derleme kotası dolunca kullanılır: `eas build --local` kota harcamaz,
+# sertifika ve profilleri yine Expo'daki kayıtlı kimlik bilgilerinden alır, sonra TestFlight'a gönderir.
+# Gerekli tek sır: EXPO_TOKEN (expo.dev › Account settings › Access tokens), depo › Settings › Secrets › Actions.
+# Çalıştırma: GitHub › Actions › "iOS derleme (TestFlight)" › Run workflow.
+name: iOS derleme (TestFlight)
+
+on:
+  workflow_dispatch:
+    inputs:
+      submit:
+        description: TestFlight'a gönder
+        type: boolean
+        default: true
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Xcode (en yeni kararlı)
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Paketler
+        run: npm ci
+
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Derle (.ipa)
+        run: eas build --platform ios --profile production --local --non-interactive --output ${{ github.workspace }}/orvian.ipa
+
+      - name: Derlemeyi sakla
+        uses: actions/upload-artifact@v4
+        with:
+          name: orvian-ios
+          path: orvian.ipa
+          retention-days: 7
+
+      - name: TestFlight'a gönder
+        if: ${{ inputs.submit }}
+        run: eas submit --platform ios --profile production --path orvian.ipa --non-interactive

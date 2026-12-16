@@ -9,12 +9,13 @@ export type ReleaseNote = { icon: IconName; title: string; detail: string };
 export type Release = { id: string; title: string; notes: ReleaseNote[] };
 
 export const currentRelease: Release = {
-  id:'orvian-navigation-2026-12-15b',
+  id:'orvian-tripplan-2026-12-15d',
   title:'Yenilikler',
   notes:[
-    {icon:'speedometer-outline',title:'Tünelde kesintisiz navigasyon',detail:'GPS kesilince konumun hızınla tahmin edilir; dönüşler tünelde de söylenir.'},
-    {icon:'time-outline',title:'Daha doğru varış saati',detail:'Kalan süre gerçek ilerleyişine göre düzeltilir, zamanla senin temponu öğrenir.'},
-    {icon:'flag-outline',title:'Akıllı varış',detail:'Hedefin yakınında park edince yolculuk kendiliğinden tamamlanır.'},
-    {icon:'stats-chart-outline',title:'Doğru sürüş kilometresi',detail:'Tünel ve sinyalsiz yerlerde gidilen yol artık günlüğe eksiksiz yazılır.'},
+    {icon:'partly-sunny-outline',title:'Yol boyunca hava',detail:'Rotanın her ~45 km\'sinde, oraya varacağın saatteki hava. Kar, buzlanma, sis ve fırtına önceden uyarılır.'},
+    {icon:'time-outline',title:'Kalkış saatini seç',detail:'Şimdi, 1 ya da 3 saat sonra veya yarın sabah: varış ve yol havası ona göre hesaplanır.'},
+    {icon:'water-outline',title:'Yakıt ve masraf tahmini',detail:'Hıza ve yokuşlara göre litre/kWh ve ₺. Aracını rota panelinden ya da Ayarlar › Aracım\'dan gir.'},
+    {icon:'cafe-outline',title:'Mola ve konaklama planı',detail:'Uzun yolda ~2 saatte bir mola şehri, 9 saati aşan yolda geceyi geçireceğin şehir önerilir.'},
+    {icon:'trending-up-outline',title:'Yükseklik profili',detail:'Toplam tırmanış, en yüksek nokta; yol üstü şehirlerin saatleri de artık daha doğru.'},
   ],
 };

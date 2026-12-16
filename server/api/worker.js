@@ -94,6 +94,27 @@ const REPORT_KINDS = {
 
 // ---------- yardımcılar
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE', 'Access-Control-Allow-Headers': 'Content-Type, Authorization' };
+// Güvenlik başlıkları (16 Aralık 2026): her yanıta eklenir (bkz. withSecurityHeaders). HTML paylaşım sayfaları ayrıca
+// sıkı bir CSP alır: betik yok, form yok, başka sitede çerçeve (clickjacking) yok.
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+  'X-Frame-Options': 'DENY',
+  'Cross-Origin-Resource-Policy': 'cross-origin',
+};
+const PAGE_CSP = "default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+function withSecurityHeaders(response) {
+  // Bazı yanıtların (önbellekten gelen) başlıkları değiştirilemez: kopyası üzerinde çalışılır.
+  const out = new Response(response.body, response);
+  for (const [key, value] of Object.entries(SECURITY_HEADERS)) if (!out.headers.has(key)) out.headers.set(key, value);
+  if ((out.headers.get('Content-Type') ?? '').startsWith('text/html') && !out.headers.has('Content-Security-Policy')) out.headers.set('Content-Security-Policy', PAGE_CSP);
+  return out;
+}
+/** Bozuk yüzde kodlaması (ör. "%E0%A4%A") decodeURIComponent'i fırlatır; 500 yerine null. */
+function safeDecode(value) {
+  try { return decodeURIComponent(value); } catch { return null; }
+}
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors } });
 const fail = (status, message) => json({ error: message }, status);
 const newId = () => crypto.randomUUID().replace(/-/g, '').slice(0, 20);
@@ -1091,7 +1112,7 @@ async function route(request, env, ctx) {
   // Hazır kayıtların toplu yüklenmesi (scripts/upload-voice-clips.mjs). Yalnız VOICE_UPLOAD_KEY sırrını bilen yükler.
   if (method==='POST' && path==='/v1/guidance/upload') {
     const key=request.headers.get('x-upload-key')??'';
-    if (!env.VOICE_UPLOAD_KEY || key.length<32 || key!==env.VOICE_UPLOAD_KEY) return fail(403,'Yetki yok');
+    if (!env.VOICE_UPLOAD_KEY || key.length<32 || !sameText(key,env.VOICE_UPLOAD_KEY)) return fail(403,'Yetki yok');
     const body=await request.json().catch(()=>null);
     if (body?.list) {
       const { results }=await db.prepare('SELECT id FROM voice_work WHERE audio IS NOT NULL').all();
@@ -1163,7 +1184,7 @@ async function route(request, env, ctx) {
   // Herkese açık profil (9 Aralık 2026): /u/<kullanıcı adı>. Yalnız uygulamada zaten herkese açık olanlar: ad, foto,
   // tanıtım, herkese açık paylaşım sayısı ve son 6 herkese açık fotoğraf. Arkadaş listesi ve konum gösterilmez; noindex.
   if (method === 'GET' && segments[0] === 'u' && segments[1]) {
-    const handle = fold(decodeURIComponent(segments[1])).replace(/^@/, '').slice(0, 24);
+    const handle = fold(safeDecode(segments[1]) ?? '').replace(/^@/, '').slice(0, 24);
     const row = await db.prepare('SELECT * FROM users WHERE handle = ?1').bind(handle).first();
     if (!row) return page(env, { title: 'Profil bulunamadı', subtitle: 'Kullanıcı adı değişmiş ya da hesap silinmiş olabilir.', buttons: [], url: url.href, noindex: true });
     const counts = await db.prepare(`SELECT (SELECT COUNT(*) FROM posts WHERE author = ?1 AND visibility = 'public' AND flags < 3 AND story = 0) AS posts,
@@ -1193,8 +1214,16 @@ async function route(request, env, ctx) {
     const { results } = await db.prepare('SELECT data FROM media_parts WHERE id = ?1 ORDER BY part').bind(segments[1]).all();
     const bytes = new Uint8Array(row.size);
     let offset = 0;
-    for (const part of results) { const chunk = new Uint8Array(part.data); bytes.set(chunk, offset); offset += chunk.byteLength; }
-    return new Response(bytes, { headers: { 'Content-Type': row.type, 'Cache-Control': 'public, max-age=31536000, immutable', ...cors } });
+    for (const part of results) {
+      const chunk = new Uint8Array(part.data);
+      // Bozuk/eksik parça kaydı RangeError ile 500 veriyordu: taşmayan kısım yazılır.
+      if (offset + chunk.byteLength > bytes.length) break;
+      bytes.set(chunk, offset); offset += chunk.byteLength;
+    }
+    // Yalnız görsel türleri sunulur (eski kayıtlarda başka bir tür varsa indirilebilir dosya olarak, sayfada çalışmaz).
+    const type = /^image\/(jpeg|png|webp)$/.test(row.type) ? row.type : 'application/octet-stream';
+    return new Response(bytes.subarray(0, offset), { headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=31536000, immutable',
+      'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", ...cors } });
   }
 
   // --- yol bildirimleri (anonim; IP özetiyle sınırlı)
@@ -1234,7 +1263,8 @@ async function route(request, env, ctx) {
       if (typeof body?.still !== 'boolean') return fail(400, 'geçersiz oy');
       if (await limited(env, 'vote', ip, 30, 600_000)) return fail(429, 'çok sık');
       const row = await db.prepare('SELECT kind, expires_at FROM road_reports WHERE id = ?1').bind(segments[2]).first();
-      if (row) {
+      // Aynı bağlantı bir bildirime bir kez oy verir: eskiden tek kişi iki "artık yok" oyuyla her bildirimi silebiliyordu.
+      if (row && !(await limited(env, 'vote-once', ip + ':' + segments[2], 1, DAY))) {
         if (body.still) await db.prepare('UPDATE road_reports SET yes = yes + 1, expires_at = MAX(expires_at, ?2) WHERE id = ?1').bind(segments[2], now + (REPORT_KINDS[row.kind] ?? 60) * 30_000).run();
         else await db.prepare('UPDATE road_reports SET no = no + 1 WHERE id = ?1').bind(segments[2]).run();
       }
@@ -1325,7 +1355,7 @@ async function route(request, env, ctx) {
     const viewer = await authenticate(request, env);
     const { results } = await db.prepare(`SELECT pp.*, u.name, u.handle, u.avatar FROM place_photos pp JOIN users u ON u.id = pp.owner
       WHERE pp.place = ?1 AND pp.flags < 3 ${viewer ? 'AND ' + notBlocked('pp.owner').replaceAll('?1', '?2') : ''} ORDER BY pp.created_at DESC LIMIT 60`)
-      .bind(decodeURIComponent(segments[2]), ...(viewer ? [viewer.id] : [])).all();
+      .bind(safeDecode(segments[2]) ?? '', ...(viewer ? [viewer.id] : [])).all();
     return json({ photos: results.map((row) => placePhotoView(origin, row, viewer?.id)) });
   }
 
@@ -1587,6 +1617,10 @@ async function route(request, env, ctx) {
       if (body.handle !== undefined && (!/^[a-z0-9][a-z0-9_.]{1,16}[a-z0-9]$/.test(handle) || offensive(handle))) return fail(400,'Geçersiz kullanıcı adı.');
       if (body.handle !== undefined && await db.prepare('SELECT 1 FROM users WHERE handle=? AND id!=?').bind(handle,meId).first()) return fail(409,'Kullanıcı adı alınmış.');
       const avatar = body.avatar === undefined ? me.avatar : (body.avatar ? String(body.avatar).replace(/^.*\/m\//, '') : null);
+      // Profil fotoğrafı yalnız kişinin kendi yüklediği bir görsel olabilir (başkasının görseli ya da rastgele metin değil).
+      if (body.avatar && avatar !== me.avatar && !(await db.prepare('SELECT 1 FROM media WHERE id = ?1 AND owner = ?2').bind(avatar, meId).first())) {
+        return fail(400, 'Fotoğraf bulunamadı.');
+      }
       // Only patch supplied columns. A concurrent avatar sync must not roll back a chosen handle.
       const changes = [];
       const values = [];
@@ -1631,9 +1665,10 @@ async function route(request, env, ctx) {
 
   if (method === 'GET' && segments[1] === 'users' && segments[2]) {
     // /v1/users/@kullanıcıadı: profil linkinden (/u/<ad>) uygulamada açarken.
-    const byHandle = decodeURIComponent(segments[2]).startsWith('@');
+    const decoded = safeDecode(segments[2]) ?? '';
+    const byHandle = decoded.startsWith('@');
     const row = byHandle
-      ? await db.prepare('SELECT * FROM users WHERE handle = ?1').bind(fold(decodeURIComponent(segments[2]).slice(1)).slice(0, 24)).first()
+      ? await db.prepare('SELECT * FROM users WHERE handle = ?1').bind(fold(decoded.slice(1)).slice(0, 24)).first()
       : await db.prepare('SELECT * FROM users WHERE id = ?1').bind(segments[2]).first();
     const blocked = row && await db.prepare('SELECT 1 FROM blocks WHERE (user = ?1 AND blocked = ?2) OR (user = ?2 AND blocked = ?1)').bind(meId, row.id).first();
     if (!row || blocked) return fail(404, 'Kişi bulunamadı');
@@ -1792,8 +1827,8 @@ async function route(request, env, ctx) {
       return json({ removed: gone.length });
     }
     if (segments[2] === 'photos' && segments[3] && method === 'PUT') {
-      const name = decodeURIComponent(segments[3]);
-      if (!/^[\w.-]{1,100}$/.test(name)) return fail(400, 'Dosya adı');
+      const name = safeDecode(segments[3]);
+      if (!name || !/^[\w.-]{1,100}$/.test(name)) return fail(400, 'Dosya adı');
       const existing = await db.prepare('SELECT media FROM backup_photos WHERE user = ?1 AND name = ?2').bind(meId, name).first();
       if (existing) return json({ name, url: mediaUrl(origin, existing.media) });
       const count = await db.prepare('SELECT COUNT(*) AS n FROM backup_photos WHERE user = ?1').bind(meId).first();
@@ -1830,8 +1865,9 @@ async function route(request, env, ctx) {
     const sniffed = head[0] === 0xFF && head[1] === 0xD8 ? 'image/jpeg'
       : head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4E && head[3] === 0x47 ? 'image/png'
         : String.fromCharCode(...head.slice(0, 4)) === 'RIFF' && String.fromCharCode(...head.slice(8, 12)) === 'WEBP' ? 'image/webp' : null;
-    const type = sniffed ?? (request.headers.get('Content-Type') ?? '').split(';')[0];
-    if (!/^image\/(jpeg|png|webp)$/.test(type)) return fail(415, 'Yalnız JPEG, PNG ya da WebP');
+    // Tür YALNIZ içerikten: Content-Type başlığına güvenilmez (HTML/SVG gövdesi "image/png" diye yüklenemesin).
+    const type = sniffed;
+    if (!type) return fail(415, 'Yalnız JPEG, PNG ya da WebP');
     const id = newId();
     const statements = [db.prepare('INSERT INTO media (id, owner, type, size, created_at) VALUES (?1, ?2, ?3, ?4, ?5)').bind(id, meId, type, data.byteLength, now)];
     for (let offset = 0, part = 0; offset < data.byteLength; offset += MEDIA_PART, part += 1) {
@@ -1980,6 +2016,8 @@ async function route(request, env, ctx) {
       else await db.prepare('UPDATE comments SET pinned = 0 WHERE id = ?1').bind(row.parent || row.id).run();
       return json({ ok: true, pinned: method === 'POST' ? (row.parent || row.id) : null });
     }
+    // Göremediği (arkadaşa özel / engelli / gizlenmiş) gönderinin yorumu beğenilemez.
+    if (!(await canSee(env, meId, await db.prepare('SELECT * FROM posts WHERE id = ?1').bind(row.post).first()))) return fail(404, 'Yorum silinmiş');
     if (method === 'POST') {
       if (await limited(env, 'comment-like', meId, 300, 3_600_000)) return fail(429, 'Çok sık');
       await db.prepare('INSERT OR IGNORE INTO comment_likes (comment, user, created_at) VALUES (?1, ?2, ?3)').bind(row.id, meId, now).run();
@@ -2001,7 +2039,7 @@ async function route(request, env, ctx) {
   // --- yere fotoğraf ekle / sil (önce POST /v1/media)
   if (method === 'POST' && segments[1] === 'places' && segments[2] && segments[3] === 'photos') {
     const body = await request.json().catch(() => null);
-    const place = cleanText(decodeURIComponent(segments[2]), 120);
+    const place = cleanText(safeDecode(segments[2]), 120);
     const media = body?.media ? String(body.media).replace(/^.*\/m\//, '') : null;
     if (!place || !media) return fail(400, 'eksik');
     if (await limited(env, 'place-photo', meId, 30, 3_600_000)) return fail(429, 'Çok sık fotoğraf');
@@ -2038,7 +2076,8 @@ async function route(request, env, ctx) {
       if (body.tone === 2) await db.prepare('INSERT OR REPLACE INTO push_preferences(token,lang) VALUES(?,?)').bind(token,cleanText(body.lang,5) || 'tr').run();
       else await db.prepare('DELETE FROM push_preferences WHERE token=?').bind(token).run();
       // Hesap başına en çok 10 cihaz: eskiler düşer.
-      await db.prepare('DELETE FROM push_tokens WHERE user = ?1 AND token NOT IN (SELECT token, (SELECT lang FROM push_preferences WHERE token=push_tokens.token) AS lang FROM push_tokens WHERE user = ?1 ORDER BY updated_at DESC LIMIT 10)').bind(meId).run();
+      // (16 Aralık 2026 düzeltmesi: alt sorgu iki sütun döndürüyordu → SQLite hatası, her kayıt 500 veriyordu.)
+      await db.prepare('DELETE FROM push_tokens WHERE user = ?1 AND token NOT IN (SELECT token FROM push_tokens WHERE user = ?1 ORDER BY updated_at DESC LIMIT 10)').bind(meId).run();
       return json({ ok: true });
     }
     if (method === 'DELETE') {
@@ -2102,11 +2141,11 @@ async function route(request, env, ctx) {
 export default {
   async fetch(request, env, ctx) {
     try {
-      return await route(request, env, ctx);
+      return withSecurityHeaders(await route(request, env, ctx));
     } catch (error) {
-      if (error instanceof Suspended) return json({error:'Hesabın askıya alındı.',code:'ACCOUNT_SUSPENDED'},403);
+      if (error instanceof Suspended) return withSecurityHeaders(json({error:'Hesabın askıya alındı.',code:'ACCOUNT_SUSPENDED'},403));
       console.error(error);
-      return fail(500, 'Sunucu hatası');
+      return withSecurityHeaders(fail(500, 'Sunucu hatası'));
     }
   },
   // Yarım saatte bir: süresi dolan yol bildirimlerini ve sınır sayaçlarını temizle.

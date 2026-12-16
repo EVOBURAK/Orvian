@@ -68,6 +68,8 @@ export type SessionOptions = {
   checkFasterRoutes?: boolean;
   /** Kişisel tempo: önceki sürüşlerden öğrenilen süre çarpanı (eta.learnPace). */
   pacePrior?: number;
+  /** Akıllı varış: hedefe yakın park edince yolculuk biter (varsayılan açık; Ayarlar › Navigasyon). */
+  autoArrive?: boolean;
 };
 
 const POOR_FIX_M = 80;
@@ -238,7 +240,7 @@ export class NavigationSession {
 
   /** Araç hedefe 120 m içinde 25 sn duruyor: park etti (rota sonu çoğu zaman otoparkın değil yolun üstünde). */
   private parkedNearEnd(next: NavProgress, fix: Fix, now: number) {
-    if (this.walking || next.remainingMeters > 250 || (fix.accuracy ?? 0) > 50
+    if (this.options.autoArrive === false || this.walking || next.remainingMeters > 250 || (fix.accuracy ?? 0) > 50
       || distanceMeters(fix, this.options.destination) > PARKED_NEAR_M || (fix.speed ?? 0) >= 1) {
       this.parkedSince = 0;
       return false;

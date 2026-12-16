@@ -17,6 +17,8 @@ type Props = {
   /** Rotanın toplam süresi ve uzunluğu: her şehre tahmini varış saati için. */
   durationSeconds: number;
   distanceMeters: number;
+  /** Rota boyunca mesafe → kalkıştan saniye (adım süreleriyle; yoksa düz oran). */
+  timeAt?: (alongMeters: number) => number;
   tone: string;
   onShowTown: (town: RouteTown) => void;
   onShowPlace: (place: Place) => void;
@@ -29,7 +31,7 @@ type Stays = { status: 'loading' | 'ready' | 'error'; places: Place[] };
  * "Yol üstündeki şehirler": rota sırasıyla şehir/ilçeler, her birine kaç km sonra ve saat kaçta varılacağı.
  * Şehre dokununca o şehirdeki oteller, pansiyonlar ve kamp alanları (OpenStreetMap) açılır; durak olarak eklenebilir.
  */
-export function RouteTowns({ towns, durationSeconds, distanceMeters: total, tone, onShowTown, onShowPlace, onAddStay }: Props) {
+export function RouteTowns({ towns, durationSeconds, distanceMeters: total, timeAt, tone, onShowTown, onShowPlace, onAddStay }: Props) {
   const [open, setOpen] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const [stays, setStays] = useState<Record<string, Stays>>({});
@@ -65,7 +67,8 @@ export function RouteTowns({ towns, durationSeconds, distanceMeters: total, tone
   if (!towns.length) return null;
   const shown = all ? towns : towns.slice(0, 8);
   const now = new Date();
-  const etaAt = (town: RouteTown) => arrivalTime(total > 0 ? durationSeconds * (town.alongMeters / total) : 0, now);
+  // Saat adım süreleriyle: otoyolda hızlı, şehir içinde yavaş kesimler ayrı (eskiden toplam süre × mesafe oranıydı).
+  const etaAt = (town: RouteTown) => arrivalTime(timeAt ? timeAt(town.alongMeters) : total > 0 ? durationSeconds * (town.alongMeters / total) : 0, now);
 
   return <View style={styles.wrap}>
     <View style={styles.head}>

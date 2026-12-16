@@ -50,8 +50,10 @@ function prepareMark(speed: number, walking: boolean) {
     : speed >= 12 ? 250 : speed >= 9 ? 200 : speed >= 7 ? 150 : 100;
 }
 
-export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alertsOnly = false, destination, speedMs, walking, driving, fixAt, routeRevision, advisory, services = noServices, camera, signal, report, fasterRoute, limit, traffic }: {
+export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alertsOnly = false, destination, speedMs, walking, driving, fixAt, routeRevision, advisory, services = noServices, camera, signal, report, fasterRoute, limit, speedTolerance = 3, traffic }: {
   sponsor?: string;
+  /** Hız uyarısı: sınırın kaç km/sa üstünde (Ayarlar › Navigasyon; varsayılan 3). */
+  speedTolerance?: number;
   progress: NavProgress | null;
   rerouting: boolean;
   enabled: boolean;
@@ -306,12 +308,12 @@ export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alerts
   useEffect(()=>{overSince.current=null;},[limit]);
   useEffect(() => {
     const kmh = (speedMs ?? 0) * 3.6;
-    if (!onRoute || !driving || !limit || kmh <= limit + 3) { overSince.current = null; return; }
+    if (!onRoute || !driving || !limit || kmh <= limit + speedTolerance) { overSince.current = null; return; }
     const now = Date.now();
     if (overSince.current === null) { overSince.current = now; return; }
     if (now - overSince.current >= 2000 && now - lastSpeedAlert.current >= 25000
       && play(renderedSpeech(navText('speeding-limit', limit)) ? [navText('speeding-limit', limit)] : [navText('speeding')], false)) lastSpeedAlert.current = now;
-  }, [onRoute, driving, limit, speedMs, fixAt, play]);
+  }, [onRoute, driving, limit, speedMs, fixAt, play, speedTolerance]);
 
   // The start prompt, first GPS fix and campaign can arrive in any order. Recheck when
   // speech finishes even if the vehicle is stationary. Nothing queues behind a maneuver.
@@ -324,7 +326,7 @@ export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alerts
     const stationary=speedMs!=null && speedMs<0.5 && prepared;
     const hazard=(driving && camera && !announcedCameras.current.has(camera.key))
       || (report && report.distance<=1200 && !announcedReports.current.has(report.key))
-      || (driving && limit && (speedMs??0)*3.6>limit+3);
+      || (driving && limit && (speedMs??0)*3.6>limit+speedTolerance);
     if(!onRoute || alertsOnly || !sponsor || hazard || distance<=directAt
       || (!stationary && distance<=nextPrompt+speed*seconds)){
       stopSponsor();
@@ -333,7 +335,7 @@ export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alerts
     if(speaking || sponsorPlayed.current || Date.now()>=sponsorUntil.current)return;
     play([sponsor],false,true,()=>{sponsorPlayed.current=true;});
   },[onRoute,alertsOnly,sponsor,speaking,progress,cue,mark,speed,voiceSpeed,directAt,
-    driving,camera,report,limit,speedMs,play,stopSponsor]);
+    driving,camera,report,limit,speedMs,play,stopSponsor,speedTolerance]);
 
   return { gpsLost, speaking };
 }

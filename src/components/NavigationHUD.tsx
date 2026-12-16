@@ -21,6 +21,7 @@ import { useRouteSpeedLimits, useSpeedLimit } from '../services/speedLimit';
 import { useSteadySpeed } from '../services/steadySpeed';
 import { useDrivingAdvisories } from '../services/useDrivingAdvisories';
 import { useVoiceGuidance } from '../services/voiceGuidance';
+import { useNavPreferences } from '../services/navPreferences';
 import { spacing } from '../theme';
 import { Rise, useReduceMotion } from './motion';
 import { ArrivalBanner, ArrivalCard } from './navigation/ArrivalCard';
@@ -113,6 +114,7 @@ type Props = {
 
 const noTowns: RouteTown[] = [];
 const noSignals: AheadSignal[] = [];
+const noServices: RoadService[] = [];
 
 type ControlActions = { toggleReport: () => void; openAr: () => void; overview: () => void; north: () => void; zoom: (delta: number) => void };
 
@@ -218,12 +220,16 @@ export function NavigationHUD(props: Props) {
   const sponsor=useNavigationSponsor(voiceLoaded && alertsLoaded && voiceOn && !alertsOnly, startRegion.current);
   useEffect(()=>{if(voiceOn)warmVoice([progress?.next?.cue,progress?.after?.cue,advisory?.cue].map(c=>c||''),sponsor);},
     [voiceOn,progress?.next?.cue,progress?.after?.cue,sponsor,advisory?.cue]);
+  // Hangi uyarıların sesli okunacağı Ayarlar › Navigasyon'dan (hizmet anonsu varsayılan kapalı).
+  const prefs = useNavPreferences();
   const { gpsLost, speaking } = useVoiceGuidance({
     sponsor,
     progress, rerouting, destination: props.destination, enabled: voiceLoaded && alertsLoaded && voiceOn, alertsOnly, speedMs,
-    walking, driving: props.driving, fixAt: props.fixAt, routeRevision: props.routeRevision, services, advisory, camera: props.camera, signal: nextSignal,
-    report: props.report ? { key: props.report.id, distance: props.report.distance, kind: props.report.kind } : undefined,
-    fasterRoute: Boolean(props.fasterRoute), limit: props.driving && !limitEstimated ? limit : undefined, traffic: props.traffic,
+    walking, driving: props.driving, fixAt: props.fixAt, routeRevision: props.routeRevision, services: prefs.serviceAlerts ? services : noServices, advisory,
+    camera: prefs.cameraAlerts ? props.camera : undefined, signal: prefs.signalAlerts ? nextSignal : undefined,
+    report: props.report && prefs.reportAlerts ? { key: props.report.id, distance: props.report.distance, kind: props.report.kind } : undefined,
+    fasterRoute: Boolean(props.fasterRoute), limit: props.driving && !limitEstimated && prefs.speedWarning ? limit : undefined,
+    speedTolerance: prefs.speedTolerance, traffic: prefs.trafficAlerts ? props.traffic : undefined,
   });
   // GPS geri gelince 3,5 sn yeşil bildirim (sesli anons useVoiceGuidance'ta).
   const [gpsBack, setGpsBack] = useState(false);

@@ -1,7 +1,6 @@
 import type { Place } from '../data/places';
 import { getPlaceCoordinates } from '../data/places';
 import { cityHotels } from '../data/cityStarterPlaces';
-import { normalizeSearch } from '../data/searchCatalog';
 import turkeyTrailSnapshot from '../data/turkeyTrailSnapshot.json';
 import type { IconName } from '../icons';
 import type { GeoPoint } from './geocoding';
@@ -9,6 +8,7 @@ import { compactElement, overpassQuery, queryEuropeanOverpass, selectWithCoordin
 import type { OverpassElement } from './osmPlaces';
 import { distanceMeters } from './mapGeometry';
 import { createTileLayer, tileBoxString } from './tileCache';
+import { sameHotel } from './lodgingMatch';
 
 type Area = { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number };
 
@@ -175,7 +175,8 @@ export function catalogLodging(area: Area) {
 // Konaklama da karo karo yüklenir ve cihazda kalır (eskiden tüm görünüm tek sorguydu; büyük şehirde sunucu süresi
 // doluyor, "konaklama yerleri" dakikalarca aranıyordu).
 const lodgingTiles = createTileLayer<OverpassElement>({
-  id: 'osm-stays-v1',
+  // v2 (15 Aralık): karo sınırı 300 → 1.500 (Sultanahmet'i içeren karoda 1.000'den fazla tesis var; eski karolar eksik).
+  id: 'osm-stays-v2',
   tileSize: 0.15,
   ttlMs: 5 * 24 * 60 * 60 * 1000,
   maxAgeMs: 45 * 24 * 60 * 60 * 1000,
@@ -184,7 +185,7 @@ const lodgingTiles = createTileLayer<OverpassElement>({
   retryMs: 25_000,
   fetchTile: async (box) => {
     const query = '[out:json][timeout:25];' + selectWithCoordinates('nwr["tourism"~"^(' + Object.keys(lodgingTypes).join('|') + ')$"]["name"]('
-      + tileBoxString(box) + ');', 300);
+      + tileBoxString(box) + ');', 1_500);
     const body = await overpassQuery(query, undefined, 20_000, 6_000);
     // Süresi dolmuş/yarım cevap önbelleğe yazılıp günlerce eksik gösterilmesin: hata sayılır, karo sonra yeniden denenir.
     if (body.remark && (!body.elements?.length || /runtime error|timed out|out of memory/i.test(body.remark))) throw new Error('Overpass: ' + body.remark);
@@ -234,28 +235,53 @@ function lodgingRichness(place: Place) {
 
 /**
  * Aynı otelin kopyaları tek (10 Aralık 2026, ölçüldü): OSM'de çok otel hem nokta hem bina olarak işaretli, hazır katalog
- * da aynı oteli bir kez daha getiriyordu. Sultanahmet'te 665 kaydın 25 adı iki kez geliyor, işaretler üst üste biniyordu.
- * Aynı ad (Türkçe katlanmış) 300 m içindeyse tek kayıt.
+ * da aynı oteli bir kez daha getiriyordu.
+ * 15 Aralık: ad karşılaştırması gevşek (services/lodgingMatch): "Hotel Grand Yavuz" = "Grand Yavuz", "Aşkın" = "Askın".
+ * Sultanahmet'te 33 çift daha ikiz çıkıyordu. Izgara (~330 m) ile yalnız komşu hücreler karşılaştırılır.
  */
+const DEDUPE_CELL = 0.003;
 export function dedupeLodging(list: Place[]) {
-  const byName = new Map<string, Array<{ place: Place; index: number }>>();
+  const cells = new Map<string, Array<{ place: Place; point: GeoPoint; index: number }>>();
   const out: Place[] = [];
   for (const place of list) {
-    const key = normalizeSearch(place.name);
     const point = getPlaceCoordinates(place);
-    const same = point ? byName.get(key)?.find((other) => {
-      const otherPoint = getPlaceCoordinates(other.place);
-      return Boolean(otherPoint && distanceMeters(point, otherPoint) < 300);
-    }) : undefined;
+    if (!point) continue;
+    const cx = Math.floor(point.longitude / DEDUPE_CELL);
+    const cy = Math.floor(point.latitude / DEDUPE_CELL);
+    let same: { place: Place; point: GeoPoint; index: number } | undefined;
+    for (let dx = -1; dx <= 1 && !same; dx += 1) {
+      for (let dy = -1; dy <= 1 && !same; dy += 1) {
+        same = cells.get((cx + dx) + ':' + (cy + dy))?.find((other) => sameHotel(place.name, other.place.name, distanceMeters(point, other.point)));
+      }
+    }
     if (same) {
       if (lodgingRichness(place) > lodgingRichness(same.place)) { out[same.index] = place; same.place = place; }
       continue;
     }
-    const entry = { place, index: out.length };
+    const key = cx + ':' + cy;
+    const entry = { place, point, index: out.length };
     out.push(place);
-    byName.set(key, [...(byName.get(key) ?? []), entry]);
+    cells.set(key, [...(cells.get(key) ?? []), entry]);
   }
   return out;
+}
+
+/**
+ * Hazır (GeoNames) otel kataloğundan yalnız canlı OSM'de karşılığı OLMAYANLAR (15 Aralık, ölçüldü): Bodrum merkezinde
+ * katalogdaki 8 otelden 7'sinin adı OSM'de yok ama 5'i bir OSM konaklamasının 150 m yakınında (aynı tesis, eski ad ya da
+ * kapanmış). Canlı veri gelince: 40 m içinde bir tesis varsa ya da adı benziyorsa katalog kaydı gösterilmez.
+ */
+function uncovered(offline: Place[], live: Place[]) {
+  if (!live.length) return offline;
+  const livePoints = live.flatMap((place) => { const point = getPlaceCoordinates(place); return point ? [{ place, point }] : []; });
+  return offline.filter((place) => {
+    const point = getPlaceCoordinates(place);
+    if (!point) return false;
+    return !livePoints.some((other) => {
+      const gap = distanceMeters(point, other.point);
+      return gap < 40 || sameHotel(place.name, other.place.name, gap);
+    });
+  });
 }
 
 /**
@@ -263,6 +289,8 @@ export function dedupeLodging(list: Place[]) {
  * (ovp.dresel.systems; Manisa merkezi 0,7 sn). Karo karo yükleme yanıt vermeyen sunuculara da dağıtıldığı için
  * liste dakikalarca "güncelleniyor"da kalıyordu. Bu sunucu yoksa/hata verirse karo yüklemesine düşer.
  */
+const LODGING_LIMIT = 3_000;
+
 export async function getAreaLodging(area: Area, regionName: string, signal?: AbortSignal, onPartial?: (places: Place[]) => void,
   options: { hotelsOnly?: boolean } = {}): Promise<Place[]> {
   const offline = catalogLodging(area);
@@ -270,15 +298,18 @@ export async function getAreaLodging(area: Area, regionName: string, signal?: Ab
   const types = options.hotelsOnly ? ['hotel'] : Object.keys(lodgingTypes);
   const south = area.latitude - area.latitudeDelta / 2, north = area.latitude + area.latitudeDelta / 2;
   const west = area.longitude - area.longitudeDelta / 2, east = area.longitude + area.longitudeDelta / 2;
-  const query = '[out:json][timeout:20];' + selectWithCoordinates('nwr["tourism"~"^(' + types.join('|') + ')$"]["name"]('
-    + [south, west, north, east].map((value) => value.toFixed(4)).join(',') + ');', 600);
+  // 15 Aralık 2026 (ölçüldü): sınır 600'dü; İstanbul'un görünen alanında 1.656 otel noktası var, sunucu ilk 600'ü (kimlik
+  // sırasıyla, yani haritada rastgele) döndürüyor, otellerin üçte ikisi hiç görünmüyordu. Sınır 3.000; yine de dolarsa
+  // sonuç eksik sayılır ve karo karo yüklemeye geçilir (her karo kendi bölgesini eksiksiz getirir).
+  const query = '[out:json][timeout:25];' + selectWithCoordinates('nwr["tourism"~"^(' + types.join('|') + ')$"]["name"]('
+    + [south, west, north, east].map((value) => value.toFixed(4)).join(',') + ');', LODGING_LIMIT);
   try {
-    // İstanbul merkezi gibi yoğun bölgede (800 otel) sunucu 8 sn'ye kadar çıkabiliyor.
-    const body = await queryEuropeanOverpass(query, signal, 20_000);
-    if (body && !(body.remark && /runtime error|timed out|out of memory/i.test(body.remark))) {
+    const body = await queryEuropeanOverpass(query, signal, 25_000);
+    const nodes = body?.elements?.filter((element) => element.type === 'node').length ?? 0;
+    const truncated = nodes >= LODGING_LIMIT || (body?.elements?.length ?? 0) - nodes >= LODGING_LIMIT;
+    if (body && !truncated && !(body.remark && /runtime error|timed out|out of memory/i.test(body.remark))) {
       const live = (body.elements ?? []).flatMap((element) => { const place = lodgingPlace(element, regionName); return place ? [place] : []; });
-      const liveNames = new Set(live.map((place) => normalizeSearch(place.name)));
-      return dedupeLodging([...live, ...offline.filter((place) => !liveNames.has(normalizeSearch(place.name)))]);
+      return dedupeLodging([...live, ...uncovered(offline, live)]);
     }
   } catch (error) {
     if (signal?.aborted) throw error;
@@ -297,8 +328,7 @@ export async function getLodging(area: Area, regionName: string, signal?: AbortS
   };
   const combined = () => {
     const live = Array.from(found.values()).filter(inView);
-    const liveNames = new Set(live.map((place) => normalizeSearch(place.name)));
-    return dedupeLodging([...live, ...offline.filter((place) => !liveNames.has(normalizeSearch(place.name)))]);
+    return dedupeLodging([...live, ...uncovered(offline, live)]);
   };
   const add = (elements: OverpassElement[]) => {
     for (const element of elements) {

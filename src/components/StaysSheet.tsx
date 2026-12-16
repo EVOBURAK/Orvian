@@ -1,7 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { getPlaceCoordinates } from '../data/places';
 import type { Place } from '../data/places';
 import { addDays, daysFromToday, parseISODate, shortDate, toISODate } from '../services/dates';
@@ -9,6 +9,7 @@ import type { GeoPoint } from '../services/geocoding';
 import { distanceMeters } from '../services/mapGeometry';
 import { catalogLodging, getLodging } from '../services/mapLayers';
 import { formatDistance } from '../services/routing';
+import { openWebUrl } from '../services/safeUrl';
 import { StayRatesUnavailable, bookingSearchUrl, defaultStayRequest, formatStayPrice, getStayRates, nightsFor, stayCurrencies, stayRatesEnabled, validStay } from '../services/stayRates';
 import type { StayOffer, StayRequest } from '../services/stayRates';
 import { colors, radius, spacing, type } from '../theme';
@@ -29,7 +30,7 @@ export function StaysSheet({ visible, onClose, ...props }: Props) {
 }
 
 function openPriceLink(url: string) {
-  void Linking.openURL(url).catch(() => Alert.alert(t('Sayfa açılamadı'), t('Bağlantıyı kontrol edip tekrar deneyebilirsin.')));
+  openWebUrl(url, () => Alert.alert(t('Sayfa açılamadı'), t('Bağlantıyı kontrol edip tekrar deneyebilirsin.')));
 }
 
 function StaysContent({ region, subtitle, point, onPlace }: FormProps) {

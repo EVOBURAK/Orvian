@@ -1,14 +1,15 @@
-import { Linking, StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import type { PlacePhoto } from '../data/placePhotos';
+import { openWebUrl } from '../services/safeUrl';
 import { colors } from '../theme';
 
 export function PhotoCredit({ photo, showSubject, onDark }: { photo: PlacePhoto; showSubject?: boolean; onDark?: boolean }) {
   return (
     <Text style={[styles.credit, onDark && styles.onDark]} numberOfLines={onDark ? 1 : undefined}>
       {showSubject && photo.subject ? photo.subject + ' · ' : ''}
-      <Text accessibilityRole="link" style={styles.link} onPress={() => { Linking.openURL(photo.attributionUrl).catch(() => undefined); }}>{photo.author}</Text>
+      <Text accessibilityRole="link" style={styles.link} onPress={() => { openWebUrl(photo.attributionUrl); }}>{photo.author}</Text>
       {' · '}
-      <Text accessibilityRole="link" style={styles.link} onPress={() => { Linking.openURL(photo.licenseUrl).catch(() => undefined); }}>{photo.license}</Text>
+      <Text accessibilityRole="link" style={styles.link} onPress={() => { openWebUrl(photo.licenseUrl); }}>{photo.license}</Text>
       {' · Önizleme kadrajı'}
     </Text>
   );

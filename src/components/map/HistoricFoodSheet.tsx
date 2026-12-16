@@ -1,10 +1,11 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Place } from '../../data/places';
 import type { RegionalDish } from '../../data/regionalDishes';
 import type { GeoPoint } from '../../services/geocoding';
 import { haptics } from '../../services/haptics';
+import { openWebUrl } from '../../services/safeUrl';
 import { findHistoricFood } from '../../services/historicFood';
 import type { FoodSpot } from '../../services/historicFood';
 import { distanceMeters } from '../../services/mapGeometry';
@@ -128,7 +129,7 @@ function FoodContent({ area, from, fromLabel, onShow }: Omit<Props, 'visible' | 
           </View>
         </View>
         {spot.place.details?.website ? <Pressable accessibilityRole="link" accessibilityLabel={spot.place.name + ', web sitesi'} hitSlop={6}
-          onPress={() => { void Linking.openURL(spot.place.details!.website!).catch(() => Alert.alert(t('Sayfa açılamadı'), t('Bağlantıyı kontrol edip tekrar deneyebilirsin.'))); }}
+          onPress={() => { openWebUrl(spot.place.details!.website!, () => Alert.alert(t('Sayfa açılamadı'), t('Bağlantıyı kontrol edip tekrar deneyebilirsin.'))); }}
           style={({ pressed }) => [styles.web, pressed && styles.pressed]}>
           <Ionicons name="globe-outline" size={20} color={travel.pine} />
         </Pressable> : <Ionicons name="chevron-forward" size={18} color={travel.faint} />}

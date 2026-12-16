@@ -1,6 +1,6 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { getPlaceCoordinates } from '../../data/places';
 import type { Place } from '../../data/places';
 import { insideProvince } from '../../data/provinceLocation';
@@ -8,10 +8,11 @@ import type { IconName } from '../../icons';
 import { parseISODate, shortDate } from '../../services/dates';
 import type { GeoPoint } from '../../services/geocoding';
 import { haptics } from '../../services/haptics';
+import { openWebUrl } from '../../services/safeUrl';
 import { distanceMeters } from '../../services/mapGeometry';
 import { catalogLodging, getAreaLodging } from '../../services/mapLayers';
 import { formatDistance } from '../../services/routing';
-import { normalizeSearch } from '../../data/searchCatalog';
+import { hotelSimilarity } from '../../services/lodgingMatch';
 import { StayRatesUnavailable, bookingSearchUrl, formatStayPrice, getStayRates, nightsFor } from '../../services/stayRates';
 import type { StayOffer, StayRequest } from '../../services/stayRates';
 import { Sheet } from '../Sheet';
@@ -47,20 +48,33 @@ type Sort = 'Önerilen' | 'Fiyat' | 'Yakın' | 'Yıldız';
 const sorts: Sort[] = ['Önerilen', 'Fiyat', 'Yakın', 'Yıldız'];
 type Rates = { status: 'loading' | 'ready' | 'unavailable' | 'error'; offers: StayOffer[] };
 
-/** Booking teklifini OSM oteliyle eşleştir: konum 200 m içinde ya da ad (biri ötekini içeriyor) ve 1,5 km içinde. */
-function matchOffer(stay: Stay, offers: StayOffer[]) {
-  const name = normalizeSearch(stay.place.name).replace(/\b(otel|hotel|oteli|butik|boutique|suites?|resort)\b/g, '').replace(/\s+/g, ' ').trim();
-  let best: StayOffer | undefined;
-  let bestScore = Infinity;
-  for (const offer of offers) {
-    const point = offer.latitude !== undefined && offer.longitude !== undefined ? { latitude: offer.latitude, longitude: offer.longitude } : undefined;
-    const gap = point ? distanceMeters(point, stay.point) : undefined;
-    const other = normalizeSearch(offer.name).replace(/\b(otel|hotel|oteli|butik|boutique|suites?|resort)\b/g, '').replace(/\s+/g, ' ').trim();
-    const named = name.length >= 3 && other.length >= 3 && (other.includes(name) || name.includes(other));
-    const score = named && (gap === undefined || gap < 1_500) ? (gap ?? 0) : gap !== undefined && gap < 60 ? gap + 500 : Infinity;
-    if (score < bestScore) { best = offer; bestScore = score; }
+/**
+ * Booking tekliflerini OSM otelleriyle BİRE BİR eşleştir (15 Aralık 2026). Eskiden "biri ötekinin adını içeriyor" yeterliydi:
+ * "Grand" kelimesi "Grand Hyatt" fiyatını "Grand Yavuz"a yazabiliyor, aynı teklif birkaç otelde birden görünüyor, 60 m
+ * yakındaki başka bir otelin fiyatı da adına bakılmadan bağlanıyordu. Şimdi: ad benzerliği (lodgingMatch) + uzaklık,
+ * en güvenli çiftler önce; her teklif ve her otel en çok bir kez.
+ */
+function assignOffers(stays: Stay[], offers: StayOffer[]) {
+  const pairs: Array<{ stay: string; offer: StayOffer; score: number }> = [];
+  for (const stay of stays) {
+    for (const offer of offers) {
+      const point = offer.latitude !== undefined && offer.longitude !== undefined ? { latitude: offer.latitude, longitude: offer.longitude } : undefined;
+      const gap = point ? distanceMeters(point, stay.point) : undefined;
+      const similarity = hotelSimilarity(stay.place.name, offer.name);
+      const score = similarity >= 0.95 && (gap === undefined || gap < 1_500) ? (gap ?? 300)
+        : similarity >= 0.66 && gap !== undefined && gap < 400 ? gap + 300
+          : similarity >= 0.34 && gap !== undefined && gap < 40 ? gap + 800 : Infinity;
+      if (Number.isFinite(score)) pairs.push({ stay: stay.place.id, offer, score });
+    }
   }
-  return best;
+  const result = new Map<string, StayOffer>();
+  const used = new Set<number>();
+  for (const pair of pairs.sort((a, b) => a.score - b.score)) {
+    if (result.has(pair.stay) || used.has(pair.offer.id)) continue;
+    result.set(pair.stay, pair.offer);
+    used.add(pair.offer.id);
+  }
+  return result;
 }
 const NEAR_STOP_M = 1_500;
 const MAX_COMPARE = 3;
@@ -113,12 +127,15 @@ function kindOf(stay: Stay): Kind {
 
 /** Önerilen sıra: yıldız, gezi duraklarına yakınlık ve bilgisi eksiksiz olan önde. */
 function recommended(stay: Stay) {
-  return (stay.stars ?? 2.5) * 2 + stay.nearStops * 1.5 + (stay.website ? 1 : 0) + (stay.kind === 'Otel' ? 0.5 : 0)
+  // Misafir puanı (Booking, 10 üzerinden) varsa 8'in üstü öne, 7'nin altı geriye.
+  const review = stay.offer?.review ? Math.max(-2, Math.min(2.5, (stay.offer.review - 7.8) * 1.2)) : 0;
+  return (stay.stars ?? 2.5) * 2 + stay.nearStops * 1.5 + (stay.website ? 1 : 0) + (stay.kind === 'Otel' ? 0.5 : 0) + review
     - Math.min(20, stay.distance / 1000) * 0.6;
 }
 
 function openLink(url: string) {
-  void Linking.openURL(url).catch(() => Alert.alert(t('Sayfa açılamadı'), t('Bağlantıyı kontrol edip tekrar deneyebilirsin.')));
+  // Otel web siteleri OSM'den gelir: yalnız http(s) açılır.
+  openWebUrl(url, () => Alert.alert(t('Sayfa açılamadı'), t('Bağlantıyı kontrol edip tekrar deneyebilirsin.')));
 }
 
 export function CityStaysSheet({ visible, onClose, ...props }: Props) {
@@ -167,11 +184,16 @@ function StaysContent({ city, area, stops, stay, onShow }: Omit<Props, 'visible'
     return () => request.abort();
   }, [area, stay]);
 
-  const all = useMemo(() => places.flatMap((place) => {
-    const item = describe(place, anchor, stops);
-    if (!item || item.kind !== 'Otel' || !insideProvince(item.point, city.plate)) return [];
-    return [rates.offers.length ? { ...item, offer: matchOffer(item, rates.offers) } : item];
-  }), [places, anchor, stops, city.plate, rates.offers]);
+  const all = useMemo(() => {
+    const list = places.flatMap((place) => {
+      const item = describe(place, anchor, stops);
+      return item && item.kind === 'Otel' && insideProvince(item.point, city.plate) ? [item] : [];
+    });
+    if (!rates.offers.length) return list;
+    const offers = assignOffers(list, rates.offers);
+    // OSM'de yıldız çoğu otelde yok (Sultanahmet 672 otelin 22'si): Booking'in yıldızı varsa o kullanılır.
+    return list.map((item) => { const offer = offers.get(item.place.id); return offer ? { ...item, offer, stars: item.stars ?? (offer.stars ? Math.round(offer.stars) : undefined) } : item; });
+  }, [places, anchor, stops, city.plate, rates.offers]);
   const counts = useMemo(() => {
     const result = new Map<Kind, number>([['Tümü', all.length]]);
     for (const item of all) result.set(kindOf(item), (result.get(kindOf(item)) ?? 0) + 1);

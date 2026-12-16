@@ -8,6 +8,8 @@ registerHooks({load(url,context,next){
   if(/\.(?:jpg|gif|png)$/.test(url))return {format:'module',source:'export default new ArrayBuffer(0)',shortCircuit:true};
   return next(url,context);
 }});
+// Cloudflare kenar önbelleği Node'da yok: boş bir taklit.
+globalThis.caches??={default:{match:async()=>undefined,put:async()=>undefined}};
 const {default:worker}=await import('./worker.js');
 const sql=new DatabaseSync(':memory:');
 sql.exec(readFileSync(new URL('./schema.sql',import.meta.url),'utf8'));

@@ -61,6 +61,8 @@ import type { TrafficSignal } from '../services/trafficSignals';
 import { routePinImages } from '../data/routePinImages';
 import { clearManualLocation, collapseTwins, loadCoordinateRefinements, locationStatus, onCoordinatesRefined, refinePlaces, setManualLocation, waitForRouteCoordinate } from '../services/coordinateRefine';
 import { RouteTowns } from '../components/RouteTowns';
+import { TripPlanCard } from '../components/map/TripPlanCard';
+import { timeProfile } from '../services/tripInsights';
 import { VehicleMarker } from '../components/VehicleMarker';
 import type { VehicleKind } from '../components/VehicleMarker';
 import { townsAlongRoute } from '../services/routeTowns';
@@ -108,11 +110,13 @@ import type { CalculatedRoute } from '../services/routing';
 import { parkingNear } from '../services/arrivalAccess';
 import { useDriveLog, usePersonalPace } from '../services/driveLog';
 import { haptics } from '../services/haptics';
+import { openWebUrl } from '../services/safeUrl';
 import { placeLink, routeLink, shareLink } from '../services/shareLinks';
 import { tripDatesLabel } from '../services/tripExport';
 import { useAppForeground } from '../services/appForeground';
 import { useRenderReasons } from '../services/perfProbe';
 import { useKeepMounted } from '../components/useKeepMounted';
+import { pinLimitFor, useMapDensity, useNavPreferences } from '../services/navPreferences';
 import { isNightDriving } from '../services/drivingAdvisories';
 import { colors, spacing, systemFont } from '../theme';
 
@@ -377,7 +381,10 @@ export function MapScreen({ navigation, route }: {
   const [layersOpen, setLayersOpen] = useState(false);
   const [mapSettingsTab, setMapSettingsTab] = useState<MapSettingsTab>('appearance');
   const [overlays, setOverlays] = useState({ trails: false, cycling: false, lodging: false, traffic: false });
-  const [dense, setDense] = useState(false);
+  // İşaret yoğunluğu kalıcı (Ayarlar › Harita ile ortak): sade / normal / yoğun.
+  const [density, setDensity] = useMapDensity();
+  const dense = density === 'yogun';
+  const navPrefs = useNavPreferences();
   // "Konumu düzelt": yer kartından açılır, haritada doğru noktaya dokununca yerin konumu kalıcı olarak taşınır.
   const [fixing, setFixing] = useState<Place | null>(null);
   const [pathScan, setPathScan] = useState<{ area: ScanArea; key: string; paths: MapPath[] }>();
@@ -799,7 +806,9 @@ export function MapScreen({ navigation, route }: {
    *    "yoğun gösterim" ayarı hiçbir şeyi değiştirmiyordu.
    */
   // iOS'ta her işaret canlı bir görünüm (bkz. AdaptiveMarker): sayı Android'den düşük tutulur.
-  const pinLimit = Platform.OS === 'ios' ? (dense ? 70 : 30) : (dense ? 100 : 36);
+  const pinLimit = pinLimitFor(density, Platform.OS === 'ios');
+  // Yoğunda işaretler biraz daha sık dizilebilir (kutu 31 → 25 px; simgeler hâlâ okunur).
+  const pinBox = dense ? 25 : PIN_BOX;
   // Süzgeçten geçen yerler ve konumları: harita kaydıkça DEĞİŞMEZ. Eskiden her kaydırmada binlerce yer baştan
   // birleştirilip süzülüyordu (emülatörde ~100 ms/kaydırma, 2 Aralık ölçümü); artık kaydırmada yalnız ekran denetimi.
   const plate = cityFocus?.plate;
@@ -854,11 +863,11 @@ export function MapScreen({ navigation, route }: {
     if (zoomedOut) return { markers: visible, pins: visible, visible, priority };
     // Izgara hücreleri sabit (kaydırınca kaymaz), hücre içinde önem sırası: küçük kaydırmalarda aynı işaretler kalır.
     // Ardından ekranda birbirine binenler ayıklanır (önemlisi kalır): uzaklaşınca simgeler iç içe giriyordu.
-    const spread = declutter(pickSpread<(typeof visible)[number]>(visible, viewport, pinLimit * 2, priority), viewport, screenWidth, screenHeight, PIN_BOX)
+    const spread = declutter(pickSpread<(typeof visible)[number]>(visible, viewport, pinLimit * 2, priority), viewport, screenWidth, screenHeight, pinBox)
       .slice(0, pinLimit);
-    const listed = pickSpread<(typeof visible)[number]>(visible, viewport, dense ? 260 : 120, priority).sort((a, b) => a.distance - b.distance);
+    const listed = pickSpread<(typeof visible)[number]>(visible, viewport, dense ? 300 : density === 'normal' ? 200 : 120, priority).sort((a, b) => a.distance - b.distance);
     return { markers: listed, pins: spread, visible, priority };
-  }, [viewportBand, viewport, savedMapPlaces, visitedMapPlaces, dense, zoomedOut, pinLimit, screenWidth, screenHeight]);
+  }, [viewportBand, viewport, savedMapPlaces, visitedMapPlaces, dense, density, zoomedOut, pinLimit, pinBox, screenWidth, screenHeight]);
 
   // SABİT İŞARETLER (kasma düzeltmesi): yeni yerler geldikçe ya da harita biraz kayınca önem dağılımı değişiyor ve
   // ekrandaki işaretlerin bir kısmı kaybolup başka yerde beliriyordu ("karışık yükleniyor"). Her değişim iOS'ta yerel
@@ -876,12 +885,12 @@ export function MapScreen({ navigation, route }: {
     const indexOf = new Map(visibleAll.map((item, index) => [item.place.id, index]));
     const previous = previousPins.current.flatMap((id) => { const index = indexOf.get(id); return index === undefined ? [] : [index]; });
     const target = spreadPins.flatMap(({ place }) => { const index = indexOf.get(place.id); return index === undefined ? [] : [index]; });
-    const chosen = stickyPinIndexes(viewport, screenWidth, screenHeight, PIN_BOX, pinLimit, visibleAll.map(({ point }) => point),
+    const chosen = stickyPinIndexes(viewport, screenWidth, screenHeight, pinBox, pinLimit, visibleAll.map(({ point }) => point),
       Float64Array.from(visibleAll, ({ place }) => pinPriority(place)), previous, target);
     const result = Array.from(chosen, (index) => visibleAll[index]);
     previousPins.current = result.map(({ place }) => place.id);
     return result;
-  }, [spreadPins, visibleAll, zoomedOut, pinLimit, pinPriority, viewport, screenWidth, screenHeight, scope]);
+  }, [spreadPins, visibleAll, zoomedOut, pinLimit, pinBox, pinPriority, viewport, screenWidth, screenHeight, scope]);
   // Uzaktan bakışta kümeler; ekranda birbirine yakın balonlar birleşir.
   const clusters = useMemo(() => zoomedOut ? clusterPlaces(markers, viewport, screenWidth, screenHeight) : [],
     [zoomedOut, markers, viewport, screenWidth, screenHeight]);
@@ -1857,6 +1866,12 @@ export function MapScreen({ navigation, route }: {
   const activeServiceKind = navigating ? navServiceKind ?? (routePreferences.mode === 'Araç' ? 'fuel' : 'food') : serviceKind;
 
   useEffect(() => { setServiceKind(routePreferences.mode === 'Araç' ? 'fuel' : 'food'); }, [routePreferences.mode]);
+  // YOL ÜSTÜ HİZMETLER ELLE AÇILIR (15 Aralık 2026, kullanıcı isteği): akaryakıt/mola/şarj artık her rotada kendiliğinden
+  // aranıp sayılmıyor ve haritaya dökülmüyor. Rota panelinde "Göster"e ya da navigasyonda bir hizmet çipine basınca
+  // yüklenir. Ayarlar › Navigasyon'da "Rotada kendiliğinden göster" ve sesli hizmet anonsu açılırsa eskisi gibi.
+  const [servicesOpen, setServicesOpen] = useState(false);
+  useEffect(() => { setServicesOpen(false); }, [currentKey]);
+  const servicesWanted = servicesOpen || navPrefs.routeServices || (navigating && (navPrefs.serviceAlerts || navServiceKind !== null));
   // Yol üstü hizmetler: dört tür birlikte, rota başına bir kez yüklenir (sekme/panel değişince yeniden sorgu yok).
   // Navigasyonda bulunduğun yerden ileriye taranır; yeniden rota çıkınca eski noktalar yeni rotaya göre korunur.
   useEffect(() => {
@@ -1867,7 +1882,7 @@ export function MapScreen({ navigation, route }: {
       setServicesStatus('idle');
       return;
     }
-    if (!allowRouteEnrichment) return;
+    if (!allowRouteEnrichment || !servicesWanted) return;
     // Araçla yalnız gidiş yönünün sağındaki tesisler (soldakine karşıdan geçilmez).
     const keep = (items: RoadService[]) => (routePreferences.mode === 'Araç' ? items.filter(onDrivingSide) : items);
     if (servicesRoute.current !== current) {
@@ -1908,9 +1923,10 @@ export function MapScreen({ navigation, route }: {
       })
       .catch(() => { if (!controller.signal.aborted) setServicesStatus(retryLater() ? 'loading' : 'error'); });
     return () => { controller.abort(); if (retryTimer) clearTimeout(retryTimer); };
-  }, [current, allowRouteEnrichment, routePreferences.mode, servicesRetry]);
+  }, [current, allowRouteEnrichment, routePreferences.mode, servicesRetry, servicesWanted]);
   // Seçili türün bütün rota boyunca listesi (lezzette her 30 km'den en iyi 3'ü).
-  const shownServices = useMemo(() => pickHighlights(services, serviceKind, 1000), [services, serviceKind]);
+  const showServiceList = servicesOpen || navPrefs.routeServices;
+  const shownServices = useMemo(() => showServiceList ? pickHighlights(services, serviceKind, 1000) : [], [services, serviceKind, showServiceList]);
   // Haritada: ekrandaki noktaların hepsi + bütün rotaya yayılmış özet (eskiden yalnız ilk 25 nokta çiziliyordu).
   // 2 Aralık: uzak görünümde (rota önizlemesi) akaryakıt işaretleri ekranda üst üste yığılıyordu (yol boyunca
   // mesafeye göre yayılıyor ama ekran pikseline bakılmıyordu). Ekranda kutusu başkasına binen işaret çizilmez;
@@ -1930,10 +1946,20 @@ export function MapScreen({ navigation, route }: {
   const routeTowns = useMemo(() => allowRouteEnrichment && current && routePreferences.mode !== 'Trekking' && current.distanceMeters > 15_000 ? townsAlongRoute(current.coordinates) : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [allowRouteEnrichment, routeKey, routePreferences.mode]);
+  // Rota boyunca zaman profili (adım süreleriyle): yol üstü şehirlerin saati ve yolculuk planı aynı hesabı kullanır.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const routeTimeAt = useMemo(() => current ? timeProfile(current) : undefined, [routeKey]);
   // Yeni rota hesaplanınca panel orta boyda, üst kart tek satır açılır.
   useEffect(() => { if (routeKey) { setPanelOpen(true); setPanelTall(false); setEndpointsOpen(false); } }, [routeKey]);
 
   /** Şehre dokununca: rotanın o şehirden GEÇTİĞİ nokta açılır; oradaki tarihî yerler ve konaklamalar haritada. */
+  // Yolculuk planındaki bir noktayı (hava uyarısı, mola şehri) haritada göster; panel küçülür.
+  function focusRoutePoint(point: GeoPoint) {
+    haptics.selection();
+    setPanelOpen(false);
+    center({ ...point, latitudeDelta: 0.12, longitudeDelta: 0.12 });
+  }
+
   function showTown(town: RouteTown) {
     haptics.selection();
     setOverlays((value) => (value.lodging ? value : { ...value, lodging: true }));
@@ -2179,6 +2205,8 @@ export function MapScreen({ navigation, route }: {
       mode: routePreferences.mode,
       avoidTolls: routePreferences.avoidTolls,
       pacePrior: paces[routePreferences.mode],
+      checkFasterRoutes: routePreferences.mode === 'Araç' && navPrefs.fasterRoutes,
+      autoArrive: navPrefs.autoArrive,
     });
     if (routePreferences.mode === 'Araç') session.setCameras(camerasAlongRoute(current));
     setRouteCameras(session.cameraList);
@@ -2187,6 +2215,7 @@ export function MapScreen({ navigation, route }: {
     sessionRef.current = session;
     navigationActivity.current = startNavigationActivity(destination.name, routePreferences.mode === 'Yaya' || routePreferences.mode === 'Trekking');
     setTrip({ startedAt: session.snapshot.startedAt, travelledMeters: 0 });
+    setNorthUp(navPrefs.northUpDefault);
     setRouteRevision(0);
     setProgress(null);
     setFollowing(true);
@@ -2303,7 +2332,7 @@ export function MapScreen({ navigation, route }: {
   // boyunca son hızla ilerler, manevra kartı ve anonslar sürer. Gerçek konum gelince (receiveMapLocation) ona döner.
   // Tahmini konum oturuma geri verilmez (yalnız ekrana); son gerçek konum kaydı da değişmez.
   useEffect(() => {
-    if (!navigating || !drivingMode) { setNavEstimated(false); return undefined; }
+    if (!navigating || !drivingMode || !navPrefs.tunnelMode) { setNavEstimated(false); return undefined; }
     const timer = setInterval(() => {
       const guess = sessionRef.current?.estimate();
       if (!guess || !navigatingRef.current) return;
@@ -2312,7 +2341,7 @@ export function MapScreen({ navigation, route }: {
     }, 1_000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [navigating, drivingMode]);
+  }, [navigating, drivingMode, navPrefs.tunnelMode]);
 
   // YAYA / BİSİKLET KAMERASI (1 Aralık 2026): eskiden her modda araç ayarı (55° eğik, hıza göre uzak) kullanılıyordu.
   // Yürüyüşte yakın ve az eğik (sokak, merdiven, geçit seçilsin), bisiklette ikisinin arası.
@@ -3226,8 +3255,8 @@ export function MapScreen({ navigation, route }: {
               <Ionicons name="chevron-forward" size={18} color="#B4462B" />
             </Pressable>
             <RowGroup style={styles.settingsGroup}>
-              <LayerToggle icon="apps" color={colors.greenDark} label={t('Yoğun gösterim')} detail={dense ? 'Haritada ' + pinLimit + ' işarete kadar' : 'Sade: en önemli ' + pinLimit + ' işaret'}
-                value={dense} onPress={() => { haptics.selection(); setDense((value) => !value); }} />
+              <LayerToggle icon="apps" color={colors.greenDark} label={t('Yoğun gösterim')} detail={dense ? 'Haritada ' + pinLimit + ' işarete kadar' : (density === 'sade' ? 'Sade' : 'Normal') + ': en önemli ' + pinLimit + ' işaret · Ayarlar › Harita'}
+                value={dense} onPress={() => { haptics.selection(); setDensity(dense ? 'normal' : 'yogun'); }} />
               <LayerToggle icon="trail-sign" color={pathStyle['hiking-route'].color} label={t('Patikalar')} detail={t('İşaretli yürüyüş rotaları ve yakın patikalar')} value={overlays.trails} onPress={() => toggleOverlay('trails')} />
               <LayerToggle icon="bicycle" color={pathStyle.cycleway.color} label={t('Bisiklet')} detail={t('Bisiklet yolları, şeritleri ve rotaları')} value={overlays.cycling} onPress={() => toggleOverlay('cycling')} />
               <LayerToggle icon="bed" color="#6A55B0" label={t('Oteller')} detail={t('Otel, pansiyon, hostel, kamp')} value={overlays.lodging} onPress={() => toggleOverlay('lodging')} />
@@ -3495,14 +3524,21 @@ export function MapScreen({ navigation, route }: {
                 {routePreferences.mode === 'Araç' ? <Text style={styles.note}>{routePreferences.avoidTolls
                   ? 'Bilinen ücretli kesimler dışlandı. Ücret bilgisi harita kayıtlarına bağlıdır.'
                   : navText('previewNote')}</Text> : null}
-                {routeTowns.length > 1 ? <RouteTowns towns={routeTowns} durationSeconds={current.durationSeconds} distanceMeters={current.distanceMeters} tone={routeTone}
+                {allowRouteEnrichment ? <TripPlanCard route={current} mode={routePreferences.mode} towns={routeTowns} tone={routeTone}
+                  onShowPoint={focusRoutePoint} /> : null}
+                {routeTowns.length > 1 ? <RouteTowns towns={routeTowns} durationSeconds={current.durationSeconds} distanceMeters={current.distanceMeters} timeAt={routeTimeAt} tone={routeTone}
                   onShowTown={showTown} onShowPlace={showStay} onAddStay={addStay} /> : null}
 
                 {routePreferences.mode !== 'Trekking' ? <>
                   <View style={styles.sectionHead}>
                     <Text accessibilityRole="header" style={styles.sectionLabel}>{t('Yol üstü hizmetler')}</Text>
-                    {servicesStatus === 'loading' ? <TravelOrb state="searching" color={travel.pine} /> : null}
+                    {servicesStatus === 'loading' && showServiceList ? <TravelOrb state="searching" color={travel.pine} /> : null}
                   </View>
+                  {!showServiceList ? <RowGroup style={styles.routeGroup}>
+                    <ListRow icon="car-sport" color={serviceMeta.fuel.color} title={t('Akaryakıt, lezzet, mola ve şarj')}
+                      subtitle={t('Rota boyunca aranır; elle açılır (Ayarlar › Navigasyon)')} value={t('Göster')}
+                      onPress={() => { haptics.selection(); setServicesOpen(true); }} />
+                  </RowGroup> : <>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.serviceTabs}>
                     {(['fuel', 'food', 'rest', 'ev'] as ServiceKind[]).map((kind) => {
                       const count = services.filter((item) => item.kind === kind).length;
@@ -3531,6 +3567,7 @@ export function MapScreen({ navigation, route }: {
                   {servicesStatus === 'error' ? <TravelButton secondary icon="refresh-outline" title={t('Yol üstü hizmetleri yeniden yükle')}
                     onPress={() => { haptics.selection(); servicesAttempt.current = 0; setServicesRetry((value) => value + 1); }} /> : null}
                     {allowRouteEnrichment && !shownServices.length && servicesStatus === 'idle' ? <Text style={styles.note}>Bu rota çevresinde kayıtlı {serviceMeta[serviceKind].short.toLocaleLowerCase('tr-TR')} noktası bulunamadı.</Text> : null}
+                  </>}
                 </> : null}
 
                 <RowGroup style={styles.routeGroup}>
@@ -3851,7 +3888,7 @@ function PlaceDetailOptions({ place, point, visited, planned, places, onNearby, 
             subtitle={point ? point.latitude.toFixed(5) + ', ' + point.longitude.toFixed(5) + ' · ' + trust : trust} onPress={onFixLocation} />
           <ListRow icon="share-outline" color={travel.accent} title={t('Yeri paylaş')} onPress={onShare} />
           {place.sourceUrl ? <ListRow icon="link-outline" color={travel.accent} title={t('Kaynak')} subtitle={place.verificationLabel} onPress={() => {
-            if (place.sourceUrl) void Linking.openURL(place.sourceUrl).catch(() => undefined);
+            if (place.sourceUrl) openWebUrl(place.sourceUrl);
           }} /> : null}
         </RowGroup>
       </View>

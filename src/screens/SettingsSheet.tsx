@@ -41,6 +41,9 @@ import { clearPlaceCache } from '../services/placeCache';
 import { driveTotals, monthStart, useDriveLog, usePersonalPace } from '../services/driveLog';
 import { formatDistance, formatDuration } from '../routing';
 import { systemFont } from '../theme';
+import { pinLimitFor, useMapDensity, useNavPreferences, useVehicle } from '../services/navPreferences';
+import { VehicleEditor } from '../components/map/TripPlanCard';
+import type { MapDensity } from '../services/navPreferences';
 
 import { languages, t, tx, useLanguage } from '../i18n';
 /** Ayarlar ana sayfasında gösterilen kısayol grupları (12 Aralık 2026: Profil'deki Arşiv ve Gezgin araçları buraya taşındı). */
@@ -75,6 +78,14 @@ const searchIndex: Array<{ label: string; page: PageId; words: string }> = [
   { label: 'Navigasyon sesi', page: 'travel', words: 'anons hız sesli yönlendirme ' + navText('preview') },
   { label: 'Ses efektleri', page: 'travel', words: 'çan efekt varış' },
   { label: 'Sürüş günlüğü', page: 'travel', words: 'yolculuk kayıt sürüş hareket km mesafe' },
+  { label: 'Akaryakıt ve yol üstü hizmet anonsu', page: 'travel', words: 'benzin petrol akaryakıt istasyon şarj mola yakıt sayma' },
+  { label: 'Hız kamerası ve hız uyarısı', page: 'travel', words: 'radar kamera hız sınırı limit uyarı ceza' },
+  { label: 'Trafik ışığı ve yol bildirimi uyarısı', page: 'travel', words: 'ışık sinyal kaza trafik yol çalışması' },
+  { label: 'Tünel modu', page: 'travel', words: 'gps tünel kesinti tahmin' },
+  { label: 'Daha hızlı yol önerisi', page: 'travel', words: 'alternatif hızlı yol yeniden rota' },
+  { label: 'Kuzey yukarı', page: 'travel', words: 'harita yön pusula kuzey' },
+  { label: 'Aracım', page: 'travel', words: 'araç yakıt benzin dizel lpg elektrik tüketim fiyat maliyet litre' },
+  { label: 'Haritada yer sayısı', page: 'map', words: 'işaret yoğun sade yer sayısı pin çok' },
   { label: 'Google Earth · Street View', page: 'map', words: 'google haritalar maps navigasyon yol tarifi sokak 3b' },
   { label: 'Çevrimdışı Türkiye verisi', page: 'map', words: 'internetsiz offline gömülü wikidata' },
   { label: 'Veri kaynakları ve lisanslar', page: 'map', words: 'openstreetmap wikidata wikipedia photon nominatim kaynak' },
@@ -171,6 +182,11 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
   const accountMethod = auth.account ? accountMethods[auth.account.provider] : undefined;
   const [failedPhotoUri, setFailedPhotoUri] = useState<string>();
   const [navigationVoiceSpeed, setNavigationVoiceSpeed] = useStored<NavigationVoiceSpeed>(NAVIGATION_VOICE_SPEED_KEY, DEFAULT_NAVIGATION_VOICE_SPEED);
+  const nav = useNavPreferences();
+  const [vehicle, setVehicle] = useVehicle();
+  const [navVoice, setNavVoice] = useStored('nav.voice', true);
+  const [navAlertsOnly, setNavAlertsOnly] = useStored('nav.voiceAlertsOnly', false);
+  const [density, setDensity] = useMapDensity();
   const [showTour,setShowTour]=useState(false);
   const modelSupported=language.language==='tr'||language.language==='en';
   const [previewing,setPreviewing]=useState(false);
@@ -389,9 +405,66 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
             subtitle={previewing?t('Durdur'):t('Seçili hızda örnek anonsu dinle')} onPress={() => previewing?stopPreview():playPreview([navText('distance',200), navText('roundabout-2')])} last /></>:<Row icon="volume-mute" title={t('Bu dilde yalnızca görsel yönlendirme var.')} last />}
         </Group>
 
+        <Group title={t('Navigasyon')} footer={t('Akaryakıt, şarj ve mola noktaları artık kendiliğinden aranmaz ve okunmaz; rota panelinde "Göster" ile ya da buradan açılır.')}>
+          <Row icon="volume-high" title={t('Sesli yönlendirme')} subtitle={t('Dönüşler, uyarılar ve varış')}
+            trailing={toggle('Sesli yönlendirme', navVoice, setNavVoice)} />
+          <Row icon="notifications" title={t('Yalnız uyarıları oku')} subtitle={t('Dönüşler okunmaz; radar, hız, yeniden rota ve varış okunur')}
+            trailing={toggle('Yalnız uyarıları oku', navAlertsOnly, setNavAlertsOnly)} />
+          <Row icon="car" title={t('Akaryakıt ve hizmet anonsu')} subtitle={t('Yaklaşınca "ileride akaryakıt istasyonu" der · varsayılan kapalı')}
+            trailing={toggle('Akaryakıt ve hizmet anonsu', nav.serviceAlerts, nav.setServiceAlerts)} />
+          <Row icon="list" title={t('Yol üstü hizmetleri kendiliğinden göster')} subtitle={t('Rota çıkınca akaryakıt, lezzet, mola ve şarjı ara ve listele')}
+            trailing={toggle('Yol üstü hizmetleri kendiliğinden göster', nav.routeServices, nav.setRouteServices)} last />
+        </Group>
+
+        <Group title={t('Uyarılar')} footer={t('Hız uyarısı, levhadaki sınırı seçtiğin kadar aşınca 2 sn sonra söylenir (en sık 25 sn\'de bir).')}>
+          <Row icon="camera" title={t('Hız kamerası')} subtitle={t('Yaklaşınca sınırla birlikte söyler')}
+            trailing={toggle('Hız kamerası', nav.cameraAlerts, nav.setCameraAlerts)} />
+          <Row icon="speedometer" title={t('Hız sınırı aşımı')} subtitle={t('Sınırın üstüne çıkınca sesli uyarı')}
+            trailing={toggle('Hız sınırı aşımı', nav.speedWarning, nav.setSpeedWarning)} last={!nav.speedWarning} />
+          {nav.speedWarning ? <View style={styles.segmentWrap}>
+            <SegmentTrack value={String(nav.speedTolerance) as '0' | '3' | '5' | '10'} onChange={(value) => nav.setSpeedTolerance(Number(value))} options={[
+              { value: '0', label: 'Tam sınır', icon: 'alert-circle' },
+              { value: '3', label: '+3 km/sa', icon: 'speedometer' },
+              { value: '5', label: '+5', icon: 'speedometer' },
+              { value: '10', label: '+10', icon: 'speedometer' },
+            ] as const} />
+          </View> : null}
+          <Row icon="ellipse" title={t('Trafik ışığı')} subtitle={t('Hızlı yolda 300 m kala söyler')}
+            trailing={toggle('Trafik ışığı', nav.signalAlerts, nav.setSignalAlerts)} />
+          <Row icon="warning" title={t('Yol bildirimleri')} subtitle={t('Kaza, çevirme, yol çalışması, buzlanma…')}
+            trailing={toggle('Yol bildirimleri', nav.reportAlerts, nav.setReportAlerts)} />
+          <Row icon="car-sport" title={t('Trafik yoğunluğu')} subtitle={t('İleride yavaşlayan trafik')}
+            trailing={toggle('Trafik yoğunluğu', nav.trafficAlerts, nav.setTrafficAlerts)} last />
+        </Group>
+
+        <Group title={t('Sürüş')}>
+          <Row icon="flash" title={t('Daha hızlı yol önerisi')} subtitle={t('Yolda belirgin şekilde kısa bir yol çıkarsa sorar')}
+            trailing={toggle('Daha hızlı yol önerisi', nav.fasterRoutes, nav.setFasterRoutes)} />
+          <Row icon="git-network" title={t('Tünel modu')} subtitle={t('GPS kesilince konumu son hızla rota boyunca tahmin eder')}
+            trailing={toggle('Tünel modu', nav.tunnelMode, nav.setTunnelMode)} />
+          <Row icon="flag" title={t('Akıllı varış')} subtitle={t('Hedefe 120 m kala park edince yolculuğu bitirir')}
+            trailing={toggle('Akıllı varış', nav.autoArrive, nav.setAutoArrive)} />
+          <Row icon="compass" title={t('Kuzey yukarı başla')} subtitle={t('Navigasyon harita kuzeye sabit açılır')}
+            trailing={toggle('Kuzey yukarı başla', nav.northUpDefault, nav.setNorthUpDefault)} last />
+        </Group>
+
+        <Group title={t('Aracım')} footer={t('Rota panelindeki yakıt/enerji tahmini için. Tahmin rotadaki hızlara ve yokuşlara göre değişir; fiyat girersen tutarı da gösterir.')}>
+          <View style={styles.segmentWrap}><VehicleEditor vehicle={vehicle} onChange={setVehicle} tone={settingsColors.accent} /></View>
+        </Group>
+
         <DriveHistory log={driveLog} />
       </>;
       case 'map': return <>
+        <Group title={t('Haritada yer sayısı')} footer={t('Ekranda en çok {n} yer işareti. Yoğunda işaretler daha sık dizilir; eski telefonlarda harita biraz yavaşlayabilir.', { n: pinLimitFor(density, Platform.OS === 'ios') })}>
+          <View style={styles.segmentWrap}>
+            <SegmentTrack<MapDensity> value={density} onChange={setDensity} options={[
+              { value: 'sade', label: 'Sade', icon: 'remove-circle' },
+              { value: 'normal', label: 'Normal', icon: 'apps' },
+              { value: 'yogun', label: 'Yoğun', icon: 'grid' },
+            ] as const} />
+          </View>
+        </Group>
+
         <Group title={t('Görünüm')} footer={t('Orvian haritası OpenStreetMap verisini kullanır. 3B arazi ve gölge, Mapterhorn yükseklik verisiyle çizilir.')}>
           <Row icon="map" title={t('Orvian haritası')} subtitle={t('OpenFreeMap · OpenStreetMap · 3B arazi')} value="Etkin" last />
         </Group>

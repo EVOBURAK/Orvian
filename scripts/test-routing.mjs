@@ -60,11 +60,11 @@ test('motor: rotadan çıkış histerezisi', () => {
   assert.equal(R.isOffRoute(back, 10, false, true), true, 'çıkmışken %70 içine dönmeden rotada sayılmaz');
 });
 
-function drive({ planner, faster } = {}) {
+function drive({ planner, faster, autoArrive } = {}) {
   let clock = 1_000_000;
   const calls = [];
   const session = new R.NavigationSession({
-    route, destination, mode: 'Araç', avoidTolls: false, now: () => clock, checkFasterRoutes: faster ?? false,
+    route, destination, mode: 'Araç', avoidTolls: false, now: () => clock, checkFasterRoutes: faster ?? false, autoArrive,
     planner: async (points, ...rest) => { calls.push(points); return planner ? planner(points, ...rest) : [route]; },
   });
   const at = (point, extra = {}) => session.update({ ...point, accuracy: 8, speed: 12, heading: 0, at: clock, ...extra });
@@ -171,6 +171,11 @@ test('varış: hedefe 120 m içinde 25 sn duran araç vardı; rota sonu hızla g
   assert.equal(parked.session.snapshot.arrived, false, '20 sn: henüz değil');
   for (let i = 0; i < 8; i += 1) { parked.at(line[95], { speed: 0 }); parked.tick(1000); }
   assert.equal(parked.session.snapshot.arrived, true);
+  // Ayarlar › Navigasyon › Akıllı varış kapalı: park etmek yolculuğu bitirmez.
+  const manual = drive({ autoArrive: false });
+  manual.at(line[90]); manual.tick(1000);
+  for (let i = 0; i < 40; i += 1) { manual.at(line[95], { speed: 0 }); manual.tick(1000); }
+  assert.equal(manual.session.snapshot.arrived, false, 'akıllı varış kapalı');
   const fast = drive();
   fast.at(line[93]); fast.tick(1000);
   fast.at({ latitude: destination.latitude + 80 / 111_000, longitude: destination.longitude }, { speed: 20 });

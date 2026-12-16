@@ -11,6 +11,7 @@ import type { IconName } from '../icons';
 import { getPlaceSummary, getSunTimes, readableHours } from '../services/placeInsights';
 import type { PlaceSummary, SunTimes } from '../services/placeInsights';
 import { bookingSearchUrl, defaultStayRequest } from '../services/stayRates';
+import { openWebUrl } from '../services/safeUrl';
 import { colors, radius, spacing, type } from '../theme';
 
 import { t, tx } from '../i18n';
@@ -73,7 +74,7 @@ export function PlaceInsights({ place, appearance, summary, summaryLoading, near
   if (details?.fee) rows.push({ icon: 'ticket-outline', label: 'Giriş', value: details.fee });
   if (details?.elevation) rows.push({ icon: 'triangle-outline', label: 'Rakım', value: details.elevation });
   if (details?.wheelchair) rows.push({ icon: 'accessibility-outline', label: 'Tekerlekli sandalye', value: details.wheelchair === 'yes' ? 'Erişilebilir' : details.wheelchair === 'limited' ? 'Kısmen erişilebilir' : 'Erişilemez' });
-  if (details?.website) rows.push({ icon: 'globe-outline', label: 'Web', value: details.website.replace(/^https?:\/\//, '').replace(/\/$/, ''), onPress: () => { Linking.openURL(/^https?:/.test(details.website!) ? details.website! : 'https://' + details.website).catch(() => undefined); } });
+  if (details?.website) rows.push({ icon: 'globe-outline', label: 'Web', value: details.website.replace(/^https?:\/\//, '').replace(/\/$/, ''), onPress: () => { openWebUrl(details.website); } });
   if (details?.phone) rows.push({ icon: 'call-outline', label: 'Telefon', value: details.phone, onPress: () => { Linking.openURL('tel:' + details.phone!.replace(/[^\d+]/g, '')).catch(() => undefined); } });
   if (details?.heritageRef) rows.push({ icon: 'document-text-outline', label: 'Tescil no', value: details.heritageRef });
 
@@ -85,7 +86,7 @@ export function PlaceInsights({ place, appearance, summary, summaryLoading, near
       <Text style={styles.summaryText} numberOfLines={expanded ? undefined : 4}>{tx(summary.extract)}</Text>
       <View style={styles.summaryFoot}>
         <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setExpanded((value) => !value)}><Text style={[styles.link, minimal && styles.neutralText]}>{expanded ? 'Daha az' : 'Devamını oku'}</Text></Pressable>
-        <Pressable accessibilityRole="link" hitSlop={8} onPress={() => { Linking.openURL(summary.pageUrl).catch(() => undefined); }}><Text style={styles.source}>{t('Wikipedia ↗')}</Text></Pressable>
+        <Pressable accessibilityRole="link" hitSlop={8} onPress={() => { openWebUrl(summary.pageUrl); }}><Text style={styles.source}>{t('Wikipedia ↗')}</Text></Pressable>
       </View>
     </View> : null}
 
@@ -132,7 +133,7 @@ export function PlaceInsights({ place, appearance, summary, summaryLoading, near
 }
 
 function openUrl(url: string) {
-  Linking.openURL(url).catch(() => undefined);
+  openWebUrl(url);
 }
 
 /** Google Earth web/uygulama bağlantısı: yere ~1,2 km mesafeden 60° eğik bakış. */

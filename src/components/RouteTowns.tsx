@@ -1,6 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from './Pressable';
 import { getPlaceCoordinates as coordinatesOf } from '../data/places';
 import type { Place } from '../data/places';
 import { haptics } from '../services/haptics';

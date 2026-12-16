@@ -1,6 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../Pressable';
 import type { Trip, TripMember } from '../../context/DiscoveryContext';
 import { useSharedTrips } from '../../context/SharedTripsContext';
 import { useSocial } from '../../context/SocialContext';

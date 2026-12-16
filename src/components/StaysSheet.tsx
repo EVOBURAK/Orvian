@@ -1,7 +1,8 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from './Pressable';
 import { getPlaceCoordinates } from '../data/places';
 import type { Place } from '../data/places';
 import { addDays, daysFromToday, parseISODate, shortDate, toISODate } from '../services/dates';

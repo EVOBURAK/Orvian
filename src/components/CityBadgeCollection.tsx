@@ -1,6 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Linking, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable } from './Pressable';
 import { badgeCities } from '../data/cityBadges';
 import type { BadgeCity, CityProgress } from '../data/cityBadges';
 import type { Place } from '../data/places';

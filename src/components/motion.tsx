@@ -52,7 +52,7 @@ export function SpringPressable({ style, scaleTo = 0.96, onPressIn, onPressOut, 
       {...props}
       style={[resolved, { transform: [{ scale }] }]}
       onPressIn={(event) => { setPressed(true); animate(scaleTo, springs.press); onPressIn?.(event); }}
-      onPressOut={(event) => { setPressed(false); animate(1, springs.release); onPressOut?.(event); }}
+      onPressOut={(event) => { setPressed(false); animate(1, springs.bounce); onPressOut?.(event); }}
     >
       {typeof children === 'function' ? children({ pressed }) : children}
     </AnimatedPressable>
@@ -79,6 +79,22 @@ export function Rise({ children, delay = 0, style }: PropsWithChildren<{ delay?:
     return <Animated.View style={[style, { transform: [{ translateY }, { scale }] }]}>{children}</Animated.View>;
   }
   return <Animated.View style={[style, { opacity: progress, transform: [{ translateY }] }]}>{children}</Animated.View>;
+}
+
+/** Hata anında yatay sallanma ("hayır" başı gibi). `trigger` her değiştiğinde (boş değilse) bir kez sallanır. */
+export function Shake({ trigger, children, style }: PropsWithChildren<{ trigger: unknown; style?: StyleProp<ViewStyle> }>) {
+  const reduce = useReduceMotion();
+  const offset = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!trigger || reduce) return;
+    offset.setValue(0);
+    // Sıfırdan hızla başlayan, az sönümlü yay: sağa sola 3–4 kez gidip durur.
+    const animation = Animated.spring(offset, { toValue: 0, velocity: 520, stiffness: 900, damping: 11, mass: 1,
+      useNativeDriver: true, isInteraction: false });
+    animation.start();
+    return () => animation.stop();
+  }, [trigger, reduce, offset]);
+  return <Animated.View style={[style, { transform: [{ translateX: offset }] }]}>{children}</Animated.View>;
 }
 
 /* ── Giriş animasyonları (11 Aralık 2026) ──

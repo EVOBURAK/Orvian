@@ -6,7 +6,8 @@ import { StatusBar } from 'expo-status-bar';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
-import { ActivityIndicator, Image, ImageBackground, Keyboard, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, ImageBackground, Keyboard, Linking, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CityBadgeNotice } from '../components/CityBadge';
 import { DiscoveryCategoryChoice } from '../components/DiscoveryCategoryChoice';

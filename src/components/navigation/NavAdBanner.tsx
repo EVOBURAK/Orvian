@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../Pressable';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useCampaigns } from '../../data/houseAds';
 import { t } from '../../i18n';

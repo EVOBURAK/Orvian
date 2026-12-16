@@ -1,7 +1,8 @@
 import { MotionGlyph } from '../OrvianMotion';
 import { Orvian } from '../Orvian';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../Pressable';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { haptics } from '../../services/haptics';

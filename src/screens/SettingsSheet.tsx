@@ -10,9 +10,10 @@ import Constants from 'expo-constants';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PropsWithChildren, ReactNode } from 'react';
 import {
-  Alert, Animated, Easing, Image, Keyboard, Linking, Modal, PanResponder, Platform, Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View,
+  Alert, Animated, Easing, Image, Keyboard, Linking, Modal, PanResponder, Platform, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View,
   useWindowDimensions,
 } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useReduceMotion } from '../components/motion';
 import { profileInitials, useDiscovery } from '../context/DiscoveryContext';

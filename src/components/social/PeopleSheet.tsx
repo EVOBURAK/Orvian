@@ -1,6 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable } from '../Pressable';
 import { profileInitials } from '../../context/DiscoveryContext';
 import { useSocial } from '../../context/SocialContext';
 import { haptics } from '../../services/haptics';

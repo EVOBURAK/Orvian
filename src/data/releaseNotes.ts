@@ -14,7 +14,10 @@ export const currentRelease: Release = {
   notes:[
     {icon:'people-outline',title:'Arkadaşlarla ortak gezi',detail:'Gezi ekranında “Arkadaşlarla planla”ya dokun, arkadaşını ekle: duraklar ve gün notları herkeste aynı anda güncellenir.'},
     {icon:'thumbs-up-outline',title:'Duraklara oy ver',detail:'Beğendiğin durağa 👍 ver; kimin hangi yeri eklediğini de durağın altında görürsün.'},
-    {icon:'bed-outline',title:'Oteller haritada kalıcı',detail:'Oteller açıp kapatınca, sekme değiştirince ya da başka yere gidip dönünce artık kaybolmuyor.'},
+    {icon:'list-outline',title:'Haritada liste',detail:'Haritayı kaydırınca sağdan liste düğmesi gelir: bu alandaki bütün yerler; arama, Yakın / Öne çıkan / A–Z sıralama, sayılı süzgeçler, yön ve uzaklık, satırdan kaydet ve yol tarifi. Karar veremezsen “Şansıma” düğmesi.'},
+    {icon:'git-branch-outline',title:'Akan rota çizgisi',detail:'Rota hesaplanınca ve navigasyon başlayınca çizgi, önünde parlak bir uçla başlangıçtan varışa doğru akarak çizilir.'},
+    {icon:'sparkles-outline',title:'Canlı dokunuşlar',detail:'Düğmeler basınca yaylanır, küçük düğmeler sallanır; sekmeler arasında sayfalar kayarak geçer, hatalı girişte uyarı sallanır.'},
+    {icon:'bed-outline',title:'Otel kipi',detail:'“Oteller”e basınca haritada yalnız oteller kalır, alttaki kartlar da otel olur; üstte kaç konaklama yeri olduğu yazar.'},
     {icon:'compass-outline',title:'Öne Çıkanlar sana göre',detail:'Ana ekrandaki ilk kart artık hep Kapadokya değil: sana en yakın seçki rotası, gün gün değişir.'},
     {icon:'partly-sunny-outline',title:'Yol boyunca hava',detail:'Rotanın her ~45 km\'sinde, oraya varacağın saatteki hava. Kar, buzlanma, sis ve fırtına önceden uyarılır.'},
     {icon:'time-outline',title:'Kalkış saatini seç',detail:'Şimdi, 1 ya da 3 saat sonra veya yarın sabah: varış ve yol havası ona göre hesaplanır.'},

@@ -60,7 +60,7 @@ export function PassportPortrait({ uri, name, frame, accent, size = 88, onPhotoR
 
 const styles = StyleSheet.create({
   banner: { minHeight: 111, justifyContent: 'flex-end', paddingHorizontal: spacing.md, paddingVertical: 13, overflow: 'hidden' },
-  fillImage: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
+  fillImage: { ...StyleSheet.absoluteFill },
   miniBanner: { minHeight: 94, paddingVertical: spacing.xs },
   brand: { ...type.display, color: colors.onDark, fontSize: 34, lineHeight: 38 },
   brandCompact: { fontSize: 28, lineHeight: 33 },

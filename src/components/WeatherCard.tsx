@@ -1,6 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from './Pressable';
 import type { ImageSourcePropType } from 'react-native';
 import type { IconName } from '../icons';
 import { parseISODate, weekday } from '../services/dates';

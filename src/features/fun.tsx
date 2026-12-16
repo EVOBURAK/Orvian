@@ -1,6 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Image, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { useReduceMotion } from '../components/motion';
 import { placeImage } from '../components/PlaceInsights';
 import { TravelButton, TravelPanel, travel } from '../components/TravelUI';

@@ -1,5 +1,6 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../Pressable';
 import { formatDistance } from '../../i18n/routeUnits';
 import { haptics } from '../../services/haptics';
 import { serviceMeta } from '../../services/roadServices';

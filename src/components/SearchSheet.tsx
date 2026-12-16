@@ -1,7 +1,8 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Keyboard, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Linking, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable } from './Pressable';
 import type { Place } from '../data/places';
 import { normalizeSearch } from '../data/searchCatalog';
 import type { IconName } from '../icons';

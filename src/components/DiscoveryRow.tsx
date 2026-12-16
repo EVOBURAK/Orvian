@@ -1,6 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from './Pressable';
 import { CartoonIcon } from './CartoonIcon';
 import { cartoonPlaceIcon } from '../data/cartoonPlaceIcon';
 import type { Place } from '../data/places';

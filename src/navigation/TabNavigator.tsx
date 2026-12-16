@@ -3,7 +3,7 @@ import type { BottomTabBarProps, BottomTabNavigationOptions } from '@react-navig
 import { useIsFocused } from '@react-navigation/native';
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, PropsWithChildren } from 'react';
-import { ActivityIndicator, Easing, I18nManager, Platform, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, I18nManager, Platform, StyleSheet, View } from 'react-native';
 import { travel } from '../components/TravelUI';
 import { withErrorBoundary } from '../components/ErrorBoundary';
 import { useReduceMotion } from '../components/motion';
@@ -104,17 +104,24 @@ const SafeProfile = deferredTab(() => (require('../screens/ProfileScreen') as ty
 const Tab = createBottomTabNavigator<RootTabParamList>();
 const deferredModules = [SafeMap.prepare, SafeFeed.prepare, SafeTrips.prepare, SafeProfile.prepare];
 
+// Sekme geçişi (16 Aralık 2026, "sayfalar arası sallantı"): yeni sayfa basılan sekmenin yönünden kayarak gelir,
+// hafifçe taşıp yerine oturur; giden sayfa biraz küçülerek geri çekilir. Yay kısa tutuldu (~0,3 sn), parmağı bekletmez.
 const tabTransition: BottomTabNavigationOptions['transitionSpec'] = {
-  animation: 'timing',
-  config: { duration: 150, easing: Easing.out(Easing.cubic) },
+  animation: 'spring',
+  config: { stiffness: 420, damping: 30, mass: 1, overshootClamping: false, restDisplacementThreshold: 0.001, restSpeedThreshold: 0.01 },
 };
 
-const iosTabSlide: NonNullable<BottomTabNavigationOptions['sceneStyleInterpolator']> = ({ current }) => {
-  // Liquid Glass ilk kez yarı saydam bir üst görünüm altında çizilirse görünmez kalabilir.
-  const offset = I18nManager.isRTL ? -9 : 9;
-  return { sceneStyle: { transform: [{ translateX: current.progress.interpolate({
-    inputRange: [-1, 0, 1], outputRange: [-offset, 0, offset], extrapolate: 'clamp',
-  }) }] } };
+const tabSlide: NonNullable<BottomTabNavigationOptions['sceneStyleInterpolator']> = ({ current }) => {
+  const offset = I18nManager.isRTL ? -34 : 34;
+  const transform = [
+    { translateX: current.progress.interpolate({ inputRange: [-1, 0, 1], outputRange: [-offset, 0, offset] }) },
+    { scale: current.progress.interpolate({ inputRange: [-1, 0, 1], outputRange: [0.965, 1, 0.965], extrapolate: 'clamp' }) },
+  ];
+  // iOS: Liquid Glass ilk kez yarı saydam bir üst görünüm altında çizilirse görünmez kalabilir; orada solma yok.
+  if (Platform.OS === 'ios') return { sceneStyle: { transform } };
+  return { sceneStyle: { transform, opacity: current.progress.interpolate({
+    inputRange: [-1, -0.6, 0, 0.6, 1], outputRange: [0, 0.4, 1, 0.4, 0], extrapolate: 'clamp',
+  }) } };
 };
 
 function renderTabBar(props: BottomTabBarProps) {
@@ -169,8 +176,7 @@ export function TabNavigator() {
       lazy: route.name !== 'Harita',
       sceneStyle: { backgroundColor: route.name === 'Harita' ? colors.background : travel.background },
       ...(reduceMotion ? { animation: 'none' } : {
-        animation: 'fade', transitionSpec: tabTransition,
-        sceneStyleInterpolator: Platform.OS === 'ios' ? iosTabSlide : undefined,
+        animation: 'shift', transitionSpec: tabTransition, sceneStyleInterpolator: tabSlide,
       }),
     })}>
       <Tab.Screen name="Ana Menü" component={SafeHome.component} />

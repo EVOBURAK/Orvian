@@ -1,6 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../Pressable';
 import type { Place } from '../../data/places';
 import type { RegionalDish } from '../../data/regionalDishes';
 import type { GeoPoint } from '../../services/geocoding';

@@ -5,7 +5,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentRef, PropsWithChildren, RefObject } from 'react';
-import { ActivityIndicator, Alert, Animated, BackHandler, Easing, FlatList, Image, Keyboard, LayoutAnimation, Modal, Platform, Pressable, SectionList, Share, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Alert, Animated, BackHandler, Easing, FlatList, Image, Keyboard, LayoutAnimation, Modal, Platform, SectionList, Share, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Pressable } from '../Pressable';
 import type { KeyboardEvent } from 'react-native';
 import type { FlatListProps } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -909,7 +910,7 @@ const styles = StyleSheet.create({
   caption: { paddingHorizontal: 8 },
   messagePhoto: { width: '100%', minHeight: 111, justifyContent: 'center', alignItems: 'center', gap: 5,
     backgroundColor: '#E6DBF7', overflow: 'hidden', borderRadius: 15, borderCurve: 'continuous' },
-  messageImage: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
+  messageImage: { ...StyleSheet.absoluteFill },
   viewer: { ...StyleSheet.absoluteFill, backgroundColor: '#1F1730' },
   viewerControls: { alignItems: 'flex-end', padding: 12 },
   viewerImage: { flex: 1, width: '100%' },

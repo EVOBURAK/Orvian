@@ -1,7 +1,8 @@
 import { Scout } from '../AnimatedArtwork';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../Pressable';
 import { formatDistance, formatDuration } from '../../i18n/routeUnits';
 import { driveTotals, monthStart, useDriveLog } from '../../services/driveLog';
 import { haptics } from '../../services/haptics';

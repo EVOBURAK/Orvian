@@ -12,8 +12,9 @@ import { StatusBar } from 'expo-status-bar';
 import { Children, cloneElement, isValidElement, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, ComponentRef, ReactElement, ReactNode } from 'react';
 import {
-  ActivityIndicator, Alert, Animated, BackHandler, FlatList, Image, Linking, PanResponder, PermissionsAndroid, Platform, Pressable, ScrollView, Share, StyleSheet, Switch, Text, useWindowDimensions, View,
+  ActivityIndicator, Alert, Animated, BackHandler, FlatList, Image, Linking, PanResponder, PermissionsAndroid, Platform, ScrollView, Share, StyleSheet, Switch, Text, useWindowDimensions, View,
 } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import type { GestureResponderEvent, StyleProp, ViewStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import MapView, { Polygon, PROVIDER_GOOGLE, type MKPointOfInterestCategoryType, type Region } from 'react-native-maps';
@@ -71,6 +72,7 @@ import { isInTurkey } from '../data/turkeyBorder';
 import { DECLUTTER, declutterMask, filterInTurkey, stickyPinIndexes } from '../core';
 import { currentPosition as deviceFix, lastKnownPosition, watchPosition } from '../services/deviceLocation';
 import { MapDock, animateDock, dockHeight } from '../components/map/MapDock';
+import { MapPlaceList } from '../components/map/MapPlaceList';
 import { MapExploreHeader } from '../components/map/MapExploreHeader';
 import type { RouteTown } from '../services/routeTowns';
 import { setNavigationRunning, setTabBarHidden } from '../navigation/chrome';
@@ -331,6 +333,8 @@ export function MapScreen({ navigation, route }: {
   const tabCompactRef = useRef(false);
   tabCompactRef.current = tabCompact;
   const [creditOpen, setCreditOpen] = useState(false);
+  // Harita listesi (16 Aralık 2026): küçük dock'un sağındaki düğmeyle açılır; görünür alandaki bütün yerler.
+  const [listOpen, setListOpen] = useState(false);
   // Kaynak kartı açık kalıp haritayı örtmesin: 6 sn sonra ve navigasyon başlayınca kapanır.
   useEffect(() => {
     if (!creditOpen) return undefined;
@@ -355,6 +359,8 @@ export function MapScreen({ navigation, route }: {
     carouselLock.current = false;
     setFilter(value);
     setFocusedId(null);
+    // Otel kipinde diğer yerler gizli: bir süzgece (Tarih, Doğa…) basınca otel kipi kapanır, seçilen yerler görünür.
+    setOverlays((current) => (current.lodging ? { ...current, lodging: false } : current));
   }, []);
   const goToTab = useCallback((name: keyof RootTabParamList) => navigation.navigate(name as never), [navigation]);
   const openPlaceSearch = useCallback(() => { haptics.selection(); setPlaceSearch(true); }, []);
@@ -910,6 +916,8 @@ export function MapScreen({ navigation, route }: {
   // 15 Aralık 2026: navigasyonda rota çizgisi yeşil (kullanıcı isteği; eskiden siyah #101012).
   const routeTone = navigating ? NAV_ROUTE_GREEN : routePreferences.mode === 'Araç' || routePreferences.mode === 'Yaya' ? NAV_ROUTE_BLUE : routePreferences.mode === 'Bisiklet' ? colors.coral : '#B5522F';
   const routeDash = routePreferences.mode === 'Yaya' ? WALK_ROUTE_DASH : routePreferences.mode === 'Trekking' ? TREK_ROUTE_DASH : undefined;
+  // Rota akışı (16 Aralık 2026): yeni rota, seçilen alternatif ve navigasyonun başlaması çizgiyi baştan akıtır.
+  const routeReveal = current && (scope === 'Rota' || navigating) ? current.id + ':' + (navigating ? 'nav' : 'plan') : '';
   const routeMarkerKey = plannedPlaceIds.join('|') + ':' + (current?.id ?? '') + ':' + scope;
   const currentKey = current ? [current.id, current.coordinates.length, current.coordinates[0]?.latitude,
     current.coordinates[0]?.longitude, current.coordinates.at(-1)?.latitude, current.coordinates.at(-1)?.longitude].join(':') : '';
@@ -1515,7 +1523,7 @@ export function MapScreen({ navigation, route }: {
   // Konaklama katmanı: oteller, pansiyonlar, hosteller, kamp alanları.
   const lodgingOn = focused && overlays.lodging && viewport.latitudeDelta <= 0.6;
   useEffect(() => { if (!lodgingOn) setLodging([]); }, [lodgingOn]);
-  useAreaLoader<Place[]>({
+  const lodgingStatus = useAreaLoader<Place[]>({
     enabled: mapRendering && lodgingOn,
     viewport,
     grow: 1.5,
@@ -1536,8 +1544,8 @@ export function MapScreen({ navigation, route }: {
   // Sultanahmet'te görünümdeki 431 otelden 50'si çıkıyor, ekranın bir köşesi dolup öbürü boş kalıyordu, kaydırınca da
   // değişmiyordu. Şimdi yalnız görünümdekiler, ekrana yayılarak (dünyaya sabit ızgara) ve önem sırasıyla (yıldızlı,
   // web sitesi olan otel önce); birbirine binenler ayıklanır. Şehir odağında yalnız ildeki oteller.
-  const lodgingPins = useMemo(() => {
-    if (!overlays.lodging || zoomedOut || !lodging.length) return [];
+  const { pins: lodgingPins, total: lodgingInView, items: lodgingItems } = useMemo(() => {
+    if (!overlays.lodging || zoomedOut || !lodging.length) return { pins: [], total: 0, items: [] };
     const items = lodging.flatMap((place) => {
       const point = getPlaceCoordinates(place);
       if (!point || !inViewport(point, viewport)) return [];
@@ -1546,8 +1554,18 @@ export function MapScreen({ navigation, route }: {
     });
     const priority = (place: Place) => (place.typeLabel === 'Otel' ? 0 : 2) - (place.details?.stars ? 3 + parseInt(place.details.stars, 10) / 10 : 0)
       - (place.details?.website ? 1 : 0);
-    return declutter(pickSpread(items, viewport, 90, priority), viewport, screenWidth, screenHeight, PIN_BOX).slice(0, 60);
+    return { pins: declutter(pickSpread(items, viewport, 90, priority), viewport, screenWidth, screenHeight, PIN_BOX).slice(0, 60), total: items.length, items };
   }, [overlays.lodging, zoomedOut, lodging, viewport, cityFocus, screenWidth, screenHeight]);
+  // Otel kipi (16 Aralık 2026, emülatörde görüldü): "Oteller" seçilince otel işaretleri aynı mor damla biçimindeki onlarca
+  // tarihî/doğa yerinin arasında kayboluyordu, başlık da "88 yer bu alanda" diyordu. Artık yalnız oteller (ve seçili yer)
+  // görünür, başlık otel durumunu söyler.
+  const hotelMode = overlays.lodging && scope === 'Keşif' && !navigating;
+  const hotelStatus = !hotelMode ? undefined
+    : viewport.latitudeDelta > 0.6 ? 'Otelleri görmek için yakınlaş'
+      : lodgingInView ? lodgingInView + ' konaklama yeri bu alanda'
+        : lodgingStatus === 'loading' || (lodgingOn && !lodging.length && lodgingStatus === 'idle') ? 'Oteller aranıyor…'
+          : lodgingStatus === 'error' ? 'Otellere ulaşılamadı · biraz sonra yeniden dene'
+            : 'Bu alanda kayıtlı otel yok · başka bir yere kaydır';
 
   // Çevrimdışı indirme (services/offlineArea.ts): ekrandaki bölgenin yer karoları + fotoğrafları.
   const [offlineJob, setOfflineJob] = useState<{ busy: boolean; text: string } | null>(null);
@@ -2680,6 +2698,11 @@ export function MapScreen({ navigation, route }: {
   const carouselSnapshot = useRef<typeof markers>([]);
   const carouselItems = useMemo(() => {
     if (carouselLock.current && carouselSnapshot.current.length) return carouselSnapshot.current;
+    // Otel kipinde alttaki kartlar da otellerdir (haritadaki işaretlerle aynı sıra).
+    if (hotelMode) {
+      const center = { latitude: viewport.latitude, longitude: viewport.longitude };
+      return (carouselSnapshot.current = lodgingPins.map((item) => ({ ...item, distance: distanceMeters(center, item.point) })));
+    }
     const visibleCards = markers.slice(0, 60);
     const lead = filter === 'Tümü' ? visibleCards.slice(0, 18).find(({ place }) => {
       const photo = getBundledNearbyPhoto(place);
@@ -2687,8 +2710,8 @@ export function MapScreen({ navigation, route }: {
     }) : undefined;
     carouselSnapshot.current = lead ? [lead, ...visibleCards.filter((item) => item !== lead)] : visibleCards;
     return carouselSnapshot.current;
-  }, [filter, markers]);
-  useEffect(() => { carouselLock.current = false; }, [filter, scope]);
+  }, [filter, markers, hotelMode, lodgingPins, viewport]);
+  useEffect(() => { carouselLock.current = false; }, [filter, scope, hotelMode]);
 
   const focusedIndex = focusedId ? carouselItems.findIndex(({ place }) => place.id === focusedId) : -1;
 
@@ -3017,7 +3040,7 @@ export function MapScreen({ navigation, route }: {
           tracksViewChanges={false} tappable={false} zIndex={8} title={t('Trafik ışığı')}>
           <View style={styles.signalPin}><TrafficLight size={20} /></View>
         </Marker>)}
-        {scope === 'Keşif' && zoomedOut ? clusters.map((cluster) => <Marker key={'cluster-' + cluster.id} coordinate={cluster.point} webGlyph={String(cluster.count)} tracksViewChanges={trackMarkers}
+        {scope === 'Keşif' && zoomedOut && !hotelMode ? clusters.map((cluster) => <Marker key={'cluster-' + cluster.id} coordinate={cluster.point} webGlyph={String(cluster.count)} tracksViewChanges={trackMarkers}
           onPress={() => {
             haptics.selection();
             const coordinates = cluster.places.flatMap((place) => { const point = getPlaceCoordinates(place); return point ? [point] : []; });
@@ -3026,7 +3049,8 @@ export function MapScreen({ navigation, route }: {
           }}>
           <View style={[styles.cluster, cluster.count > 9 && styles.clusterLarge]}><Text style={styles.clusterCount}>{tx(cluster.count)}</Text></View>
         </Marker>) : null}
-        {!zoomedOut && !navigating ? visibleMarkers.map(({ place, point }) => <PinMarker key={place.id} place={place} point={point}
+        {!zoomedOut && !navigating ? (hotelMode ? visibleMarkers.filter(({ place }) => place.id === selected?.id || place.id === focusedId) : visibleMarkers)
+          .map(({ place, point }) => <PinMarker key={place.id} place={place} point={point}
           active={place.id === selected?.id || place.id === focusedId} saved={savedMapPlaces.has(place.id)} visited={visitedMapPlaces.has(place.id)}
           onPressId={scope === 'Rota' && (current || destination.point || destination.name) ? routePlacePress : selectById} />) : null}
         {userPoint && (navigating || (scope === 'Rota' && current)) ? <VehicleMarker kind={vehicleKind}
@@ -3049,11 +3073,25 @@ export function MapScreen({ navigation, route }: {
 
   // Sol üst bölge kartı: görünen alanın en yakın ili (uzaktayken Türkiye).
   const areaName = zoomedOut ? 'Türkiye' : nearestProvince({ latitude: viewport.latitude, longitude: viewport.longitude })?.name ?? (region || 'Harita');
+  // Listede görünür alandaki yerler (otel kipinde oteller). Açıldığı anki liste dondurulur: harita arkada kayınca
+  // (ör. yer seçilince) satırlar yer değiştirmez.
+  const listItems: Array<{ place: Place; point: GeoPoint }> = hotelMode ? lodgingItems : visibleAll;
+  const [listSnapshot, setListSnapshot] = useState<Array<{ place: Place; point: GeoPoint }>>([]);
+  const [listHotels, setListHotels] = useState(false);
+  const [listOrigin, setListOrigin] = useState<GeoPoint>({ latitude: 39, longitude: 35 });
+  const [listMounted, setListMounted] = useState(false);
+  function openList() {
+    setListSnapshot(listItems);
+    setListHotels(hotelMode);
+    setListOrigin(userPoint ?? { latitude: viewport.latitude, longitude: viewport.longitude });
+    setListMounted(true);
+    setListOpen(true);
+  }
   return (
     <View style={styles.root}>
       {focused ? <StatusBar style={darkMap || nightNavigation ? 'light' : 'dark'} /> : null}
       {webMap ? <OpenMapSurface key={veyora ? 'veyora' : 'leaflet'} ref={attachMap} initialRegion={pendingCamera} engine={veyora ? 'veyora' : 'leaflet'}
-        renderingEnabled={mapRendering} navigating={navigating} arrow={veyora ? mapArrow : null}
+        renderingEnabled={mapRendering} navigating={navigating} arrow={veyora ? mapArrow : null} reveal={routeReveal}
         theme={nightNavigation ? 'night' : 'day'} prefetch={veyora ? ahead ?? startAhead : undefined} focus={veyora ? mapFocus : null}
         padding={navigating ? { top: insets.top + 200, right: 0, bottom: 150, left: 0 } : { top: headerHeight, right: 0, bottom: Math.max(0, cameraBottom - insets.bottom), left: 0 }}
         onMapReady={onMapReady} onRegionChange={onRegionChange} onPress={() => { revealNav(); if (pin) clearPin(); else if (selected && !fixing) setSelected(null); }}
@@ -3148,7 +3186,7 @@ export function MapScreen({ navigation, route }: {
         <LinearGradient pointerEvents="none" style={styles.topFade} locations={[0, 0.62, 1]}
           colors={darkMap ? ['#251C37F0', '#2F244373', '#2F244300'] : ['#F2ECFFF5', '#F5F0FFAC', '#F5F0FF00']} />
         {scope === 'Keşif' ? <ScanStatusHeader scanning={scanning} loadStatus={loadStatus} zoomedOut={zoomedOut} markerCount={markers.length}
-          visibleCount={visibleAll.length} notice={layerNotice} regionLabel={areaName}
+          visibleCount={visibleAll.length} notice={layerNotice} hotelStatus={hotelStatus} regionLabel={areaName}
           compact={compactMap} layersOpen={layersOpen} plannedStopCount={plannedPlaceIds.length}
           areaActionLabel={loadStatus === 'error' ? 'Yerleri yeniden yükler' : 'Haritayı seçili bölgeye döndürür'}
           lenses={mapFilters} selectedLens={filter} onLens={chooseFilter} hotelsOn={overlays.lodging} onHotels={toggleHotels}
@@ -3608,7 +3646,8 @@ export function MapScreen({ navigation, route }: {
       </View>
       <View pointerEvents="box-none" style={[styles.dockWrap, { bottom: dockBottom, left: insets.left + 14, right: insets.right + 14 }]}>
         <MapDock width={Math.min(screenWidth - insets.left - insets.right - 28, 560)} compact={compactMap}
-          badge={plannedPlaceIds.length} onExpand={expandTabs} onNavigate={goToTab} />
+          badge={plannedPlaceIds.length} onExpand={expandTabs} onNavigate={goToTab}
+          listCount={scope === 'Keşif' ? listItems.length : 0} onList={scope === 'Keşif' ? openList : undefined} />
       </View>
       </>}
 
@@ -3651,6 +3690,11 @@ export function MapScreen({ navigation, route }: {
         city={{ name: staysPlace?.name ?? cityFocus.name, plate: cityFocus.plate, center: staysPlace?.center ?? cityFocus.center }}
         area={(staysView === 'auto' ? staysArea : staysView) ?? staysArea ?? { ...cityFocus.center, latitudeDelta: 0.28, longitudeDelta: 0.36 }} stops={cityStops} stay={cityStay}
         onShow={(place) => { setStaysView(null); showStay(place); setSelected(place); }} /> : null}
+      {listMounted ? <MapPlaceList visible={listOpen} onClose={() => setListOpen(false)} title={areaName} items={listSnapshot}
+        hotels={listHotels} origin={listOrigin} fromUser={Boolean(userPoint)} saved={savedMapPlaces} visited={visitedMapPlaces}
+        onOpen={(place) => { setListOpen(false); registerPlaces([place]); select(place); }}
+        onSave={(place) => { registerPlaces([place]); toggleSaved(place.id); }}
+        onDirections={(place) => { setListOpen(false); registerPlaces([place]); void directionsTo(place); }} /> : null}
       {foodMounted ? <HistoricFoodSheet visible={Boolean(foodView)} onClose={() => setFoodView(null)}
         area={foodView ?? { latitude: viewport.latitude, longitude: viewport.longitude, latitudeDelta: 0.14, longitudeDelta: 0.18 }}
         from={userPoint ?? { latitude: (foodView ?? viewport).latitude, longitude: (foodView ?? viewport).longitude }} fromLabel={userPoint ? 'uzakta' : 'merkeze'}
@@ -4238,7 +4282,7 @@ const styles = StyleSheet.create({
   detailScroll: { flexGrow: 0 },
   detailBody: { paddingHorizontal: 10, paddingBottom: 10, gap: 7 },
   detailCover: { minHeight: 156, borderRadius: 22, borderCurve: 'continuous', overflow: 'hidden', justifyContent: 'flex-end', backgroundColor: travel.subtle },
-  detailPhoto: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
+  detailPhoto: { ...StyleSheet.absoluteFill },
   detailFallback: { position: 'absolute', top: 15, left: 14, opacity: 0.85 },
   detailCoverCopy: { paddingTop: 48, paddingHorizontal: 13, paddingBottom: 20 },
   detailClose: { position: 'absolute', top: 23, right: 14, zIndex: 1 },
@@ -4346,9 +4390,11 @@ const styles = StyleSheet.create({
  */
 const MemoExploreHeader = memo(MapExploreHeader) as typeof MapExploreHeader;
 const scanMessages = ['Çevre taranıyor', 'Tarihî yerler aranıyor', 'Müzeler ve manzaralar', 'Saklı köşelere bakılıyor', 'Canlı kaynaklar bekleniyor'];
-function ScanStatusHeader<T extends string>({ scanning, loadStatus, zoomedOut, markerCount, visibleCount, notice, ...header }:
+function ScanStatusHeader<T extends string>({ scanning, loadStatus, zoomedOut, markerCount, visibleCount, notice, hotelStatus, ...header }:
   Omit<ComponentProps<typeof MapExploreHeader<T>>, 'statusLabel' | 'locationBusy'> & {
     scanning: boolean; loadStatus: string; zoomedOut: boolean; markerCount: number; visibleCount: number; notice: string;
+    /** Otel kipinde başlık satırı (yer sayısı yerine). */
+    hotelStatus?: string;
   }) {
   const [scanStep, setScanStep] = useState(0);
   const [foundFlash, setFoundFlash] = useState<number | null>(null);
@@ -4371,7 +4417,7 @@ function ScanStatusHeader<T extends string>({ scanning, loadStatus, zoomedOut, m
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scanning]);
-  const status = zoomedOut ? 'Yerleri görmek için yakınlaş'
+  const status = hotelStatus ? hotelStatus : zoomedOut ? 'Yerleri görmek için yakınlaş'
     : loadStatus === 'loading' ? scanMessages[Math.min(scanStep, scanMessages.length - 1)] + '…'
       + (markerCount ? ' · ' + markerCount + ' yer' : '')
       : loadStatus === 'error' ? 'Yeniden denemek için dokun'
@@ -4387,6 +4433,7 @@ function ScanStatusHeader<T extends string>({ scanning, loadStatus, zoomedOut, m
     onHotels: () => latest.current.onHotels?.(),
   }), []);
   // Geçici durumlar ve yer sayısı aynı satırda kalır; harita konumu durum değişiminde oynamaz.
-  const active = Boolean(notice) || (!zoomedOut && (loadStatus === 'loading' || loadStatus === 'error')) || Boolean(foundFlash);
-  return <MemoExploreHeader {...header} {...callbacks} statusLabel={notice || status} statusActive={active} locationBusy={scanning && !notice} />;
+  const active = Boolean(notice) || (!hotelStatus && ((!zoomedOut && (loadStatus === 'loading' || loadStatus === 'error')) || Boolean(foundFlash)));
+  return <MemoExploreHeader {...header} {...callbacks} statusLabel={notice || status} statusActive={active}
+    locationBusy={hotelStatus ? hotelStatus === 'Oteller aranıyor…' : scanning && !notice} />;
 }

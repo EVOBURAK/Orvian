@@ -1,5 +1,6 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import type { TextInputProps } from 'react-native';
 import { TravelMaterial, TravelPanel, travel } from '../components/TravelUI';
 import type { IconName } from '../icons';

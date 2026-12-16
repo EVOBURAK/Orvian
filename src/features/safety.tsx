@@ -1,6 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Platform, Share, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { TravelButton, TravelIconButton, TravelPanel, travel } from '../components/TravelUI';
 import type { GeoPoint } from '../services/geocoding';
 import { haptics } from '../services/haptics';

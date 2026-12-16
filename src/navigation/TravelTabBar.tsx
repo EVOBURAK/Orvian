@@ -1,10 +1,12 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, I18nManager, PixelRatio, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, I18nManager, PixelRatio, Platform, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TravelMaterial, travel } from '../components/TravelUI';
 import { useReduceMotion } from '../components/motion';
+import { springs } from '../theme';
 import { usePlannedStopCount } from '../context/DiscoveryContext';
 import { haptics } from '../services/haptics';
 import { useTabBarHidden } from './chrome';
@@ -59,10 +61,10 @@ export const TravelTabItems = memo(function TravelTabItems({ current, stopCount 
       position.setValue(target);
       return;
     }
-    const animation = Animated.timing(position, {
+    // Seçim kapsülü yayla kayar, hedefte hafifçe taşıp oturur.
+    const animation = Animated.spring(position, {
       toValue: target,
-      duration: 155,
-      easing: Easing.out(Easing.cubic),
+      ...springs.bounce,
       useNativeDriver: Platform.OS !== 'web',
       isInteraction: false,
     });
@@ -130,7 +132,7 @@ const TabItem = memo(function TabItem({ tab, selected, highlight, stops, onNavig
 }) {
   const reduce = useReduceMotion();
   const [replay,setReplay] = useState(0);
-  return <Pressable accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLanguage="tr-TR"
+  return <Pressable motion="wobble" accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLanguage="tr-TR"
     accessibilityLabel={t(tab.label) + (stops ? ', ' + t('{n} planlı durak', { n: stops }) : '')}
     onPress={() => {
       if (selected && !reduce) setReplay(n => n + 1);

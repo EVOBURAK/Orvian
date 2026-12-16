@@ -1,7 +1,8 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import type { PurchasesPackage } from 'react-native-purchases';
 import { useEffect, useState } from 'react';
-import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from './Pressable';
 import { usePremium } from '../context/PremiumContext';
 import { spacing } from '../theme';
 import { TravelButton, TravelPanel, travel } from './TravelUI';

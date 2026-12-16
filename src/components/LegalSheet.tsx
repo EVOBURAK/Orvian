@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from './Pressable';
 import { Sheet } from './Sheet';
 import { legalContact, legalDocuments, legalUpdated } from '../data/legal';
 import type { LegalKind } from '../data/legal';

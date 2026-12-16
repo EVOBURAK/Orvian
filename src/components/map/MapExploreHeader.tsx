@@ -2,7 +2,8 @@ import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { memo } from 'react';
 import type { ReactElement } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable } from '../Pressable';
 import type { IconName } from '../../icons';
 import { TravelIconButton, TravelMaterial, travel } from '../TravelUI';
 

@@ -11,7 +11,8 @@ import { StatusBar } from 'expo-status-bar';
 import * as ImagePicker from 'expo-image-picker';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
-import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Alert, Image, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable } from '../components/Pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AddDiscoveryModal } from '../components/AddDiscoveryModal';
 import { CityBadge } from '../components/CityBadge';
@@ -750,7 +751,7 @@ const styles = StyleSheet.create({
   memoryGlass: { backgroundColor: 'transparent', borderWidth: 0 },
   memoryThumbFrame: { overflow: 'hidden', borderTopLeftRadius: 16, borderTopRightRadius: 16, backgroundColor: '#EEE7F6' },
   memoryPlaceImage: { ...StyleSheet.absoluteFill, backgroundColor: '#EEE7F6' },
-  memoryPhoto: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
+  memoryPhoto: { ...StyleSheet.absoluteFill },
   memoryCaption: { paddingHorizontal: 8, paddingVertical: 7, gap: 2 },
   memoryTitle: { color: ink, fontSize: 14, lineHeight: 18, fontWeight: '800' },
   memoryLocation: { flexDirection: 'row', alignItems: 'center', gap: 3 },

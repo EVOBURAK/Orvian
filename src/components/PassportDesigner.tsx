@@ -1,6 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from './Pressable';
 import { passportCoverArtwork } from '../data/entryArtwork';
 import { passportCovers, passportFrames } from '../data/passportStyle';
 import type { PassportCoverId, PassportFrameId, PassportStyle } from '../data/passportStyle';

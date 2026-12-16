@@ -1,7 +1,8 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { memo, useMemo, useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../Pressable';
 import type { Trip } from '../../context/DiscoveryContext';
 import { destinationPhoto, placePhotos } from '../../data/placePhotos';
 import type { PlacePhoto } from '../../data/placePhotos';

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable } from '../Pressable';
 import { Sheet } from '../Sheet';
 import { useAuth } from '../../context/AuthContext';
 import { useSocial } from '../../context/SocialContext';

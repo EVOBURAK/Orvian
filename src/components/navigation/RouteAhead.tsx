@@ -1,6 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { memo, useMemo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../Pressable';
 import type { NavModel } from '../../routing';
 import { serviceMeta } from '../../services/roadServices';
 import type { RoadService } from '../../services/roadServices';

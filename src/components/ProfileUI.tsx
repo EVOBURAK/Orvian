@@ -1,7 +1,8 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { memo, useState } from 'react';
 import type { PropsWithChildren, ReactNode } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from './Pressable';
 import type { StyleProp, ViewStyle } from 'react-native';
 import type { Place } from '../data/places';
 import type { IconName } from '../icons';
@@ -161,7 +162,7 @@ const styles = StyleSheet.create({
   emptyIcon: { width: 45, height: 45, borderRadius: 16 },
   centerText: { textAlign: 'center' },
   image: { backgroundColor: travel.subtle, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  imageFill: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
+  imageFill: { ...StyleSheet.absoluteFill },
   thumb: { width: 42, height: 42, borderRadius: 12 },
   placeCard: { alignSelf: 'flex-start', borderRadius: 22, borderWidth: 1, borderColor: travel.line, backgroundColor: travel.surface, overflow: 'hidden' },
   cardImage: { width: '100%', aspectRatio: 1.62, maxHeight: 222 },

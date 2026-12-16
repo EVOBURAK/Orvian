@@ -10,11 +10,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, ComponentRef, ReactNode, Ref } from 'react';
 import {
   AccessibilityInfo, ActivityIndicator, Alert, Animated, AppState, Easing, Image, KeyboardAvoidingView, Linking, PanResponder, Platform,
-  Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions,
+  ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions,
 } from 'react-native';
+import { Pressable } from '../../components/Pressable';
 import type { TextInputProps } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Rise, SpringPressable, useReduceMotion } from '../../components/motion';
+import { Rise, Shake, SpringPressable, useReduceMotion } from '../../components/motion';
 import { isValidEmail, passwordStrength, useAuth } from '../../context/AuthContext';
 import { useDiscovery } from '../../context/DiscoveryContext';
 import { downloadGooglePhoto } from '../../services/googleSignIn';
@@ -623,10 +624,10 @@ function Field({ label, icon, inputRef, trailing, hint, valid, onFocus, onBlur, 
 }
 
 function ErrorBanner({ error }: { error: string }) {
-  return <Rise><View accessibilityRole="alert" style={styles.error}>
+  return <Rise><Shake trigger={error}><View accessibilityRole="alert" style={styles.error}>
     <Ionicons name="alert-circle" size={18} color={travel.muted} />
     <Text style={styles.errorText}>{tx(error)}</Text>
-  </View></Rise>;
+  </View></Shake></Rise>;
 }
 
 function AppleButton({ disabled, busy, onPress }: { disabled: boolean; busy: boolean; onPress: () => void }) {

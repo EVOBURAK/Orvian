@@ -1,6 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable } from '../Pressable';
 import { provinceNameAt } from '../../data/provinceLocation';
 import type { CalculatedRoute } from '../../routing/types';
 import type { GeoPoint } from '../../services/geocoding';

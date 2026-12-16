@@ -389,6 +389,132 @@ function reveal(id, color) {
   task.frame = requestAnimationFrame(step);
 }
 
+/* ROTA AKIŞI (16 Aralık 2026, kullanıcı isteği): rota hesaplanınca ve navigasyon başlayınca rota çizgisi başlangıçtan
+   varışa doğru akarak çizilir, önünde parlak bir uç gider. Uygulama 'reveal' komutuyla ister (rota kimliği değişince).
+   Düz çizgiler line-gradient ile (kaynakta lineMetrics), kesikli yaya/patika çizgisi kaynak verisi kırpılarak; kısa
+   trafik parçaları akış bitince belirir. Hareketi azalt açıkken ve harita askıdayken akış yok. */
+const ROUTE_ORDER_MIN = 6, ROUTE_ORDER_MAX = 7.6;
+let routeFlow = null;
+let revealPending = 0;
+let revealTimer = 0;
+function measurePath(points) {
+  const mx = Math.cos(points[0][1] * Math.PI / 180);
+  const cumul = [0];
+  for (let i = 1; i < points.length; i++) {
+    const dx = (points[i][0] - points[i - 1][0]) * mx, dy = points[i][1] - points[i - 1][1];
+    cumul.push(cumul[i - 1] + Math.sqrt(dx * dx + dy * dy));
+  }
+  return cumul;
+}
+function pathAt(points, cumul, fraction) {
+  const total = cumul[cumul.length - 1];
+  const want = total * fraction;
+  let i = 1;
+  while (i < cumul.length - 1 && cumul[i] < want) i++;
+  const span = cumul[i] - cumul[i - 1];
+  const k = span > 0 ? Math.min(1, Math.max(0, (want - cumul[i - 1]) / span)) : 1;
+  const a = points[i - 1], b = points[i];
+  return { index: i, point: [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k] };
+}
+function flowHead(color) {
+  if (!map.getSource('vy-flow-head')) {
+    map.addSource('vy-flow-head', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    map.addLayer({ id: 'vy-flow-glow', type: 'circle', source: 'vy-flow-head',
+      paint: { 'circle-radius': 15, 'circle-color': color, 'circle-opacity': 0.28, 'circle-blur': 0.85 } });
+    map.addLayer({ id: 'vy-flow-dot', type: 'circle', source: 'vy-flow-head',
+      paint: { 'circle-radius': 6, 'circle-color': '#FFFFFF', 'circle-stroke-width': 3, 'circle-stroke-color': color } });
+  } else {
+    map.setPaintProperty('vy-flow-glow', 'circle-color', color);
+    map.setPaintProperty('vy-flow-dot', 'circle-stroke-color', color);
+  }
+  const before = map.getLayer(FIRST_LABEL) ? FIRST_LABEL : undefined;
+  map.moveLayer('vy-flow-glow', before);
+  map.moveLayer('vy-flow-dot', before);
+  map.setLayoutProperty('vy-flow-glow', 'visibility', 'visible');
+  map.setLayoutProperty('vy-flow-dot', 'visibility', 'visible');
+}
+function hideFlowHead() {
+  const source = map.getSource('vy-flow-head');
+  if (source) source.setData({ type: 'FeatureCollection', features: [] });
+}
+function stopRouteFlow() {
+  const flow = routeFlow;
+  if (!flow) return;
+  routeFlow = null;
+  cancelAnimationFrame(flow.frame);
+  for (const item of flow.items) {
+    if (!map.getLayer(item.id)) continue;
+    if (item.mode === 'gradient') {
+      map.setPaintProperty(item.id, 'line-gradient', null);
+      map.setPaintProperty(item.id, 'line-color', drawn.get(item.id)?.color || item.color);
+    } else if (item.mode === 'slice') {
+      const source = map.getSource(item.source.id);
+      if (source && item.source.points) source.setData(lineData(item.source.points));
+    } else map.setPaintProperty(item.id, 'line-opacity', 1);
+  }
+  hideFlowHead();
+}
+function startRouteFlow() {
+  stopRouteFlow();
+  if (suspended || reducedMotion.matches) return;
+  const items = [];
+  const sliced = new Set();
+  let lead = null;
+  for (const [id, entry] of drawn.entries()) {
+    const order = entry.order || 0;
+    if (entry.kind !== 'line' || order < ROUTE_ORDER_MIN || order >= ROUTE_ORDER_MAX || !map.getLayer(id)) continue;
+    const source = entry.source;
+    if (!source || !source.points || source.points.length < 2) continue;
+    if (order > 7.1) { map.setPaintProperty(id, 'line-opacity', 0); items.push({ id, mode: 'hide' }); continue; }
+    if (source.solid) items.push({ id, mode: 'gradient', color: entry.color });
+    else if (!sliced.has(source.id)) { sliced.add(source.id); items.push({ id, mode: 'slice', source }); }
+    if (!lead || source.points.length > lead.points.length || (order >= 7 && lead.order < 7 && source.points.length >= lead.points.length)) {
+      lead = { points: source.points, order, color: entry.color };
+    }
+  }
+  if (!lead) return;
+  lead.cumul = measurePath(lead.points);
+  // Uzun rotada biraz daha uzun sürer (ekranda gözle izlenebilsin), en çok 1,6 sn.
+  const duration = Math.min(1600, 900 + lead.points.length * 0.6);
+  const headColor = /^#[0-9a-fA-F]{8}$/.test(lead.color || '') ? lead.color.slice(0, 7) : (lead.color || '#1F4FB8');
+  flowHead(headColor);
+  const flow = { items, lead, frame: 0, start: performance.now(), last: 0 };
+  routeFlow = flow;
+  const step = (now) => {
+    if (routeFlow !== flow) return;
+    const t = Math.min(1, (now - flow.start) / duration);
+    if (suspended || t >= 1) { stopRouteFlow(); return; }
+    if (now - flow.last >= 30) {
+      flow.last = now;
+      const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      const progress = Math.max(0.0001, eased);
+      for (const item of flow.items) {
+        if (!map.getLayer(item.id)) continue;
+        if (item.mode === 'gradient') {
+          map.setPaintProperty(item.id, 'line-gradient', ['step', ['line-progress'], drawn.get(item.id)?.color || item.color, progress, 'rgba(0,0,0,0)']);
+        } else if (item.mode === 'slice') {
+          const points = item.source.points;
+          const source = map.getSource(item.source.id);
+          if (!source || !points || points.length < 2) continue;
+          if (item.points !== points) { item.points = points; item.cumul = measurePath(points); }
+          const at = pathAt(points, item.cumul, progress);
+          source.setData(lineData([...points.slice(0, at.index), at.point]));
+        }
+      }
+      const head = pathAt(flow.lead.points, flow.lead.cumul, progress);
+      map.getSource('vy-flow-head')?.setData({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: head.point } });
+    }
+    flow.frame = requestAnimationFrame(step);
+  };
+  flow.frame = requestAnimationFrame(step);
+}
+/** Uygulama yeni rota için akış istedi: çizgiler genellikle hemen ardından gelen 'sync' ile gelir; gelmezse kısa
+    beklemeden sonra eldeki rota akıtılır. */
+function requestRouteFlow() {
+  revealPending = performance.now();
+  clearTimeout(revealTimer);
+  revealTimer = setTimeout(() => { if (revealPending) { revealPending = 0; startRouteFlow(); } }, 220);
+}
 const drawn = new Map();
 let lineOrderDirty = false;
 let nextLineSource = 0;
@@ -548,7 +674,7 @@ function upsert(id, layer, batch) {
   if (layer.interactive) interactiveLines.add(id); else interactiveLines.delete(id);
   drawn.set(id, { kind: 'line', color, width, order: layer.order, dashKey, source });
   // Büyük, kalın ana rota çizgisi ilk kez eklenince çizilerek belirir.
-  if (!previous && solid && (layer.order || 0) >= 7 && source.points.length > 2) reveal(id, paint['line-color']);
+  if (!previous && solid && (layer.order || 0) >= 7 && source.points.length > 2 && !revealPending && !routeFlow) reveal(id, paint['line-color']);
   lineOrderDirty = true;
 }
 function pinShape(layer) {
@@ -615,6 +741,7 @@ function suspendDrawing(next) {
     map.stop();
     mapAlignedPins.forEach(settlePin);
     lineReveals.forEach((_, id) => finishReveal(id, true));
+    stopRouteFlow();
     cancelPrefetch();
     trimTileMemory();
     return;
@@ -633,6 +760,7 @@ window.veyoraMap = function (command, data) {
   if (command === 'suspend') { suspendDrawing(data); return; }
   if (command === 'prefetch') { wanted = data || []; cancelPrefetch(); flushPrefetch(); return; }
   if (command === 'navigating') { navigating = Boolean(data); syncTerrain(); return; }
+  if (command === 'reveal') { if (data) requestRouteFlow(); else { revealPending = 0; stopRouteFlow(); } return; }
   if (!loaded && command !== 'region' && command !== 'padding') { queue.push([command, data]); return; }
   if (command === 'sync') {
     const animatePins = data.removed.length < 24 && !suspended;
@@ -643,6 +771,13 @@ window.veyoraMap = function (command, data) {
     }
     data.upserts.sort((a, b) => (a[1].order || 0) - (b[1].order || 0)).forEach(([id, layer]) => upsert(id, layer, batch));
     if (lineOrderDirty) { lineOrderDirty = false; orderLines(); }
+    // Akış istendikten sonra rota çizgileri geldiyse akış şimdi başlar (bekleme iptal).
+    if (revealPending && performance.now() - revealPending < 1500
+      && data.upserts.some(([, layer]) => layer.kind === 'line' && (layer.order || 0) >= ROUTE_ORDER_MIN && (layer.order || 0) < ROUTE_ORDER_MAX)) {
+      revealPending = 0;
+      clearTimeout(revealTimer);
+      startRouteFlow();
+    }
   }
   else if (command === 'padding') {
     // setPadding süren kamera animasyonunu kesiyor (MapLibre jumpTo): panel kapanırken "Türkiye"/"Bölge" ya da yer

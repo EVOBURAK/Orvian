@@ -1,7 +1,9 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
-import { ActivityIndicator, BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, BackHandler, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable } from '../Pressable';
+import { Shake } from '../motion';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../context/AuthContext';
 import { haptics } from '../../services/haptics';
@@ -97,7 +99,7 @@ export function LoginCodeGate() {
             <Text style={[styles.link, cooldown > 0 && styles.linkDim]}>{cooldown > 0 ? `Kodu tekrar gönder (${cooldown})` : 'Kodu tekrar gönder'}</Text>
           </Pressable>
           {notice && !error ? <Text accessibilityLiveRegion="polite" style={styles.note}>{tx(notice)}</Text> : null}
-          {error ? <Text accessibilityRole="alert" style={styles.error}>{tx(error)}</Text> : null}
+          {error ? <Shake trigger={error}><Text accessibilityRole="alert" style={styles.error}>{tx(error)}</Text></Shake> : null}
         </View>
         <Pressable accessibilityRole="button" onPress={cancelLoginChallenge} hitSlop={8} style={styles.cancel}>
           <Text style={styles.cancelText}>{t('Vazgeç')}</Text>

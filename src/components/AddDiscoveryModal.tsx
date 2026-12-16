@@ -1,7 +1,8 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable } from './Pressable';
 import type { NewDiscovery } from '../context/DiscoveryContext';
 import { parsePlaceCoordinates } from '../data/places';
 import type { PlaceKind } from '../data/places';

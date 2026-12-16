@@ -1,7 +1,8 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../Pressable';
 import { useSocial } from '../../context/SocialContext';
 import { haptics } from '../../services/haptics';
 import type { SocialPerson } from '../../services/social/api';

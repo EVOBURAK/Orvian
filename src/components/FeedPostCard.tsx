@@ -1,7 +1,8 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import * as Sharing from 'expo-sharing';
 import { useState } from 'react';
-import { ActionSheetIOS, Alert, Image, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { ActionSheetIOS, Alert, Image, Platform, Share, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from './Pressable';
 import type { ImageSourcePropType } from 'react-native';
 import { profileInitials } from '../context/DiscoveryContext';
 import { placePhotos } from '../data/placePhotos';

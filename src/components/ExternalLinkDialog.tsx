@@ -1,7 +1,8 @@
 import { MotionGlyph } from './OrvianMotion';
 import {createContext, useContext, useRef, useState} from 'react';
 import type {PropsWithChildren} from 'react';
-import {Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
+import {Alert, Linking, Modal, ScrollView, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
+import { Pressable } from './Pressable';
 import {Ionicons} from '@react-native-vector-icons/ionicons';
 import {t} from '../i18n';
 import {useReduceMotion} from './motion';

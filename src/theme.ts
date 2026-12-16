@@ -129,6 +129,10 @@ export const springs = {
   slide: appleSpring(0.3, 0.86),
   /** Yer değiştirme, giriş. */
   enter: appleSpring(0.4, 1),
+  /** Düğme bırakılınca: hafif taşarak yerine oturur (16 Aralık 2026, "butona basınca tepki"). */
+  bounce: appleSpring(0.34, 0.55),
+  /** Küçük düğme sallanması: sıfır noktasından hızla başlar, birkaç kez sağa sola sönümlenir. */
+  wobble: appleSpring(0.3, 0.2),
 };
 
 /** Yumuşak, nötr derinlik gölgesi (Figma "3D UI Perspective": 0 30 15 · #452A7C %15). */

@@ -2,7 +2,8 @@ import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { memo, useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Image, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable } from '../Pressable';
 import type { ImageSourcePropType, LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent, StyleProp, ViewStyle } from 'react-native';
 import { haptics } from '../../services/haptics';
 import { useReduceMotion } from '../motion';
@@ -191,7 +192,7 @@ const styles = StyleSheet.create({
   },
   featureClip: { overflow: 'hidden', borderCurve: 'continuous', backgroundColor: '#B4A4CB' },
   feature: { position: 'relative', overflow: 'hidden' },
-  picture: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
+  picture: { ...StyleSheet.absoluteFill },
   fallback: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center' },
   featureBadge: {
     position: 'absolute', left: 19, top: 15, maxWidth: '75%', minHeight: 24, paddingHorizontal: 9, paddingVertical: 3,

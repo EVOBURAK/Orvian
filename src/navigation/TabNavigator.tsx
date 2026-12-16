@@ -113,15 +113,24 @@ const tabTransition: BottomTabNavigationOptions['transitionSpec'] = {
   config: { duration: 210, easing: Easing.bezier(0.22, 1, 0.36, 1) },
 };
 
-const tabSlide: NonNullable<BottomTabNavigationOptions['sceneStyleInterpolator']> = ({ current }) => {
-  const offset = I18nManager.isRTL ? -22 : 22;
-  const translateX = current.progress.interpolate({ inputRange: [-1, 0, 1], outputRange: [-offset, 0, offset], extrapolate: 'clamp' });
-  // iOS: Liquid Glass ilk kez yarı saydam bir üst görünüm altında çizilirse görünmez kalabilir; orada solma yok.
-  if (Platform.OS === 'ios') return { sceneStyle: { transform: [{ translateX }] } };
-  return { sceneStyle: { transform: [{ translateX }], opacity: current.progress.interpolate({
-    inputRange: [-1, -0.5, 0, 0.85, 1], outputRange: [0, 0, 1, 0, 0], extrapolate: 'clamp',
-  }) } };
-};
+type SceneInterpolator = NonNullable<BottomTabNavigationOptions['sceneStyleInterpolator']>;
+// Yöne göre ayrı eğri (16 Aralık 2026, "sondan başa tıklarken sıkıntı var"): tek eğride gelen sayfa ileri giderken
+// hemen, geri giderken ancak yolun yarısında beliriyordu; giden sayfa da geri giderken daha uzun kalıyordu. Şimdi
+// iki yön aynası: gelen sayfa (dir tarafından gelir) hemen belirir, giden sayfa hızla çekilir.
+function tabSlide(dir: 1 | -1): SceneInterpolator {
+  return ({ current }) => {
+    const offset = I18nManager.isRTL ? -22 : 22;
+    const translateX = current.progress.interpolate({ inputRange: [-1, 0, 1], outputRange: [-offset, 0, offset], extrapolate: 'clamp' });
+    // iOS: Liquid Glass ilk kez yarı saydam bir üst görünüm altında çizilirse görünmez kalabilir; orada solma yok.
+    if (Platform.OS === 'ios') return { sceneStyle: { transform: [{ translateX }] } };
+    const opacity = dir > 0
+      ? current.progress.interpolate({ inputRange: [-1, -0.5, 0, 0.85, 1], outputRange: [0, 0, 1, 0, 0], extrapolate: 'clamp' })
+      : current.progress.interpolate({ inputRange: [-1, -0.85, 0, 0.5, 1], outputRange: [0, 0, 1, 0, 0], extrapolate: 'clamp' });
+    return { sceneStyle: { transform: [{ translateX }], opacity } };
+  };
+}
+const slideForward = tabSlide(1);
+const slideBack = tabSlide(-1);
 
 function renderTabBar(props: BottomTabBarProps) {
   return <TravelTabBar {...props} />;
@@ -167,17 +176,30 @@ function usePrepareTabModules() {
 export function TabNavigator() {
   const reduceMotion = useReduceMotion();
   const rememberTabSwitch = usePrepareTabModules();
+  // Geçiş yönü: seçeneklerin hesaplandığı çizim yeni sekmeyle yapılır, animasyon ondan sonra başlar.
+  const lastIndex = useRef(0);
+  const direction = useRef<1 | -1>(1);
   return (
-    <Tab.Navigator initialRouteName="Ana Menü" tabBar={renderTabBar} screenListeners={{ focus: rememberTabSwitch }} screenOptions={({ route }) => ({
+    <Tab.Navigator initialRouteName="Ana Menü" tabBar={renderTabBar} screenListeners={{ focus: rememberTabSwitch }} screenOptions={({ route, navigation }) => {
+      const index = navigation.getState().index;
+      if (index !== lastIndex.current) {
+        direction.current = index > lastIndex.current ? 1 : -1;
+        lastIndex.current = index;
+      }
+      return {
       headerShown: false,
-      freezeOnBlur: route.name !== 'Harita',
+      // Keşfet de dondurulmaz (16 Aralık 2026): dondurulmuş sekme açılırken React bütün effect'lerini yeniden bağlıyor,
+      // Harita'dan Keşfet'e dönüş 0,45–0,9 sn donuyordu (dondurmadan 0,15–0,2 sn). Arka plandaki bedeli küçük:
+      // haritada gezinirken 10 sn'de ~5 çizim (~175 ms, emülatör), ağır işleri odak dışındayken kapalı.
+      freezeOnBlur: route.name !== 'Harita' && route.name !== 'Ana Menü',
       // Harita açılışta (görünmeden) kurulur; diğer sekmeler ilk açılışta.
       lazy: route.name !== 'Harita',
       sceneStyle: { backgroundColor: route.name === 'Harita' ? colors.background : travel.background },
       ...(reduceMotion ? { animation: 'none' } : {
-        animation: 'shift', transitionSpec: tabTransition, sceneStyleInterpolator: tabSlide,
+        animation: 'shift', transitionSpec: tabTransition, sceneStyleInterpolator: direction.current > 0 ? slideForward : slideBack,
       }),
-    })}>
+    };
+    }}>
       <Tab.Screen name="Ana Menü" component={SafeHome.component} />
       <Tab.Screen name="Harita" component={SafeMap.component} />
       <Tab.Screen name="Akış" component={SafeFeed.component} />

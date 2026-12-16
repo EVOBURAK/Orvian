@@ -264,7 +264,7 @@ function leafletMapSource() {
 }
 
 type MapEvent = { type: 'ready' } | { type: 'region'; region: Region; heading?: number; pitch?: number; zoom?: number }
-  | { type: 'click' | 'contextmenu'; point: GeoPoint } | { type: 'drag' } | { type: 'press'; id: string; at?: number | null } | { type: 'log'; message: string };
+  | { type: 'click' | 'contextmenu'; point: GeoPoint } | { type: 'drag' } | { type: 'press'; id: string; at?: number | null } | { type: 'log'; message: string } | { type: 'immersive-end' };
 type Padding = { top: number; right: number; bottom: number; left: number };
 // `linear`: takip kamerası (navigasyon) sabit hızla kayar; araç simgesiyle aynı adımda ilerler (veyoraMapHtml 'camera').
 type CameraPose = Parameters<MapCamera['animateCamera']>[0] & { duration?: number; linear?: boolean };
@@ -294,12 +294,20 @@ type OpenMapProps = {
   arrow?: MapArrow | null;
   /** Yalnız veyora: değişince rota çizgisi başlangıçtan varışa akarak çizilir (16 Aralık 2026). Boş: akış yok. */
   reveal?: string;
+  /** Yalnız veyora: sürükleyici görünüm (16 Aralık 2026). `key` değişince yeniden başlar; boş: normal harita. */
+  immersive?: MapImmersive | null;
+  /** Rota uçuşu varışa ulaşınca. */
+  onImmersiveEnd?: () => void;
 };
+export type MapImmersiveLight = 'day' | 'golden' | 'night';
+/** center/points [boylam, enlem]. paused: kullanıcı durdurdu. replay: artınca rota uçuşu baştan. */
+export type MapImmersive = { key: string; kind: 'place' | 'route'; center?: [number, number]; zoom?: number;
+  points?: Array<[number, number]>; light: MapImmersiveLight; paused: boolean; replay: number };
 export type MapArrow = { key: string; shaft: Array<[number, number]>; head: Array<[number, number]> };
 export type MapFocus = { key: string; rings: Array<Array<[number, number]>>; bounds: [number, number, number, number] };
 
 export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onRegionChange,
-  onPress, onLongPress, onDrag, renderingEnabled = true, markerPressCutoff, engine = 'leaflet', padding, theme = 'day', prefetch, focus, navigating = false, arrow = null, reveal = '' }: OpenMapProps) {
+  onPress, onLongPress, onDrag, renderingEnabled = true, markerPressCutoff, engine = 'leaflet', padding, theme = 'day', prefetch, focus, navigating = false, arrow = null, reveal = '', immersive = null, onImmersiveEnd }: OpenMapProps) {
   const web = useRef<WebView<object>>(null);
   const [viewKey, setViewKey] = useState(0);
   const [viewMounted, setViewMounted] = useState(true);
@@ -383,8 +391,10 @@ export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onReg
   }, [flush]);
   useEffect(() => cancelFlush, [cancelFlush]);
   const paddingKey = padding ? [padding.top, padding.right, padding.bottom, padding.left].map(Math.round).join(',') : '';
-  const scene = useRef({ padding, paddingKey, theme, prefetch, focus, navigating, arrow, reveal });
-  scene.current = { padding, paddingKey, theme, prefetch, focus, navigating, arrow, reveal };
+  const scene = useRef({ padding, paddingKey, theme, prefetch, focus, navigating, arrow, reveal, immersive });
+  scene.current = { padding, paddingKey, theme, prefetch, focus, navigating, arrow, reveal, immersive };
+  const immersiveEnd = useRef(onImmersiveEnd);
+  immersiveEnd.current = onImmersiveEnd;
   const sentScene = useRef<typeof scene.current | null>(null);
   const syncScene = useCallback(() => {
     if (engine !== 'veyora' || !ready.current || !presented.current) return;
@@ -396,9 +406,18 @@ export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onReg
     if (previous?.focus?.key !== next.focus?.key) send('focus', next.focus ? { rings: next.focus.rings, bounds: next.focus.bounds } : null);
     if (previous?.arrow?.key !== next.arrow?.key) send('arrow', next.arrow ? { shaft: next.arrow.shaft, head: next.arrow.head } : null);
     if ((previous?.reveal ?? '') !== next.reveal) send('reveal', next.reveal || null);
+    const was = previous?.immersive, now = next.immersive;
+    if (was?.key !== now?.key) {
+      send('immersive', now ? { kind: now.kind, center: now.center, zoom: now.zoom, points: now.points, light: now.light, paused: now.paused } : null);
+    } else if (was && now) {
+      if (was.light !== now.light) send('immersiveLight', now.light);
+      if (was.paused !== now.paused) send('immersivePause', now.paused);
+      if (was.replay !== now.replay) send('immersiveReplay', true);
+    }
     sentScene.current = next;
   }, [engine, send]);
-  useEffect(() => { syncScene(); }, [syncScene, paddingKey, theme, prefetch?.key, focus?.key, navigating, arrow?.key, reveal]);
+  useEffect(() => { syncScene(); }, [syncScene, paddingKey, theme, prefetch?.key, focus?.key, navigating, arrow?.key, reveal,
+    immersive?.key, immersive?.light, immersive?.paused, immersive?.replay]);
   const present = useCallback((resuming: boolean) => {
     if (viewDead.current) {
       viewDead.current = false;
@@ -512,6 +531,7 @@ export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onReg
       case 'click': onPress(); break;
       case 'contextmenu': onLongPress(event.point); break;
       case 'drag': onDrag(); break;
+      case 'immersive-end': immersiveEnd.current?.(); break;
     }
   }
   return <View accessibilityLabel={t('Keşif haritası')} style={StyleSheet.absoluteFill}>

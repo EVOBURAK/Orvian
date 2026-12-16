@@ -86,7 +86,9 @@ function placeRecognition(place: Place) {
 export function DiscoverScreen() {
   const navigation = useNavigation<BottomTabNavigationProp<RootTabParamList>>();
   const focused = useIsFocused();
-  const active = useAppForeground() && focused;
+  // Sekmeye dönüşte ağır işler (reklam, konum, fotoğraflar, kutu animasyonları) kayma bittikten sonra başlar;
+  // aynı karede başlayınca geri sekme geçişi ~0,4 sn donuyordu (16 Aralık 2026). Ayrılırken hemen durur.
+  const active = useSettledTrue(useAppForeground() && focused, 280);
   const { width, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { split, canvas, leading: frameWidth, trailing } = windowLayout(width - insets.left - insets.right, fontScale);
@@ -793,6 +795,17 @@ const routeNames: Partial<Record<string, string>> = {
 
 const ROUTE_WIDTH = 145;
 const ROUTE_GAP = 9;
+
+/** true'ya geçişi `delayMs` geciktirir, false'a geçiş hemen. İlk açılışta gecikme yok. */
+function useSettledTrue(value: boolean, delayMs: number) {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    if (!value) { setSettled(false); return undefined; }
+    const timer = setTimeout(() => setSettled(true), delayMs);
+    return () => clearTimeout(timer);
+  }, [value, delayMs]);
+  return value && settled;
+}
 
 function ActionTile({ tile, active, index, largeText, onPress }: {
   tile: EditorialTile; active:boolean; index: number; largeText: boolean; onPress: () => void;

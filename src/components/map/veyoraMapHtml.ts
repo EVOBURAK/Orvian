@@ -18,7 +18,12 @@ import { FIRST_LABEL_LAYER, MAP_LIMITS, turkeyMask, turkeyOutline, turkeyWithin,
  */
 function script() {
   return `
-const send = (data) => window.ReactNativeWebView.postMessage(JSON.stringify(data));
+// Sürükleyici görünümde harita olayları uygulamaya gitmez (kamera her karede oynuyor; dokunuş kartları kapatmasın).
+const QUIET_WHILE_IMMERSIVE = new Set(['region', 'drag', 'click', 'press', 'contextmenu']);
+const send = (data) => {
+  if (immersive && QUIET_WHILE_IMMERSIVE.has(data.type)) return;
+  window.ReactNativeWebView.postMessage(JSON.stringify(data));
+};
 const DEBUG = ${typeof __DEV__ !== 'undefined' && __DEV__};
 const STYLES = { day: __DAY__, night: __NIGHT__ };
 // Türkiye sınırı bir kez gömülür; iki temanın yer tutucuları burada doldurulur.
@@ -36,6 +41,7 @@ const artwork = __ART__;
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 let theme = 'day';
 let suspended = false;
+let immersive = null;
 
 /* ── Karo belleği (2 Aralık 2026) ──
  * Bütün OpenFreeMap karoları 'vcache://' üzerinden geçer: önce bellekte aranır, yoksa ağdan alınıp saklanır.
@@ -136,7 +142,7 @@ map.on('styleimagemissing', (event) => {
 
 /* ── Olaylar ── */
 function region() {
-  if (suspended) return;
+  if (suspended || immersive) return;
   const b = map.getBounds(), c = map.getCenter();
   send({ type: 'region', region: { latitude: c.lat, longitude: c.wrap().lng,
     latitudeDelta: Math.abs(b.getNorth() - b.getSouth()), longitudeDelta: Math.min(360, Math.abs(b.getEast() - b.getWest())) },
@@ -626,7 +632,9 @@ function upsert(id, layer, batch) {
     if (previous) remove(id);
     const element = pinElement(id, layer);
     const { latitude, longitude } = layer.point;
-    const marker = new maplibregl.Marker({ element, anchor: 'top-left' }).setLngLat([longitude, latitude]).addTo(map);
+    const marker = new maplibregl.Marker({ element, anchor: 'top-left' }).setLngLat([longitude, latitude]);
+    // Sürükleyici görünümde işaretler haritada değil (her karede yüzlerce işaretin konumu yeniden hesaplanmasın).
+    if (!immersive) marker.addTo(map);
     const turn = layer.artwork?.rotation;
     const entry = { kind: 'pin', marker, key, shape, point: layer.point, latitude, longitude, turn, shownTurn: turn,
       tilt: layer.artwork?.tilt, glide: Boolean(layer.artwork?.glide), order: layer.order, tappable: layer.tappable,
@@ -751,7 +759,11 @@ function suspendDrawing(next) {
     pendingPadding = null;
     map.setPadding(nextPadding);
   }
-  map.resize();
+  // Boyut aynıysa resize çağırma: tuvalin boyutunu yeniden yazmak WebGL çizimini siler, sekmeye dönünce
+  // harita bir an boş görünüyordu (16 Aralık 2026).
+  const box = map.getContainer(), canvas = map.getCanvas();
+  if (Math.round(canvas.clientWidth) !== Math.round(box.clientWidth) || Math.round(canvas.clientHeight) !== Math.round(box.clientHeight)) map.resize();
+  else map.triggerRepaint();
   region();
   flushPrefetch();
 }
@@ -762,6 +774,16 @@ window.veyoraMap = function (command, data) {
   if (command === 'navigating') { navigating = Boolean(data); syncTerrain(); return; }
   if (command === 'reveal') { if (data) requestRouteFlow(); else { revealPending = 0; stopRouteFlow(); } return; }
   if (!loaded && command !== 'region' && command !== 'padding') { queue.push([command, data]); return; }
+  if (command === 'immersive') { if (data) enterImmersive(data); else exitImmersive(); return; }
+  if (command === 'immersiveLight') { if (immersive) applyImmersiveLight(data); return; }
+  if (command === 'immersivePause') { if (immersive) immersive.held = Boolean(data); return; }
+  if (command === 'immersiveReplay') { if (immersive) replayImmersive(); return; }
+  if (immersive) {
+    // Sürükleyici görünüm kamerayı kendisi sürer; uygulamanın kamera istekleri yok sayılır, boşluk ve tema çıkışta uygulanır.
+    if (command === 'camera' || command === 'fit' || command === 'region') return;
+    if (command === 'padding') { padding = data; immersive.saved.padding = data; return; }
+    if (command === 'theme') { immersive.appTheme = data; return; }
+  }
   if (command === 'sync') {
     const animatePins = data.removed.length < 24 && !suspended;
     data.removed.forEach((id) => remove(id, animatePins));
@@ -819,6 +841,10 @@ window.veyoraMap = function (command, data) {
   } else if (command === 'arrow') {
     applyArrow(data);
   } else if (command === 'theme') {
+    applyTheme(data);
+  }
+};
+function applyTheme(data) {
     if (data === theme) return;
     theme = data;
     // Aynı katman kimlikleri: yalnız renkler değişir (rota çizgileri ve işaretler yerinde kalır).
@@ -829,8 +855,178 @@ window.veyoraMap = function (command, data) {
     paintFocus();
     paintShade();
     document.body.classList.toggle('night', data === 'night');
-  }
+}
+/* ── SÜRÜKLEYİCİ GÖRÜNÜM (16 Aralık 2026, kullanıcı isteği: "immersive map tarzı") ──
+   Yer: kamera eğilir (68°), 3B arazi + binalar, gökyüzü ve güneş ışığı; yer etrafında yavaşça döner.
+   Rota: kamera rotanın üstünden başlangıçtan varışa uçar (yol yönüne bakar), sonunda varışın etrafında döner.
+   Dokununca durur, parmak kalkınca 2,5 sn sonra kaldığı yerden yumuşakça devam eder. Işık: gündüz, gün batımı, gece.
+   Bu sürede uygulamanın kamera istekleri ve harita olayları susar; işaretler haritadan alınır, çıkışta her şey geri gelir. */
+const IMMERSIVE_LIGHTS = {
+  day: { theme: 'day', tint: '',
+    sky: { 'sky-color': '#6FA8E8', 'horizon-color': '#D9E9F6', 'fog-color': '#EEF3F5', 'sky-horizon-blend': 0.6,
+      'horizon-fog-blend': 0.55, 'fog-ground-blend': 0.88, 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 10, 0.7, 16, 0.3] },
+    light: { anchor: 'map', position: [1.4, 215, 38], color: '#FFFFFF', intensity: 0.32 } },
+  golden: { theme: 'day', tint: 'golden',
+    sky: { 'sky-color': '#5A6FBF', 'horizon-color': '#FFB47A', 'fog-color': '#F6CFAA', 'sky-horizon-blend': 0.75,
+      'horizon-fog-blend': 0.7, 'fog-ground-blend': 0.82, 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 10, 0.8, 16, 0.4] },
+    light: { anchor: 'map', position: [1.2, 255, 76], color: '#FFC58C', intensity: 0.55 } },
+  night: { theme: 'night', tint: 'night',
+    sky: { 'sky-color': '#040919', 'horizon-color': '#26315C', 'fog-color': '#121A33', 'sky-horizon-blend': 0.7,
+      'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.8, 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.9, 10, 0.6, 16, 0.25] },
+    light: { anchor: 'map', position: [1.2, 180, 62], color: '#9AAEFF', intensity: 0.2 } },
 };
+const IMMERSIVE_PITCH = 68, ROUTE_PITCH = 64, ORBIT_DEG_PER_S = 3.2, RESUME_MS = 2500, BLEND_MS = 900;
+const tint = document.createElement('div');
+tint.id = 'vy-tint';
+document.body.appendChild(tint);
+function immersivePoint(point) {
+  const data = { type: 'FeatureCollection', features: point ? [{ type: 'Feature', geometry: { type: 'Point', coordinates: point }, properties: {} }] : [] };
+  const source = map.getSource('vy-im-point');
+  if (source) { source.setData(data); return; }
+  if (!point) return;
+  map.addSource('vy-im-point', { type: 'geojson', data });
+  map.addLayer({ id: 'vy-im-glow', type: 'circle', source: 'vy-im-point',
+    paint: { 'circle-radius': 22, 'circle-color': '#7B5CF0', 'circle-opacity': 0.3, 'circle-blur': 0.9, 'circle-pitch-alignment': 'map' } });
+  map.addLayer({ id: 'vy-im-dot', type: 'circle', source: 'vy-im-point',
+    paint: { 'circle-radius': 7, 'circle-color': '#FFFFFF', 'circle-stroke-width': 3.5, 'circle-stroke-color': '#6A4CE0', 'circle-pitch-alignment': 'map' } });
+}
+function setPinsAttached(attached) {
+  for (const entry of drawn.values()) {
+    if (entry.kind !== 'pin' || !entry.marker) continue;
+    if (attached) entry.marker.addTo(map); else entry.marker.remove();
+  }
+}
+function applyImmersiveLight(name) {
+  const look = IMMERSIVE_LIGHTS[name] || IMMERSIVE_LIGHTS.day;
+  immersive.light = name;
+  applyTheme(look.theme);
+  try { map.setSky(look.sky); } catch (error) { /* eski motor: gökyüzü yok */ }
+  try { map.setLight(look.light); } catch (error) { /* ışık yok */ }
+  tint.className = look.tint;
+}
+function bearingOf(a, b) {
+  const mx = Math.cos(a[1] * Math.PI / 180);
+  return Math.atan2((b[0] - a[0]) * mx, b[1] - a[1]) * 180 / Math.PI;
+}
+function turnBetween(from, to) { return ((to - from + 540) % 360) - 180; }
+function cameraNow() {
+  const c = map.getCenter();
+  return { center: [c.lng, c.lat], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() };
+}
+function routeLook(im, fraction) {
+  const here = pathAt(im.points, im.cumul, fraction).point;
+  const ahead = pathAt(im.points, im.cumul, Math.min(1, fraction + im.look)).point;
+  return { here, bearing: here[0] === ahead[0] && here[1] === ahead[1] ? map.getBearing() : bearingOf(here, ahead) };
+}
+function flyImmersive(options) {
+  immersive.flying = true;
+  map.flyTo(Object.assign({ essential: true, padding: { top: 0, right: 0, bottom: 0, left: 0 } }, options));
+}
+function enterImmersive(data) {
+  if (immersive) cancelAnimationFrame(immersive.frame);
+  const saved = immersive ? immersive.saved : Object.assign(cameraNow(), { padding, maxPitch: map.getMaxPitch(),
+    sky: map.getSky ? map.getSky() : undefined, light: map.getLight ? map.getLight() : undefined });
+  const appTheme = immersive ? immersive.appTheme : theme;
+  if (!immersive) {
+    cancelLongPress();
+    stopRouteFlow();
+    map.stop();
+    map.setMaxPitch(85);
+    map.touchPitch.enable();
+    setPinsAttached(false);
+    document.body.classList.add('vy-immersive');
+  }
+  immersive = { kind: data.kind, saved, appTheme, light: 'day', held: Boolean(data.paused), touching: false, resumeAt: 0,
+    flying: false, idle: false, blendFrom: null, blendStart: 0, last: 0, frame: 0, done: false };
+  applyImmersiveLight(data.light || 'day');
+  map.setPadding({ top: 0, right: 0, bottom: 0, left: 0 });
+  syncTerrain();
+  if (data.kind === 'route' && Array.isArray(data.points) && data.points.length > 1) {
+    const im = immersive;
+    im.points = data.points;
+    im.cumul = measurePath(im.points);
+    const km = im.cumul[im.cumul.length - 1] * 111.2;
+    im.km = km;
+    im.zoom = km < 4 ? 15.4 : km < 25 ? 14.2 : km < 120 ? 13 : 11.8;
+    im.duration = Math.min(50000, Math.max(16000, 10000 + km * 400));
+    im.look = Math.min(0.08, Math.max(0.004, 0.5 / Math.max(km, 0.5)));
+    replayImmersive();
+  } else {
+    immersive.kind = 'place';
+    immersivePoint(data.center);
+    flyImmersive({ center: data.center, zoom: data.zoom || 16, pitch: IMMERSIVE_PITCH, bearing: map.getBearing() - 35, duration: 2600 });
+  }
+  immersive.frame = requestAnimationFrame(immersiveTick);
+}
+function replayImmersive() {
+  const im = immersive;
+  if (im.kind !== 'route') return;
+  im.progress = 0;
+  im.done = false;
+  const start = routeLook(im, 0);
+  im.bearing = start.bearing;
+  immersivePoint(start.here);
+  flyImmersive({ center: start.here, zoom: im.zoom, pitch: ROUTE_PITCH, bearing: start.bearing, duration: 2400 });
+}
+function exitImmersive() {
+  const im = immersive;
+  if (!im) return;
+  cancelAnimationFrame(im.frame);
+  immersive = null;
+  map.stop();
+  immersivePoint(null);
+  // setSky({}) hiçbir şeyi değiştirmez; undefined gökyüzünü stilden kaldırır (stilde gökyüzü yoktu).
+  try { map.setSky(im.saved.sky); } catch (error) { /* yok */ }
+  // Stilde ışık tanımlı değil: MapLibre'nin varsayılan ışığı açıkça geri verilir.
+  try { map.setLight(im.saved.light || { anchor: 'viewport', position: [1.15, 210, 30], color: '#FFFFFF', intensity: 0.5 }); } catch (error) { /* yok */ }
+  tint.className = '';
+  document.body.classList.remove('vy-immersive');
+  applyTheme(im.appTheme);
+  map.touchPitch.disable();
+  setPinsAttached(true);
+  const s = im.saved;
+  map.flyTo({ center: s.center, zoom: s.zoom, bearing: s.bearing, pitch: s.pitch, padding: s.padding, duration: 1100, essential: true });
+  map.once('moveend', () => { if (!immersive) { map.setMaxPitch(s.maxPitch || 70); syncTerrain(); region(); } });
+}
+map.on('moveend', () => { if (immersive) immersive.flying = false; });
+el.addEventListener('touchstart', () => { if (immersive) { immersive.touching = true; immersive.idle = false; } }, { passive: true });
+function releaseTouch(e) {
+  if (!immersive || e.touches.length) return;
+  immersive.touching = false;
+  immersive.resumeAt = performance.now() + RESUME_MS;
+}
+el.addEventListener('touchend', releaseTouch, { passive: true });
+el.addEventListener('touchcancel', releaseTouch, { passive: true });
+function immersiveTick(now) {
+  const im = immersive;
+  if (!im) return;
+  im.frame = requestAnimationFrame(immersiveTick);
+  const dt = im.last ? Math.min(64, now - im.last) : 16;
+  im.last = now;
+  if (suspended || im.flying || im.touching || im.held || now < im.resumeAt || map.isMoving() && !im.idle) { im.idle = false; return; }
+  if (!im.idle) { im.idle = true; im.blendFrom = cameraNow(); im.blendStart = now; }
+  let target;
+  if (im.kind === 'route' && !im.done) {
+    im.progress = Math.min(1, im.progress + dt / im.duration);
+    const p = im.progress, eased = p * p * (3 - 2 * p);
+    const look = routeLook(im, eased);
+    im.bearing += turnBetween(im.bearing, look.bearing) * Math.min(1, dt / 650);
+    immersivePoint(look.here);
+    target = { center: look.here, zoom: im.zoom, bearing: im.bearing, pitch: ROUTE_PITCH };
+    if (im.progress >= 1) { im.done = true; send({ type: 'immersive-end' }); }
+  } else {
+    const c = map.getCenter();
+    target = { center: [c.lng, c.lat], zoom: map.getZoom(), bearing: map.getBearing() - ORBIT_DEG_PER_S * dt / 1000, pitch: map.getPitch() };
+  }
+  // Dokunuştan sonra kamera kaldığı yerden hedefe yumuşakça döner (birden sıçramasın).
+  if (im.blendFrom) {
+    const k = Math.min(1, (now - im.blendStart) / BLEND_MS), e = k * k * (3 - 2 * k), f = im.blendFrom;
+    if (k >= 1) im.blendFrom = null;
+    else target = { center: [f.center[0] + (target.center[0] - f.center[0]) * e, f.center[1] + (target.center[1] - f.center[1]) * e],
+      zoom: f.zoom + (target.zoom - f.zoom) * e, bearing: f.bearing + turnBetween(f.bearing, target.bearing) * e, pitch: f.pitch + (target.pitch - f.pitch) * e };
+  }
+  map.jumpTo(target);
+}
 const queue = [];
 let loaded = false;
 // Bölgeye git. Sayfanın henüz boyutu yokken (WebView ilk yerleşimi) fitBounds sessizce hiçbir şey yapmıyordu: harita
@@ -874,6 +1070,7 @@ const TERRAIN_PIXEL_RATIO = Math.min(FULL_PIXEL_RATIO, 2);
 const DEM_SOURCE = { type: 'raster-dem', tiles: ['https://tiles.mapterhorn.com/{z}/{x}/{y}.webp'], tileSize: 512, encoding: 'terrarium', maxzoom: 12 };
 const TERRAIN_PITCH = 12;
 let terrainOn = false;
+let terrainExaggeration = 0;
 // NAVİGASYON KASMASI (10 Aralık 2026): navigasyon kamerası hep eğik (55°) olduğu için 3B arazi sürekli açıktı. Sürüş
 // ölçeğinde (z15–17) arazi kabartması gözle zor seçiliyor ama eğik haritayı kaydırınca ufka kadar yükseklik karoları
 // yükleniyor ve her karede derinlik çiziliyordu. Navigasyonda arazi kapalı, gölgelendirme açık kalır.
@@ -911,11 +1108,13 @@ function paintShade() {
 }
 function syncTerrain() {
   if (!map.getSource('dem')) return;
-  const want = !navigating && map.getPitch() >= TERRAIN_PITCH;
-  if (want === terrainOn) return;
-  terrainOn = want;
+  const want = immersive ? true : !navigating && map.getPitch() >= TERRAIN_PITCH;
   // Yükseklik abartısı: Türkiye dağları geniş ölçekte basık görünüyor, hafif abartı derinliği belirginleştirir.
-  map.setTerrain(want ? { source: 'dem', exaggeration: 1.4 } : null);
+  const exaggeration = immersive ? 1.55 : 1.4;
+  if (want === terrainOn && (!want || exaggeration === terrainExaggeration)) return;
+  terrainOn = want;
+  terrainExaggeration = want ? exaggeration : 0;
+  map.setTerrain(want ? { source: 'dem', exaggeration } : null);
   if (TERRAIN_PIXEL_RATIO !== FULL_PIXEL_RATIO) map.setPixelRatio(want ? TERRAIN_PIXEL_RATIO : FULL_PIXEL_RATIO);
 }
 map.on('pitchend', syncTerrain);
@@ -940,6 +1139,10 @@ const css = `
 html,body,#map{margin:0;width:100%;height:100%;background:#F7F6F3;overflow:hidden;-webkit-user-select:none;-webkit-touch-callout:none}
 body.night,body.night #map{background:#0E1524}
 .vy-suspended .vy-pin-outer *{animation-play-state:paused}
+#vy-tint{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .6s ease;background:radial-gradient(ellipse at 50% 42%,#0000 52%,#0B0F2A59 100%)}
+.vy-immersive #vy-tint{opacity:1}
+#vy-tint.golden{background:radial-gradient(ellipse at 50% 42%,#0000 50%,#2A0F0A61 100%),linear-gradient(180deg,#FF9A5A2E 0%,#FFB27A14 45%,#FF7A4A24 100%)}
+#vy-tint.night{background:radial-gradient(ellipse at 50% 42%,#0000 45%,#02040FA6 100%)}
 .vy-pin-outer{position:absolute;left:0;top:0}
 .vy-pin-outer>*{pointer-events:none}
 .vy-art,.vy-dot,.vy-me{position:relative;animation:vy-pop .42s cubic-bezier(.2,1.4,.4,1) both}

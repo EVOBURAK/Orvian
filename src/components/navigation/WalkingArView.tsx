@@ -14,6 +14,7 @@ import {
   type ArPose, type LocalPoint, type ScreenPoint, type Vector3,
 } from '../../services/walkingArGuidance';
 import { TravelButton, TravelIconButton } from '../TravelUI';
+import { ArrowMesh, arrowTriangles, type ArTriangle } from './ArArrow';
 import { useReduceMotion } from '../motion';
 import { ManeuverGlyph } from './ManeuverGlyph';
 import { glyphFor } from './navFormat';
@@ -131,6 +132,8 @@ function usePredictedAlong(progress: NavProgress | null) {
 const RIBBON_WIDTH = 1.5;
 const CHEVRON_GAP = 3;
 const CHEVRON_SIZE = 100;
+/** ArArrow uç uzunluğu (1,55 m) + pay. */
+const HEAD_SPAN = 1.6;
 
 type Ribbon = { key: string; x: number; y: number; length: number; width: number; angle: number };
 type Chevron = { key: number; x: number; y: number; angle: number; scaleX: number; scaleY: number; phase: number };
@@ -153,16 +156,34 @@ function span(a: ScreenPoint, b: ScreenPoint) {
   return { dx: b.x - a.x, dy: b.y - a.y, length: Math.hypot(b.x - a.x, b.y - a.y) };
 }
 
-function buildScene(model: NavModel, along: number, endAlong: number, signAlong: number | undefined, pose: ArPose, width: number, height: number) {
+function buildScene(model: NavModel, along: number, endAlong: number, signAlong: number | undefined, finalLeg: boolean,
+  routeBearing: number | undefined, pose: ArPose, width: number, height: number) {
   const camera = arProjector(pose, width, height);
   const origin = pointAlong(model, along);
   const local = (distance: number) => toLocal(origin, pointAlong(model, distance));
   const limit = Math.max(along + 2, endAlong);
   const maxPx = Math.max(width, height) * 1.4;
 
-  // Şerit: yakında sık, uzakta seyrek örnek (ekranda eşit ayrıntı), virajda en çok 4 m.
+  // 3B ok (16 Aralık 2026): 3–9 m önümüzde durur; dönüş 12 m'den yakınsa kavşağı geçip 5 m yeni sokağa girer (kıvrılarak
+  // dönüş yönünü gösterir). Varışa çok az kala çizilmez (bayrak yeter).
+  const turning = signAlong !== undefined && !finalLeg && signAlong < along + 12;
+  const arrowEnd = Math.min(model.total, turning ? signAlong! + 5 : along + 9);
+  const arrowStart = Math.max(along + 3.2, arrowEnd - (turning ? 9 : 6.5));
+  let arrow: ArTriangle[] = [];
+  if (arrowEnd - arrowStart >= HEAD_SPAN + 1) {
+    const bodyEnd = arrowEnd - HEAD_SPAN;
+    const center: LocalPoint[] = [];
+    for (let d = arrowStart; d < bodyEnd; d += 0.9) center.push(local(d));
+    center.push(local(bodyEnd));
+    const headBearing = heading(local(Math.max(arrowStart, arrowEnd - 2.4)), local(arrowEnd));
+    arrow = arrowTriangles(camera.project, center, headBearing, 'a');
+  }
+
+  // Şerit: yakında sık, uzakta seyrek örnek (ekranda eşit ayrıntı), virajda en çok 4 m. 3B ok varken okun ucundan
+  // sonra başlar: yakındaki yolu ok gösterir (ayak ucundaki şerit kameraya çok yakın, ekranı dev lekelerle kaplıyordu).
   const samples: number[] = [];
-  for (let d = 1; along + d < limit; d = Math.min(d * 1.22, d + 4)) samples.push(along + d);
+  const ribbonFrom = arrow.length ? arrowEnd - along + 0.4 : 1;
+  for (let d = ribbonFrom; along + d < limit; d = Math.min(d * 1.22, d + 4)) samples.push(along + d);
   samples.push(limit);
   const ribbon: Ribbon[] = [];
   for (let i = 0; i + 1 < samples.length; i += 1) {
@@ -187,9 +208,9 @@ function buildScene(model: NavModel, along: number, endAlong: number, signAlong:
       angle: Math.atan2(segment.dy, segment.dx) * 180 / Math.PI });
   }
 
-  // Oklar yere sabit: rotanın 3 m'lik katlarında (yürüdükçe kamerayla kaymaz).
+  // Oklar yere sabit: rotanın 3 m'lik katlarında (yürüdükçe kamerayla kaymaz). 3B okun altında kalanlar çizilmez.
   const chevrons: Chevron[] = [];
-  for (let d = Math.ceil((along + 1.6) / CHEVRON_GAP) * CHEVRON_GAP; d < limit - 0.5; d += CHEVRON_GAP) {
+  for (let d = Math.ceil((Math.max(along + 1.6, arrow.length ? arrowEnd + 1 : 0)) / CHEVRON_GAP) * CHEVRON_GAP; d < limit - 0.5; d += CHEVRON_GAP) {
     const center = local(d);
     const ahead = local(Math.min(model.total, d + 1));
     const bearing = heading(center, ahead);
@@ -227,7 +248,17 @@ function buildScene(model: NavModel, along: number, endAlong: number, signAlong:
   // Yol kadrajda mı (yaklaşık 8 m ilerisi)?
   const probe = camera.project(local(Math.min(limit, along + 8)));
   const inView = Boolean(probe && probe.x > -20 && probe.x < width + 20 && probe.y > -20 && probe.y < height + 20);
-  return { ribbon, chevrons, sign, inView };
+  // Yol kadrajda değilse: telefonun baktığı yönde 4,2 m önde havada duran pusula oku, rotanın yönünü gösterir
+  // (dönünce okun ucu döner; tam arkadaysa ok sana doğru bakar = "geri dön").
+  let compass: ArTriangle[] = [];
+  if (!inView && routeBearing !== undefined) {
+    const look = pose.heading * Math.PI / 180;
+    const toward = routeBearing * Math.PI / 180;
+    const anchor = { e: Math.sin(look) * 4.2, n: Math.cos(look) * 4.2, u: 0 };
+    const at = (forward: number) => ({ e: anchor.e + Math.sin(toward) * forward, n: anchor.n + Math.cos(toward) * forward, u: 0 });
+    compass = arrowTriangles(camera.project, [at(-0.95), at(0.05)], toward, 'c', 0.5, 0.62);
+  }
+  return { ribbon, chevrons, sign, inView, arrow, compass };
 }
 
 const RibbonLayer = memo(function RibbonLayer({ ribbon, chevrons, flow, reduceMotion }: {
@@ -328,12 +359,12 @@ export function WalkingArView({ destination, progress, model, fixAt, accuracy, r
   const signAlong = progress && model ? (finalLeg ? model.total : progress.along + progress.toManeuver) : undefined;
   const scene = ready && model && progress && along !== undefined
     ? buildScene(model, Math.min(along, (signAlong ?? model.total) - 0.5), Math.min(model.total, (signAlong ?? model.total) + (finalLeg ? 0 : 14), along + 70),
-      signAlong, { heading: compass.angle!, elevation: compass.elevation! }, width, height)
+      signAlong, finalLeg, routeBearing, { heading: compass.angle!, elevation: compass.elevation! }, width, height)
     : undefined;
   const roll = Math.max(-50, Math.min(50, compass.roll ?? 0));
 
-  // Yol kadrajda değilse ekranın kenarında, dönülecek tarafta büyük bir ok.
-  const side = scene && !scene.inView && turn !== undefined ? (turn < 0 ? 'left' : 'right') : undefined;
+  // Yol kadrajda değilse ekranın kenarında, dönülecek tarafta büyük bir ok (pusula okunun yanında, 60°'den fazla sapmada).
+  const side = scene && !scene.inView && turn !== undefined && Math.abs(turn) > 60 ? (turn < 0 ? 'left' : 'right') : undefined;
   const status = routeStatus ?? (compass.status === 'tilt' ? 'Telefonu karşıya tut'
     : compass.status === 'unavailable' ? 'Pusula kullanılamıyor'
       : compass.status === 'calibrating' ? 'Telefonu 8 çizerek salla' : undefined);
@@ -349,6 +380,8 @@ export function WalkingArView({ destination, progress, model, fixAt, accuracy, r
   }
 
   const bobY = bob.interpolate({ inputRange: [0, 1], outputRange: [0, -8] });
+  // Ok hafifçe süzülür (havada durduğu hissedilsin).
+  const arrowBob = bob.interpolate({ inputRange: [0, 1], outputRange: [0, -3] });
   const nudgeX = nudge.interpolate({ inputRange: [0, 1], outputRange: [0, side === 'left' ? -10 : 10] });
 
   return <Modal animationType={reduceMotion ? 'none' : 'fade'} presentationStyle="fullScreen" onRequestClose={onClose}>
@@ -362,6 +395,9 @@ export function WalkingArView({ destination, progress, model, fixAt, accuracy, r
       {scene ? <View pointerEvents="none" accessible accessibilityLabel={instruction + (remaining ? ', ' + remaining : '')}
         style={[StyleSheet.absoluteFill, { transform: [{ rotate: roll + 'deg' }] }]}>
         <RibbonLayer ribbon={scene.ribbon} chevrons={scene.chevrons} flow={flow} reduceMotion={reduceMotion} />
+        {scene.arrow.length || scene.compass.length ? <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateY: arrowBob }] }]}>
+          <ArrowMesh triangles={scene.arrow.length ? scene.arrow : scene.compass} limit={Math.max(width, height) * 2.5} />
+        </Animated.View> : null}
         {scene.sign ? <>
           <View style={[styles.shadow, { left: scene.sign.groundX - scene.sign.shadow / 2, top: scene.sign.groundY - scene.sign.shadow / 6,
             width: scene.sign.shadow, height: scene.sign.shadow / 3, borderRadius: scene.sign.shadow / 2 }]} />

@@ -47,6 +47,21 @@ export type Trip = {
   notes: string;
   color: string;
   createdAt: number;
+  /** Arkadaşlarla ortak gezi (16 Aralık 2026): sunucudaki kayıt. Yoksa gezi yalnız bu cihazda. Eşitleme: SharedTripsContext. */
+  shared?: SharedTripInfo;
+};
+export type TripRole = 'owner' | 'editor' | 'viewer';
+export type TripMember = { id: string; name: string; handle: string; avatar: string | null; role: TripRole };
+export type SharedTripInfo = {
+  /** Sunucudaki gezi kimliği (yerel `Trip.id` ondan farklı olabilir: gezi önce bu cihazda açıldıysa). */
+  id: string;
+  role: TripRole;
+  revision: number;
+  members: TripMember[];
+  /** Durağı kim ekledi: yer kimliği → kişi kimliği. */
+  addedBy: Record<string, string>;
+  /** Oylar: yer kimliği → oy veren kişiler. */
+  votes: Record<string, string[]>;
 };
 export type NewTrip = { title: string; destination: string; destinationPoint?: GeoPoint; startDate: string; dayCount: number; color: string };
 export type RegionSelection = { subtitle?: string; kind?: 'city' | 'region' | 'country' | 'coordinate' | 'address' };

@@ -1522,6 +1522,9 @@ export function MapScreen({ navigation, route }: {
     maxDelta: 0.6,
     delayMs: 600,
     deadlineMs: 45_000,
+    // 16 Aralık 2026: taranmış alanın otelleri yeniden verilir. Eskiden oteller kapatılıp açılınca, sekme değişince ya da
+    // başka bölgeye gidip dönünce alan "taranmış" sayıldığı için 10 dk boyunca haritada hiç otel görünmüyordu.
+    replayCached: true,
     // Karolar geldikçe oteller haritaya düşer; hepsinin bitmesi beklenmez.
     load: async (area, signal) => ({ result: await getAreaLodging(area, regionRef.current.region, signal, (partial) => {
       if (!signal.aborted) { setLodging(partial); registerPlaces(partial); }
@@ -3657,7 +3660,7 @@ export function MapScreen({ navigation, route }: {
         placeholder={t('Yer, adres, mahalle, dükkân veya koordinat')}
         onPlace={(place) => { setPlaceSearch(false); setScope('Keşif'); setFilter('Tümü'); select(place, { zoom: true }); }}
         onLocation={({ point, span }) => { setPlaceSearch(false); setScope('Keşif'); setFilter('Tümü'); setSelected(null); center({ ...point, latitudeDelta: span, longitudeDelta: span }); }} /> : null}
-      {tripPickerMounted ? <TripPickerSheet place={tripPicker} trips={trips} onClose={() => setTripPicker(null)} onDismiss={afterTripPickerDismiss}
+      {tripPickerMounted ? <TripPickerSheet place={tripPicker} trips={trips.filter((trip) => trip.shared?.role !== 'viewer')} onClose={() => setTripPicker(null)} onDismiss={afterTripPickerDismiss}
         onPick={(tripId, day) => { if (tripPicker) addToTripDay(tripId, day, tripPicker); }} onCreate={createTripWithPlace} /> : null}
       {fullPlaceMounted ? <PlaceDetailSheet place={fullPlace} visible={focused && Boolean(fullPlace)} onClose={() => setFullPlace(null)}
         distance={fullPlacePoint && userPoint ? distanceMeters(userPoint, fullPlacePoint) : undefined}

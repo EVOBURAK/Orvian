@@ -303,8 +303,14 @@ export async function getAreaLodging(area: Area, regionName: string, signal?: Ab
   // sonuç eksik sayılır ve karo karo yüklemeye geçilir (her karo kendi bölgesini eksiksiz getirir).
   const query = '[out:json][timeout:25];' + selectWithCoordinates('nwr["tourism"~"^(' + types.join('|') + ')$"]["name"]('
     + [south, west, north, east].map((value) => value.toFixed(4)).join(',') + ');', LODGING_LIMIT);
+  // 16 Aralık 2026 (ölçüldü): Avrupa sunucusu arada 200 + HTML hata sayfası döndürüyor (JSON değil); hemen yeniden
+  // sorulunca cevap veriyor. Karo yüklemesine düşmeden önce bir kez daha denenir.
+  const ask = () => queryEuropeanOverpass(query, signal, 25_000);
   try {
-    const body = await queryEuropeanOverpass(query, signal, 25_000);
+    const body = await ask().catch((error: unknown) => {
+      if (signal?.aborted) throw error;
+      return new Promise((resolve) => setTimeout(resolve, 700)).then(ask);
+    });
     const nodes = body?.elements?.filter((element) => element.type === 'node').length ?? 0;
     const truncated = nodes >= LODGING_LIMIT || (body?.elements?.length ?? 0) - nodes >= LODGING_LIMIT;
     if (body && !truncated && !(body.remark && /runtime error|timed out|out of memory/i.test(body.remark))) {

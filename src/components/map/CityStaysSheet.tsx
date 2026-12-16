@@ -215,12 +215,11 @@ function StaysContent({ city, area, stops, stay, onShow }: Omit<Props, 'visible'
   const checkin = parseISODate(stay.checkin);
   const checkout = parseISODate(stay.checkout);
   const dates = checkin && checkout ? shortDate(checkin) + ' – ' + shortDate(checkout) + ' · ' + stay.adults + ' kişi' : '';
-  const priceUrl = (item: Stay) => item.offer?.url ?? bookingSearchUrl(item.place.name + ', ' + city.name, stay);
   const nights = nightsFor(stay);
   const priceText = (offer: StayOffer) => formatStayPrice(offer.total, offer.currency) + (nights > 1 ? ' · ' + nights + ' gece' : ' · 1 gece');
 
   if (comparing && chosen.length >= 2) return <CompareView items={chosen} anchorLabel={anchorLabel} dates={dates} onBack={() => { haptics.selection(); onCompare(false); }}
-    onShow={onShow} onPrice={(item) => openLink(priceUrl(item))} onRemove={(id) => {
+    onShow={onShow} onPrice={(item) => { if (item.offer) openLink(item.offer.url); }} onRemove={(id) => {
       const next = picked.filter((value) => value !== id);
       setPicked(next);
       if (next.length < 2) onCompare(false);
@@ -283,14 +282,14 @@ function StaysContent({ city, area, stops, stay, onShow }: Omit<Props, 'visible'
               {stops.length && item.nearStops ? <Text style={styles.rowNear}>{item.nearStops + ' gezi durağı 1,5 km içinde'}</Text> : null}
             </View>
           </Pressable>
-          <Pressable accessibilityRole="link" accessibilityLabel={item.place.name + (item.offer ? ', ' + priceText(item.offer) : ', Booking.com fiyatları')}
-            onPress={() => { haptics.light(); openLink(priceUrl(item)); }} hitSlop={4}
-            style={({ pressed }) => [styles.price, item.offer && styles.priceLive, pressed && styles.pressed]}>
-            {item.offer ? <>
-              <Text style={styles.priceValue} numberOfLines={1}>{formatStayPrice(item.offer.total, item.offer.currency)}</Text>
-              <Text style={styles.priceNights}>{nights + ' gece'}</Text>
-            </> : <Ionicons name="pricetag-outline" size={17} color={travel.pine} />}
-          </Pressable>
+          {/* Fiyat etiketi yalnız gerçek fiyat varken (16 Aralık 2026): eskiden fiyatsız otelde de etiket vardı ve dokununca
+              kullanıcı habersiz Booking.com'a atılıyordu. */}
+          {item.offer ? <Pressable accessibilityRole="link" accessibilityLabel={item.place.name + ', ' + priceText(item.offer) + ', Booking.com'}
+            onPress={() => { haptics.light(); openLink(item.offer!.url); }} hitSlop={4}
+            style={({ pressed }) => [styles.price, styles.priceLive, pressed && styles.pressed]}>
+            <Text style={styles.priceValue} numberOfLines={1}>{formatStayPrice(item.offer.total, item.offer.currency)}</Text>
+            <Text style={styles.priceNights}>{nights + ' gece'}</Text>
+          </Pressable> : null}
           <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: selected }} accessibilityLabel={item.place.name + ', karşılaştırmaya ekle'}
             onPress={() => toggle(item.place.id)} hitSlop={6} style={({ pressed }) => [styles.check, pressed && styles.pressed]}>
             <Ionicons name={selected ? 'checkmark-circle' : 'ellipse-outline'} size={26} color={selected ? travel.pine : travel.faint} />
@@ -300,8 +299,7 @@ function StaysContent({ city, area, stops, stay, onShow }: Omit<Props, 'visible'
     </View>
     {listed.length > limit ? <TravelButton title={'Daha fazla göster (' + (listed.length - limit) + ')'} secondary onPress={() => setLimit((value) => value + 15)} /> : null}
     {status === 'loading' && all.length ? <Text style={styles.hint}>{t('Liste güncelleniyor…')}</Text> : null}
-    <Text style={styles.credit}>Otel verisi: © OpenStreetMap katkıcıları. {rates.offers.length ? 'Fiyatlar Booking.com, toplam konaklama, vergiler dahil olmayabilir.'
-      : 'Fiyatlar Booking.com\'da' + (dates ? ' gezi tarihlerinle (' + dates + ')' : '') + ' açılır.'}</Text>
+    <Text style={styles.credit}>Otel verisi: © OpenStreetMap katkıcıları.{rates.offers.length ? ' Fiyatlar Booking.com, toplam konaklama, vergiler dahil olmayabilir.' : ''}</Text>
   </View>;
 }
 
@@ -309,15 +307,17 @@ function StaysContent({ city, area, stops, stay, onShow }: Omit<Props, 'visible'
 function PriceList({ rates, limit, dates, priceText, cityUrl, onMore }: {
   rates: Rates; limit: number; dates: string; priceText: (offer: StayOffer) => string; cityUrl: string; onMore: () => void;
 }) {
-  if (rates.status === 'unavailable') return <Pressable accessibilityRole="link" onPress={() => { haptics.light(); openLink(cityUrl); }}
-    style={({ pressed }) => [styles.priceCard, styles.priceCardRow, pressed && styles.pressed]}>
-    <Ionicons name="pricetag-outline" size={20} color={travel.pine} />
-    <View style={styles.flex}>
-      <Text style={styles.priceCardTitle}>{t('Fiyatları gör')}</Text>
-      <Text style={styles.rowMeta}>{'Bu bölgedeki otellerin fiyatları Booking.com\'da' + (dates ? ' (' + dates + ')' : '') + ' açılır.'}</Text>
+  // Canlı fiyat yok: kart uygulama içinde kalır, siteye yalnız üstünde "Booking.com'da ara" yazan düğmeyle gidilir.
+  if (rates.status === 'unavailable') return <View style={styles.priceCard}>
+    <View style={styles.priceCardRow}>
+      <Ionicons name="pricetag-outline" size={20} color={travel.pine} />
+      <View style={styles.flex}>
+        <Text style={styles.priceCardTitle}>{t('Canlı fiyatlar henüz bağlı değil')}</Text>
+        <Text style={styles.rowMeta}>{t('Fiyatlar bağlanınca bu otellerin fiyatları burada, uygulamanın içinde görünecek.')}</Text>
+      </View>
     </View>
-    <Ionicons name="open-outline" size={17} color={travel.pine} />
-  </Pressable>;
+    <TravelButton title={t('Booking.com\'da ara')} icon="open-outline" secondary onPress={() => { haptics.light(); openLink(cityUrl); }} />
+  </View>;
   return <View style={styles.priceCard}>
     <View style={styles.priceCardRow}>
       <Ionicons name="pricetag" size={18} color={travel.pine} />
@@ -326,7 +326,7 @@ function PriceList({ rates, limit, dates, priceText, cityUrl, onMore }: {
     </View>
     {dates ? <Text style={styles.rowMeta}>{dates}</Text> : null}
     {rates.status === 'loading' ? <Text style={styles.stateText}>{t('Fiyatlar alınıyor…')}</Text> : null}
-    {rates.status === 'error' ? <Text style={styles.stateText}>{t('Canlı fiyatlara şu an ulaşılamadı. Otellerin yanındaki etiketle Booking.com\'da bakabilirsin.')}</Text> : null}
+    {rates.status === 'error' ? <Text style={styles.stateText}>{t('Canlı fiyatlara şu an ulaşılamadı. Biraz sonra yeniden açıp dene.')}</Text> : null}
     {rates.status === 'ready' && !rates.offers.length ? <Text style={styles.stateText}>{t('Bu tarihlerde müsait otel bulunamadı.')}</Text> : null}
     {rates.offers.slice(0, limit).map((offer, index) => <Pressable key={offer.id} accessibilityRole="link" accessibilityLabel={offer.name + ', ' + priceText(offer)}
       onPress={() => { haptics.light(); openLink(offer.url); }} style={({ pressed }) => [styles.offer, index > 0 && styles.divided, pressed && styles.pressed]}>
@@ -391,11 +391,11 @@ function CompareView({ items, anchorLabel, dates, onBack, onShow, onPrice, onRem
           </View>;
         })}
         <View style={styles.columnActions}>
-          <Pressable accessibilityRole="button" accessibilityLabel={item.place.name + ', Booking.com fiyatları'} onPress={() => { haptics.light(); onPrice(item); }}
+          {item.offer ? <Pressable accessibilityRole="button" accessibilityLabel={item.place.name + ', Booking.com teklifi'} onPress={() => { haptics.light(); onPrice(item); }}
             style={({ pressed }) => [styles.columnButton, styles.columnPrimary, pressed && styles.pressed]}>
             <Ionicons name="pricetag-outline" size={15} color={travel.inverse} />
-            <Text style={[styles.columnButtonText, { color: travel.inverse }]}>{t('Fiyata bak')}</Text>
-          </Pressable>
+            <Text style={[styles.columnButtonText, { color: travel.inverse }]}>{t('Teklife git')}</Text>
+          </Pressable> : null}
           <Pressable accessibilityRole="button" accessibilityLabel={item.place.name + ', haritada göster'} onPress={() => { haptics.selection(); onShow(item.place); }}
             style={({ pressed }) => [styles.columnButton, pressed && styles.pressed]}>
             <Ionicons name="map-outline" size={15} color={travel.pine} />

@@ -1,5 +1,6 @@
 import voiceCommands from './voiceCommands.js';
 import { consoleRoute, voiceClipId } from './moderation.js';
+import { flushTripActivity, tripRoute, tripTables } from './trips.js';
 import mailHero from './mail/hero.jpg';
 import mailLogo from './mail/logo.png';
 import mailHeroes from './mail/heroes.js';
@@ -579,6 +580,7 @@ function accountDeletion(db,meId) {
     db.prepare('DELETE FROM friendships WHERE a = ?1 OR b = ?1').bind(meId),
     db.prepare('DELETE FROM blocks WHERE user = ?1 OR blocked = ?1').bind(meId),
     db.prepare('DELETE FROM flags WHERE reporter = ?1').bind(meId),
+    ...tripTables(db, meId),
     db.prepare('DELETE FROM push_tokens WHERE user = ?1').bind(meId),
     db.prepare('DELETE FROM identities WHERE user = ?1').bind(meId),
     db.prepare('DELETE FROM media_parts WHERE id IN (SELECT media FROM backup_photos WHERE user = ?1)').bind(meId),
@@ -1016,7 +1018,7 @@ function placePhotoView(origin, row, meId) {
 // EXPO_ACCESS_TOKEN (isteğe bağlı sır): Expo hesabında "Enhanced push security" açıksa gerekir.
 // EXPO_PUSH_URL (isteğe bağlı): yerel denemede sahte sunucu adresi.
 /** Kullanıcının kapatabildiği sunucu bildirim türleri. */
-const PUSH_TOPICS = ['friend_post', 'milestone', 'digest', 'message'];
+const PUSH_TOPICS = ['friend_post', 'milestone', 'digest', 'message', 'trip'];
 const PUSH_TOKEN = /^Expo(nent)?PushToken\[[A-Za-z0-9_-]{10,200}\]$/;
 const clip = (text, max) => { const value = String(text ?? '').replace(/\s+/g, ' ').trim(); return value.length > max ? value.slice(0, max - 1) + '…' : value; };
 
@@ -1535,6 +1537,12 @@ async function route(request, env, ctx) {
   const me = await authenticate(request, env);
   if (!me) return fail(401, 'Oturum geçersiz');
   const meId = me.id;
+  // Ortak geziler (16 Aralık 2026): trips.js
+  if (segments[1] === 'trips') {
+    const handled = await tripRoute(request, env, ctx, { me, segments, method, now, origin },
+      { json, fail, userView, limited, notifyUser, readBody: readMessageBody, newId });
+    if (handled) return handled;
+  }
   if(path === '/v1/guidance' && method === 'POST'){
     const body=await request.json().catch(()=>null);
     const lang=body?.lang;
@@ -2158,5 +2166,6 @@ export default {
     ]);
     const at = new Date(event?.scheduledTime ?? now);
     if (at.getUTCHours() === 15 && at.getUTCMinutes() < 30) await eveningDigest(env, now);
+    await flushTripActivity(env, now, notifyUser).catch((error) => console.error('trip activity', String(error)));
   },
 };

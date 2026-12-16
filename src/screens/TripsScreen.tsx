@@ -23,6 +23,7 @@ import { TripRouteRecommendations } from '../components/trips/TripRouteRecommend
 import { useDiscovery } from '../context/DiscoveryContext';
 import type { NewTrip, Trip } from '../context/DiscoveryContext';
 import { useUndo } from '../context/UndoContext';
+import { useSharedTrips } from '../context/SharedTripsContext';
 import { getPlaceCoordinates, getPlacesForRegion, places as seedPlaces } from '../data/places';
 import type { Place } from '../data/places';
 import { findProvince } from '../data/provinces';
@@ -66,6 +67,9 @@ export function TripsScreen({ navigation, route }: BottomTabScreenProps<RootTabP
   const { trips, createTrip, deleteTrip, restoreTrip, updateTrip, region, regionPoint, regionSelection,
     userPlaces, catalogPlaces, savedPlaceIds, plannedPlaceIds, requestRoutePlan, registerPlaces } = useDiscovery();
   const { showUndo } = useUndo();
+  const sharedTrips = useSharedTrips();
+  // Bildirimden gelen ortak gezi telefonda henüz yoksa önce eşitlenir, sonra açılır.
+  const [awaitingTrip, setAwaitingTrip] = useState<string>();
   const focused = useIsFocused();
   const active = useAppForeground() && focused;
   const scroll = useRef<FlatList<Trip>>(null);
@@ -138,15 +142,31 @@ export function TripsScreen({ navigation, route }: BottomTabScreenProps<RootTabP
     const place = route.params?.newTripPlace;
     if (!focused || (!place && !id)) return;
     if (place) setPanel({ page: 'new', place });
-    else {
-      const trip = trips.find((item) => item.id === id);
+    else if (id) {
+      const trip = trips.find((item) => item.id === id || item.shared?.id === id);
       if (trip) {
         revealInList(trip.startDate, trip.days.length);
         showTrip(trip.id);
+      } else if (sharedTrips.available && /^st[a-f0-9]{20}$/.test(id)) {
+        setAwaitingTrip(id);
+        void sharedTrips.syncNow().finally(() => setAwaitingTrip((value) => value === id ? id + '#bitti' : value));
       } else Alert.alert(t('Gezi bulunamadı'));
     }
     navigation.setParams({ openTripId: undefined, newTripPlace: undefined });
-  }, [focused, route.params?.openTripId, route.params?.newTripPlace, navigation, trips, revealInList, showTrip]);
+  }, [focused, route.params?.openTripId, route.params?.newTripPlace, navigation, trips, revealInList, showTrip, sharedTrips]);
+  useEffect(() => {
+    if (!awaitingTrip) return;
+    const id = awaitingTrip.replace('#bitti', '');
+    const trip = trips.find((item) => item.shared?.id === id);
+    if (trip) {
+      setAwaitingTrip(undefined);
+      revealInList(trip.startDate, trip.days.length);
+      showTrip(trip.id);
+    } else if (awaitingTrip.endsWith('#bitti')) {
+      setAwaitingTrip(undefined);
+      Alert.alert(t('Gezi bulunamadı'), 'Geziden çıkarılmış ya da gezi silinmiş olabilir.');
+    }
+  }, [awaitingTrip, trips, revealInList, showTrip]);
   useEffect(() => {
     if (!active) return;
     let timer: ReturnType<typeof setTimeout>;
@@ -198,7 +218,8 @@ export function TripsScreen({ navigation, route }: BottomTabScreenProps<RootTabP
     closeThen();
     deleteTrip(trip.id);
     haptics.warning();
-    showUndo('“' + trip.title + '” silindi', () => {
+    const left = Boolean(trip.shared && trip.shared.role !== 'owner');
+    showUndo('“' + trip.title + '” ' + (left ? 'gezisinden ayrıldın' : 'silindi'), () => {
       registerPlaces(stops);
       restoreTrip(trip);
     });

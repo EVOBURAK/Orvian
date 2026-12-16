@@ -180,3 +180,15 @@ CREATE INDEX IF NOT EXISTS voice_pending ON voice_work(requested) WHERE audio IS
 -- Trafik (15 Aralık 2026): anonim hız örnekleri, bir saat tutulur.
 CREATE TABLE IF NOT EXISTS traffic (cell TEXT NOT NULL, dir INTEGER NOT NULL, minute INTEGER NOT NULL, speed REAL NOT NULL, ref REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS traffic_cell ON traffic(cell, minute);
+
+-- Ortak geziler (16 Aralık 2026): planın tamamı tek satırda JSON + sürüm (iyimser kilit). Ayrıntı: trips.js
+CREATE TABLE IF NOT EXISTS shared_trips (id TEXT PRIMARY KEY, owner TEXT NOT NULL, data TEXT NOT NULL, revision INTEGER NOT NULL,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS trip_members (trip TEXT NOT NULL, user TEXT NOT NULL, role TEXT NOT NULL, added_by TEXT, created_at INTEGER NOT NULL,
+  PRIMARY KEY (trip, user));
+CREATE INDEX IF NOT EXISTS trip_members_user ON trip_members(user);
+CREATE TABLE IF NOT EXISTS trip_votes (trip TEXT NOT NULL, place TEXT NOT NULL, user TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY (trip, place, user));
+-- Toplu bildirim için bekleyen değişiklikler (kişi + gezi başına tek satır).
+CREATE TABLE IF NOT EXISTS trip_activity (trip TEXT NOT NULL, actor TEXT NOT NULL, added INTEGER NOT NULL DEFAULT 0, changed INTEGER NOT NULL DEFAULT 0,
+  first_at INTEGER NOT NULL, PRIMARY KEY (trip, actor));

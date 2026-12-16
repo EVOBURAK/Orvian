@@ -95,6 +95,9 @@ export function NotificationCenter() {
       nav.navigate('Akış', data.type === 'friend_post' && data.postId ? { openPost: { id: data.postId, request: Date.now() } } : undefined);
     } else if (data.type === 'nearby') {
       nav.navigate('Harita', { browseNearby: true });
+    } else if (data.type === 'shared_trip') {
+      // Geziler ekranı telefonda henüz olmayan ortak geziyi önce eşitler.
+      nav.navigate('Geziler', data.tripId ? { openTripId: data.tripId } : undefined);
     } else if (data.type === 'trip') {
       nav.navigate('Geziler', data.tripId ? { openTripId: data.tripId } : undefined);
     } else if (data.type === 'place') {

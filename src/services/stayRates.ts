@@ -73,11 +73,17 @@ function validOffer(value: unknown): value is StayOffer {
     && (offer.latitude === undefined || Number.isFinite(offer.latitude)) && (offer.longitude === undefined || Number.isFinite(offer.longitude));
 }
 
-/** Fiyat sağlayıcısı sunucuda henüz kurulmadı (Booking ortaklık anahtarı yok): arayüz Booking.com aramasına yönlendirir. */
+/**
+ * Fiyat sağlayıcısı sunucuda henüz kurulmadı (Booking ortaklık anahtarı yok). 16 Aralık 2026: arayüz artık kullanıcıyı
+ * kendiliğinden Booking.com'a ATMAZ; uygulama içinde "canlı fiyat bağlı değil" der, siteye yalnız açık bir düğmeyle gidilir.
+ */
 export class StayRatesUnavailable extends Error {}
 
+// Sunucu "sağlayıcı yok" dediyse 10 dk boyunca her sayfa açılışında yeniden sorulmaz (anında cevap).
+let missingUntil = 0;
+
 export async function getStayRates(point: GeoPoint, stay: StayRequest, signal: AbortSignal, radiusKm = 10): Promise<StayOffer[]> {
-  if (!endpoint) throw new StayRatesUnavailable('Fiyat sağlayıcısı yok.');
+  if (!endpoint || Date.now() < missingUntil) throw new StayRatesUnavailable('Fiyat sağlayıcısı yok.');
   if (!validStay(stay)) throw new Error('Konaklama araması hazır değil.');
   const response = await requestJson<{ offers?: unknown }>(endpoint, {
     method: 'POST',
@@ -85,7 +91,10 @@ export async function getStayRates(point: GeoPoint, stay: StayRequest, signal: A
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ ...stay, latitude: point.latitude, longitude: point.longitude, platform: Platform.OS, radius: radiusKm }),
   }, 18_000).catch((error: unknown) => {
-    if (error instanceof Error && /yanıtı: 503$/.test(error.message)) throw new StayRatesUnavailable('Fiyat sağlayıcısı yapılandırılmadı.');
+    if (error instanceof Error && /yanıtı: 503$/.test(error.message)) {
+      missingUntil = Date.now() + 10 * 60_000;
+      throw new StayRatesUnavailable('Fiyat sağlayıcısı yapılandırılmadı.');
+    }
     throw error;
   });
   if (!Array.isArray(response.offers)) throw new Error('Konaklama yanıtı alınamadı.');

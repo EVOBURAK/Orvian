@@ -13,7 +13,7 @@ import { openWebUrl } from '../services/safeUrl';
 import { StayRatesUnavailable, bookingSearchUrl, defaultStayRequest, formatStayPrice, getStayRates, nightsFor, stayCurrencies, stayRatesEnabled, validStay } from '../services/stayRates';
 import type { StayOffer, StayRequest } from '../services/stayRates';
 import { colors, radius, spacing, type } from '../theme';
-import { ActionButton, Choice, IconButton, StatusCard, ui } from './ScreenKit';
+import { ActionButton, Choice, StatusCard, ui } from './ScreenKit';
 import { Sheet } from './Sheet';
 
 import { t, tx } from '../i18n';
@@ -28,6 +28,8 @@ export function StaysSheet({ visible, onClose, ...props }: Props) {
     </Sheet>
   );
 }
+
+const RATES_MISSING = 'Canlı fiyatlar henüz bağlı değil. Bağlanınca fiyatlar burada, uygulamanın içinde görünecek.';
 
 function openPriceLink(url: string) {
   openWebUrl(url, () => Alert.alert(t('Sayfa açılamadı'), t('Bağlantıyı kontrol edip tekrar deneyebilirsin.')));
@@ -98,8 +100,9 @@ function StaysContent({ region, subtitle, point, onPlace }: FormProps) {
       setPriceError('Geçerli bir giriş ve çıkış tarihi seç.');
       return;
     }
+    // 16 Aralık 2026: fiyat sağlayıcısı yokken kullanıcı artık kendiliğinden Booking.com'a atılmaz; uygulama içinde söylenir.
     if (!stayRatesEnabled) {
-      openPriceLink(bookingSearchUrl(destination, stay));
+      setPriceError(RATES_MISSING);
       return;
     }
     rateRequest.current?.abort();
@@ -113,8 +116,7 @@ function StaysContent({ region, subtitle, point, onPlace }: FormProps) {
       if (!controller.signal.aborted) setOffers(results);
     } catch (error) {
       if (controller.signal.aborted) return;
-      // Sunucuda fiyat sağlayıcısı yoksa doğrudan Booking.com araması (eskisi gibi).
-      if (error instanceof StayRatesUnavailable) { setBusy(false); openPriceLink(bookingSearchUrl(destination, stay)); return; }
+      if (error instanceof StayRatesUnavailable) { setPriceError(RATES_MISSING); return; }
       setPriceError('Canlı fiyatlara ulaşılamadı. Seçili tarihlerle Booking.com’da arayabilirsin.');
     } finally {
       if (!controller.signal.aborted) setBusy(false);
@@ -150,10 +152,10 @@ function StaysContent({ region, subtitle, point, onPlace }: FormProps) {
         <View style={styles.currencies}>
           {stayCurrencies.map((currency) => <Choice key={currency} label={currency} selected={stay.currency === currency} onPress={() => update({ ...stay, currency })} />)}
         </View>
-        <ActionButton icon="pricetag-outline" title={stayRatesEnabled ? 'Müsaitlik ve fiyatları ara' : 'Booking.com’da fiyatlara bak'}
+        <ActionButton icon="pricetag-outline" title={t('Müsaitlik ve fiyatları ara')}
           busy={busy} onPress={() => { void compare(); }} />
         {priceError ? <Text accessibilityLiveRegion="polite" style={ui.muted}>{tx(priceError)}</Text> : null}
-        {stayRatesEnabled && (priceError || offers?.length === 0) ? (
+        {priceError || offers?.length === 0 ? (
           <ActionButton secondary title={t('Booking.com’da ara')} icon="open-outline" onPress={() => {
             if (validStay(stay)) openPriceLink(bookingSearchUrl(destination, stay));
           }} />
@@ -196,10 +198,6 @@ function StaysContent({ region, subtitle, point, onPlace }: FormProps) {
                     place.id.startsWith('gn-stay-') ? 'Katalog kaydı' : ''].filter(Boolean).join(' · ')}</Text>
                 </View>
               </Pressable>
-              <IconButton icon="pricetag-outline" label={place.name + ' fiyatlarına bak'} onPress={() => {
-                if (!validStay(stay)) { setPriceError('Geçerli bir giriş ve çıkış tarihi seç.'); return; }
-                openPriceLink(bookingSearchUrl(place.name + ', ' + destination, stay));
-              }} />
             </View>
           ))}</View>
         ) : <StatusCard icon="bed-outline" title={listing === 'loading' ? 'Konaklama yerleri aranıyor'

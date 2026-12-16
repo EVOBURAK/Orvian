@@ -21,6 +21,8 @@ import { haptics } from '../../services/haptics';
 import { tripDatesLabel, tripPlanText, tripWaypointsGpx } from '../../services/tripExport';
 import { TravelButton, TravelMaterial, TravelPanel, travel } from '../TravelUI';
 import { TripActionRow } from './TripControls';
+import { addedByName, StopVote, TripMembersCard } from './TripMembers';
+import { useSharedTrips } from '../../context/SharedTripsContext';
 import { tripStopCount } from './TripCover';
 
 
@@ -60,6 +62,15 @@ const yieldToUi = () => new Promise<void>((resolve) => { setTimeout(resolve, 0);
 export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, onDelete, onPremium, onRoute, onPlace, onExploreCity }: Props) {
   const { updateTrip, requestTripDayRoute, visitedPlaceIds, registerPlaces } = useDiscovery();
   const { active: premium } = usePremium();
+  const sharedTrips = useSharedTrips();
+  // Ortak gezide "Sadece bakar" üye planı değiştiremez (sunucu da reddeder); düzenleme düğmeleri gizlenir.
+  const readOnly = trip.shared?.role === 'viewer';
+  const owner = !trip.shared || trip.shared.role === 'owner';
+  useEffect(() => {
+    sharedTrips.watch(trip.shared ? trip.id : undefined);
+    return () => sharedTrips.watch(undefined);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trip.id, Boolean(trip.shared)]);
   const exporting = useRef(false);
   const planRequest = useRef<AbortController>(undefined);
   const refinementRequest = useRef<AbortController>(undefined);
@@ -99,6 +110,7 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
   const routeStops = entries.flatMap(({ place, point }) => place && point ? [{ place, point }] : []);
 
   function patch(update: (current: Trip) => Trip) {
+    if (readOnly) return;
     updateTrip(trip.id, update);
   }
 
@@ -327,16 +339,17 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
         </View>
         <View style={styles.toolbar}>
           <TravelMaterial />
-          <Pressable accessibilityRole="button" accessibilityLabel={t('Geziyi düzenle')} onPress={onEdit}
+          {readOnly ? null : <Pressable accessibilityRole="button" accessibilityLabel={t('Geziyi düzenle')} onPress={onEdit}
             style={({ pressed }) => [styles.toolbarButton, pressed && styles.pressed]}>
             <Ionicons name="create-outline" size={20} color={travel.ink} />
-          </Pressable>
+          </Pressable>}
           <Pressable accessibilityRole="button" accessibilityLabel={t('Gezi planını paylaş')} onPress={() => { void sharePlan(); }}
             style={({ pressed }) => [styles.toolbarButton, pressed && styles.pressed]}>
             <Ionicons name="share-outline" size={20} color={travel.ink} />
           </Pressable>
         </View>
       </TravelPanel>
+      <TripMembersCard trip={trip} />
       {city ? <View style={styles.cityActions}>
         <TravelButton icon="map" title={city.name + ' haritası'} style={styles.cityButton}
           onPress={() => { haptics.light(); onExploreCity(city.plate, false); }} />
@@ -394,15 +407,16 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
                     style={({ pressed }) => [styles.stopBody, pressed && styles.pressed]}>
                     <View style={styles.flex}>
                       <Text style={styles.stopTitle}>{tx(title)}</Text>
-                      {place ? <Text style={styles.meta}>{[place.typeLabel ?? place.category, place.district].filter(Boolean).join(' · ')}</Text> : null}
+                      {place || trip.shared ? <Text style={styles.meta}>{[place?.typeLabel ?? place?.category, place?.district, addedByName(trip, id, sharedTrips.me?.id)].filter(Boolean).join(' · ')}</Text> : null}
                     </View>
                     {visited ? <Ionicons name="checkmark-circle-outline" size={17} color={travel.ink} /> : null}
                   </Pressable>
-                  <Pressable accessibilityRole="button" accessibilityLabel={title + ', durak seçenekleri'}
+                  <StopVote trip={trip} placeId={id} />
+                  {readOnly ? null : <Pressable accessibilityRole="button" accessibilityLabel={title + ', durak seçenekleri'}
                     accessibilityState={{ expanded: Boolean(menu), disabled: planning }} disabled={planning}
                     onPress={() => setStopMenu(menu ? undefined : stop)} style={({ pressed }) => [styles.smallAction, pressed && styles.pressed]}>
                     <Ionicons name="ellipsis-horizontal" size={21} color={travel.ink} />
-                  </Pressable>
+                  </Pressable>}
                 </View>
                 {menu ? <View style={styles.stopMenu}>
                   {menu.showDays ? <>
@@ -423,14 +437,14 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
               </Fragment>;
             })}</View> : <View style={styles.emptyDay}>
               <Text style={styles.meta}>{t('Bu güne henüz durak eklenmedi.')}</Text>
-              <TravelButton secondary title={t('Bu günü otomatik planla')} disabled={planning} onPress={() => { void autoPlan(true); }} />
+              {readOnly ? null : <TravelButton secondary title={t('Bu günü otomatik planla')} disabled={planning} onPress={() => { void autoPlan(true); }} />}
             </View>}
 
-            <View style={styles.planActions}>
+            {readOnly ? null : <View style={styles.planActions}>
               <TravelButton secondary icon="add" title={t('Durak ekle')} disabled={planning} onPress={onAddPlace} style={styles.planAction} />
               {emptyDays > (entries.length ? 0 : 1) ? <TravelButton secondary title={emptyDays + ' boş günü doldur'} disabled={planning}
                 onPress={() => { void autoPlan(false); }} style={styles.planAction} /> : null}
-            </View>
+            </View>}
             {planning ? <Text accessibilityLiveRegion="polite" style={styles.meta}>{t('Otomatik plan hazırlanıyor…')}</Text> : null}
             {autoResult ? <View style={styles.result} accessibilityLiveRegion="polite">
               <Text style={[styles.meta, styles.flex]}>{autoResult.days} güne {autoResult.count} durak eklendi.</Text>
@@ -440,11 +454,11 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
 
           <TravelPanel style={styles.noteGroup}>
             <Text style={styles.label}>{t('Gün notu')}</Text>
-            <TextInput key={dayIndex} accessibilityLabel={(dayIndex + 1) + '. gün notu'} value={day?.note ?? ''} maxLength={240} multiline
+            <TextInput key={dayIndex} accessibilityLabel={(dayIndex + 1) + '. gün notu'} value={day?.note ?? ''} maxLength={240} multiline editable={!readOnly}
               placeholder={t('Bilet saati, mola veya hatırlatma')} placeholderTextColor={travel.muted}
               onChangeText={(note) => editDay((value) => ({ ...value, note }))} style={styles.note} />
           </TravelPanel>
-        </> : <TravelButton secondary title={t('Geziyi düzenle')} onPress={onEdit} />}
+        </> : readOnly ? null : <TravelButton secondary title={t('Geziyi düzenle')} onPress={onEdit} />}
 
         <TravelPanel style={styles.actionGroup}>
           {premium ? <>
@@ -455,10 +469,15 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
       </View>
 
       <TravelPanel style={styles.actionGroup}>
-        <TripActionRow icon="trash-outline" title={t('Geziyi sil')} onPress={() => Alert.alert(t('Gezi silinsin mi?'), trip.title, [
+        {owner ? <TripActionRow icon="trash-outline" title={t('Geziyi sil')} onPress={() => Alert.alert(t('Gezi silinsin mi?'),
+          trip.shared && trip.shared.members.length > 1 ? trip.title + ' herkes için silinir.' : trip.title, [
           { text: 'Vazgeç', style: 'cancel' },
           { text: 'Sil', style: 'destructive', onPress: onDelete },
-        ])} />
+        ])} /> : <TripActionRow icon="exit-outline" title="Geziden ayrıl" onPress={() => Alert.alert('Geziden ayrılsın mı?',
+          'Plan bu telefondan kalkar; tekrar görmek için seni yeniden eklemeleri gerekir.', [
+          { text: 'Vazgeç', style: 'cancel' },
+          { text: 'Ayrıl', style: 'destructive', onPress: onDelete },
+        ])} />}
       </TravelPanel>
     </View>
   );

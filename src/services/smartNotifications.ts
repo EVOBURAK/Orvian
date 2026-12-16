@@ -19,11 +19,12 @@ import { loadPushPreference, notificationsModule, pushPermission } from './pushN
  * Sunucudan gelenler (arkadaşın paylaşımı, beğeni eşikleri, akşam özeti) aynı ayar listesinde: sunucuya `mute` gider.
  */
 
-export type NotificationTopic = 'daily' | 'weekend' | 'trips' | 'planned' | 'comeback' | 'friend_post' | 'milestone' | 'digest';
-export const SERVER_TOPICS: NotificationTopic[] = ['friend_post', 'milestone', 'digest'];
+export type NotificationTopic = 'daily' | 'weekend' | 'trips' | 'planned' | 'comeback' | 'friend_post' | 'milestone' | 'digest' | 'trip';
+export const SERVER_TOPICS: NotificationTopic[] = ['friend_post', 'milestone', 'digest', 'trip'];
 export const notificationTopics: { id: NotificationTopic; title: string; subtitle: string }[] = [
   { id: 'friend_post', title: 'Arkadaşların paylaşınca', subtitle: 'Yeni paylaşım ve hikâyeler' },
   { id: 'milestone', title: 'Beğeni kutlamaları', subtitle: 'Paylaşımın 5, 10, 25… beğeniye ulaşınca' },
+  { id: 'trip', title: 'Ortak geziler', subtitle: 'Arkadaşın ortak geziye yer eklediğinde (toplu, birkaç dakikada bir)' },
   { id: 'digest', title: 'Akşam özeti', subtitle: 'Günün arkadaş paylaşımları, bekleyen istekler' },
   { id: 'daily', title: 'Günün keşfi', subtitle: 'Sabah, yakınında henüz gitmediğin bir yer' },
   { id: 'weekend', title: 'Hafta sonu önerileri', subtitle: 'Cuma akşamı bölgenden 3 yer' },

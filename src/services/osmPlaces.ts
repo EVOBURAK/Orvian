@@ -75,7 +75,10 @@ function pickEndpoint(exclude: Set<string>, limit: number) {
   const ready = open.filter((url) => { const h = health.get(url)!; return h.coolUntil <= now && h.inFlight < limit; });
   // Önce en boş, sonra en hızlı sunucu: yük sunuculara dağılır. Eskiden hep aynı sunucuya (overpass-api.de) gidiliyor,
   // onun IP başına sorgu sınırı dolunca 429 ("rate_limited") alınıp her şey birden kopuyordu.
-  if (ready.length) return ready.sort((a, b) => health.get(a)!.inFlight - health.get(b)!.inFlight || health.get(a)!.latency - health.get(b)!.latency)[0];
+  // 16 Aralık 2026 (ölçüldü): private.coffee ve kumi 0,16 sn'de 200 + HTML hata sayfası dönüyor (veritabanları yok). Boş
+  // oldukları için hep ilk seçiliyorlardı. Artık son isteği hatasız olan sunucu önce gelir.
+  if (ready.length) return ready.sort((a, b) => Number(health.get(a)!.failures > 0) - Number(health.get(b)!.failures > 0)
+    || health.get(a)!.inFlight - health.get(b)!.inFlight || health.get(a)!.latency - health.get(b)!.latency)[0];
   return undefined;
 }
 

@@ -326,7 +326,7 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
     return onNotificationTopics(setTopicState);
   }, []);
   const topicIcons: Record<NotificationTopic, IconName> = {
-    friend_post: 'people-outline', milestone: 'heart-outline', digest: 'moon-outline', daily: 'sunny-outline',
+    friend_post: 'people-outline', milestone: 'heart-outline', digest: 'moon-outline', trip: 'people-circle-outline', daily: 'sunny-outline',
     weekend: 'calendar-outline', trips: 'briefcase-outline', planned: 'bookmark-outline', comeback: 'compass-outline',
   };
   const pushRow = (last?: boolean) => <Row icon="notifications-outline" title={t('Telefon bildirimleri')} subtitle={pushSubtitle}

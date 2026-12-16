@@ -444,8 +444,12 @@ export function DiscoverScreen() {
   }, [all, picks, region]);
   const featureItems = useMemo<DiscoverEditorialItem[]>(() => {
     const from = (nearMe ? location : undefined) ?? regionPoint;
-    const distance = cappadociaPoint ? distanceMeters(from, cappadociaPoint) : undefined;
-    const metadata = ['Nevşehir', distance === undefined ? '' : formatDistance(distance)].filter(Boolean).join(' · ');
+    // Baş kart (16 Aralık 2026): eskiden hep Kapadokya'ydı. Artık kullanıcıya en yakın iki seçki rotasından biri, gün gün değişir.
+    const nearest = leadRoutes.map((route) => ({ route, distance: distanceMeters(from, route.point) }))
+      .sort((left, right) => left.distance - right.distance).slice(0, 2);
+    const day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60_000) / 86_400_000);
+    const lead = nearest[day % nearest.length];
+    const metadata = lead ? [lead.route.province, formatDistance(lead.distance)].join(' · ') : '';
     const places = featuredPlaces.map<DiscoverEditorialItem>((place) => {
       const point = getPlaceCoordinates(place);
       return { id: place.id, kind: 'place', title: place.id === sultanPlace.id ? 'Sultan Camii' : place.name,
@@ -454,13 +458,13 @@ export function DiscoverScreen() {
     // Reklam kartı ikinci sırada (data/houseAds.ts): şerit akarken araya girer, aynı boy ve stil, "Reklam" etiketli.
     const ads = houseAds.map<DiscoverEditorialItem>((ad) => ({ id: ad.id, kind: 'ad', title: ad.title, metadata: ad.subtitle, source: ad.source }));
     return [
-      { id: 'cappadocia-walk', title: 'Kapadokya', metadata, source: cappadociaArtwork },
+      ...(lead ? [{ id: lead.route.id, title: lead.route.title, metadata, source: lead.route.source }] : []),
       ...ads,
       ...places,
     ];
   }, [nearMe, location, regionPoint, featuredPlaces, houseAds]);
   const openFeature = useCallback((id: string) => {
-    if (id === 'cappadocia-walk') { openRoute(id); return; }
+    if (leadRoutes.some((route) => route.id === id)) { openRoute(id); return; }
     if (isAdId(id)) { const ad=houseAds.find(item=>item.id===id); if(ad)requestLink(ad.url); return; }
     const place = featuredPlaces.find((item) => item.id === id);
     if (place) openPlace(place);
@@ -725,8 +729,6 @@ const categories: ReadonlyArray<{ id: Intent; label: string; shortLabel?: string
 
 const cappadociaArtwork: ImageSourcePropType = require('../../assets/experience/orvian-discover-cappadocia.webp');
 const nearbyMascot: ImageSourcePropType = require('../../assets/experience/orvian-nearby-fox.webp');
-const cappadocia = seedPlaces.find(({ id }) => id === 'goreme');
-const cappadociaPoint = cappadocia && getPlaceCoordinates(cappadocia);
 const fallbackFeatures = seedPlaces.filter(({ id }) => id === 'sardes' || id === 'bafa-park');
 const manisaFeatures = seedPlaces.filter(({ id }) => id === 'sardes' || id === 'spil');
 const sultanPlace: Place = {
@@ -750,6 +752,19 @@ const recommendedRoutes = [
   { id: 'bafa-lake', title: 'Bafa Gölü', source: require('../../assets/experience/orvian-route-bafa.webp') },
   { id: 'manisa-loop', title: 'Sardes', source: require('../../assets/experience/orvian-route-sardes.webp') },
 ] as const;
+
+/** Öne Çıkanlar baş kartı adayları: seçki rotaları, konumu rotanın varış yerinden. */
+const leadRoutes = ([
+  { id: 'cappadocia-walk', title: 'Kapadokya', province: 'Nevşehir', placeId: 'goreme', source: cappadociaArtwork },
+  { id: 'izmir-bodrum', title: 'Bodrum', province: 'Muğla', placeId: 'bodrum-castle', source: recommendedRoutes[0].source },
+  { id: 'bafa-lake', title: 'Bafa Gölü', province: 'Aydın', placeId: 'bafa-park', source: recommendedRoutes[1].source },
+  { id: 'manisa-loop', title: 'Sardes', province: 'Manisa', placeId: 'sardes', source: recommendedRoutes[2].source },
+  { id: 'karadeniz-road', title: 'Sümela', province: 'Trabzon', placeId: 'sumela', source: require('../../assets/places/commons-sumela.jpg') as ImageSourcePropType },
+]).flatMap((route) => {
+  const place = seedPlaces.find(({ id }) => id === route.placeId);
+  const point = place && getPlaceCoordinates(place);
+  return point ? [{ ...route, point }] : [];
+});
 
 type EditorialTile = { label: string; image: ImageSourcePropType; colors: readonly [string, string, string] };
 const editorialShortcuts: Record<'nature' | 'history' | 'city' | 'plan', EditorialTile> = {

@@ -33,17 +33,20 @@ function SignedInApp() {
   const { UndoProvider } = require('./src/context/UndoContext') as typeof import('./src/context/UndoContext');
   const { PassportStampHost } = require('./src/components/PassportStamp') as typeof import('./src/components/PassportStamp');
   const { NotificationCenter } = require('./src/components/social/NotificationCenter') as typeof import('./src/components/social/NotificationCenter');
+  const { SharedTripsProvider } = require('./src/context/SharedTripsContext') as typeof import('./src/context/SharedTripsContext');
   const theme = useMemo(() => ({
     ...DefaultTheme,
     colors: { ...DefaultTheme.colors, primary: colors.green, background: colors.background, card: colors.surface, text: colors.ink, border: colors.line },
   }), [DefaultTheme]);
   return <PremiumProvider>
     <UndoProvider>
+      <SharedTripsProvider>
       <NavigationContainer theme={theme}>
         <StatusBar style="dark" />
         <TabNavigator />
         <NotificationCenter />
       </NavigationContainer>
+      </SharedTripsProvider>
       <PassportStampHost />
     </UndoProvider>
   </PremiumProvider>;

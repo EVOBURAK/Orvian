@@ -30,7 +30,9 @@ export type NotificationPayload =
   | { type: 'digest' }
   | { type: 'place'; placeId?: string; lat?: number; lon?: number }
   | { type: 'nearby' | 'planned' }
-  | { type: 'trip'; tripId?: string };
+  | { type: 'trip'; tripId?: string }
+  /** Ortak gezi (16 Aralık 2026): eklenme, toplu değişiklik, silinme. `tripId` sunucudaki gezi kimliği. */
+  | { type: 'shared_trip'; tripId?: string };
 
 /** Kullanıcı tercihi: undefined = hiç sorulmadı, 'on' = açık, 'off' = kapattı / "Şimdi değil" dedi. */
 export type PushPreference = 'on' | 'off' | undefined;

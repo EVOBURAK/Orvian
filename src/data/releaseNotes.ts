@@ -16,6 +16,7 @@ export const currentRelease: Release = {
     {icon:'thumbs-up-outline',title:'Duraklara oy ver',detail:'Beğendiğin durağa 👍 ver; kimin hangi yeri eklediğini de durağın altında görürsün.'},
     {icon:'list-outline',title:'Haritada liste',detail:'Haritayı kaydırınca sağdan liste düğmesi gelir: bu alandaki bütün yerler; arama, Yakın / Öne çıkan / A–Z sıralama, sayılı süzgeçler, yön ve uzaklık, satırdan kaydet ve yol tarifi. Karar veremezsen “Şansıma” düğmesi.'},
     {icon:'git-branch-outline',title:'Akan rota çizgisi',detail:'Rota hesaplanınca ve navigasyon başlayınca çizgi, önünde parlak bir uçla başlangıçtan varışa doğru akarak çizilir.'},
+    {icon:'speedometer-outline',title:'Daha akıcı',detail:'Listeleri kaydırırken kartlar artık basılmış gibi çökmüyor, ekran daha az yeniden çiziliyor; sekmeler taşmadan, kısa ve yumuşak bir kaymayla geçiyor.'},
     {icon:'sparkles-outline',title:'Canlı dokunuşlar',detail:'Düğmeler basınca yaylanır, küçük düğmeler sallanır; sekmeler arasında sayfalar kayarak geçer, hatalı girişte uyarı sallanır.'},
     {icon:'bed-outline',title:'Otel kipi',detail:'“Oteller”e basınca haritada yalnız oteller kalır, alttaki kartlar da otel olur; üstte kaç konaklama yeri olduğu yazar.'},
     {icon:'compass-outline',title:'Öne Çıkanlar sana göre',detail:'Ana ekrandaki ilk kart artık hep Kapadokya değil: sana en yakın seçki rotası, gün gün değişir.'},

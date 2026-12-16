@@ -6,7 +6,7 @@ import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useIsFocused, useNavigation, useScrollToTop } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, startTransition } from 'react';
 import type { ComponentProps, ComponentRef } from 'react';
 import { Image, Linking, Platform, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Pressable } from '../components/Pressable';
@@ -431,7 +431,8 @@ export function DiscoverScreen() {
   const animateEditorial = active && topVisible && !selected && !filtersOpen && !locationOpen && !routesOpen && !searchOpen && !placesOpen;
   const trackTop = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const visible = event.nativeEvent.contentOffset.y < 230;
-    setTopVisible((previous) => previous === visible ? previous : visible);
+    // Bütün ekranı yeniden çizer; geçiş olarak işaretli: React çizimi bölebilir, kaydırma karesi beklemez.
+    startTransition(() => setTopVisible((previous) => previous === visible ? previous : visible));
   }, []);
   const recommendations = useMemo<DiscoverEditorialItem[]>(() => recommendedRoutes.map(({ id, title, source }) => ({
     id, title, source, saved: savedRoutes.has(id),

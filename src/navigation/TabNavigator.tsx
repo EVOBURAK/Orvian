@@ -3,7 +3,7 @@ import type { BottomTabBarProps, BottomTabNavigationOptions } from '@react-navig
 import { useIsFocused } from '@react-navigation/native';
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, PropsWithChildren } from 'react';
-import { ActivityIndicator, I18nManager, Platform, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Easing, I18nManager, Platform, StyleSheet, View } from 'react-native';
 import { travel } from '../components/TravelUI';
 import { withErrorBoundary } from '../components/ErrorBoundary';
 import { useReduceMotion } from '../components/motion';
@@ -104,23 +104,22 @@ const SafeProfile = deferredTab(() => (require('../screens/ProfileScreen') as ty
 const Tab = createBottomTabNavigator<RootTabParamList>();
 const deferredModules = [SafeMap.prepare, SafeFeed.prepare, SafeTrips.prepare, SafeProfile.prepare];
 
-// Sekme geçişi (16 Aralık 2026, "sayfalar arası sallantı"): yeni sayfa basılan sekmenin yönünden kayarak gelir,
-// hafifçe taşıp yerine oturur; giden sayfa biraz küçülerek geri çekilir. Yay kısa tutuldu (~0,3 sn), parmağı bekletmez.
+// Sekme geçişi (16 Aralık 2026, düzeltme): ilk sürüm yaylıydı ve taşıyordu; taşma sırasında sayfa öbür yöne
+// geçip geri dönüyor, bütün sayfa (harita WebView'ı, camlar dahil) ölçekleniyor, Android'de iki sayfa birden
+// yarı saydam çiziliyordu → titreme ve kasma. Şimdi: kısa, taşmasız zamanlı kayma; yalnız translateX (ucuz),
+// ölçek yok; Android'de yalnız gelen sayfa hızla belirir, giden sayfa hemen çekilir.
 const tabTransition: BottomTabNavigationOptions['transitionSpec'] = {
-  animation: 'spring',
-  config: { stiffness: 420, damping: 30, mass: 1, overshootClamping: false, restDisplacementThreshold: 0.001, restSpeedThreshold: 0.01 },
+  animation: 'timing',
+  config: { duration: 210, easing: Easing.bezier(0.22, 1, 0.36, 1) },
 };
 
 const tabSlide: NonNullable<BottomTabNavigationOptions['sceneStyleInterpolator']> = ({ current }) => {
-  const offset = I18nManager.isRTL ? -34 : 34;
-  const transform = [
-    { translateX: current.progress.interpolate({ inputRange: [-1, 0, 1], outputRange: [-offset, 0, offset] }) },
-    { scale: current.progress.interpolate({ inputRange: [-1, 0, 1], outputRange: [0.965, 1, 0.965], extrapolate: 'clamp' }) },
-  ];
+  const offset = I18nManager.isRTL ? -22 : 22;
+  const translateX = current.progress.interpolate({ inputRange: [-1, 0, 1], outputRange: [-offset, 0, offset], extrapolate: 'clamp' });
   // iOS: Liquid Glass ilk kez yarı saydam bir üst görünüm altında çizilirse görünmez kalabilir; orada solma yok.
-  if (Platform.OS === 'ios') return { sceneStyle: { transform } };
-  return { sceneStyle: { transform, opacity: current.progress.interpolate({
-    inputRange: [-1, -0.6, 0, 0.6, 1], outputRange: [0, 0.4, 1, 0.4, 0], extrapolate: 'clamp',
+  if (Platform.OS === 'ios') return { sceneStyle: { transform: [{ translateX }] } };
+  return { sceneStyle: { transform: [{ translateX }], opacity: current.progress.interpolate({
+    inputRange: [-1, -0.5, 0, 0.85, 1], outputRange: [0, 0, 1, 0, 0], extrapolate: 'clamp',
   }) } };
 };
 

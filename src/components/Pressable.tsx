@@ -1,16 +1,23 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
 import { Animated, Dimensions, Pressable as NativePressable, StyleSheet } from 'react-native';
-import type { GestureResponderEvent, LayoutChangeEvent, StyleProp, ViewStyle } from 'react-native';
+import type { GestureResponderEvent, StyleProp, ViewStyle } from 'react-native';
 import { springs } from '../theme';
 import { useReduceMotion } from './motion';
 
 /* ── Uygulama geneli dokunuş tepkisi (16 Aralık 2026) ──
  * react-native'in Pressable'ı ile aynı API. Bütün ekranlar bunu kullanır; böylece her düğme aynı dili konuşur:
  *  · basınca yayla içe çöker (genişliğe göre ayarlı: küçük düğme belirgin, ekran genişliğinde satır hafif),
- *  · bırakınca hafifçe taşarak yerine oturur (sıçrama),
- *  · küçük düğmeler (simge, çip) dokunulunca bir kez sallanır.
- * Dokunulamayan kapsayıcılar, devre dışı düğmeler ve tam ekran arka plan perdeleri oynamaz. "Hareketi azalt" açıksa hiçbiri. */
+ *  · bırakınca yumuşakça yerine oturur,
+ *  · küçük düğmeler (simge, çip) dokunulunca bir kez hafifçe sallanır.
+ * Dokunulamayan kapsayıcılar, devre dışı düğmeler ve tam ekran arka plan perdeleri oynamaz. "Hareketi azalt" açıksa hiçbiri.
+ *
+ * Kasma düzeltmesi (16 Aralık 2026): ilk sürüm her Pressable'a onLayout bağlıyordu (listelerde yüzlerce düzen olayı)
+ * ve her çizimde yeni dönme interpolasyonu + yeni stil dizisi kuruyordu; Animated bileşeni her ebeveyn çiziminde
+ * yerel animasyon düğümlerini baştan bağlıyordu. Artık:
+ *  · boyut yalnız basılınca okunur (yeni mimaride eşzamanlı offsetWidth),
+ *  · animasyon düğümleri bileşen ömrü boyunca aynı, stil yalnız değişince yeniden kurulur,
+ *  · dokunulamayan / hareketsiz Pressable'lar doğrudan yerel Pressable: hiç Animated yükü yok. */
 
 export type PressMotion = 'auto' | 'wobble' | 'scale' | 'none';
 
@@ -26,23 +33,58 @@ const AnimatedPressable = Animated.createAnimatedComponent(NativePressable);
 const WOBBLE_MAX = 64;
 /** Basınca kenarların içeri çekileceği piksel (ölçek = 1 - 2·SQUEEZE / genişlik). */
 const SQUEEZE = 3.5;
+/** Basma tepkisi bu kadar ms bekler: liste kaydırmaya bir kartın üstünden başlanınca kart "basıldı" sanılıp çökmesin,
+ *  ekran boşuna yeniden çizilmesin (kaydırma bu sürede dokunuşu devralır). Kısa dokunuşta tepki yine görünür. */
+const PRESS_DELAY_MS = 70;
 
 function scaleFor(width: number) {
   if (!width) return 0.96;
   return Math.min(0.985, Math.max(0.9, 1 - (2 * SQUEEZE) / width));
 }
 
-export function Pressable({ motion = 'auto', scaleTo, style, children, onPressIn, onPressOut, onPress, onLayout, ...props }: MotionPressableProps) {
+type Measurable = {
+  offsetWidth?: number; offsetHeight?: number;
+  measure?: (callback: (x: number, y: number, width: number, height: number) => void) => void;
+};
+type Size = { width: number; height: number };
+
+/** Boyutu eşzamanlı oku (yeni mimari DOM API'si); yoksa ölçüm bir sonraki dokunuşa yetişir. */
+function readSize(node: Measurable | null, into: Size) {
+  if (!node) return;
+  if (typeof node.offsetWidth === 'number') {
+    into.width = node.offsetWidth;
+    into.height = node.offsetHeight ?? 0;
+    return;
+  }
+  node.measure?.((_x, _y, width, height) => { into.width = width; into.height = height; });
+}
+
+export function Pressable({ motion = 'auto', scaleTo, ...props }: MotionPressableProps) {
   const reduce = useReduceMotion();
+  const interactive = Boolean(props.onPress || props.onLongPress);
+  // Dokunulamayan kapsayıcı ya da hareketsiz düğme: doğrudan yerel Pressable (en ucuz yol).
+  if (!interactive || reduce || motion === 'none') return <NativePressable {...props} />;
+  return <MotionPressable motion={motion} scaleTo={scaleTo} {...props} />;
+}
+
+function MotionPressable({ motion = 'auto', scaleTo, style, children, onPressIn, onPressOut, onPress, ref, unstable_pressDelay = PRESS_DELAY_MS, ...props }: MotionPressableProps) {
   const scale = useRef(new Animated.Value(1)).current;
   const tilt = useRef(new Animated.Value(0)).current;
-  const size = useRef({ width: 0, height: 0 });
+  const rotate = useRef(tilt.interpolate({ inputRange: [-1, 1], outputRange: ['-5deg', '5deg'] })).current;
+  const size = useRef<Size>({ width: 0, height: 0 });
+  const node = useRef<Measurable | null>(null);
   const [pressed, setPressed] = useState(false);
-  const interactive = Boolean(onPress || props.onLongPress) && !props.disabled;
-  const live = interactive && !reduce && motion !== 'none';
+  const live = !props.disabled;
   // Yalnız basılı hâli kullanan stil/içerik varsa yeniden çiz (her dokunuşta gereksiz çizim olmasın).
   const tracksPressed = typeof style === 'function' || typeof children === 'function';
   useEffect(() => { if (!live) { scale.setValue(1); tilt.setValue(0); } }, [live, scale, tilt]);
+
+  const setRef = useCallback((value: unknown) => {
+    node.current = value as Measurable | null;
+    const forward = ref as ((instance: unknown) => void) | { current: unknown } | null | undefined;
+    if (typeof forward === 'function') forward(value);
+    else if (forward) forward.current = value;
+  }, [ref]);
 
   // Tam ekran perde (sayfa arkası, menü dışı): oynarsa kenarları görünür.
   const backdrop = () => {
@@ -50,6 +92,7 @@ export function Pressable({ motion = 'auto', scaleTo, style, children, onPressIn
     return size.current.width >= screen.width * 0.98 && size.current.height >= screen.height * 0.5;
   };
   const handleIn = (event: GestureResponderEvent) => {
+    readSize(node.current, size.current);
     if (tracksPressed) setPressed(true);
     if (live && !backdrop()) {
       Animated.spring(scale, { toValue: scaleTo ?? scaleFor(size.current.width), useNativeDriver: true, isInteraction: false, ...springs.press }).start();
@@ -59,8 +102,7 @@ export function Pressable({ motion = 'auto', scaleTo, style, children, onPressIn
   const handleOut = (event: GestureResponderEvent) => {
     if (tracksPressed) setPressed(false);
     if (live && !backdrop()) {
-      // Bırakınca hafif taşma: düğme "yaylanarak" yerine oturur.
-      Animated.spring(scale, { toValue: 1, useNativeDriver: true, isInteraction: false, ...springs.bounce }).start();
+      Animated.spring(scale, { toValue: 1, useNativeDriver: true, isInteraction: false, ...springs.release }).start();
     }
     onPressOut?.(event);
   };
@@ -68,35 +110,31 @@ export function Pressable({ motion = 'auto', scaleTo, style, children, onPressIn
     const { width, height } = size.current;
     const small = width > 0 && width <= WOBBLE_MAX && height <= WOBBLE_MAX;
     if (live && (motion === 'wobble' || (motion === 'auto' && small))) {
-      // Sıfırdan hızla başlayan sönümlü yay: bir sağa bir sola, giderek azalan sallanma.
+      // Sıfırdan hızla başlayan sönümlü yay: kısa, giderek azalan sallanma.
       tilt.stopAnimation();
       tilt.setValue(0);
-      Animated.spring(tilt, { toValue: 0, velocity: 14, useNativeDriver: true, isInteraction: false, ...springs.wobble }).start();
+      Animated.spring(tilt, { toValue: 0, velocity: 10, useNativeDriver: true, isInteraction: false, ...springs.wobble }).start();
     }
     onPress?.(event);
   };
-  const handleLayout = (event: LayoutChangeEvent) => {
-    size.current = { width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height };
-    onLayout?.(event);
-  };
 
   const resolved = typeof style === 'function' ? style({ pressed }) : style;
-  let animatedStyle: StyleProp<ViewStyle> = resolved;
-  if (live) {
+  // Stil değişmedikçe aynı animasyonlu stil: Animated bileşeni düğümleri yeniden bağlamaz.
+  const animatedStyle = useMemo<StyleProp<ViewStyle>>(() => {
     // Düğmenin kendi transform'u (konumlandırma) korunur, dokunuş hareketi onun ardına eklenir.
     const flat = StyleSheet.flatten(resolved) as ViewStyle | undefined;
     const own = Array.isArray(flat?.transform) ? flat.transform : [];
-    const rotate = tilt.interpolate({ inputRange: [-1, 1], outputRange: ['-7deg', '7deg'] });
-    animatedStyle = [flat, { transform: [...own, { scale }, { rotate }] as unknown as ViewStyle['transform'] }];
-  }
+    return [flat, { transform: [...own, { scale }, { rotate }] as unknown as ViewStyle['transform'] }];
+  }, [resolved, scale, rotate]);
   return (
     <AnimatedPressable
       {...props}
+      ref={setRef as never}
+      unstable_pressDelay={unstable_pressDelay}
       style={animatedStyle}
       onPressIn={handleIn}
       onPressOut={handleOut}
       onPress={onPress ? handlePress : undefined}
-      onLayout={handleLayout}
     >
       {typeof children === 'function' ? children({ pressed }) : children}
     </AnimatedPressable>

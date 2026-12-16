@@ -50,35 +50,45 @@ export const MapDock = memo(function MapDock({ width, compact, badge, onExpand, 
         }} />
       </View>}
     </View>
-    {compact && onList ? <ListBubble size={height} count={listCount ?? 0} onPress={onList} /> : null}
+    {onList ? <ListBubble size={dockHeight(true)} shown={compact} count={listCount ?? 0} onPress={onList} /> : null}
   </View>;
 });
 
 /** Sağ kenardan yaylanarak kayıp gelen cam liste düğmesi; sayı değişince rozet hafifçe zıplar. */
-function ListBubble({ size, count, onPress }: { size: number; count: number; onPress: () => void }) {
+function ListBubble({ size, shown, count, onPress }: { size: number; shown: boolean; count: number; onPress: () => void }) {
+  // Her zaman kurulu, yalnız kayarak girer/çıkar: dock'un LayoutAnimation'ı (scaleXY) ile kendi kaymamız üst üste
+  // binip titremesin diye (16 Aralık 2026 düzeltmesi).
   const reduceMotion = useReduceMotion();
-  const slide = useRef(new Animated.Value(reduceMotion ? 0 : 1)).current;
+  const slide = useRef(new Animated.Value(shown ? 0 : 1)).current;
   const pop = useRef(new Animated.Value(1)).current;
   useEffect(() => {
-    if (reduceMotion) return;
-    Animated.spring(slide, { toValue: 0, ...springs.bounce, useNativeDriver: true }).start();
-  }, [reduceMotion, slide]);
+    if (reduceMotion) { slide.setValue(shown ? 0 : 1); return; }
+    Animated.spring(slide, { toValue: shown ? 0 : 1, ...springs.slide, useNativeDriver: true }).start();
+  }, [reduceMotion, shown, slide]);
+  // Rozet yalnız görünen metin değişince ve en çok 1,2 sn'de bir zıplar (tarama sürerken sayı sürekli değişiyor).
+  const shownText = count > 99 ? '99+' : String(count);
+  const lastPop = useRef(0);
   useEffect(() => {
-    if (reduceMotion || !count) return;
-    pop.setValue(0.7);
+    if (reduceMotion || !count || !shown) return;
+    const now = Date.now();
+    if (now - lastPop.current < 1200) return;
+    lastPop.current = now;
+    pop.setValue(0.8);
     Animated.spring(pop, { toValue: 1, ...springs.wobble, useNativeDriver: true }).start();
-  }, [count, pop, reduceMotion]);
+  }, [shownText, shown, pop, reduceMotion, count]);
   const label = count ? count + ' ' + t('yer') : '';
-  return <Animated.View style={[styles.listBubble, { width: size, height: size, borderRadius: size / 2,
+  return <Animated.View pointerEvents={shown ? 'box-none' : 'none'} accessibilityElementsHidden={!shown}
+    importantForAccessibility={shown ? 'auto' : 'no-hide-descendants'}
+    style={[styles.listBubble, { width: size, height: size, borderRadius: size / 2, opacity: slide.interpolate({ inputRange: [0, 0.7, 1], outputRange: [1, 1, 0] }),
     transform: [{ translateX: slide.interpolate({ inputRange: [0, 1], outputRange: [0, size + 40] }) },
-      { rotate: slide.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '25deg'] }) }] }]}>
+      { rotate: slide.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '14deg'] }) }] }]}>
     <TravelMaterial floating radius={size / 2} />
     <Pressable accessibilityRole="button" accessibilityLabel={t('Bu alandaki yerlerin listesi') + (label ? ', ' + label : '')}
       accessibilityHint={t('Yerleri sıralanmış liste olarak açar')} motion="wobble"
       onPress={() => { haptics.selection(); onPress(); }} style={({ pressed }) => [styles.expand, pressed && styles.pressed]}>
       <Ionicons name="list" size={24} color={travel.pine} />
       {count ? <Animated.View style={[styles.badge, styles.listBadge, { transform: [{ scale: pop }] }]}>
-        <Text style={styles.badgeText}>{count > 99 ? '99+' : count}</Text>
+        <Text style={styles.badgeText}>{shownText}</Text>
       </Animated.View> : null}
     </Pressable>
   </Animated.View>;

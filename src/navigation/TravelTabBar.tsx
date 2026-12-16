@@ -61,10 +61,10 @@ export const TravelTabItems = memo(function TravelTabItems({ current, stopCount 
       position.setValue(target);
       return;
     }
-    // Seçim kapsülü yayla kayar, hedefte hafifçe taşıp oturur.
+    // Seçim kapsülü yayla kayar; taşma çok az (bounce'ta komşu sekmeye taşıp geri dönüyordu).
     const animation = Animated.spring(position, {
       toValue: target,
-      ...springs.bounce,
+      ...springs.slide,
       useNativeDriver: Platform.OS !== 'web',
       isInteraction: false,
     });
@@ -132,7 +132,7 @@ const TabItem = memo(function TabItem({ tab, selected, highlight, stops, onNavig
 }) {
   const reduce = useReduceMotion();
   const [replay,setReplay] = useState(0);
-  return <Pressable motion="wobble" accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLanguage="tr-TR"
+  return <Pressable motion="scale" accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLanguage="tr-TR"
     accessibilityLabel={t(tab.label) + (stops ? ', ' + t('{n} planlı durak', { n: stops }) : '')}
     onPress={() => {
       if (selected && !reduce) setReplay(n => n + 1);

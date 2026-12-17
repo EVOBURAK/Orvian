@@ -82,6 +82,9 @@ export function SharedTripsProvider({ children }: { children: ReactNode }) {
   /** Telefonda silinen ortak geziler (sunucu kimliği): silme gönderilene kadar yoklama onları geri getirmesin. */
   const gone = useRef(new Set<string>());
   const listing = useRef<Promise<void> | undefined>(undefined);
+  /** Sunucu kimliği → sunucudan en son taze hâl alındığı an. Liste o andan önce istendiyse gezi "listede yok" sayılmaz
+   *  (17 Aralık 2026: paylaşım sırasında başlamış yoklama yeni geziyi "artık ortak değil" diye koparıyordu). */
+  const confirmedAt = useRef(new Map<string, number>());
   const availableRef = useRef(available);
   availableRef.current = available;
 
@@ -97,6 +100,7 @@ export function SharedTripsProvider({ children }: { children: ReactNode }) {
    */
   const apply = useCallback((remote: RemoteTrip, sent?: Trip) => {
     if (gone.current.has(remote.id)) return;
+    confirmedAt.current.set(remote.id, Date.now());
     registerPlaces(Object.values(remote.places).map(placeFromSnapshot));
     const local = findLocal(remote.id);
     if (!local) {
@@ -231,6 +235,7 @@ export function SharedTripsProvider({ children }: { children: ReactNode }) {
     if (!availableRef.current) return Promise.resolve();
     listing.current ??= (async () => {
       try {
+        const asked = Date.now();
         const list = await listSharedTrips();
         const listed = new Set(list.map((item) => item.id));
         for (const item of list) {
@@ -242,7 +247,7 @@ export function SharedTripsProvider({ children }: { children: ReactNode }) {
           } else if (local.shared && local.shared.revision !== item.revision) await refreshOne(local);
         }
         for (const trip of tripsRef.current) {
-          if (trip.shared && !listed.has(trip.shared.id) && !pushing.current.has(trip.id)) {
+          if (trip.shared && !listed.has(trip.shared.id) && !pushing.current.has(trip.id) && (confirmedAt.current.get(trip.shared.id) ?? 0) < asked) {
             detach(trip.id, '“' + trip.title + '” artık ortak değil; plan sende kaldı.');
           }
         }
@@ -299,6 +304,7 @@ export function SharedTripsProvider({ children }: { children: ReactNode }) {
     const remote = await createSharedTrip(trip, lookup);
     const current = tripsRef.current.find((item) => item.id === trip.id) ?? trip;
     const next = localFromRemote(remote, trip.id, current);
+    confirmedAt.current.set(remote.id, Date.now());
     bases.current.set(trip.id, next);
     updateTrip(trip.id, (value) => ({ ...next, packing: value.packing, createdAt: value.createdAt }));
     return remote.id;

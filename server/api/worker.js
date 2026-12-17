@@ -112,6 +112,11 @@ function withSecurityHeaders(response) {
   if ((out.headers.get('Content-Type') ?? '').startsWith('text/html') && !out.headers.has('Content-Security-Policy')) out.headers.set('Content-Security-Policy', PAGE_CSP);
   return out;
 }
+/** Gövde baştan büyükse (Content-Length) okumadan reddedilir: 100 MB'lık gövde belleğe alınıp sonra atılmasın. */
+function tooLarge(request, limit) {
+  const length = Number(request.headers.get('Content-Length'));
+  return Number.isFinite(length) && length > limit;
+}
 /** Bozuk yüzde kodlaması (ör. "%E0%A4%A") decodeURIComponent'i fırlatır; 500 yerine null. */
 function safeDecode(value) {
   try { return decodeURIComponent(value); } catch { return null; }
@@ -1243,7 +1248,7 @@ async function route(request, env, ctx) {
     if (method === 'POST' && segments.length === 2) {
       const body = await request.json().catch(() => null);
       const lat = cleanNumber(body?.lat, 35.5, 42.5), lon = cleanNumber(body?.lon, 25.5, 45);
-      const life = REPORT_KINDS[body?.kind];
+      const life = typeof body?.kind === 'string' && Object.hasOwn(REPORT_KINDS, body.kind) ? REPORT_KINDS[body.kind] : undefined;
       if (!life || lat === null || lon === null) return fail(400, 'geçersiz bildirim');
       if (await limited(env, 'report', ip, 12, 600_000)) return fail(429, 'çok sık');
       const heading = Number.isFinite(Number(body.heading)) ? ((Math.round(Number(body.heading)) % 360) + 360) % 360 : null;
@@ -1527,8 +1532,15 @@ async function route(request, env, ctx) {
     const user = await db.prepare('SELECT * FROM users WHERE id = ?1').bind(login.user).first();
     if (!user) return fail(404, 'Hesap bulunamadı.');
     const salt = randomToken().slice(0, 22);
-    await db.prepare('UPDATE email_logins SET hash = ?2, salt = ?3, verified = 1 WHERE email = ?1').bind(email, await passwordHash(body.password, salt), salt).run();
-    return json({ user: userView(origin, user), token: await issueToken(env, user.id), verified: true });
+    await db.batch([
+      db.prepare('UPDATE email_logins SET hash = ?2, salt = ?3, verified = 1 WHERE email = ?1').bind(email, await passwordHash(body.password, salt), salt),
+      // Şifre sıfırlanınca hesaptaki bütün eski oturumlar kapanır (17 Aralık 2026). Biri e-postayı önceden kendi şifresiyle
+      // kaydedip hesabı açık tutuyorsa, gerçek sahibi sıfırlayınca o oturum da düşer.
+      db.prepare('UPDATE users SET token_hash = ?2 WHERE id = ?1').bind(user.id, await sha256(randomToken())),
+      db.prepare('DELETE FROM tokens WHERE user = ?1').bind(user.id),
+      db.prepare('DELETE FROM push_tokens WHERE user = ?1').bind(user.id),
+    ]);
+    return json({ user: userView(origin, user), token: await issueToken(env, user.id), verified: true, signedOutOthers: true });
   }
 
   // Retired: a revoked session must never silently create an anonymous account.
@@ -1616,7 +1628,8 @@ async function route(request, env, ctx) {
       return json({ user: {...userView(origin, me), chosen: chosen?.handle === me.handle} });
     }
     if (method === 'PATCH') {
-      const body = await request.json().catch(() => ({}));
+      const body = await request.json().catch(() => null);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'Güncellenecek alan yok.');
       const name = body.name === undefined ? me.name : cleanText(body.name, 40);
       if (body.name !== undefined && (!name || name.length < 2 || offensive(name))) return fail(400, 'Bu ad kullanılamaz.');
       const bio = body.bio === undefined ? me.bio : cleanText(body.bio, 160);
@@ -1794,6 +1807,7 @@ async function route(request, env, ctx) {
         const row=await db.prepare('SELECT updated_at FROM backups WHERE user=?').bind(meId).first();
         if (Number(expected)!==(row?.updated_at??0))return fail(409,'Bulut yedeği değişti');
       }
+      if (tooLarge(request, MAX_BACKUP)) return fail(413, 'Yedek çok büyük');
       const raw = new Uint8Array(await request.arrayBuffer());
       if (!raw.byteLength || raw.byteLength > MAX_BACKUP) return fail(413, 'Yedek çok büyük');
       try { JSON.parse(new TextDecoder().decode(raw)); } catch { return fail(400, 'Yedek bozuk'); }
@@ -1842,6 +1856,7 @@ async function route(request, env, ctx) {
       const count = await db.prepare('SELECT COUNT(*) AS n FROM backup_photos WHERE user = ?1').bind(meId).first();
       if ((count?.n ?? 0) >= MAX_BACKUP_PHOTOS) return fail(507, 'Yedek fotoğraf sınırı doldu');
       if (await limited(env, 'backup-photo', meId, 400, 3_600_000)) return fail(429, 'çok sık');
+      if (tooLarge(request, MAX_MEDIA)) return fail(413, 'Fotoğraf çok büyük');
       const data = await request.arrayBuffer();
       if (!data.byteLength || data.byteLength > MAX_MEDIA) return fail(413, 'Fotoğraf çok büyük');
       const head = new Uint8Array(data, 0, Math.min(12, data.byteLength));
@@ -1866,6 +1881,7 @@ async function route(request, env, ctx) {
   // --- fotoğraflar
   if (method === 'POST' && path === '/v1/media') {
     if (await limited(env, 'media', meId, 40, 3_600_000)) return fail(429, 'çok sık');
+    if (tooLarge(request, MAX_MEDIA)) return fail(413, 'Fotoğraf çok büyük');
     const data = await request.arrayBuffer();
     if (!data.byteLength || data.byteLength > MAX_MEDIA) return fail(413, 'Fotoğraf çok büyük');
     // Tür dosyanın ilk baytlarından (Android'in yükleyicisi Content-Type'ı boş ya da octet-stream gönderebiliyor).
@@ -2135,7 +2151,9 @@ async function route(request, env, ctx) {
   if (method === 'POST' && path === '/v1/flags') {
     const body = await request.json().catch(() => null);
     const target = String(body?.target ?? '');
-    if (!/^(post|comment|user|photo):[A-Za-z0-9]+$/.test(target)) return fail(400, 'hedef');
+    if (!/^(post|comment|user|photo):[A-Za-z0-9]{1,64}$/.test(target)) return fail(400, 'hedef');
+    // Sahte hesaplarla toplu şikâyet (içerik 3 şikâyette gizlenir) yavaşlasın: kişi başına saatte 20.
+    if (await limited(env, 'flag', meId, 20, 3_600_000)) return fail(429, 'Çok sık şikâyet. Biraz sonra tekrar dene.');
     const inserted = await db.prepare('INSERT OR IGNORE INTO flags (target, reporter, reason, created_at) VALUES (?1, ?2, ?3, ?4)')
       .bind(target, meId, cleanText(body.reason, 200), now).run();
     if (inserted.meta.changes && target.startsWith('post:')) await db.prepare('UPDATE posts SET flags = flags + 1 WHERE id = ?1').bind(target.slice(5)).run();

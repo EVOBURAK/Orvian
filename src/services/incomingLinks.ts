@@ -59,7 +59,8 @@ export function openOrvianLink(raw: string, navigation: Navigation, known: Place
   const link = parseOrvianLink(raw);
   if (!link) return false;
   const { path, params } = link;
-  const name = params.get('n')?.trim() || undefined;
+  // Ad linkten gelir (herkes yazabilir): kart ve rota başlığını taşırmasın.
+  const name = params.get('n')?.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 120) || undefined;
   if (path === '/p') {
     const at = point(params.get('ll'));
     if (!at) return false;

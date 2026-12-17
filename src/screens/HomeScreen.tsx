@@ -1,5 +1,6 @@
 import { Orvian } from '../components/Orvian';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
+import { openWebUrl } from '../services/safeUrl';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
@@ -563,7 +564,7 @@ function PlaceSheetBody({ place, planned, visited, nearby, onNearby, onMap, onPl
     {place.description && (!summary.value || place.author) ? <Text style={styles.detailText}>{place.description}</Text> : null}
     <PlaceInsights place={place} summary={summary.value} summaryLoading={summary.loading} nearby={nearby} onOpenNearby={onNearby} />
     <Text style={styles.verify}>{place.verificationLabel}</Text>
-    {place.sourceUrl && !summary.value ? <Text accessibilityRole="link" style={styles.moreText} onPress={() => { Linking.openURL(place.sourceUrl!).catch(() => undefined); }}>Kaynağı aç ↗</Text> : null}
+    {place.sourceUrl && !summary.value ? <Text accessibilityRole="link" style={styles.moreText} onPress={() => { openWebUrl(place.sourceUrl); }}>Kaynağı aç ↗</Text> : null}
     <View style={styles.detailActions}>
       <ActionButton title="Haritada göster" icon="map-outline" onPress={onMap} />
       <ActionButton secondary title={planned ? 'Duraktan çıkar' : 'Rotaya durak ekle'} icon={planned ? 'checkmark' : 'add'} onPress={onPlan} />

@@ -88,6 +88,16 @@ await call('/v1/trips/' + tripId + '/votes', { as: 'mert', method: 'POST', body:
 const voted = await call('/v1/trips/' + tripId + '/votes', { method: 'POST', body: { placeId: 'wd-Q3', on: true } });
 assert.deepEqual([...voted.data.trip.votes['wd-Q3']].sort(), ['ayse', 'mert']);
 assert.equal((await call('/v1/trips/' + tripId + '/votes', { method: 'POST', body: { placeId: 'yok' } })).status, 404);
+// Prototip adları (17 Aralık 2026): "__proto__"/"constructor" oyu reddedilir, eski kayıtta kalmışsa bile gezi açılır.
+for (const name of ['__proto__', 'constructor', 'toString']) {
+  assert.equal((await call('/v1/trips/' + tripId + '/votes', { as: 'mert', method: 'POST', body: { placeId: name } })).status, 404, name);
+}
+sql.prepare("INSERT INTO trip_votes (trip, place, user, created_at) VALUES (?, '__proto__', 'mert', 1)").run(tripId);
+sql.prepare("INSERT INTO trip_votes (trip, place, user, created_at) VALUES (?, 'constructor', 'mert', 1)").run(tripId);
+const sturdy = await call('/v1/trips/' + tripId);
+assert.equal(sturdy.status, 200, 'eski bozuk oy gezi görünümünü bozmaz');
+assert.equal(Object.hasOwn(sturdy.data.trip.votes, 'constructor'), false);
+assert.equal((await call('/v1/trips/' + tripId + '/ops', { method: 'POST', body: { ops: [{ type: 'add', day: 0, place: place('__proto__') }] } })).status, 400, '__proto__ yeri');
 const removed = await call('/v1/trips/' + tripId + '/ops', { method: 'POST', body: { ops: [{ type: 'remove', placeId: 'wd-Q3' }] } });
 assert.equal(removed.data.trip.votes['wd-Q3'], undefined);
 assert.equal(sql.prepare("SELECT count(*) n FROM trip_votes WHERE place='wd-Q3'").get().n, 0);

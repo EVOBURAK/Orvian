@@ -76,4 +76,34 @@ sql.prepare("INSERT INTO posts (id,author,title,text,visibility,story,created_at
 sql.prepare("INSERT INTO comments (id,post,author,text,created_at) VALUES ('c1','p1','other','merhaba',1)").run();
 assert.equal((await call('/v1/comments/c1/like', { method: 'POST' })).status, 404);
 
-console.log('OK – push kaydı, güvenlik başlıkları, görsel türü, profil fotoğrafı, bozuk adres, oy tekrarı, yükleme anahtarı, yorum beğenisi');
+// 9) Yol bildirimi türü prototip adı olamaz (eskiden süresi NaN bir kayıt açılıyordu).
+for (const kind of ['__proto__', 'constructor', 'toString']) {
+  assert.equal((await call('/v1/road-reports', { method: 'POST', token: null, ip: '198.51.100.4', body: { kind, lat: 38.6, lon: 27.4 } })).status, 400, kind);
+}
+
+// 10) Profil güncellemesinde boş/dizi gövde 400 (500 değil).
+for (const body of ['null', '[]', '5']) assert.equal((await call('/v1/me', { method: 'PATCH', body, headers: { 'Content-Type': 'application/json' } })).status, 400, body);
+
+// 11) Gövde baştan büyükse okunmadan 413.
+assert.equal((await call('/v1/media', { method: 'POST', body: jpeg, headers: { 'Content-Length': '90000000' } })).status, 413);
+
+// 12) Şikâyet sınırı: kişi başına saatte 20; 21. istek 429.
+let last;
+for (let i = 0; i < 21; i += 1) last = await call('/v1/flags', { method: 'POST', body: { target: 'user:u' + i, reason: 'deneme' } });
+assert.equal(last.status, 429);
+
+// 13) Şifre sıfırlanınca eski oturumlar kapanır, yeni anahtar çalışır; başka hesaba dokunulmaz.
+assert.equal((await call('/v1/auth/email/register', { method: 'POST', body: { email: 'derya@example.com', password: 'eski-sifre-123' } })).status, 200);
+const code = '123456';
+sql.prepare("UPDATE email_codes SET hash=?, expires=? WHERE email='derya@example.com'").run(hash('deneme:reset:derya@example.com:' + code), Date.now() + 60_000);
+sql.prepare("INSERT OR REPLACE INTO email_codes (email, purpose, hash, user, expires, tries) VALUES ('derya@example.com','reset',?, 'me', ?, 0)").run(hash('deneme:reset:derya@example.com:' + code), Date.now() + 60_000);
+sql.prepare('INSERT INTO tokens (hash, user, created_at) VALUES (?,?,?)').run(hash('z'.repeat(40)), 'me', 1);
+const reset = await call('/v1/auth/email/reset', { method: 'POST', token: null, ip: '198.51.100.9', body: { email: 'derya@example.com', code, password: 'yeni-sifre-456' } });
+assert.equal(reset.status, 200);
+const fresh = (await reset.json()).token;
+assert.equal((await call('/v1/me')).status, 401, 'eski ana anahtar kapandı');
+assert.equal((await call('/v1/me', { token: 'z'.repeat(40) })).status, 401, 'eski cihaz anahtarı kapandı');
+assert.equal((await call('/v1/me', { token: fresh })).status, 200, 'yeni anahtar çalışır');
+assert.equal((await call('/v1/me', { token: theirs })).status, 200, 'başka hesap etkilenmez');
+
+console.log('OK – push kaydı, güvenlik başlıkları, görsel türü, profil fotoğrafı, bozuk adres, oy tekrarı, yükleme anahtarı, yorum beğenisi, bildirim türü, boş gövde, büyük gövde, şikâyet sınırı, sıfırlamada oturum kapatma');

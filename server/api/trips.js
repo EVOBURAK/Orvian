@@ -34,11 +34,18 @@ const webUrl = (value, max = 500) => {
   return /^https?:\/\/[^\s/@]+\.[^\s/@]+(?:[/?#][^\s]*)?$/i.test(text) ? text : undefined;
 };
 const PLACE_ID = /^[A-Za-z0-9:_.\-]{1,120}$/;
+// Yer kimlikleri nesne anahtarı olarak kullanılır: "__proto__", "constructor" gibi adlar düz nesnede prototipe düşer
+// (17 Aralık 2026: bir üye "__proto__" yerine oy verince gezinin görünümü herkes için 500 veriyordu).
+const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype', 'hasOwnProperty', 'toString', 'valueOf', 'isPrototypeOf',
+  'propertyIsEnumerable', 'toLocaleString', '__defineGetter__', '__defineSetter__', '__lookupGetter__', '__lookupSetter__']);
+const validPlaceId = (id) => typeof id === 'string' && PLACE_ID.test(id) && !RESERVED_KEYS.has(id);
+/** Plandaki yerin kopyası (yalnız kendi alanı; prototipten gelen değil). */
+export const placeIn = (data, id) => (validPlaceId(id) && Object.hasOwn(data.places, id) ? data.places[id] : undefined);
 
 /** Yerin küçük kopyası: yalnız tanınan alanlar, boyları sınırlı. Google yeri, yerel fotoğraf ve puan alınmaz. */
 export function cleanPlace(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  const id = typeof raw.id === 'string' && PLACE_ID.test(raw.id) && !raw.id.startsWith('g-') ? raw.id : null;
+  const id = validPlaceId(raw.id) && !raw.id.startsWith('g-') ? raw.id : null;
   const name = plain(raw.name, 120);
   if (!id || !name) return null;
   const place = { id, name };
@@ -193,8 +200,13 @@ async function tripView(db, origin, userView, row, data, role) {
       WHERE m.trip = ?1 ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'editor' THEN 1 ELSE 2 END, m.created_at`).bind(row.id).all(),
     db.prepare('SELECT place, user FROM trip_votes WHERE trip = ?1 ORDER BY created_at').bind(row.id).all(),
   ]);
+  // Eski bir kayıtta ayrılmış adlı bir yer oyu kalmışsa da görünüm bozulmasın: yalnız plandaki yerlerin oyları.
   const voteMap = {};
-  for (const vote of votes) (voteMap[vote.place] ??= []).push(vote.user);
+  for (const vote of votes) {
+    if (!placeIn(data, vote.place)) continue;
+    if (!Object.hasOwn(voteMap, vote.place)) voteMap[vote.place] = [];
+    voteMap[vote.place].push(vote.user);
+  }
   return {
     id: row.id, revision: row.revision, updatedAt: row.updated_at, role,
     title: data.title, destination: data.destination, point: data.point, startDate: data.startDate, color: data.color, notes: data.notes,
@@ -322,7 +334,7 @@ export async function tripRoute(request, env, ctx, { me, segments, method, now, 
     if (segments[3] === 'votes' && segments.length === 4 && method === 'POST') {
       const input = await body();
       const placeId = typeof input?.placeId === 'string' ? input.placeId : '';
-      if (!trip.data.places[placeId]) return fail(404, 'Durak bulunamadı');
+      if (!placeIn(trip.data, placeId)) return fail(404, 'Durak bulunamadı');
       if (await limited(env, 'trip-vote', meId, 600, 3_600_000)) return fail(429, 'çok sık');
       await db.batch([
         input?.on === false

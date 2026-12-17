@@ -9,9 +9,10 @@ export type ReleaseNote = { icon: IconName; title: string; detail: string };
 export type Release = { id: string; title: string; notes: ReleaseNote[] };
 
 export const currentRelease: Release = {
-  id:'orvian-sharedtrips-2026-12-16',
+  id:'orvian-security-2026-12-17',
   title:'Yenilikler',
   notes:[
+    {icon:'shield-checkmark-outline',title:'Daha güvenli hesap',detail:'Şifreni sıfırlayınca diğer bütün cihazlardaki oturumlar kapanır. Ortak gezi, yol bildirimi ve şikâyet tarafındaki açıklar kapatıldı; ortak gezi paylaşılırken bağın kopması düzeltildi.'},
     {icon:'people-outline',title:'Arkadaşlarla ortak gezi',detail:'Gezi ekranında “Arkadaşlarla planla”ya dokun, arkadaşını ekle: duraklar ve gün notları herkeste aynı anda güncellenir.'},
     {icon:'thumbs-up-outline',title:'Duraklara oy ver',detail:'Beğendiğin durağa 👍 ver; kimin hangi yeri eklediğini de durağın altında görürsün.'},
     {icon:'cube-outline',title:'Sürükleyici 3B görünüm',detail:'Yer kartında “3B gez”e dokun: harita kaybolur, kamera eğilip yerin çevresinde yavaşça döner; 3B binalar, dağlar ve gökyüzü. Gündüz, gün batımı ya da gece ışığını seç. Rota panelindeki ✈ düğmesiyle rotanın üstünden başlangıçtan varışa uçarak geçersin.'},

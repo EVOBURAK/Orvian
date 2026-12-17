@@ -9,14 +9,14 @@ export type ReleaseNote = { icon: IconName; title: string; detail: string };
 export type Release = { id: string; title: string; notes: ReleaseNote[] };
 
 export const currentRelease: Release = {
-  id:'orvian-security-2026-12-17',
+  id:'orvian-ar-2026-12-17',
   title:'Yenilikler',
   notes:[
     {icon:'shield-checkmark-outline',title:'Daha güvenli hesap',detail:'Şifreni sıfırlayınca diğer bütün cihazlardaki oturumlar kapanır. Ortak gezi, yol bildirimi ve şikâyet tarafındaki açıklar kapatıldı; ortak gezi paylaşılırken bağın kopması düzeltildi.'},
     {icon:'people-outline',title:'Arkadaşlarla ortak gezi',detail:'Gezi ekranında “Arkadaşlarla planla”ya dokun, arkadaşını ekle: duraklar ve gün notları herkeste aynı anda güncellenir.'},
     {icon:'thumbs-up-outline',title:'Duraklara oy ver',detail:'Beğendiğin durağa 👍 ver; kimin hangi yeri eklediğini de durağın altında görürsün.'},
     {icon:'cube-outline',title:'Sürükleyici 3B görünüm',detail:'Yer kartında “3B gez”e dokun: harita kaybolur, kamera eğilip yerin çevresinde yavaşça döner; 3B binalar, dağlar ve gökyüzü. Gündüz, gün batımı ya da gece ışığını seç. Rota panelindeki ✈ düğmesiyle rotanın üstünden başlangıçtan varışa uçarak geçersin.'},
-    {icon:'navigate-outline',title:'AR\'da gerçek 3B ok',detail:'Yürürken AR\'ı açınca önünde, yerden hafif yükselmiş mavi bir ok yolu gösterir; dönüşe yaklaşınca kıvrılıp yeni sokağa girer. Telefonu yoldan çevirirsen önünde duran küçük bir ok rotanın nerede olduğunu gösterir.'},
+    {icon:'navigate-outline',title:'Yeni AR yürüyüş',detail:'Ok artık hep birkaç adım önünde süzülür, sen yürüdükçe seninle gider. Dönüşe yaklaşınca köşede kıvrık bir ok ve “Sağa dön · 25 m” tabelası belirir, köşeye gelince ok yeni sokağa geçer. Yerde akan noktalar yolu, son metrelerde bayrak hedefi gösterir.'},
     {icon:'list-outline',title:'Haritada liste',detail:'Haritayı kaydırınca sağdan liste düğmesi gelir: bu alandaki bütün yerler; arama, Yakın / Öne çıkan / A–Z sıralama, sayılı süzgeçler, yön ve uzaklık, satırdan kaydet ve yol tarifi. Karar veremezsen “Şansıma” düğmesi.'},
     {icon:'git-branch-outline',title:'Akan rota çizgisi',detail:'Rota hesaplanınca ve navigasyon başlayınca çizgi, önünde parlak bir uçla başlangıçtan varışa doğru akarak çizilir.'},
     {icon:'speedometer-outline',title:'Daha akıcı',detail:'Listeleri kaydırırken kartlar artık basılmış gibi çökmüyor, ekran daha az yeniden çiziliyor; sekmeler taşmadan, kısa ve yumuşak bir kaymayla geçiyor; sağdan sola sekme sekme dönerken de takılmıyor.'},

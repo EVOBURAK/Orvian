@@ -1,14 +1,19 @@
 /*
- * KULLANIM KOŞULLARI VE GİZLİLİK POLİTİKASI (uygulama içi tam metin, 11 Aralık 2026).
+ * KULLANIM KOŞULLARI, GİZLİLİK POLİTİKASI VE KVKK AYDINLATMA METNİ (uygulama içi tam metin; aydınlatma 17 Aralık 2026).
+ * Aynı metinler sunucuda da yayınlanır (/gizlilik, /kosullar, /kvkk, /destek): metni değiştirince
+ * `node --experimental-strip-types scripts/build-legal-pages.mjs` çalıştır, sonra sunucuyu yeniden yayınla.
  * Giriş ekranındaki bağlantılar, Ayarlar › Hakkında ve Orvian Plus sayfası bu metinleri `LegalSheet` ile gösterir.
  * Metni değiştirirken `legalUpdated` tarihini de güncelle. Web sürümü: legal/privacy.html.
  */
-export type LegalKind = 'terms' | 'privacy';
+export type LegalKind = 'terms' | 'privacy' | 'kvkk';
 export type LegalSection = { title: string; paragraphs: string[] };
 export type LegalDocument = { title: string; summary: string; sections: LegalSection[] };
 
-export const legalUpdated = '11 Aralık 2026';
+export const legalUpdated = '17 Aralık 2026';
 export const legalContact = 'iletisim@evocorp.dev';
+/** Veri sorumlusu (KVKK md. 10). Ticaret unvanı ve açık adres belli olunca buraya yaz; adres boşsa metinde gösterilmez. */
+export const legalEntity = 'Evo Corp';
+export const legalAddress = '';
 
 export const legalDocuments: Record<LegalKind, LegalDocument> = {
   terms: {
@@ -44,8 +49,9 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
       { title: '5. Topluluk kuralları', paragraphs: [
         'Şunlar yasaktır: hakaret, taciz, tehdit, nefret söylemi; şiddet, cinsel ya da yasa dışı içerik; dolandırıcılık, istenmeyen toplu mesaj (spam) ve reklam; '
           + 'başkası gibi davranmak; yanlış ya da yanıltıcı yol bildirimi vermek; hizmeti bozmaya, aşırı yüklemeye ya da güvenliğini aşmaya çalışmak.',
-        'Uygunsuz içeriği ve kişileri uygulama içinden şikâyet edebilir, engelleyebilirsin. Birden çok şikâyet alan içerik kendiliğinden gizlenir. '
-          + 'Kurallara uymayan içeriği kaldırma, hesabı kısıtlama ya da kapatma hakkımız saklıdır.',
+        'Uygunsuz içeriğe ve taciz eden kullanıcılara hiçbir şekilde tolerans gösterilmez. Uygunsuz içeriği ve kişileri uygulama içinden şikâyet edebilir, '
+          + 'engelleyebilirsin; engellediğin kişinin içeriği sana hemen görünmez olur. Küfür ve hakaret içeren metinler gönderilmeden süzülür, birden çok şikâyet '
+          + 'alan içerik kendiliğinden gizlenir. Şikâyetler en geç 24 saat içinde incelenir; kurallara uymayan içerik kaldırılır, paylaşan hesap kısıtlanır ya da kapatılır.',
       ] },
       { title: '6. Mesajlaşma', paragraphs: [
         'Mesajlar yalnızca arkadaşlığı kabul edilmiş kişiler arasında gönderilebilir. Mesajlar ve fotoğraflar uçtan uca şifreli değildir; Orvian sunucusunda saklanır. '
@@ -148,10 +154,67 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
       { title: '12. Hakların (KVKK ve GDPR)', paragraphs: [
         '6698 sayılı Kişisel Verilerin Korunması Kanunu ve geçerli olduğu durumlarda AB Genel Veri Koruma Tüzüğü kapsamında verilerine erişme, düzeltme, silme, işlemeye itiraz etme '
           + 've taşıma hakların vardır. Bunların çoğunu uygulama içinden kullanabilirsin; diğer talepler için ' + legalContact + ' adresine yaz. '
-          + 'Kişisel Verileri Koruma Kurulu’na şikâyette bulunma hakkın saklıdır.',
+          + 'Kişisel Verileri Koruma Kurulu’na şikâyette bulunma hakkın saklıdır. Ayrıntılar KVKK Aydınlatma Metni’nde.',
       ] },
       { title: '13. Değişiklikler', paragraphs: [
         'Bu politikayı güncellersek yürürlük tarihini değiştirir, önemli değişiklikleri uygulama içinde bildiririz.',
+      ] },
+    ],
+  },
+  kvkk: {
+    title: 'KVKK Aydınlatma Metni',
+    summary: 'Bu metin 6698 sayılı Kişisel Verilerin Korunması Kanunu’nun 10. maddesi gereği; kişisel verilerini kimin, hangi amaçla ve hangi hukuki '
+      + 'sebeple işlediğini, kimlere aktardığını ve hakların neler olduğunu anlatır. Yalnızca bilgilendirmedir; onaylaman gerekmez.',
+    sections: [
+      { title: '1. Veri sorumlusu', paragraphs: [
+        'Kişisel verilerin, veri sorumlusu sıfatıyla ' + legalEntity + ' (“Orvian”, “biz”) tarafından işlenir.'
+          + (legalAddress ? ' Adres: ' + legalAddress + '.' : '') + ' İletişim: ' + legalContact + '.',
+      ] },
+      { title: '2. İşlenen kişisel veriler', paragraphs: [
+        'Kimlik: adın, kullanıcı adın. İletişim: e-posta adresin. Hesap ve işlem: hesap kimliğin, Apple ya da Google hesap kimliğin, oturum bilgilerin, '
+          + 'Orvian Plus abonelik durumun (kart bilgilerin bize ulaşmaz).',
+        'Konum: haritada yerini göstermek, yakındaki yerleri bulmak, rota ve navigasyon için cihazının konumu; ziyaret kaydı için tuttuğun konum noktaları; '
+          + 'gönderine ya da yol bildirimine eklediğin konum.',
+        'Görsel ve içerik: profil fotoğrafın, paylaştığın ve mesajla gönderdiğin fotoğraflar; gönderilerin, yorumların, mesajların, gezilerin ve notların. '
+          + 'AR yürüyüşündeki kamera görüntüsü ve hareket sensörü verisi yalnızca telefonunda anlık işlenir; kaydedilmez ve hiçbir yere gönderilmez.',
+        'İşlem güvenliği: şifrenin tek yönlü (tuzlanmış) özeti, oturum ve bildirim anahtarları, IP adresinin kısa süre tutulan tuzlanmış özeti, şikâyet ve engelleme kayıtları.',
+      ] },
+      { title: '3. İşleme amaçları ve hukuki sebepler', paragraphs: [
+        'Hesabını açmak, girişini doğrulamak, e-postana doğrulama ve giriş kodu göndermek, hesabını yönetmek: sözleşmenin kurulması ve ifası (KVKK md. 5/2-c).',
+        'Harita, yer önerileri, rota, navigasyon, ziyaret kaydı ve gezi planlama: sözleşmenin ifası (md. 5/2-c).',
+        'Akış, arkadaşlık, mesajlaşma, paylaşım linkleri ve senin açtığın bulut yedeği: sözleşmenin ifası (md. 5/2-c).',
+        'Bildirim göndermek: sözleşmenin ifası (md. 5/2-c); bildirimler ancak telefonunda izin verirsen gönderilir.',
+        'Orvian Plus aboneliğini tanımak ve yönetmek: sözleşmenin ifası (md. 5/2-c).',
+        'Hizmetin güvenliğini sağlamak; dolandırıcılık, istenmeyen mesaj ve kötüye kullanımı önlemek; şikâyetleri incelemek: temel hak ve özgürlüklerine zarar '
+          + 'vermemek kaydıyla meşru menfaatimiz (md. 5/2-f).',
+        'Yetkili kurumların yasal taleplerini karşılamak: hukuki yükümlülüğümüz (md. 5/2-ç). Bir hakkın tesisi, kullanılması ya da korunması: md. 5/2-e.',
+      ] },
+      { title: '4. Toplama yöntemi', paragraphs: [
+        'Verilerin; uygulamadaki formlar, Apple ya da Google ile giriş, telefonunun izin verdiğin özellikleri (konum, kamera, fotoğraflar, bildirimler) ve '
+          + 'uygulamanın Orvian sunucusuna yaptığı istekler aracılığıyla, elektronik ortamda kısmen otomatik yollarla toplanır.',
+      ] },
+      { title: '5. Aktarım', paragraphs: [
+        'Verilerin, hizmetin çalışması için gereken ölçüde şu hizmet sağlayıcılara aktarılır: Cloudflare (Orvian sunucusu ve veritabanı), Expo (bildirim ve '
+          + 'uygulama güncellemeleri), Apple ve Google (giriş, bildirim, ödeme), RevenueCat (abonelik doğrulama), Resend (doğrulama kodu e-postaları). '
+          + 'Bu sağlayıcıların sunucuları yurt dışında (çoğunlukla AB ve ABD) bulunduğundan aktarım KVKK’nın 9. maddesine uygun olarak yapılır.',
+        'Harita, arama, rota ve hava durumu servislerine (OpenFreeMap, OpenStreetMap, Wikidata, Photon, Nominatim, FOSSGIS, Open-Meteo) yalnızca o işin '
+          + 'gerektirdiği harita bölgesi, arama metni ya da koordinat gönderilir; adın, e-postan ve hesap bilgilerin gönderilmez.',
+        'Verilerin, yasal zorunluluk hâlinde yetkili kamu kurum ve kuruluşlarıyla ve yargı mercileriyle paylaşılabilir. Verilerini satmayız, reklam ağlarıyla paylaşmayız.',
+      ] },
+      { title: '6. Saklama süresi', paragraphs: [
+        'Verilerin hesabın açık olduğu sürece saklanır; hesabını sildiğinde sunucudaki profilin, gönderilerin, mesajların ve yedeğin kalıcı olarak silinir. '
+          + 'Doğrulama kodları 15 dakika, hikâyeler 24 saat, yol bildirimleri türüne göre 30 dakika ile 3 gün arasında tutulur.',
+      ] },
+      { title: '7. Hakların (KVKK md. 11)', paragraphs: [
+        'Kişisel verilerinin işlenip işlenmediğini öğrenme; işlenmişse buna ilişkin bilgi isteme; işlenme amacını ve amacına uygun kullanılıp kullanılmadığını öğrenme; '
+          + 'yurt içinde ya da yurt dışında aktarıldığı üçüncü kişileri bilme; eksik ya da yanlış işlenmişse düzeltilmesini isteme; KVKK md. 7’deki şartlar '
+          + 'çerçevesinde silinmesini ya da yok edilmesini isteme; bu işlemlerin verilerin aktarıldığı üçüncü kişilere bildirilmesini isteme; münhasıran otomatik '
+          + 'sistemlerle analiz edilmesi sonucu aleyhine bir sonuç çıkmasına itiraz etme; kanuna aykırı işleme nedeniyle zarara uğrarsan zararın giderilmesini isteme hakların vardır.',
+      ] },
+      { title: '8. Başvuru', paragraphs: [
+        'Haklarını kullanmak için uygulamada kayıtlı e-posta adresinden ' + legalContact + ' adresine yazabilirsin. Başvurun en geç 30 gün içinde ücretsiz '
+          + 'sonuçlandırılır. Verilerini indirmek ve hesabını silmek için Ayarlar › Verilerim ve gizlilik ile Ayarlar › Hesap › Hesabı sil’i de kullanabilirsin. '
+          + 'Başvurun reddedilir ya da cevaplanmazsa Kişisel Verileri Koruma Kurulu’na şikâyette bulunabilirsin.',
       ] },
     ],
   },

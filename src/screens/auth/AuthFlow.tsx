@@ -179,9 +179,9 @@ function Welcome({ busy, error, onApple, onGoogle, onEmail }: {
 
       <View style={[styles.welcomeFooter, compact && styles.welcomeFooterCompact]}>
         {shortScreen ? <Text maxFontSizeMultiplier={1.4} style={styles.welcomeLegal}>
-          <LegalLink kind="terms" label={t('Kullanım Koşulları')} /> · <LegalLink kind="privacy" label={t('Gizlilik Politikası')} />
+          <LegalLink kind="terms" label={t('Kullanım Koşulları')} /> · <LegalLink kind="privacy" label={t('Gizlilik')} /> · <LegalLink kind="kvkk" label={t('KVKK Aydınlatma')} />
         </Text> : <Text maxFontSizeMultiplier={compact ? 1.4 : 1.65} style={styles.welcomeLegal}>
-          {t('Devam ederek bu koşulları kabul edersin.')} {' '}<LegalLink kind="terms" label={t('Kullanım Koşulları')} /> · <LegalLink kind="privacy" label={t('Gizlilik Politikası')} />
+          {t('Devam ederek Kullanım Koşulları’nı kabul edersin.')} {' '}<LegalLink kind="terms" label={t('Kullanım Koşulları')} /> · <LegalLink kind="privacy" label={t('Gizlilik Politikası')} /> · <LegalLink kind="kvkk" label={t('KVKK Aydınlatma Metni')} />
         </Text>}
       </View>
     </View>
@@ -571,13 +571,19 @@ function EmailScreen({ mode, busy, error, onMode, onBack, onClearError, onApple,
             </View>
 
             {creating ? <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: agreed }} disabled={disabled}
-              accessibilityLabel={t('Kullanım koşullarını ve gizlilik ilkelerini okudum, kabul ediyorum')}
+              accessibilityLabel={t('Kullanım Koşulları’nı okudum ve kabul ediyorum')}
               onPress={() => { haptics.selection(); setAgreed((value) => !value); onClearError(); }} style={styles.consent}>
               <View style={[styles.checkbox, agreed && styles.checkboxOn, touched.name && !agreed && styles.checkboxMissing]}>
                 {agreed ? <Ionicons name="checkmark" size={15} color="#FFFFFF" /> : null}
               </View>
-              <Text style={styles.consentText}>{t('Kullanım koşullarını ve gizlilik ilkelerini okudum, kabul ediyorum')}{' '}<LegalLink kind="terms" label={t('Kullanım Koşulları')} /> · <LegalLink kind="privacy" label={t('Gizlilik Politikası')} /></Text>
+              <Text style={styles.consentText}><LegalLink kind="terms" label={t('Kullanım Koşulları')} />{t('’nı okudum ve kabul ediyorum.')}</Text>
             </Pressable> : null}
+            {/* KVKK: aydınlatma bilgilendirmedir, onay kutusuna bağlanmaz (açık rızayla karıştırılmamalı). */}
+            {creating ? <View style={styles.notice} accessibilityRole="text">
+              <Ionicons name="shield-checkmark-outline" size={16} color={travel.muted} style={styles.noticeIcon} />
+              <Text style={styles.noticeText}>{t('Kişisel verilerin, hesabını açmak ve Orvian’ı sunmak için 6698 sayılı KVKK kapsamında işlenir.')}{' '}
+                <LegalLink kind="kvkk" label={t('KVKK Aydınlatma Metni')} /> · <LegalLink kind="privacy" label={t('Gizlilik Politikası')} /></Text>
+            </View> : null}
 
             {onApple || onGoogle ? <>
               <View style={styles.divider}><View style={styles.rule} /><Text style={styles.dividerText}>{t('ya da')}</Text><View style={styles.rule} /></View>
@@ -654,7 +660,7 @@ function GoogleButton({ disabled, busy, onPress }: { disabled: boolean; busy: bo
 }
 
 /** Metin içi koşul / gizlilik bağlantısı: uygulama içindeki tam metni açar. */
-function LegalLink({ kind, label: custom }: { kind: 'terms' | 'privacy'; label?: string }) {
+function LegalLink({ kind, label: custom }: { kind: 'terms' | 'privacy' | 'kvkk'; label?: string }) {
   const label = custom ?? (kind === 'terms' ? 'kullanım koşullarını' : 'gizlilik ilkelerini');
   // Tam metin uygulama içinde (src/data/legal.ts, LegalSheet).
   const open = () => openLegal(kind);
@@ -729,6 +735,9 @@ const styles = StyleSheet.create({
   checkboxOn: { backgroundColor: travel.ink, borderColor: travel.ink },
   checkboxMissing: { borderColor: travel.muted },
   consentText: { flex: 1, color: travel.ink, fontSize: 14, lineHeight: 20 },
+  notice: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginTop: -spacing.xs, marginBottom: spacing.sm, paddingLeft: 2 },
+  noticeIcon: { marginTop: 2 },
+  noticeText: { flex: 1, color: travel.muted, fontSize: 12.5, lineHeight: 18 },
   trust: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: spacing.md },
   trustText: { color: travel.muted, fontSize: 12.5, flexShrink: 1 },
   formFooter: { width: '100%', maxWidth: 498, alignSelf: 'center', padding: 7, gap: spacing.xs },

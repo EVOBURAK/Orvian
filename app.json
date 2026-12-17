@@ -18,7 +18,22 @@
     "userInterfaceStyle": "light",
     "plugins": [
       "@react-native-community/datetimepicker",
-      "expo-secure-store",
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": "Orvian, güvenli depoda tuttuğu oturum bilgilerini korumak için Face ID kullanabilir."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Orvian, yakındaki yerleri göstermek ve aktif navigasyon sırasında ekran kilitliyken de yol tarifini güncellemek için konumunu kullanır.",
+          "locationAlwaysAndWhenInUsePermission": "Orvian, yalnızca sen navigasyonu başlattığında ekran kilitliyken de yol tarifini güncellemek için konumunu kullanır.",
+          "locationAlwaysPermission": "Orvian, yalnızca sen navigasyonu başlattığında ekran kilitliyken de yol tarifini güncellemek için konumunu kullanır.",
+          "locationFullAccuracyPermission": "Orvian, dönüşleri doğru anlatabilmek için navigasyon sırasında tam konumuna ihtiyaç duyar.",
+          "isIosBackgroundLocationEnabled": true
+        }
+      ],
       [
         "expo-audio",
         {
@@ -30,7 +45,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Orvian, keşif paylaşımlarına eklemek için fotoğraflarına erişir.",
+          "photosPermission": "Orvian, seçtiğin fotoğrafları gönderine, mesajına ya da profil fotoğrafına eklemek için fotoğraflarına erişir.",
           "microphonePermission": false
         }
       ],
@@ -63,7 +78,7 @@
     ],
     "scheme": "orvian",
     "ios": {
-      "supportsTablet": true,
+      "supportsTablet": false,
       "buildNumber": "2",
       "icon": "./assets/brand/orvian-icon.png",
       "config": {
@@ -73,10 +88,31 @@
         "CFBundleDevelopmentRegion": "tr",
         "CFBundleAllowMixedLocalizations": true,
         "NSLocationWhenInUseUsageDescription": "Orvian, yakındaki yerleri göstermek ve aktif navigasyon sırasında ekran kilitliyken de yol tarifini güncellemek için konumunu kullanır.",
+        "NSPhotoLibraryAddUsageDescription": "Orvian, paylaştığın rota ve gezi görsellerini istersen fotoğraflarına kaydeder.",
         "UIBackgroundModes": ["location"],
         "NSSupportsLiveActivities": true
       },
       "usesAppleSignIn": true,
+      "privacyManifests": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyAccessedAPITypes": [
+          { "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults", "NSPrivacyAccessedAPITypeReasons": ["CA92.1"] },
+          { "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp", "NSPrivacyAccessedAPITypeReasons": ["C617.1"] },
+          { "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategorySystemBootTime", "NSPrivacyAccessedAPITypeReasons": ["35F9.1"] },
+          { "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryDiskSpace", "NSPrivacyAccessedAPITypeReasons": ["E174.1"] }
+        ],
+        "NSPrivacyCollectedDataTypes": [
+          { "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeName", "NSPrivacyCollectedDataTypeLinked": true, "NSPrivacyCollectedDataTypeTracking": false, "NSPrivacyCollectedDataTypePurposes": ["NSPrivacyCollectedDataTypePurposeAppFunctionality"] },
+          { "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeEmailAddress", "NSPrivacyCollectedDataTypeLinked": true, "NSPrivacyCollectedDataTypeTracking": false, "NSPrivacyCollectedDataTypePurposes": ["NSPrivacyCollectedDataTypePurposeAppFunctionality"] },
+          { "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeUserID", "NSPrivacyCollectedDataTypeLinked": true, "NSPrivacyCollectedDataTypeTracking": false, "NSPrivacyCollectedDataTypePurposes": ["NSPrivacyCollectedDataTypePurposeAppFunctionality"] },
+          { "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypePreciseLocation", "NSPrivacyCollectedDataTypeLinked": true, "NSPrivacyCollectedDataTypeTracking": false, "NSPrivacyCollectedDataTypePurposes": ["NSPrivacyCollectedDataTypePurposeAppFunctionality"] },
+          { "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypePhotosorVideos", "NSPrivacyCollectedDataTypeLinked": true, "NSPrivacyCollectedDataTypeTracking": false, "NSPrivacyCollectedDataTypePurposes": ["NSPrivacyCollectedDataTypePurposeAppFunctionality"] },
+          { "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeEmailsOrTextMessages", "NSPrivacyCollectedDataTypeLinked": true, "NSPrivacyCollectedDataTypeTracking": false, "NSPrivacyCollectedDataTypePurposes": ["NSPrivacyCollectedDataTypePurposeAppFunctionality"] },
+          { "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeOtherUserContent", "NSPrivacyCollectedDataTypeLinked": true, "NSPrivacyCollectedDataTypeTracking": false, "NSPrivacyCollectedDataTypePurposes": ["NSPrivacyCollectedDataTypePurposeAppFunctionality"] },
+          { "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypePurchaseHistory", "NSPrivacyCollectedDataTypeLinked": true, "NSPrivacyCollectedDataTypeTracking": false, "NSPrivacyCollectedDataTypePurposes": ["NSPrivacyCollectedDataTypePurposeAppFunctionality"] }
+        ]
+      },
       "associatedDomains": ["applinks:orvian-api.burakhusta.workers.dev"]
     },
     "android": {

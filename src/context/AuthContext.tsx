@@ -146,6 +146,11 @@ type AuthValue = {
   signOut: () => Promise<void>;
   /** Hesabı ve şifre özetini bu cihazdan kalıcı olarak siler (App Store: hesap silme zorunlu). */
   deleteAccount: () => Promise<void>;
+  /**
+   * Apple hesabı silinirken Apple'daki "Apple ile giriş" iznini de geri alır (App Store 5.1.1(v), Apple TN3194).
+   * Apple'dan taze bir yetki kodu ister (kısa bir Apple onayı açılır); vazgeçilirse ya da sunucu hazır değilse silme yine sürer.
+   */
+  revokeAppleAccess: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthValue | null>(null);
@@ -498,6 +503,18 @@ export function AuthProvider({ children }: PropsWithChildren) {
     return () => { blocked=true; unsubscribe(); clearInterval(timer); subscription.remove(); };
   }, [status, signOut,account]);
 
+  const revokeAppleAccess = useCallback(async () => {
+    if (Platform.OS !== 'ios' || account?.provider !== 'apple' || !apiEnabled) return;
+    try {
+      const credential = await AppleAuthentication.signInAsync({ requestedScopes: [] });
+      // Başka bir Apple kimliğiyle onaylanırsa o hesabın izni geri alınmaz.
+      if (!credential.authorizationCode || credential.user !== account.id.replace(/^apple:/, '')) return;
+      await api('/v1/auth/apple/revoke', { method: 'POST', auth: false, body: { authorizationCode: credential.authorizationCode }, timeoutMs: 15_000 });
+    } catch {
+      // Vazgeçildi ya da sunucu hazır değil: hesap yine silinir (Apple bunu da kabul eder; izin Ayarlar › Apple Kimliği'nden kaldırılabilir).
+    }
+  }, [account]);
+
   const deleteAccount = useCallback(async () => {
     // Google izni de geri alınır: bir sonraki Google girişi sıfırdan izin ister.
     if (account?.googleSub) await revokeGoogle();
@@ -511,8 +528,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
     status, account, appleAvailable, googleAvailable: googleSignInAvailable, signUpWithEmail, signInWithEmail,
     loginChallenge, confirmLoginCode, resendLoginCode, cancelLoginChallenge,
     signInWithApple, signInWithGoogle, requestPasswordReset: sendPasswordReset, resetPassword, linkEmailAccount, markEmail, signOut, deleteAccount,
+    revokeAppleAccess,
   }), [status, account, appleAvailable, signUpWithEmail, signInWithEmail, loginChallenge, confirmLoginCode, resendLoginCode, cancelLoginChallenge,
-    signInWithApple, signInWithGoogle, sendPasswordReset, resetPassword, linkEmailAccount, markEmail, signOut, deleteAccount]);
+    signInWithApple, signInWithGoogle, sendPasswordReset, resetPassword, linkEmailAccount, markEmail, signOut, deleteAccount, revokeAppleAccess]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

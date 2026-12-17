@@ -363,9 +363,14 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
               { text: 'Vazgeç', style: 'cancel' },
               { text: 'Hesabı sil', style: 'destructive', onPress: () => {
                 haptics.warning();
-                onClose();
-                // Önce sunucudaki profil (anahtar hesaba bağlı; yerel hesap silinince erişim kalmaz).
-                void social.deleteRemote().finally(() => { void auth.deleteAccount(); });
+                void (async () => {
+                  // Apple hesabında önce Apple izni geri alınır (Apple onayı bu sayfanın üstünde açılır).
+                  await auth.revokeAppleAccess();
+                  onClose();
+                  // Sonra sunucudaki profil (anahtar hesaba bağlı; yerel hesap silinince erişim kalmaz).
+                  await social.deleteRemote().catch(() => undefined);
+                  await auth.deleteAccount();
+                })();
               } },
             ])} last />
         </Group> : null}
@@ -536,6 +541,7 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
             value={coreEngine === 'rust' ? 'Rust' : 'Yok'} />
           <Row icon="document-text-outline" title={t('Kullanım Koşulları')} onPress={() => setLegal('terms')} />
           <Row icon="shield-checkmark-outline" title={t('Gizlilik Politikası')} onPress={() => setLegal('privacy')} />
+          <Row icon="reader-outline" title={t('KVKK Aydınlatma Metni')} onPress={() => setLegal('kvkk')} />
           <Row icon="share-social" title={t('Orvian’ı paylaş')}
             onPress={() => { Share.share({ message: 'Orvian ile tarihî yerleri, müzeleri ve yol üstü manzaralarını keşfet.' }).catch(() => undefined); }} />
           <Row icon="sparkles" title={t('Tanıtımı yeniden göster')} onPress={() => setShowTour(true)} last />

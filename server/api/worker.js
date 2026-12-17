@@ -1,4 +1,5 @@
 import voiceCommands from './voiceCommands.js';
+import { legalPages, legalPageAliases } from './legalPages.js';
 import { consoleRoute, voiceClipId } from './moderation.js';
 import { flushTripActivity, tripRoute, tripTables } from './trips.js';
 import mailHero from './mail/hero.jpg';
@@ -559,6 +560,46 @@ async function verifyAppleToken(token, audiences) {
   }
 }
 
+// ---------- Apple izninin geri alınması (hesap silinince; App Store 5.1.1(v), Apple TN3194)
+// Sırlar: APPLE_TEAM_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY (Apple Developer › Keys › "Sign in with Apple" anahtarının .p8 içeriği).
+// İsteğe bağlı APPLE_CLIENT_ID (yoksa dev.evocorp.orvian). Sırlar yoksa uç 501 döner; uygulama silmeyi yine tamamlar.
+function base64UrlFrom(bytes) {
+  let text = '';
+  for (const byte of bytes) text += String.fromCharCode(byte);
+  return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** Apple'ın istediği 5 dakikalık ES256 istemci sırrı (JWT). */
+async function appleClientSecret(env, clientId) {
+  const pem = String(env.APPLE_PRIVATE_KEY).replace(/\\n/g, '\n').replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+  const der = Uint8Array.from(atob(pem), (char) => char.charCodeAt(0));
+  const key = await crypto.subtle.importKey('pkcs8', der, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const now = Math.floor(Date.now() / 1000);
+  const part = (value) => base64UrlFrom(new TextEncoder().encode(JSON.stringify(value)));
+  const unsigned = part({ alg: 'ES256', kid: String(env.APPLE_KEY_ID) }) + '.'
+    + part({ iss: String(env.APPLE_TEAM_ID), iat: now, exp: now + 300, aud: 'https://appleid.apple.com', sub: clientId });
+  const signature = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(unsigned)));
+  return unsigned + '.' + base64UrlFrom(signature);
+}
+
+/** Yetki kodunu anahtara çevirip Apple'da geri alır. 'unconfigured' | 'invalid' | 'failed' | 'revoked'. */
+async function revokeAppleAuthorization(env, code) {
+  if (!env.APPLE_TEAM_ID || !env.APPLE_KEY_ID || !env.APPLE_PRIVATE_KEY) return 'unconfigured';
+  const clientId = String(env.APPLE_CLIENT_ID ?? 'dev.evocorp.orvian');
+  const secret = await appleClientSecret(env, clientId);
+  const form = (values) => ({ method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(values).toString() });
+  const exchanged = await fetch('https://appleid.apple.com/auth/token',
+    form({ client_id: clientId, client_secret: secret, code, grant_type: 'authorization_code' }));
+  if (!exchanged.ok) return 'invalid';
+  const tokens = await exchanged.json().catch(() => ({}));
+  const token = tokens.refresh_token ?? tokens.access_token;
+  if (typeof token !== 'string') return 'invalid';
+  const revoked = await fetch('https://appleid.apple.com/auth/revoke', form({
+    client_id: clientId, client_secret: secret, token, token_type_hint: tokens.refresh_token ? 'refresh_token' : 'access_token',
+  }));
+  return revoked.ok ? 'revoked' : 'failed';
+}
+
 // ---------- e-posta hesabı: şifre özeti, tek kullanımlık kodlar, posta gönderimi
 // Şifre PBKDF2-SHA256 (Workers'ın izin verdiği en çok 100.000 tur) + hesaba özel rastgele tuzla saklanır.
 const PBKDF2_ROUNDS = 100_000;
@@ -723,6 +764,8 @@ Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin; hesabında bir şey 
 
 /** 6 haneli kod üretir, özetini saklar ve gönderir. Aynı amaç için önceki kod geçersiz olur. */
 async function sendCode(env, email, purpose, user, options = {}) {
+  // App Store inceleme hesabı e-posta kutusuna erişemez: sabit kod (REVIEW_CODE) geçerlidir, posta gönderilmez.
+  if (reviewAccount(env, email)) return true;
   const code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
   const hash = await sha256((env.SALT ?? 'orvian') + ':' + purpose + ':' + email + ':' + code);
   await env.DB.prepare('INSERT INTO email_codes (email, purpose, hash, user, expires, tries) VALUES (?1, ?2, ?3, ?4, ?5, 0) ON CONFLICT(email, purpose) DO UPDATE SET hash = ?3, user = ?4, expires = ?5, tries = 0')
@@ -731,8 +774,18 @@ async function sendCode(env, email, purpose, user, options = {}) {
   return sendMail(env, email, mail.subject, mail.text, mail.html);
 }
 
+/**
+ * App Store inceleme hesabı (sırlar: REVIEW_EMAIL, REVIEW_CODE — 6 hane). İkisi de tanımlıysa yalnız bu e-posta için
+ * giriş/doğrulama kodu e-postaya gitmez, REVIEW_CODE kabul edilir. Şifre sıfırlama bu yoldan geçmez.
+ */
+function reviewAccount(env, email) {
+  const review = normalizeEmail(env.REVIEW_EMAIL ?? '');
+  return Boolean(review && /^\d{6}$/.test(String(env.REVIEW_CODE ?? '')) && email === review);
+}
+
 /** Kod doğruysa kaydı siler ve true döner. En çok 5 deneme. */
 async function useCode(env, email, purpose, code) {
+  if (purpose !== 'reset' && reviewAccount(env, email)) return sameText(String(code ?? '').replace(/\D/g, ''), String(env.REVIEW_CODE));
   const row = await env.DB.prepare('SELECT * FROM email_codes WHERE email = ?1 AND purpose = ?2').bind(email, purpose).first();
   if (!row || row.expires < Date.now() || row.tries >= 5) return false;
   const hash = await sha256((env.SALT ?? 'orvian') + ':' + purpose + ':' + email + ':' + String(code ?? '').replace(/\D/g, ''));
@@ -1140,6 +1193,11 @@ async function route(request, env, ctx) {
 
   // --- sayfalar
   if (method === 'GET' && path === '/') return page(env, { title: 'Orvian', subtitle: 'Keşfet, yol bul, paylaş.', buttons: [], url: url.href });
+  // Kullanım Koşulları, Gizlilik Politikası, KVKK Aydınlatma Metni, Destek (App Store Connect adresleri). Üretici: scripts/build-legal-pages.mjs
+  if (method === 'GET') {
+    const legal = legalPages[legalPageAliases[path] ?? path];
+    if (legal) return new Response(legal, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=3600' } });
+  }
   // E-posta görselleri (kod postaları bunları adresle gösterir).
   if (method === 'GET' && (path === '/mail/hero.jpg' || path === '/mail/logo.png')) {
     const jpg = path.endsWith('.jpg');
@@ -1421,6 +1479,19 @@ async function route(request, env, ctx) {
       db.prepare("INSERT INTO identities (provider, subject, user, created_at) VALUES ('google', ?1, ?2, ?3)").bind(claims.sub, id, now),
     ]);
     return json({ user: { id, name, handle, avatar: null, bio: null }, token }, 201);
+  }
+
+  // --- Apple iznini geri al (hesap silinirken uygulama taze bir yetki koduyla çağırır; kimlik gerekmez, kod Apple'a aittir)
+  if (method === 'POST' && path === '/v1/auth/apple/revoke') {
+    const body = await request.json().catch(() => null);
+    const code = body?.authorizationCode;
+    if (typeof code !== 'string' || code.length < 10 || code.length > 1024 || !/^[\w.-]+$/.test(code)) return fail(400, 'Geçersiz kod.');
+    if (await limited(env, 'apple-revoke', await who(request, env), 10, 3_600_000)) return fail(429, 'çok sık');
+    const outcome = await revokeAppleAuthorization(env, code).catch((error) => { console.error('apple revoke', String(error)); return 'failed'; });
+    if (outcome === 'unconfigured') return fail(501, 'Apple izni geri alma ayarlanmamış.');
+    if (outcome === 'invalid') return fail(400, 'Apple kodu kabul etmedi.');
+    if (outcome === 'failed') return fail(502, 'Apple şu an cevap vermiyor.');
+    return json({ revoked: true });
   }
 
   // --- Apple ile giriş (Bearer isteğe bağlı; Google ile aynı kurallar)

@@ -8,7 +8,7 @@ import { colors, displayFont, radius, spacing } from '../theme';
 
 import { t, tx } from '../i18n';
 /*
- * Kullanım Koşulları / Gizlilik Politikası tam metni. Her yerden `openLegal('terms' | 'privacy')` ile açılır;
+ * Kullanım Koşulları / Gizlilik Politikası / KVKK Aydınlatma Metni tam metni. Her yerden `openLegal('terms' | 'privacy' | 'kvkk')` ile açılır;
  * `LegalHost` App.tsx'te bir kez kurulur (giriş ekranında da çalışır).
  */
 const listeners = new Set<(kind: LegalKind) => void>();
@@ -31,7 +31,7 @@ export function LegalSheet({ kind, onClose }: { kind: LegalKind | null; onClose:
   const [shown, setShown] = useState<LegalKind>(kind ?? 'terms');
   useEffect(() => { if (kind) setShown(kind); }, [kind]);
   const document = legalDocuments[shown];
-  const other: LegalKind = shown === 'terms' ? 'privacy' : 'terms';
+  const others = (['terms', 'privacy', 'kvkk'] as const).filter((item) => item !== shown);
   return <Sheet title={document.title} visible={kind !== null} onClose={onClose} swipeToClose>
     <View style={styles.body}>
       <Text style={styles.updated}>Yürürlük tarihi: {legalUpdated}</Text>
@@ -46,9 +46,10 @@ export function LegalSheet({ kind, onClose }: { kind: LegalKind | null; onClose:
       <Pressable accessibilityRole="link" onPress={() => { void Linking.openURL('mailto:' + legalContact).catch(() => undefined); }} style={styles.contact}>
         <Text style={styles.contactText}>Soruların için: {legalContact}</Text>
       </Pressable>
-      <Pressable accessibilityRole="button" onPress={() => setShown(other)} style={styles.switch}>
+      {others.map((other, index) => <Pressable key={other} accessibilityRole="button" onPress={() => setShown(other)}
+        style={[styles.switch, index < others.length - 1 && styles.switchTight]}>
         <Text style={styles.switchText}>{legalDocuments[other].title} →</Text>
-      </Pressable>
+      </Pressable>)}
     </View>
   </Sheet>;
 }
@@ -66,5 +67,6 @@ const styles = StyleSheet.create({
   contact: { paddingVertical: spacing.xs },
   contactText: { color: colors.green, fontSize: 15, fontWeight: '600' },
   switch: { alignSelf: 'flex-start', paddingVertical: spacing.xs, marginBottom: spacing.lg },
+  switchTight: { marginBottom: 0 },
   switchText: { color: colors.green, fontSize: 15, fontWeight: '600' },
 });

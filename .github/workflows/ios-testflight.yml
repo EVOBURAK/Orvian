@@ -1,14 +1,5 @@
-# iOS derlemesi GitHub'ın Mac sunucusunda (15 Aralık 2026).
-# Expo bulutunun ücretsiz iOS derleme kotası dolunca kullanılır: `eas build --local` kota harcamaz,
-# sertifika ve profilleri yine Expo'daki kayıtlı kimlik bilgilerinden alır, sonra TestFlight'a gönderir.
-# Gerekli tek sır: EXPO_TOKEN (expo.dev › Account settings › Access tokens), depo › Settings › Secrets › Actions.
-# Çalıştırma: GitHub › Actions › "iOS derleme (TestFlight)" › Run workflow.
 name: iOS derleme (TestFlight)
-
 on:
-  # Commit mesajında [ios] geçen gönderimler de derlenir (Actions sayfasına girmeden yeni derleme).
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       submit:
@@ -16,52 +7,73 @@ on:
         type: boolean
         default: true
 
+permissions:
+  contents: read
+
 jobs:
   ios:
-    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[ios]') }}
-    runs-on: macos-26
-    timeout-minutes: 100
+    if: github.ref == 'refs/heads/codex/orvian-ios-island-1218' && github.repository == 'EVOBURAK/Orvian'
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      CI: '1'
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: 22
-          cache: npm
-
-      - name: Xcode (en yeni kararlı)
-        uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: latest-stable
-
-      - name: Paketler
-        run: npm ci
-
-      - uses: expo/expo-github-action@v8
-        with:
-          eas-version: latest
-          token: ${{ secrets.EXPO_TOKEN }}
-
-      - name: Derle (.ipa)
+          package-manager-cache: false
+      - name: Xcode ve paketler
         run: |
-          set -o pipefail
-          eas build --platform ios --profile production --local --non-interactive --output ${{ github.workspace }}/orvian.ipa 2>&1 | tee build.log
-
-      # Kayıtlar giriş yapmadan okunamıyor; hata olursa son satırlar uyarı (annotation) olarak da yazılır.
+          xcodebuild -version
+          npm ci --no-audit --no-fund
+          npm install -g eas-cli@28.5.0 --no-audit --no-fund
+          eas --version
+      - name: Orvian iOS
+        env:
+          EXPO_TOKEN: ${{ secrets.ORVIAN_IOS_TEMP_1218 || secrets.EXPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$EXPO_TOKEN"
+          eas project:info > "$RUNNER_TEMP/project.log" 2>&1 || { echo "Expo proje erişimi reddedildi"; exit 1; }
+          grep -q '1d2f600e-a13e-45a0-95ea-5d55e4ad2456' "$RUNNER_TEMP/project.log"
+          eas build --platform ios --profile production --local --freeze-credentials --non-interactive --output "$RUNNER_TEMP/orvian.ipa" 2>&1 | tee "$RUNNER_TEMP/build.log" | awk '/^\[[[:upper:]_]+\]/ && !seen[$1]++ {print $1; fflush()}'
+      - name: Derleme kontrolü
+        run: |
+          python3 - <<'PY'
+          import zipfile, plistlib, re, os
+          with zipfile.ZipFile(os.environ['RUNNER_TEMP']+'/orvian.ipa') as z:
+              def load(pattern):
+                  names = [p for p in z.namelist() if re.fullmatch(pattern, p)]
+                  assert len(names)==1, pattern
+                  return plistlib.loads(z.read(names[0]))
+              app = load(r'Payload/[^/]+\.app/Info.plist')
+              widget = load(r'Payload/[^/]+\.app/PlugIns/[^/]+\.appex/Info.plist')
+              expo = load(r'Payload/[^/]+\.app/Expo.plist')
+              assert app['CFBundleIdentifier']=='dev.evocorp.orvian'
+              assert widget['CFBundleIdentifier']=='dev.evocorp.orvian.widget'
+              assert app.get('NSSupportsLiveActivities') and 'location' in app.get('UIBackgroundModes',[])
+              assert expo['EXUpdatesRequestHeaders']['expo-channel-name']=='production'
+              assert expo.get('EXUpdatesRuntimeVersion')
+              print('Orvian',app['CFBundleShortVersionString'], 'build', app['CFBundleVersion'], 'runtime',expo['EXUpdatesRuntimeVersion'])
+          PY
+      - name: TestFlight'a gönder
+        if: inputs.submit
+        env:
+          EXPO_TOKEN: ${{ secrets.ORVIAN_IOS_TEMP_1218 || secrets.EXPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          eas submit --platform ios --profile production --path "$RUNNER_TEMP/orvian.ipa" --non-interactive > "$RUNNER_TEMP/submit.log" 2>&1
+          echo "TestFlight gönderimi tamamlandı"
       - name: Hata özeti
         if: failure()
         run: |
-          touch build.log
-          body=$(tail -n 60 build.log | sed -e 's/%/%25/g' -e 's/\r//g' | awk 'BEGIN{ORS="%0A"} {print}')
-          echo "::error title=iOS derleme hatası::${body}"
+          for f in "$RUNNER_TEMP/build.log" "$RUNNER_TEMP/submit.log"; do
+            if test -f "$f"; then
+              grep -Ei 'error|failed|not found|cannot|could not|denied|invalid|unauthorized|permissions|not supported|expected|unable|reason|exception|not available|not installed' "$f" | grep -Eiv 'authkey|password|secret|@|https:|token|provisioningprofile|BEGIN |certificate data|session' | sed -E 's/[a-zA-Z0-9+/=_-]{40,}/(redacted)/g' | cut -c1-280 | tail -25 || true
+            fi
+          done
 
-      - name: Derlemeyi sakla
-        uses: actions/upload-artifact@v4
-        with:
-          name: orvian-ios
-          path: orvian.ipa
-          retention-days: 7
-
-      - name: TestFlight'a gönder
-        if: ${{ github.event_name == 'push' || inputs.submit }}
-        run: eas submit --platform ios --profile production --path orvian.ipa --non-interactive

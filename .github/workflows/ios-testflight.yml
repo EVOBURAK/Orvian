@@ -1,11 +1,16 @@
-name: iOS derleme (TestFlight)
+name: Orvian unsigned iOS
 on:
   workflow_dispatch:
     inputs:
-      submit:
-        description: TestFlight'a gönder
-        type: boolean
-        default: true
+      ios_id:
+        type: string
+        required: true
+      web_id:
+        type: string
+        required: true
+      api_url:
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -28,24 +33,67 @@ jobs:
           package-manager-cache: false
       - name: Xcode ve paketler
         run: |
+          set -euo pipefail
           xcodebuild -version
+          df -h .
           npm ci --no-audit --no-fund
-          npm install -g eas-cli@28.5.0 --no-audit --no-fund
-          eas --version
-      - name: Orvian iOS
+      - name: iOS uygulaması ve Dinamik Ada
         env:
-          EXPO_TOKEN: ${{ secrets.ORVIAN_IOS_TEMP_1218 || secrets.EXPO_TOKEN }}
+          IOS_ID: ${{ inputs.ios_id }}
+          WEB_ID: ${{ inputs.web_id }}
+          API_URL: ${{ inputs.api_url }}
         run: |
           set -euo pipefail
-          test -n "$EXPO_TOKEN"
-          eas project:info > "$RUNNER_TEMP/project.log" 2>&1 || { echo "Expo proje erişimi reddedildi"; exit 1; }
-          grep -q '1d2f600e-a13e-45a0-95ea-5d55e4ad2456' "$RUNNER_TEMP/project.log"
-          eas build --platform ios --profile production --local --freeze-credentials --non-interactive --output "$RUNNER_TEMP/orvian.ipa" 2>&1 | tee "$RUNNER_TEMP/build.log" | awk '/^\[[[:upper:]_]+\]/ && !seen[$1]++ {print $1; fflush()}'
-      - name: Derleme kontrolü
+          echo "::add-mask::$IOS_ID"
+          echo "::add-mask::$WEB_ID"
+          echo "::add-mask::$API_URL"
+          test -n "$IOS_ID" && test -n "$WEB_ID" && test -n "$API_URL"
+          {
+            echo "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID=$IOS_ID"
+            echo "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=$WEB_ID"
+            echo "EXPO_PUBLIC_ORVIAN_API_URL=$API_URL"
+            echo "EXPO_UPDATES_WORKFLOW_OVERRIDE=managed"
+            echo "NODE_ENV=production"
+          } >> "$GITHUB_ENV"
+          export EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID="$IOS_ID"
+          export EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID="$WEB_ID"
+          export EXPO_PUBLIC_ORVIAN_API_URL="$API_URL"
+          NODE_ENV=production ./node_modules/.bin/expo prebuild --platform ios --no-install
+      - name: CocoaPods
         run: |
+          set -eo pipefail
+          cd ios
+          pod install > "$RUNNER_TEMP/pods.log" 2>&1 || pod install --repo-update >> "$RUNNER_TEMP/pods.log" 2>&1 || { tail -55 "$RUNNER_TEMP/pods.log"; exit 1; }
+          grep -q NavigationActivityAppDelegateSubscriber "Pods/Target Support Files/Pods-Orvian/ExpoModulesProvider.swift" || grep -rqs NavigationActivityAppDelegateSubscriber "Pods/Target Support Files/"
+          df -h .
+      - name: iPhone Release
+        run: |
+          set -euo pipefail
+          workspace="$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)"
+          test -d "$workspace"
+          scheme="$(basename "$workspace" .xcworkspace)"
+          xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/Derived" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
+            COMPILER_INDEX_STORE_ENABLE=NO DEBUG_INFORMATION_FORMAT=dwarf \
+            build > "$RUNNER_TEMP/xcode.log" 2>&1 || {
+            grep -iE '(^| )error:|fatal error|No such file|failed to|not found|Unhandled|Exception' "$RUNNER_TEMP/xcode.log" | cut -c1-300 | tail -30 || true
+            tail -15 "$RUNNER_TEMP/xcode.log" | cut -c1-320
+            exit 1
+          }
+      - name: IPA kontrolü
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          app="$(find Derived/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' -print -quit)"
+          test -d "$app"
+          test -s "$app/main.jsbundle"
+          mkdir -p Payload
+          /usr/bin/ditto "$app" "Payload/$(basename "$app")"
+          /usr/bin/ditto -ck --keepParent Payload Orvian-unsigned.ipa
           python3 - <<'PY'
           import zipfile, plistlib, re, os
-          with zipfile.ZipFile(os.environ['RUNNER_TEMP']+'/orvian.ipa') as z:
+          with zipfile.ZipFile(os.environ['RUNNER_TEMP']+'/Orvian-unsigned.ipa') as z:
               def load(pattern):
                   names = [p for p in z.namelist() if re.fullmatch(pattern, p)]
                   assert len(names)==1, pattern
@@ -56,24 +104,17 @@ jobs:
               assert app['CFBundleIdentifier']=='dev.evocorp.orvian'
               assert widget['CFBundleIdentifier']=='dev.evocorp.orvian.widget'
               assert app.get('NSSupportsLiveActivities') and 'location' in app.get('UIBackgroundModes',[])
-              assert expo['EXUpdatesRequestHeaders']['expo-channel-name']=='production'
+              assert expo['EXUpdatesRequestHeaders']['expo-channel-name']=='field-test'
               assert expo.get('EXUpdatesRuntimeVersion')
               print('Orvian',app['CFBundleShortVersionString'], 'build', app['CFBundleVersion'], 'runtime',expo['EXUpdatesRuntimeVersion'])
           PY
-      - name: TestFlight'a gönder
-        if: inputs.submit
-        env:
-          EXPO_TOKEN: ${{ secrets.ORVIAN_IOS_TEMP_1218 || secrets.EXPO_TOKEN }}
-        run: |
-          set -euo pipefail
-          eas submit --platform ios --profile production --path "$RUNNER_TEMP/orvian.ipa" --non-interactive > "$RUNNER_TEMP/submit.log" 2>&1
-          echo "TestFlight gönderimi tamamlandı"
-      - name: Hata özeti
-        if: failure()
-        run: |
-          for f in "$RUNNER_TEMP/build.log" "$RUNNER_TEMP/submit.log"; do
-            if test -f "$f"; then
-              grep -Ei 'error|failed|not found|cannot|could not|denied|invalid|unauthorized|permissions|not supported|expected|unable|reason|exception|not available|not installed' "$f" | grep -Eiv 'authkey|password|secret|@|https:|token|provisioningprofile|BEGIN |certificate data|session' | sed -E 's/[a-zA-Z0-9+/=_-]{40,}/(redacted)/g' | cut -c1-280 | tail -25 || true
-            fi
-          done
+          shasum -a 256 Orvian-unsigned.ipa
+      - name: IPA
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orvian-unsigned
+          path: ${{ runner.temp }}/Orvian-unsigned.ipa
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
 

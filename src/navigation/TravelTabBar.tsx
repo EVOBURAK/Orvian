@@ -1,12 +1,10 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, I18nManager, PixelRatio, Platform, StyleSheet, Text, View } from 'react-native';
-import { Pressable } from '../components/Pressable';
+import { Animated, Easing, I18nManager, PixelRatio, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TravelMaterial, travel } from '../components/TravelUI';
 import { useReduceMotion } from '../components/motion';
-import { springs } from '../theme';
 import { usePlannedStopCount } from '../context/DiscoveryContext';
 import { haptics } from '../services/haptics';
 import { useTabBarHidden } from './chrome';
@@ -50,21 +48,30 @@ export const TravelTabItems = memo(function TravelTabItems({ current, stopCount 
   const [width, setWidth] = useState(0);
   const [position] = useState(() => new Animated.Value(0));
   const lastWidth = useRef(0);
+  const lastTarget = useRef(0);
   const index = travelTabs.findIndex(({ route }) => route === current);
   const itemWidth = width / travelTabs.length;
   const indicatorVisible = itemWidth > 0 && index >= 0;
   useLayoutEffect(() => {
     if (!indicatorVisible) return;
     const target = index * itemWidth * (I18nManager.isRTL ? -1 : 1);
+    const previousTarget = lastTarget.current;
+    lastTarget.current = target;
     if (reduceMotion || lastWidth.current !== itemWidth) {
       lastWidth.current = itemWidth;
       position.setValue(target);
       return;
     }
-    // Seçim kapsülü yayla kayar; taşma çok az (bounce'ta komşu sekmeye taşıp geri dönüyordu).
-    const animation = Animated.spring(position, {
+    // Don't sweep across unrelated tabs. On a long jump the selected
+    // icon and its background must agree in the very first frame.
+    if (Math.abs(target - previousTarget) > itemWidth * 1.1) {
+      position.setValue(target);
+      return;
+    }
+    const animation = Animated.timing(position, {
       toValue: target,
-      ...springs.slide,
+      duration: 145,
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: Platform.OS !== 'web',
       isInteraction: false,
     });
@@ -112,7 +119,7 @@ const TabGlyph = memo(function TabGlyph({tab, replay}: {
   useLayoutEffect(() => {
     if (!ready) return;
     frame.setValue(0);
-    const play = Animated.timing(frame, {toValue:36, duration:600, easing:Easing.linear,
+    const play = Animated.timing(frame, {toValue:36, duration:420, easing:Easing.linear,
       isInteraction:false, useNativeDriver:Platform.OS !== 'web'});
     play.start();
     return () => play.stop();
@@ -132,7 +139,7 @@ const TabItem = memo(function TabItem({ tab, selected, highlight, stops, onNavig
 }) {
   const reduce = useReduceMotion();
   const [replay,setReplay] = useState(0);
-  return <Pressable motion="scale" accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLanguage="tr-TR"
+  return <Pressable accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLanguage="tr-TR"
     accessibilityLabel={t(tab.label) + (stops ? ', ' + t('{n} planlı durak', { n: stops }) : '')}
     onPress={() => {
       if (selected && !reduce) setReplay(n => n + 1);

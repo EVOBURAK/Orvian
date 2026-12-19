@@ -42,15 +42,21 @@ Module._load=function(id,...args){
 require.extensions['.ts']=(mod,file)=>mod._compile(ts.transpile(fs.readFileSync(file,'utf8'),
   {esModuleInterop:true,target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}),file);
 const {useNavigationAudio}=require('../src/services/navigationAudio.ts');
-const path = require('node:path');
-const index=path.resolve(__dirname,'../src/data/modelClips.ts');
-const source=fs.readFileSync(index,'utf8');
-const clips=new Set();
-for(const [,phrase,file] of source.matchAll(/  (".+?"): require\('(.+?\.mp3)'\)/g)){
-  const contents=fs.readFileSync(path.resolve(path.dirname(index),file));
-  assert(contents.length>500 && contents.subarray(0,3).toString()==='ID3',file);
-  clips.add(JSON.parse(phrase));
-}
+const {modelClips} = require('../src/data/modelClips.ts');
+const {replayPrompt} = require('../src/services/replayGuidance.ts');
+// These clips are streamed by id, not bundled as local mp3 files.
+const clips = new Set(Object.keys(modelClips));
+for(const [line,id] of Object.entries(modelClips))assert.match(id,/^[a-f0-9]{32}$/,line);
+assert.equal(replayPrompt(NaN,25,100,false,false),undefined);
+assert.equal(replayPrompt(-1,25,100,false,false),undefined);
+assert.deepEqual(replayPrompt(25,25,100,false,false),{kind:'turn'});
+assert.deepEqual(replayPrompt(74,25,100,false,false),{kind:'metres',amount:75});
+assert.deepEqual(replayPrompt(423,25,100,false,false),{kind:'metres',amount:420});
+assert.deepEqual(replayPrompt(985,25,100,false,false),{kind:'kilometres',amount:1});
+assert.equal(replayPrompt(15,12,50,false,false).kind,'continue');
+assert.equal(replayPrompt(5,25,100,true,false).kind,'approach-arrival');
+assert.equal(replayPrompt(4000,25,100,false,false).kind,'continue');
+assert.equal(replayPrompt(100,25,100,false,true).kind,'continue');
 for(const language of ['tr','en']){
   const dict=require('../src/i18n/navigation-west.json')[language];
   for (const cue of ['start','walk-start','bike-start','arrival','left','right','reroute','updated','speeding','continue','then','gps-lost','gps-back']){
@@ -59,6 +65,10 @@ for(const language of ['tr','en']){
   for(let meters=20;meters<=520;meters+=5){
     const step=meters>225?10:5;
     assert(clips.has(language+'|'+dict.distance.replace('#',Math.round(meters/step)*step)),String(meters));
+  }
+  for (const distance of [1,2,3,5]) {
+    const prompt = distance === 1 ? dict['distance-1km'] : dict['distance-km'].replace('#',distance);
+    assert(clips.has(language+'|'+prompt),prompt);
   }
   for(let exit=1;exit<=12;exit++)assert(clips.has(language+'|'+dict.circle.replace('#',exit)),String(exit));
 }
@@ -90,6 +100,8 @@ async function test(){
   assert.equal(heard,1);
   assert(a.play(['Buzlanma'],false));
   assert(sponsor.removed);
+  assert(!a.play(['Sağa dönün'],false), 'manual replay must not interrupt a warning');
+  assert(!a.play(['Eksik mesafe','Sağa dönün'],false), 'never omit a missing distance');
   sponsor.status({didJustFinish:true});
   assert.equal(playing.at(-1),true);
   assert(a.play(['Başla','Sağa dönün']));

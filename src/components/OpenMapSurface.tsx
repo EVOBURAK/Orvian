@@ -534,15 +534,27 @@ export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onReg
       case 'immersive-end': immersiveEnd.current?.(); break;
     }
   }
-  return <View accessibilityLabel={t('Keşif haritası')} style={StyleSheet.absoluteFill}>
-    {viewMounted ? <WebView<object> key={viewKey} ref={web} source={engine === 'veyora' ? veyoraMapSource() : leafletMapSource()}
+  // Keep the 1.4 MB WebView source and all native props out of marker, GPS
+  // and sheet renders. Discard events from a crashed/replaced renderer, while
+  // clicks from the current one always use the latest committed selection.
+  const handlers = useRef({ handleMessage, recoverRenderer });
+  useLayoutEffect(() => { handlers.current = { handleMessage, recoverRenderer }; });
+  const surface = useMemo(() => {
+    if (!viewMounted) return null;
+    const recover = () => {
+      if (viewKey === liveView.current) handlers.current.recoverRenderer();
+    };
+    return <WebView<object> key={viewKey} ref={web} source={engine === 'veyora' ? veyoraMapSource(initialRegion) : leafletMapSource()}
       style={[StyleSheet.absoluteFill, engine === 'veyora' && styles.veyora]}
-      onMessage={handleMessage} applicationNameForUserAgent="Orvian/1.0" originWhitelist={['*']}
+      onMessage={(event) => { if (viewKey === liveView.current) handlers.current.handleMessage(event); }} applicationNameForUserAgent="Orvian/1.0" originWhitelist={['*']}
       onShouldStartLoadWithRequest={({ url }) => url === 'about:blank'}
-      onContentProcessDidTerminate={recoverRenderer}
-      onRenderProcessGone={recoverRenderer}
+      onContentProcessDidTerminate={recover}
+      onRenderProcessGone={recover}
       scrollEnabled={false} bounces={false} overScrollMode="never" setBuiltInZoomControls={false}
-      allowsLinkPreview={false} textInteractionEnabled={false} webviewDebuggingEnabled={__DEV__} /> : null}
+      allowsLinkPreview={false} textInteractionEnabled={false} webviewDebuggingEnabled={__DEV__} />;
+  }, [engine, viewKey, viewMounted]);
+  return <View accessibilityLabel={t('Keşif haritası')} style={StyleSheet.absoluteFill}>
+    {surface}
     <OpenMapLayers.Provider value={register}>
       <VeyoraMapRenderer.Provider value={engine === 'veyora'}>{children}</VeyoraMapRenderer.Provider>
     </OpenMapLayers.Provider>

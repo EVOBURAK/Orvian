@@ -9,6 +9,16 @@ module.exports = ({ config }) => {
     return name !== 'react-native-maps';
   });
 
+  // AdMob uygulama kimlikleri: gerçekleri EAS ortamında ADMOB_IOS_APP_ID / ADMOB_ANDROID_APP_ID (yoksa Google'ın örnek kimlikleri).
+  // Android'de android/ yerel olduğundan AndroidManifest'teki APPLICATION_ID elle eşitlenir.
+  const admobIos = (process.env.ADMOB_IOS_APP_ID ?? '').trim() || 'ca-app-pub-3940256099942544~1458002511';
+  const admobAndroid = (process.env.ADMOB_ANDROID_APP_ID ?? '').trim() || 'ca-app-pub-3940256099942544~3347511713';
+  plugins.push(['react-native-google-mobile-ads', {
+    androidAppId: admobAndroid,
+    iosAppId: admobIos,
+    delayAppMeasurementInit: true, optimizeInitialization: true, optimizeAdLoading: true,
+  }]);
+
   plugins.push([
     'react-native-maps',
     {
@@ -31,12 +41,27 @@ module.exports = ({ config }) => {
   // Eski bir derlemeye OTA göndermek için (yalnız `eas update` sırasında): ORVIAN_OTA_RUNTIME=<o derlemenin runtime'ı>.
   // Yalnız JS'in o derlemenin native koduyla uyumlu olduğu biliniyorsa kullan (ör. yeni native modül isteğe bağlıysa).
   // Verilmezse hiçbir şey değişmez: runtime parmak izinden hesaplanır.
+  const carPlay = process.env.ORVIAN_CARPLAY_ENABLED === '1';
+  const manifest = mergedConfig.ios?.infoPlist?.UIApplicationSceneManifest || {};
+  const carPlayConfig = carPlay ? {
+    entitlements: { ...mergedConfig.ios?.entitlements, 'com.apple.developer.carplay-maps': true },
+    infoPlist: { ...mergedConfig.ios?.infoPlist, UIApplicationSceneManifest: {
+      ...manifest, UIApplicationSupportsMultipleScenes: true, UISceneConfigurations: {
+        UIWindowSceneSessionRoleApplication: [{ UISceneConfigurationName: 'Default Configuration', UISceneDelegateClassName: 'EXExpoAppSceneDelegate' }],
+        ...manifest.UISceneConfigurations,
+        CPTemplateApplicationSceneSessionRoleApplication: [{
+          UISceneClassName: 'CPTemplateApplicationScene', UISceneConfigurationName: 'Orvian Navigation',
+          UISceneDelegateClassName: 'OrvianCarScene',
+        }],
+      },
+    } },
+  } : {};
   const otaRuntime = (process.env.ORVIAN_OTA_RUNTIME ?? '').trim();
 
   return {
     ...mergedConfig,
     ...(otaRuntime ? { runtimeVersion: otaRuntime } : {}),
-    ios: { ...mergedConfig.ios, bundleIdentifier: 'dev.evocorp.orvian' },
+    ios: { ...mergedConfig.ios, ...carPlayConfig, bundleIdentifier: 'dev.evocorp.orvian' },
     android: { ...mergedConfig.android, package: 'com.roamly.discovery' },
     plugins,
     extra: {

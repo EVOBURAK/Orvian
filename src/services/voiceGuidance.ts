@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { DEFAULT_NAVIGATION_VOICE_SPEED, NAVIGATION_VOICE_SPEED_KEY } from '../data/navigationAudio';
+import { currentLanguage } from '../i18n';
+import { replayPrompt } from './replayGuidance';
 import { navText } from '../i18n/navigation';
 import type { ReportKind } from './roadReports';
 import type { NavigationVoiceSpeed } from '../data/navigationAudio';
@@ -118,6 +120,31 @@ export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alerts
   const cue = progress?.next?.cue;
   const available = enabled && voiceSpeedLoaded;
   const onRoute = available && !gpsLost && !rerouting && !!progress && !progress.offRoute && !progress.arrived;
+
+  // Keep the card's callback stable across GPS updates, but never replay the
+  // coordinates of a previous committed render. Manual requests cannot
+  // interrupt a turn or warning and don't consume automatic announcement keys.
+  const language = currentLanguage();
+  const canReplay = onRoute && !!fixAt && !alertsOnly && !!cue && !progress?.next?.waypoint
+    && (language === 'tr' || language === 'en');
+  const replayAction = useRef<(() => boolean) | null>(null);
+  const replay = useCallback(() => replayAction.current?.() ?? false, []);
+  useLayoutEffect(() => {
+    replayAction.current = canReplay && progress && cue ? () => {
+      if (!fixAt || Date.now() - fixAt >= GPS_TIMEOUT_MS || currentLanguage() !== language) return false;
+      const prompt = replayPrompt(progress.toManeuver, directAt, mark, isArrivalCue(cue),
+        cue === 'continue' || cue.startsWith('continue-'));
+      if (!prompt) return false;
+      if (prompt.kind === 'continue' || prompt.kind === 'approach-arrival') return play([navText(prompt.kind)], false);
+      const turn = maneuver(cue);
+      if (!turn.length || turn.some((part) => !part)) return false;
+      if (prompt.kind === 'turn') return play(turn, false);
+      const prefix = prompt.kind === 'metres' ? navText('distance', prompt.amount)
+        : prompt.amount === 1 ? navText('distance-1km') : navText('distance-km', prompt.amount);
+      return !!prefix && play([prefix, ...turn], false);
+    } : null;
+    return () => { replayAction.current = null; };
+  }, [canReplay, progress, cue, fixAt, language, directAt, mark, play]);
 
   useEffect(()=>{
     if(available && !alertsOnly && cue)warmVoice([cue],sponsor,mark);
@@ -337,5 +364,5 @@ export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alerts
   },[onRoute,alertsOnly,sponsor,speaking,progress,cue,mark,speed,voiceSpeed,directAt,
     driving,camera,report,limit,speedMs,play,stopSponsor,speedTolerance]);
 
-  return { gpsLost, speaking };
+  return { gpsLost, speaking, replay: canReplay ? replay : undefined };
 }

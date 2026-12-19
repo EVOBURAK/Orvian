@@ -1,3 +1,5 @@
+import { usePremium } from '../context/PremiumContext';
+import { DiscoveryAd } from '../components/DiscoveryAd';
 import { useExternalLink } from '../components/ExternalLinkDialog';
 import { windowLayout } from '../components/windowLayout';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
@@ -6,7 +8,7 @@ import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useIsFocused, useNavigation, useScrollToTop } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, startTransition } from 'react';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, startTransition } from 'react';
 import type { ComponentProps, ComponentRef } from 'react';
 import { Image, Linking, Platform, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Pressable } from '../components/Pressable';
@@ -84,11 +86,18 @@ function placeRecognition(place: Place) {
 }
 
 export function DiscoverScreen() {
-  const navigation = useNavigation<BottomTabNavigationProp<RootTabParamList>>();
   const focused = useIsFocused();
-  // Sekmeye dönüşte ağır işler (reklam, konum, fotoğraflar, kutu animasyonları) kayma bittikten sonra başlar;
-  // aynı karede başlayınca geri sekme geçişi ~0,4 sn donuyordu (16 Aralık 2026). Ayrılırken hemen durur.
-  const active = useSettledTrue(useAppForeground() && focused, 280);
+  // Show the retained list immediately. Starting/stopping its photo loaders,
+  // weather, location and mascot work must not block a tap in the opposite tab.
+  const active = useDeferredValue(useSettledTrue(useAppForeground() && focused, 180));
+  return <>
+    {focused ? <StatusBar style="dark" /> : null}
+    <DiscoverContent active={active} />
+  </>;
+}
+
+const DiscoverContent = memo(function DiscoverContent({ active }: { active: boolean }) {
+  const navigation = useNavigation<BottomTabNavigationProp<RootTabParamList>>();
   const { width, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { split, canvas, leading: frameWidth, trailing } = windowLayout(width - insets.left - insets.right, fontScale);
@@ -106,7 +115,9 @@ export function DiscoverScreen() {
   /* ── Konum: "Yakınında" modu ── */
   const broad = region === 'Türkiye' || region === 'Tüm dünya';
   const requestLink=useExternalLink();
-  const houseAds = useCampaigns(active, region) ?? defaultAds;
+  const { active: adFree } = usePremium();
+  const campaigns = useCampaigns(!adFree && active, region);
+  const houseAds = useMemo(() => adFree ? [] : campaigns ?? defaultAds, [adFree, campaigns]);
   const nearMe = useNearMeMode() && !broad;
   const { location, status: locationStatus } = useCurrentLocation(!active);
   const [probing, setProbing] = useState(false);
@@ -541,8 +552,7 @@ export function DiscoverScreen() {
   const weatherLabel = report?.current ? report.current.temperature + '°, ' + report.current.label : undefined;
 
   return <>
-    {focused ? <StatusBar style="dark" /> : null}
-    {probing && focused ? <LocationProbe onFix={() => setProbing(false)} /> : null}
+    {probing && active ? <LocationProbe onFix={() => setProbing(false)} /> : null}
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
       <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.backdrop]} importantForAccessibility="no-hide-descendants">
         <LinearGradient colors={['#F4F3FC', '#F7F6FD', '#F1F1FC']} locations={[0, 0.62, 1]} style={StyleSheet.absoluteFill} />
@@ -578,6 +588,7 @@ export function DiscoverScreen() {
           </View>
 
         </Stagger></View>
+        <DiscoveryAd active={active && !selected && !filtersOpen && !locationOpen && !routesOpen && !searchOpen && !placesOpen} />
         </View>
         <View style={[styles.column, { width: trailing }, split && { alignSelf: 'flex-start', paddingLeft: 0 }]}>
         <Stagger>
@@ -703,7 +714,7 @@ export function DiscoverScreen() {
     <QuietWeatherSheet appearance="minimal" location={locationLabel} report={report} loading={Boolean(weather?.loading)} stale={Boolean(weather?.stale)}
       visible={weatherOpen} onClose={closeWeather} onRetry={retryWeather} />
   </>;
-}
+});
 
 /* ───────────── Parçalar ───────────── */
 

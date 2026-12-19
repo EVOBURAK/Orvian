@@ -17,6 +17,11 @@ import { FIRST_LABEL_LAYER, MAP_LIMITS, turkeyMask, turkeyOutline, turkeyWithin,
  * geçişleri yumuşak eğrili; kendi konumun nabız atan halka.
  */
 function script() {
+  const assets: Record<string, unknown> = {
+    __DAY__: veyoraStyle('day', true), __NIGHT__: veyoraStyle('night', true),
+    __GEO_MASK__: turkeyMask(), __GEO_WITHIN__: turkeyWithin(), __GEO_OUTLINE__: turkeyOutline(),
+    __ART__: { ...cartoonMapImages, ...webVehicleImages },
+  };
   return `
 // Sürükleyici görünümde harita olayları uygulamaya gitmez (kamera her karede oynuyor; dokunuş kartları kapatmasın).
 const QUIET_WHILE_IMMERSIVE = new Set(['region', 'drag', 'click', 'press', 'contextmenu']);
@@ -111,9 +116,14 @@ function flushPrefetch() {
   });
 }
 
+const box = document.getElementById('map');
+const firstView = window.orvianBounds && box.clientWidth && box.clientHeight
+  ? { bounds: window.orvianBounds, fitBoundsOptions: { maxZoom: 18, padding: 0 } }
+  : { center: [35, 39], zoom: 5 };
 const map = new maplibregl.Map({
+  ...firstView,
   transformRequest: (url, kind) => (kind === 'Tile' && url.startsWith('https://tiles.openfreemap.org/') ? { url: 'vcache://' + url } : { url }),
-  container: 'map', style: STYLES.day, center: [35, 39], zoom: 5, attributionControl: false,
+  container: 'map', style: STYLES.day, attributionControl: false,
   // Kamera dünyaya kadar uzaklaşır (yerler yine yalnız Türkiye'de; bkz. MAP_LIMITS).
   maxBounds: ${JSON.stringify(MAP_LIMITS.bounds)}, minZoom: ${MAP_LIMITS.minZoom},
   // Parmakla eğme kapalı (3B bakış kaldırıldı); navigasyon kamerası eğimi kendisi verir.
@@ -768,7 +778,7 @@ function suspendDrawing(next) {
   flushPrefetch();
 }
 window.veyoraMap = function (command, data) {
-  // (isStyleLoaded karolar yüklenirken de false döner; yalnız ilk 'load' beklenir.)
+  // (isStyleLoaded karolar yüklenirken de false döner; yalnız ilk stilin hazırlanması beklenir.)
   if (command === 'suspend') { suspendDrawing(data); return; }
   if (command === 'prefetch') { wanted = data || []; cancelPrefetch(); flushPrefetch(); return; }
   if (command === 'navigating') { navigating = Boolean(data); syncTerrain(); return; }
@@ -1119,20 +1129,19 @@ function syncTerrain() {
 }
 map.on('pitchend', syncTerrain);
 map.on('moveend', syncTerrain);
-map.on('load', () => {
+// Let the host set the camera and place markers without waiting for remote
+// tiles. Expensive terrain sources still wait for the first map load.
+function bridgeReady() {
+  if (loaded) return;
   loaded = true;
-  addTerrain();
   for (const [command, data] of queue.splice(0)) window.veyoraMap(command, data);
   send({ type: 'ready' });
   region();
-});
+}
+map.once('style.load', bridgeReady);
+map.once('load', () => { bridgeReady(); addTerrain(); });
 if (DEBUG) map.on('error', (e) => send({ type: 'log', message: String(e && e.error && e.error.message || e) }));
-`.replace('__DAY__', () => JSON.stringify(veyoraStyle('day', true)))
-    .replace('__NIGHT__', () => JSON.stringify(veyoraStyle('night', true)))
-    .replace('__GEO_MASK__', () => JSON.stringify(turkeyMask()))
-    .replace('__GEO_WITHIN__', () => JSON.stringify(turkeyWithin()))
-    .replace('__GEO_OUTLINE__', () => JSON.stringify(turkeyOutline()))
-    .replace('__ART__', () => JSON.stringify({ ...cartoonMapImages, ...webVehicleImages }));
+`.replace(/__(?:DAY|NIGHT|GEO_MASK|GEO_WITHIN|GEO_OUTLINE|ART)__/g, (key) => JSON.stringify(assets[key]));
 }
 
 const css = `
@@ -1173,15 +1182,25 @@ body.night,body.night #map{background:#0E1524}
 @keyframes vy-pulse{0%{transform:scale(.35);opacity:.9}100%{transform:scale(1.25);opacity:0}}
 `;
 
-let cached: { html: string } | undefined;
-/** WebView kaynağı (bir kez kurulur; ~1,4 MB: kütüphane + stil + işaret görselleri). */
-export function veyoraMapSource() {
-  if (cached) return cached;
+type StartRegion = { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number };
+
+let basePage: string | undefined;
+export function prepareMapPage() {
+  if (basePage) return basePage;
   const { maplibreScript, maplibreStyle } = require('../../vendor/maplibre') as typeof import('../../vendor/maplibre');
-  cached = {
-    html: '<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">'
+  basePage = '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">'
       + '<style>' + maplibreStyle + css + '</style><body class="day"><div id="map" aria-label="Orvian haritası"></div>'
-      + '<script>' + maplibreScript + '</script><script>' + script() + '</script></body></html>',
-  };
-  return cached;
+      + '<script>' + maplibreScript + '</script><script>' + script() + '</script></body></html>';
+  return basePage;
+}
+
+// Only numeric coordinates cross into the inline script. Subsequent camera
+// changes go through the bridge and never replace the mounted page.
+export function veyoraMapSource({ latitude, longitude, latitudeDelta, longitudeDelta }: StartRegion) {
+  const x = longitudeDelta / 2, y = latitudeDelta / 2;
+  const valid = [latitude, longitude, x, y].every(Number.isFinite)
+    && Math.abs(latitude) <= 85 && Math.abs(longitude) <= 180 && x > 0 && x <= 180 && y > 0 && y <= 90;
+  const bounds = valid ? [[longitude - x, Math.max(-85, latitude - y)], [longitude + x, Math.min(85, latitude + y)]] : null;
+  return { html: '<!doctype html><html lang="tr"><script>window.orvianBounds='
+    + JSON.stringify(bounds) + '</script>' + prepareMapPage() };
 }

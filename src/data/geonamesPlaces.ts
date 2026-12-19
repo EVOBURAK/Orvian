@@ -1,3 +1,4 @@
+import { lowerTr } from './turkishCase';
 import type { IconName } from '../icons';
 import type { Place } from './places';
 import { searchCatalog } from './searchCatalog';
@@ -27,7 +28,7 @@ export const geonamesPlaces: Place[] = searchCatalog.heritage.map(([id, name, pr
     category: kind === 'CSTL' || kind === 'PAL' ? 'Mimari miras' : 'Tarih',
     kind: 'Bilinen tarihî yer',
     typeLabel: detail.label,
-    description: 'GeoNames kataloğundaki ' + detail.label.toLocaleLowerCase('tr-TR') + ' konumu.',
+    description: 'GeoNames kataloğundaki ' + lowerTr(detail.label) + ' konumu.',
     duration: '',
     coordinateLabel: latitude + ', ' + longitude,
     verificationLabel: 'GeoNames · konum kaydı',

@@ -25,6 +25,7 @@ type Props = {
   note?: string;
   onMarkVisited?: () => void;
   onExplore?: () => void;
+  onWalkLastLeg?: () => void;
   onExit: () => void;
 };
 
@@ -41,7 +42,7 @@ export function ArrivalBanner({ destination }: { destination: string }) {
   </View></Rise>;
 }
 
-export function ArrivalCard({ trip, visited, note, onMarkVisited, onExplore, onExit }: Props) {
+export function ArrivalCard({ trip, visited, note, onMarkVisited, onExplore, onWalkLastLeg, onExit }: Props) {
   const nav = useNavigationPalette();
   const styles = arrivalStyles(nav);
   // Süre varış anında donar: eskiden her çizimde Date.now() alınıyor, beklerken ortalama hız düşüyordu.
@@ -64,6 +65,10 @@ export function ArrivalCard({ trip, visited, note, onMarkVisited, onExplore, onE
       <View style={styles.noteBadge}><Text style={styles.noteBadgeText}>{t('P')}</Text></View>
       <Text style={[styles.noteText, { color: muted }]}>{tx(note)}</Text>
     </View> : null}
+    {onWalkLastLeg && <Pressable accessibilityRole="button" onPress={onWalkLastLeg} style={[styles.secondary, { flex: 0, minHeight: 46 }]}>
+      <Ionicons name="walk-outline" size={20} color={nav.blue} />
+      <Text style={styles.secondaryText}>Park ettim · Yürüyerek devam et</Text>
+    </Pressable>}
     <View style={styles.actions}>
       {onMarkVisited ? <Pressable accessibilityRole="button" accessibilityLabel={visited ? 'Gittim olarak işaretlendi' : 'Gittim olarak işaretle'} onPress={() => { haptics.selection(); onMarkVisited(); }}
         style={({ pressed }) => [styles.secondary, visited && styles.visited, pressed && styles.pressed]}>

@@ -1,3 +1,4 @@
+import { JourneyLink } from '../features/journey/JourneyLink';
 import { MotionGlyph } from '../components/OrvianMotion';
 import { windowLayout } from '../components/windowLayout';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
@@ -578,6 +579,7 @@ export function FeedScreen() {
     </> : null}
     <View style={styles.timeline}>
       {!searching ? <Text accessibilityRole="header" style={styles.sectionTitle}>{t('Paylaşımlar')}</Text> : null}
+      <JourneyLink start="social" />
       <FeedFilters selected={filter} onSelect={chooseFilter} />
     </View>
     {remoteError ? <Pressable accessibilityRole="button" accessibilityLabel={t('Topluluk akışı yüklenemedi, tekrar dene')}

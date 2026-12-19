@@ -1,3 +1,5 @@
+import type { Place as AdvicePlace } from '../data/places';
+import { usePremium } from '../context/PremiumContext';
 import { MotionGlyph, type GlyphName } from './OrvianMotion';
 import { warmVoice } from '../services/modelSpeech';
 import { useNavigationSponsor } from '../data/houseAds';
@@ -104,6 +106,8 @@ type Props = {
   signals?: AheadSignal[];
   /** Varışta "Çevreyi keşfet". */
   onExplore?: () => void;
+  alternative?: {why: string; place: AdvicePlace; accept:()=>void};
+  onWalkLastLeg?: () => void;
   /** Yakınlaştır (+1) / uzaklaştır (−1): takip sürerken de geçerli kalır. */
   onZoom?: (delta: number) => void;
   onOpenWalkingAr?: () => void;
@@ -214,16 +218,18 @@ export function NavigationHUD(props: Props) {
       nextSignal = { key: first.key, distance: Math.max(0, first.along - progress.along), more };
     }
   }
+  const [ignored,setIgnored] = useState<string>();
   const { advisory, dismiss } = useDrivingAdvisories(props.driving, progress?.arrived ?? false, progress?.snapped ?? props.routeStart);
   const startRegion = useRef<string | undefined>(undefined);
   const origin = props.routeStart ?? progress?.snapped;
   if (!startRegion.current && origin) startRegion.current = nearestProvince(origin)?.name;
-  const sponsor=useNavigationSponsor(voiceLoaded && alertsLoaded && voiceOn && !alertsOnly, startRegion.current);
+  const { active: adFree } = usePremium();
+  const sponsor = useNavigationSponsor(!adFree && voiceLoaded && alertsLoaded && voiceOn && !alertsOnly, startRegion.current);
   useEffect(()=>{if(voiceOn)warmVoice([progress?.next?.cue,progress?.after?.cue,advisory?.cue].map(c=>c||''),sponsor);},
     [voiceOn,progress?.next?.cue,progress?.after?.cue,sponsor,advisory?.cue]);
   // Hangi uyarıların sesli okunacağı Ayarlar › Navigasyon'dan (hizmet anonsu varsayılan kapalı).
   const prefs = useNavPreferences();
-  const { gpsLost, speaking } = useVoiceGuidance({
+  const { gpsLost, speaking, replay } = useVoiceGuidance({
     sponsor,
     progress, rerouting, destination: props.destination, enabled: voiceLoaded && alertsLoaded && voiceOn, alertsOnly, speedMs,
     walking, driving: props.driving, fixAt: props.fixAt, routeRevision: props.routeRevision, services: prefs.serviceAlerts ? services : noServices, advisory,
@@ -322,7 +328,8 @@ export function NavigationHUD(props: Props) {
     {/* Üst: manevra kartı ya da varış */}
     <View pointerEvents="box-none" style={[styles.top, maneuverInsets ?? horizontalInsets, { paddingTop: insets.top + 6 }]} onLayout={(event) => setTopHeight(Math.round(event.nativeEvent.layout.height))}>
       {arrived ? <ArrivalBanner destination={props.destination} />
-        : <ManeuverCard progress={progress} model={props.model} walking={walking} compact={shortViewport} status={status} />}
+        : <ManeuverCard progress={progress} model={props.model} walking={walking} compact={shortViewport} status={status}
+            onReplay={status || props.estimated ? undefined : replay} speaking={speaking} />}
     </View>
 
     {showMapTools ? <Animated.View pointerEvents={calm ? 'none' : 'box-none'} importantForAccessibility={calm ? 'no-hide-descendants' : 'auto'}
@@ -423,15 +430,29 @@ export function NavigationHUD(props: Props) {
           <Ionicons name="close" size={18} color={nav.secondary} />
         </Pressable>
       </View></Rise> : null}
+      {props.alternative && props.alternative.place.id!==ignored && !arrived && !advisory && !props.fasterRoute && !reporting && !props.report && !waiting && !updating && !panel && !detailsOpen && (!props.driving || (kmh!==undefined && kmh<3)) ?
+        <View style={styles.advisory}>
+          <NavGlass radius={22}/>
+          <Ionicons name="trail-sign-outline" color={nav.blue} size={21}/>
+          <View style={styles.flex}>
+            <Text style={styles.advisoryTitle}>{props.alternative.why}</Text>
+            <Pressable accessibilityRole="button" style={styles.advisoryAction} onPress={props.alternative.accept}>
+              <Text style={styles.advisoryLink}>{props.alternative.place.name} rotasına bak</Text>
+            </Pressable>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Öneriyi kapat" style={styles.dismissButton} onPress={()=>setIgnored(props.alternative?.place.id)}>
+            <Ionicons name="close" size={18} color={nav.secondary}/>
+          </Pressable>
+        </View> : null}
       {/* Durunca küçük reklam bandı: başka bir uyarı/panel açıkken gösterilmez. */}
-      {props.driving && !arrived ? <NavAdBanner province={startRegion.current}
-        stopped={!waiting && !updating && kmh !== undefined && kmh < 3 && !reporting && !props.report && !props.fasterRoute && !advisory && !detailsOpen && !panel} /> : null}
+      {!adFree && props.driving && !arrived ? <NavAdBanner province={startRegion.current}
+        stopped={!props.alternative && !waiting && !updating && kmh !== undefined && kmh < 3 && !reporting && !props.report && !props.fasterRoute && !advisory && !detailsOpen && !panel} /> : null}
       {currentRoad && !shortViewport && !detailsOpen && !arrived && !updating && !waiting ? <View style={styles.roadPill} accessibilityLabel={'Şu an ' + currentRoad}>
         <NavGlass radius={16} />
         <Text style={styles.roadPillText} numberOfLines={1}>{tx(currentRoad)}</Text>
       </View> : null}
       {arrived ? <ArrivalCard trip={props.trip} visited={props.visited} note={props.arrivalNote}
-        onMarkVisited={props.onMarkVisited} onExplore={props.onExplore} onExit={props.onExit} />
+        onMarkVisited={props.onMarkVisited} onWalkLastLeg={props.onWalkLastLeg} onExplore={props.onExplore} onExit={props.onExit} />
         : <TripSheet progress={progress} destination={props.destination} driving={props.driving} trip={props.trip}
           towns={props.towns ?? noTowns} services={services} servicesLoading={props.servicesLoading} servicesError={props.servicesError}
           onRetryServices={props.onRetryServices} panel={panel} onPanel={setPanel} onFocusService={props.onFocusService} onAddService={props.onAddService}

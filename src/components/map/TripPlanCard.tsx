@@ -1,3 +1,4 @@
+import { Costs } from '../../features/journey/Costs';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -198,6 +199,7 @@ export function TripPlanCard({ route, mode, towns, tone, onShowPoint }: Props) {
         {!fuel.cost ? ' · fiyat girersen tutarı da hesaplarım' : ''}
       </Text>
       {editing ? <VehicleEditor vehicle={vehicle} onChange={setVehicle} tone={tone} /> : null}
+      <Costs key={route.distanceMeters} fuel={fuel.cost} tone={tone} />
     </View> : null}
 
     {breaks.length ? <View style={styles.block}>

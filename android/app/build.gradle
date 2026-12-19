@@ -89,6 +89,10 @@ android {
 
     namespace 'com.roamly.discovery'
     defaultConfig {
+        if (System.getProperty('os.name').startsWith('Windows')) {
+            def shortPaths = file('windows-paths.cmake').absolutePath.replace(File.separator, '/')
+            externalNativeBuild { cmake { arguments "-DCMAKE_PROJECT_INCLUDE=" + shortPaths } }
+        }
         applicationId 'com.roamly.discovery'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion

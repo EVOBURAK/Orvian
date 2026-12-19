@@ -1,3 +1,4 @@
+import { AdPrivacyOptions } from '../components/DiscoveryAd';
 import { appIcon } from '../data/entryArtwork';
 import { IntroTour } from './IntroTour';
 import { TravelOrb, MotionGlyph, type GlyphName } from '../components/OrvianMotion';
@@ -541,6 +542,7 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
             value={coreEngine === 'rust' ? 'Rust' : 'Yok'} />
           <Row icon="document-text-outline" title={t('Kullanım Koşulları')} onPress={() => setLegal('terms')} />
           <Row icon="shield-checkmark-outline" title={t('Gizlilik Politikası')} onPress={() => setLegal('privacy')} />
+          <AdPrivacyOptions />
           <Row icon="reader-outline" title={t('KVKK Aydınlatma Metni')} onPress={() => setLegal('kvkk')} />
           <Row icon="share-social" title={t('Orvian’ı paylaş')}
             onPress={() => { Share.share({ message: 'Orvian ile tarihî yerleri, müzeleri ve yol üstü manzaralarını keşfet.' }).catch(() => undefined); }} />

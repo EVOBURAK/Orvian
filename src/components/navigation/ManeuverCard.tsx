@@ -1,7 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { navText } from '../../i18n/navigation';
+import { navigationTarget, navText } from '../../i18n/navigation';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import { memo, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, PanResponder, StyleSheet, Text, View } from 'react-native';
 import { Pressable } from '../Pressable';
 import type { NavModel, NavProgress, RouteStep } from '../../routing';
@@ -14,16 +14,26 @@ import { navCard, navDay, navNight, navShadow, useNavigationPalette } from './na
 import type { NavPalette } from './navTheme';
 import { glyphFor, roadClass } from './navFormat';
 
-import { t, tx } from '../../i18n';
+import { lowerTr } from '../../data/turkishCase';
+import { currentLanguage, tx } from '../../i18n';
 type Props = {
   progress: NavProgress | null;
   model?: NavModel | null;
   walking: boolean;
   compact?: boolean;
+  onReplay?: () => boolean;
+  speaking?: boolean;
   status?: { title: string; detail: string; busy: boolean };
 };
 const noSteps: RouteStep[] = [];
 const immediateTurn = (distance: number, walking: boolean) => distance <= (walking ? 10 : 25);
+
+function upcomingInstruction(step: RouteStep) {
+  if (step.waypoint || step.cue === 'arrival' || (!step.cue && /ulaştın/i.test(step.instruction))) {
+    return navigationTarget(step.waypoint);
+  }
+  return (step.cue && navText(step.cue)) || tx(step.instruction.replace(/\.$/, ''));
+}
 
 function visibleKey({ progress, walking, status }: Props) {
   if (status) return [status.title, status.detail, status.busy].join('|');
@@ -36,9 +46,10 @@ function visibleKey({ progress, walking, status }: Props) {
 }
 
 export const ManeuverCard = memo(ManeuverCardView, (a, b) => a.model === b.model && a.walking === b.walking && a.compact === b.compact
+  && a.onReplay === b.onReplay && (!a.onReplay || a.speaking === b.speaking)
   && a.progress?.next === b.progress?.next && a.progress?.after === b.progress?.after && visibleKey(a) === visibleKey(b));
 
-function ManeuverCardView({ progress, model, walking, compact, status }: Props) {
+function ManeuverCardView({ progress, model, walking, compact, status, onReplay, speaking }: Props) {
   const nav = useNavigationPalette();
   const styles = cardStyles(nav);
   const [open, setOpen] = useState(false);
@@ -46,7 +57,7 @@ function ManeuverCardView({ progress, model, walking, compact, status }: Props) 
   const after = progress?.after;
   const distance = progress ? (next ? progress.toManeuver : progress.remainingMeters) : 0;
   const approach = walking ? 120 : 700;
-  const now = Boolean(!status && next && immediateTurn(distance, walking));
+  const now = Boolean(!status && next && !isArrivalCue(next.cue) && !next.waypoint && immediateTurn(distance, walking));
   const fill = !status && next ? Math.max(0, Math.min(1, 1 - distance / approach)) : 0;
   const nextIndex = progress ? progress.stepIndex + 1 : model?.steps.length ?? 0;
   const hasRemaining = Boolean(!status && model && nextIndex < model.steps.length);
@@ -59,13 +70,16 @@ function ManeuverCardView({ progress, model, walking, compact, status }: Props) 
   }), []);
 
   const showAfter = Boolean(!compact && !open && !status && next && after && distance < (walking ? 250 : 1500));
-  const isArrival = Boolean(next && (isArrivalCue(next.cue) || /ulaştın/i.test(next.instruction)));
+  const firstStart = model?.stepStarts[nextIndex];
+  const secondStart = model?.stepStarts[nextIndex + 1];
+  const gap = firstStart != null && secondStart != null ? secondStart - firstStart : next?.distanceMeters;
+  const afterDistance = showAfter && gap && gap >= 5 ? formatDistance(gap) : '';
   const glyph = glyphFor(next);
   const measure = maneuverDistance(distance);
   const [quantity, unit] = measure.split(' ');
   const heading = status?.title ?? (!progress ? 'Konum bekleniyor' : now ? navText('now') : measure);
-  const instruction = (next?.cue && navText(next.cue)) || next?.instruction.replace(/\.$/, '') || (isArrival ? 'Varış noktası' : 'Varışa kadar devam et');
-  const street = !status && next?.road && !instruction.toLocaleLowerCase('tr-TR').includes(next.road.toLocaleLowerCase('tr-TR')) ? next.road : undefined;
+  const instruction = next ? upcomingInstruction(next) : navigationTarget();
+  const street = !status && next?.road && !lowerTr(instruction).includes(lowerTr(next.road)) ? next.road : undefined;
   const direction = status?.detail ?? (!progress ? 'Rota hazırlanıyor' : instruction);
   const titleIsMeasure = Boolean(!status && progress && !now);
   const sign = !status && next?.toward && next.toward !== street ? next.toward : undefined;
@@ -75,13 +89,13 @@ function ManeuverCardView({ progress, model, walking, compact, status }: Props) 
   return <View style={styles.wrap} pointerEvents="box-none">
     <View style={styles.card}>
       <NavGlass radius={30} />
-      <View {...(hasRemaining ? pan.panHandlers : null)}>
+      <View style={styles.head} {...(hasRemaining ? pan.panHandlers : null)}>
         <Pressable accessibilityRole={hasRemaining ? 'button' : 'header'}
           accessibilityLiveRegion={status ? 'polite' : 'none'} accessibilityState={hasRemaining ? { expanded: open } : undefined}
           accessibilityLabel={[heading, direction, street].filter(Boolean).join('. ')}
           accessibilityHint={hasRemaining ? open ? 'Kalan dönüşleri kapat' : 'Kalan dönüşleri göster' : undefined}
           onPress={hasRemaining ? () => { haptics.selection(); setOpen((value) => !value); } : undefined}
-          style={({ pressed }) => [styles.main, compact && styles.mainCompact, pressed && styles.pressed]}>
+          style={({ pressed }) => [styles.main, compact && styles.mainCompact, onReplay && styles.withReplay, pressed && styles.pressed]}>
           <LinearGradient colors={now ? ['#656568','#232325'] : ['#39393C','#131314']}
             start={{x:0,y:0}} end={{x:1,y:1}} style={[styles.glyphBox, compact && styles.glyphCompact]}>
             {status?.busy ? <ActivityIndicator color="#FFFFFF" size="small" />
@@ -94,12 +108,13 @@ function ManeuverCardView({ progress, model, walking, compact, status }: Props) 
             </Text> : null}
             {!titleIsMeasure ? <Text style={now ? styles.now : styles.status} numberOfLines={2} adjustsFontSizeToFit>{tx(heading)}</Text> : null}
             <Text style={styles.instruction} numberOfLines={3} adjustsFontSizeToFit>{tx(direction)}</Text>
-            {street ? <Text style={styles.streetName} numberOfLines={1}>{street}</Text> : null}
+            {street ? <Text style={styles.streetName} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.88}>{street}</Text> : null}
           </View>
-          {hasRemaining ? <View style={styles.expand} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          {hasRemaining ? <View style={onReplay ? undefined : styles.expand} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             <Ionicons name={open ? 'chevron-up' : 'chevron-down'} color={nav.secondary} size={17} />
           </View> : null}
         </Pressable>
+        {onReplay ? <ReplayButton key={nextIndex} onReplay={onReplay} speaking={!!speaking} /> : null}
       </View>
       {!status && (next?.exit || sign) ? <View style={styles.plateRow}>
         {next?.exit ? <View style={styles.exitBadge} accessible accessibilityLabel={next.exit + '. çıkış'}>
@@ -117,11 +132,33 @@ function ManeuverCardView({ progress, model, walking, compact, status }: Props) 
           (model?.stepStarts[nextIndex + index] ?? 0) - (progress?.along ?? 0)))} />} /> : null}
       {fill > 0 ? <View style={styles.track} pointerEvents="none"><View style={[styles.trackFill, { width: fill * 100 + '%' }]} /></View> : null}
     </View>
-    {showAfter && after ? <View style={styles.after} accessible accessibilityLabel={navText('then')+' '+(after.cue ? navText(after.cue) : after.instruction)}>
+    {showAfter && after ? <View style={styles.after} accessible accessibilityLabel={[navText('then'), afterDistance, upcomingInstruction(after)].filter(Boolean).join(' ')}>
       <ManeuverGlyph glyph={glyphFor(after)} size={24} color={nav.blue} ghostColor="transparent" />
-      <Text style={styles.afterLabel}>{navText('then')}</Text>
-      <Text style={styles.afterRoad} numberOfLines={1}>{after.road || after.toward || (after.cue && navText(after.cue)) || after.instruction.replace(/\.$/, '')}</Text>
+      <Text style={styles.afterLabel}>{[navText('then'), afterDistance].filter(Boolean).join(' · ')}</Text>
+      <Text style={styles.afterRoad} numberOfLines={1}>{after.road || after.toward || upcomingInstruction(after)}</Text>
     </View> : null}
+  </View>;
+}
+
+function ReplayButton({ onReplay, speaking }: { onReplay: () => boolean; speaking: boolean }) {
+  const nav = useNavigationPalette();
+  const styles = cardStyles(nav);
+  const [unavailable, setUnavailable] = useState(false);
+  useEffect(() => {
+    if (!unavailable) return;
+    const timer = setTimeout(() => setUnavailable(false), 2400);
+    return () => clearTimeout(timer);
+  }, [unavailable]);
+  const en = currentLanguage() === 'en';
+  const label = en ? 'Repeat current guidance' : 'Yönlendirmeyi tekrar dinle';
+  const hint = en ? 'Audio unavailable' : 'Ses hazır değil';
+  return <View style={styles.replayWrap}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: speaking }}
+      disabled={speaking} onPress={() => { haptics.selection(); setUnavailable(!onReplay()); }}
+      style={({ pressed }) => [styles.replay, pressed && styles.pressed]}>
+      <Ionicons name={speaking ? 'volume-high' : 'volume-medium-outline'} size={23} color={nav.label} />
+    </Pressable>
+    {unavailable && !speaking ? <Text accessibilityLiveRegion="polite" style={styles.replayHint}>{hint}</Text> : null}
   </View>;
 }
 
@@ -131,7 +168,7 @@ const StepRow = memo(function StepRow({ step, distance }: { step: RouteStep; dis
   return <View style={styles.stepRow}>
     <View style={styles.stepGlyph}><ManeuverGlyph glyph={glyphFor(step)} size={28} color={nav.blue} ghostColor="transparent" /></View>
     <View style={styles.flex}>
-      <Text style={styles.stepTitle} numberOfLines={2}>{(step.cue && navText(step.cue)) || tx(step.instruction)}</Text>
+      <Text style={styles.stepTitle} numberOfLines={2}>{upcomingInstruction(step)}</Text>
       {step.road || step.toward ? <Text style={styles.stepRoad} numberOfLines={1}>
         {[step.road, step.toward ? step.toward : ''].filter(Boolean).join(' · ')}
       </Text> : null}
@@ -176,7 +213,12 @@ function makeStyles(nav: NavPalette) { return StyleSheet.create({
   wrap: { alignItems: 'stretch', gap: 7 },
   card: { borderRadius: 30, borderCurve: 'continuous', overflow: 'hidden',
     borderWidth: 1, borderColor: nav.hairline, ...navCard(nav) },
-  main: { minHeight: 87, flexDirection: 'row', alignItems: 'center', gap: 13, padding: 14 },
+  head: { flexDirection: 'row', alignItems: 'center' },
+  replayWrap: { width: 54, alignItems: 'center', marginEnd: 6 },
+  replay: { width: 44, height: 44, borderRadius: 22, backgroundColor: nav.raised, alignItems: 'center', justifyContent: 'center' },
+  replayHint: { fontSize: 11, color: nav.secondary, textAlign: 'center', marginTop: 2 },
+  withReplay: { paddingEnd: 3, gap: 8 },
+  main: { flex: 1, minHeight: 87, flexDirection: 'row', alignItems: 'center', gap: 13, padding: 14 },
   mainCompact: { minHeight: 72, gap: 9, padding: 8 },
   pressed: { backgroundColor: nav.pressed },
   glyphBox: { width: 77, height: 77, padding: 5, borderRadius: 39, borderCurve: 'continuous', backgroundColor: nav.blueWash,
@@ -211,7 +253,7 @@ function makeStyles(nav: NavPalette) { return StyleSheet.create({
   stepDistance: { fontSize: 14, fontWeight: '700', color: nav.secondary, fontVariant: ['tabular-nums'] },
   track: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 3, backgroundColor: nav.blueWash },
   trackFill: { height: 3, backgroundColor: nav.blue },
-  after: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', maxWidth: '87%', minHeight: 37,
+  after: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', maxWidth: '100%', minHeight: 37,
     paddingHorizontal: 9, borderRadius: 13, overflow: 'hidden', backgroundColor: nav.surface, borderWidth: 1, borderColor: nav.hairline },
   afterLabel: { fontSize: 13, fontWeight: '800', color: nav.blue },
   afterRoad: { flexShrink: 1, fontSize: 13, fontWeight: '700', color: nav.label },

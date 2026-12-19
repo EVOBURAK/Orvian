@@ -1,3 +1,4 @@
+import { lowerTr, upperTr } from './turkishCase';
 import type { GeoPoint } from '../services/geocoding';
 import { distanceMeters } from '../services/mapGeometry';
 import { getPlaceCoordinates } from './places';
@@ -34,7 +35,7 @@ const provincialCities: BadgeCity[] = provinces.map(({ plate, name, region, poin
 });
 
 function fold(text: string) {
-  return text.trim().toLocaleLowerCase('tr-TR').normalize('NFKD')
+  return lowerTr(text.trim()).normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i').replace(/['’]/g, '');
 }
 
@@ -50,7 +51,7 @@ function worldCity(name: string, countryCode: string, area: string): BadgeCity {
   const key = fold(name).replace(/\s+/g, '-');
   const toneIndex = Array.from(key).reduce((sum, letter) => sum + letter.codePointAt(0)!, 0) % worldTones.length;
   const [ink, paper] = worldTones[toneIndex];
-  const mark = Array.from(name.replace(/\s+/g, '')).slice(0, 2).join('').toLocaleUpperCase('tr-TR');
+  const mark = upperTr(Array.from(name.replace(/\s+/g, '')).slice(0, 2).join(''));
   return { id: countryCode.toLowerCase() + '-' + key, name, area, mark, ink, paper, countryCode };
 }
 

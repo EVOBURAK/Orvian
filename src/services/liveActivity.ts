@@ -48,6 +48,8 @@ type NavigationEvent = {
 type Subscription = { remove(): void };
 
 type NativeLiveActivity = {
+  syncCarPlay?(id:string, destination:string, route:number[], state:LiveNavState, meters:number, seconds:number, turn:number):Promise<void>;
+  endCarPlay?(id:string):Promise<void>;
   isSupported(): boolean;
   startNavigationActivity?(sessionId: string, destination: string, state: LiveNavState): Promise<boolean>;
   updateNavigationActivity?(sessionId: string, state: LiveNavState): Promise<void>;
@@ -117,7 +119,7 @@ export function liveStateFrom(progress: NavProgress | null, status: string | und
 
 export type NavigationActivitySession = {
   id: string;
-  update(progress: NavProgress | null, status?: string): void;
+  update(progress: NavProgress | null, status?: string, route?: CarLine): void;
   stop(): void;
 };
 
@@ -130,7 +132,8 @@ function stateKey(state: LiveNavState) {
     Math.round(state.progress * 50), state.status, state.now, state.arrived]);
 }
 
-export function startNavigationActivity(destination: string, walking: boolean): NavigationActivitySession {
+type CarLine = {latitude:number; longitude:number}[];
+export function startNavigationActivity(destination: string, walking: boolean, driving = false): NavigationActivitySession {
   const id = `${Date.now()}-${++nextSession}`;
   let latest = liveStateFrom(null, 'Rota başlıyor', walking);
   let sent = { key: stateKey(latest), at: Date.now() };
@@ -138,6 +141,9 @@ export function startNavigationActivity(destination: string, walking: boolean): 
   let arrivalNotified = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const bridge = native;
+  let lastLine: CarLine | undefined;
+  let pendingLine: CarLine | undefined;
+  let nav: NavProgress | null = null;
   const started = Promise.resolve().then(() => !closed && bridge?.startNavigationActivity && bridge.isSupported()
     ? bridge.startNavigationActivity(id, destination, latest) : false).catch(() => false);
   let queue = Promise.resolve();
@@ -147,6 +153,7 @@ export function startNavigationActivity(destination: string, walking: boolean): 
     closed = true;
     clearTimeout(timer);
     const final = latest;
+    if (driving) void bridge?.endCarPlay?.(id).catch(()=>undefined);
     void bridge?.stopNavigationLocation?.(id).catch(() => undefined);
     void queue.then(async () => {
       if (await started) await bridge?.endNavigationActivity?.(id, final, !final.arrived);
@@ -159,8 +166,17 @@ export function startNavigationActivity(destination: string, walking: boolean): 
     const state = latest;
     const key = stateKey(state);
     const now = Date.now();
-    if (key === sent.key && now - sent.at < STATIONARY_UPDATE_INTERVAL) return;
+    if (pendingLine === lastLine && key === sent.key && now - sent.at < STATIONARY_UPDATE_INTERVAL) return;
     sent = { key, at: now };
+    if (driving && nav && pendingLine && bridge?.syncCarPlay) {
+      const coords: number[] = [];
+      if (lastLine !== pendingLine) {
+        const stride = Math.ceil(pendingLine.length / 2500) || 1;
+        pendingLine.forEach((p,i,line)=>{if(i%stride===0 || i===line.length-1)coords.push(p.latitude,p.longitude)});
+        lastLine = pendingLine;
+      }
+      void bridge.syncCarPlay(id,destination,coords,state,nav.remainingMeters,nav.remainingSeconds,nav.toManeuver).catch(()=>undefined);
+    }
     queue = queue.then(async () => {
       if (await started && !closed) await bridge?.updateNavigationActivity?.(id, state);
     }).catch(() => undefined);
@@ -168,7 +184,8 @@ export function startNavigationActivity(destination: string, walking: boolean): 
 
   return {
     id,
-    update(progress, status) {
+    update(progress, status, route) {
+      if (driving && bridge?.syncCarPlay) { pendingLine=route; nav=progress; }
       // Uygulama arka plandayken varınca yerel bildirim (iOS ve Android; Live Activity olmasa da).
       if (progress?.arrived && !arrivalNotified && !closed) { arrivalNotified = true; notifyArrivalInBackground(destination); }
       if (closed || !bridge?.startNavigationActivity) return;

@@ -1,5 +1,5 @@
 /*
- * KULLANIM KOŞULLARI, GİZLİLİK POLİTİKASI VE KVKK AYDINLATMA METNİ (uygulama içi tam metin; aydınlatma 17 Aralık 2026).
+ * KULLANIM KOŞULLARI, GİZLİLİK POLİTİKASI VE KVKK AYDINLATMA METNİ (uygulama içi tam metin; aydınlatma 19 Aralık 2026).
  * Aynı metinler sunucuda da yayınlanır (/gizlilik, /kosullar, /kvkk, /destek): metni değiştirince
  * `node --experimental-strip-types scripts/build-legal-pages.mjs` çalıştır, sonra sunucuyu yeniden yayınla.
  * Giriş ekranındaki bağlantılar, Ayarlar › Hakkında ve Orvian Plus sayfası bu metinleri `LegalSheet` ile gösterir.
@@ -64,7 +64,7 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
         'Ücretsiz özellikler ve Plus kapsamı zaman içinde değişebilir; ödediğin dönem boyunca satın aldığın kapsam korunur.',
       ] },
       { title: '8. Reklamlar', paragraphs: [
-        'Uygulamada “Reklam” etiketiyle belirtilen tanıtım alanları bulunabilir. Bu alanlar için reklam ağlarıyla kişisel verin paylaşılmaz ve seni takip etmeyiz. '
+        'Uygulamada “Reklam” etiketiyle belirtilen tanıtım alanları bulunabilir. Keşfet bölümünde Google AdMob test reklamları gösterilebilir. '
           + 'Reklamı verilen ürün ya da hizmetlerden reklam veren sorumludur.',
       ] },
       { title: '9. Fikri mülkiyet ve veri lisansları', paragraphs: [
@@ -97,7 +97,7 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
   privacy: {
     title: 'Gizlilik Politikası',
     summary: 'Gezilerin, kayıtlı yerlerin ve notların önce telefonunda saklanır; istersen hesabına bağlı bulut yedeğine gider. Akış gönderilerin, mesajların ve '
-      + 'topluluk profilin Orvian sunucusunda tutulur. Seni takip etmiyor, verini satmıyor ve reklam ağlarıyla paylaşmıyoruz.',
+      + 'topluluk profilin Orvian sunucusunda tutulur. Verini satmıyoruz. Test reklamları için Google SDK’sının işlediği bilgiler aşağıda açıklanmıştır.',
     sections: [
       { title: '1. Veri sorumlusu', paragraphs: [
         'Orvian, Evo Corp tarafından geliştirilir. Bu politika Orvian uygulamasını, test sürümlerini ve Orvian sunucu hizmetlerini kapsar. Sorular ve talepler için: ' + legalContact + '.',
@@ -118,6 +118,10 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
           + 'aynı hesapla yeni bir telefonda giriş yaptığında geri yüklenebilir. Yedeği Ayarlar’dan kapatabilir ya da silebilirsin.',
       ] },
       { title: '5. Topluluk, Akış ve mesajlar', paragraphs: [
+        'Gezgin meydanında yayımladığın kısa videolar, yerel rehber bilgileri, etkinlikler ve rotalar topluluğa görünür. Rota paylaşımında durakların isim ve koordinatları aktarılır. Özel notların ve plan tarihlerinin kopyası gönderilmez.',
+        'Canlı konum paylaşımını başlatırsan sunucu son konumunu en fazla 15 dakika boyunca seçtiğin arkadaşına gösterir. Ekrandan ayrıldığında gönderim durur. Bağlantı kesilirse son nokta en geç 90 saniye sonra gizlenir. Süresi dolan kayıtlar periyodik temizlikte silinir.',
+        'Ortak masraflar gezi üyelerine görünür. Etkinlik ve topluluk katılımları, kupon işlemleri ve rezervasyon yönlendirmeleri hesabınla ilişkilendirilir. Rezervasyon ortağına yönlendirme kodu gönderilir. Onaylanan rezervasyonlardan komisyon kazanabiliriz.',
+        'Akıllı planlama alanına bir soru girersen soru, şehir ve durak adları yanıt üretmek için sunucuda ve yapılandırılmışsa Cloudflare Workers AI hizmetinde işlenir. Özel bilgileri soruna ekleme.',
         'Topluluk profilin (ad, kullanıcı adı, biyografi, profil fotoğrafı), gönderilerin (metin, fotoğraf, konum), yorumların, beğenilerin, arkadaşlıkların, '
           + 'engellediğin kişiler ve şikâyetlerin Orvian sunucusunda saklanır. “Herkes” seçtiğin gönderileri bütün kullanıcılar ve linki alan herkes, “Arkadaşlar” seçtiklerini yalnız arkadaşların görür.',
         'Özel mesajlar ve mesajdaki fotoğraflar, gönderen ve alıcının hesap kimlikleri ve gönderim zamanıyla sunucuda tutulur; yalnız bu iki hesap erişebilir. '
@@ -137,8 +141,8 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
           + 'Bu sağlayıcıların sunucuları Türkiye dışında (çoğunlukla AB ve ABD) olabilir.',
       ] },
       { title: '8. Reklamlar ve takip', paragraphs: [
-        'Uygulamadaki “Reklam” etiketli alanlar reklam ağı kullanmaz; bu alanlar için kişisel verin kimseyle paylaşılmaz.',
-        'Seni uygulamalar ve web siteleri arasında takip etmiyoruz, davranış analizi aracı kullanmıyoruz, verini satmıyor ya da kiralamıyoruz.',
+        'Keşfet ekranında Google AdMob test reklamları yer alabilir. Kişiselleştirilmemiş reklam istenir. Google, reklam sunumu, ölçüm ve kötüye kullanımın önlenmesi için IP adresi, yaklaşık konum, cihaz tanımlayıcıları, reklam etkileşimleri ve tanılama verilerini işleyebilir. Gezi planların ve GPS koordinatların reklam isteğine eklenmez.',
+        'Google’ın izin ekranı gerektiğinde gösterilir. Mevcut seçeneklere Ayarlar üzerinden ulaşabilirsin. Google gizlilik politikası https://policies.google.com/privacy adresindedir.',
       ] },
       { title: '9. Güvenlik', paragraphs: [
         'Sunucu ile bağlantı şifrelidir (HTTPS). Şifreler tek yönlü özetle saklanır, oturum anahtarları telefonun güvenli deposunda tutulur. '
@@ -199,7 +203,7 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
           + 'Bu sağlayıcıların sunucuları yurt dışında (çoğunlukla AB ve ABD) bulunduğundan aktarım KVKK’nın 9. maddesine uygun olarak yapılır.',
         'Harita, arama, rota ve hava durumu servislerine (OpenFreeMap, OpenStreetMap, Wikidata, Photon, Nominatim, FOSSGIS, Open-Meteo) yalnızca o işin '
           + 'gerektirdiği harita bölgesi, arama metni ya da koordinat gönderilir; adın, e-postan ve hesap bilgilerin gönderilmez.',
-        'Verilerin, yasal zorunluluk hâlinde yetkili kamu kurum ve kuruluşlarıyla ve yargı mercileriyle paylaşılabilir. Verilerini satmayız, reklam ağlarıyla paylaşmayız.',
+        'Verilerin, yasal zorunluluk hâlinde yetkili kamu kurum ve kuruluşlarıyla ve yargı mercileriyle paylaşılabilir. Verilerini satmayız. Google AdMob test reklamlarında cihaz ve bağlantı verileri Google tarafından yurt dışında işlenebilir. Ayrıntılar Gizlilik Politikası’nın reklam bölümündedir.',
       ] },
       { title: '6. Saklama süresi', paragraphs: [
         'Verilerin hesabın açık olduğu sürece saklanır; hesabını sildiğinde sunucudaki profilin, gönderilerin, mesajların ve yedeğin kalıcı olarak silinir. '

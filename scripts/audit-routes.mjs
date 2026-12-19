@@ -18,6 +18,7 @@
 //   feribot                  : rotada feribot adımı
 import { registerHooks } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import { readCatalog } from './place-catalog.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -33,7 +34,7 @@ const R = await import(pathToFileURL(path.join(root, 'src', 'routing', 'index.ts
 const { nodeCore } = await import(pathToFileURL(path.join(root, 'scripts', 'lib', 'orvian-core-node.mjs')).href);
 const { routingKernelsFor } = await import(pathToFileURL(path.join(root, 'src', 'core', 'routingKernels.ts')).href);
 R.setRoutingKernels(routingKernelsFor(nodeCore));
-const data = JSON.parse(fs.readFileSync(path.join(root, 'src', 'data', 'turkeyPlaces.json'), 'utf8'));
+const data = readCatalog(fs.readFileSync(path.join(root, 'src', 'data', 'turkeyPlaces.json'), 'utf8'));
 const arg = (name) => process.argv.find((item) => item.startsWith('--' + name + '='))?.slice(name.length + 3);
 
 const fold = (text) => text.toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ı/g, 'i');

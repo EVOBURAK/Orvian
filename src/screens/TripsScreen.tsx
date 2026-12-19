@@ -1,3 +1,5 @@
+import { usePremium } from '../context/PremiumContext';
+import { JourneyLink } from '../features/journey/JourneyLink';
 import { Scout } from '../components/AnimatedArtwork';
 import { useExternalLink } from '../components/ExternalLinkDialog';
 import { windowLayout } from '../components/windowLayout';
@@ -260,6 +262,7 @@ export function TripsScreen({ navigation, route }: BottomTabScreenProps<RootTabP
   const listHeader = useMemo(() => <View style={styles.listHeader}>
     {!split && planning ? <TripPlannerStrip onStart={planRoute} /> : null}
     {!split ? <QuickTools tools={tools} /> : null}
+    <JourneyLink start="trips" />
     <View style={styles.sectionHeader}>
       <Text accessibilityRole="header" style={[styles.sectionTitle, styles.sectionTitleFlexible]}>{planning ? 'Yaklaşan Geziler' : 'Geçmiş Geziler'}</Text>
       {planning && upcoming.length > 1 ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: showAll }}
@@ -357,7 +360,9 @@ function TripPlannerStrip({ onStart }: { onStart: () => void }) {
   const reduceMotion = useReduceMotion();
   const focused = useIsFocused();
   const {region}=useDiscovery();
-  const houseAds=useCampaigns(focused,region) ?? defaults;
+  const { active: adFree } = usePremium();
+  const campaigns = useCampaigns(!adFree && focused, region);
+  const houseAds = useMemo(() => adFree ? [] : campaigns ?? defaults, [adFree, campaigns]);
   const count = 1 + houseAds.length;
   useEffect(() => {
     if (!focused || reduceMotion || dragging || !width || count < 2) return undefined;

@@ -1,6 +1,7 @@
 import voiceCommands from './voiceCommands.js';
 import { legalPages, legalPageAliases } from './legalPages.js';
 import { consoleRoute, voiceClipId } from './moderation.js';
+import { journey } from './journey.js';
 import { flushTripActivity, tripRoute, tripTables } from './trips.js';
 import mailHero from './mail/hero.jpg';
 import mailLogo from './mail/logo.png';
@@ -1620,6 +1621,7 @@ async function route(request, env, ctx) {
   const me = await authenticate(request, env);
   if (!me) return fail(401, 'Oturum geçersiz');
   const meId = me.id;
+  if (segments[1] === 'journey') return journey(request,env,{me,segments,method,now},{json,fail,limited,readBody:readMessageBody,newId});
   // Ortak geziler (16 Aralık 2026): trips.js
   if (segments[1] === 'trips') {
     const handled = await tripRoute(request, env, ctx, { me, segments, method, now, origin },
@@ -2255,6 +2257,7 @@ export default {
     ]);
     const at = new Date(event?.scheduledTime ?? now);
     if (at.getUTCHours() === 15 && at.getUTCMinutes() < 30) await eveningDigest(env, now);
+    await env.DB.prepare('DELETE FROM journey_shares WHERE expires<=? OR (updated IS NOT NULL AND updated<?)').bind(now,now-90000).run().catch(()=>{});
     await flushTripActivity(env, now, notifyUser).catch((error) => console.error('trip activity', String(error)));
   },
 };

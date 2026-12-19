@@ -1,3 +1,4 @@
+import { lowerTr } from './turkishCase';
 import type { CartoonIconName } from '../components/CartoonIcon';
 import type { Place } from './places';
 
@@ -55,11 +56,6 @@ export function cartoonPlaceIcon(place: Place): CartoonIconName {
   let icon = iconCache.get(place);
   if (!icon) { icon = pickIcon(place); iconCache.set(place, icon); }
   return icon;
-}
-
-/** toLocaleLowerCase('tr-TR') ile aynı sonuç (I → ı, İ → i). */
-function lowerTr(value: string) {
-  return value.replace(/I/g, 'ı').replace(/İ/g, 'i').toLowerCase();
 }
 
 function pickIcon(place: Place): CartoonIconName {

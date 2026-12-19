@@ -1,3 +1,5 @@
+import { api } from '../services/social/api';
+import { useSocial } from './SocialContext';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { PropsWithChildren } from 'react';
@@ -42,6 +44,7 @@ function hasPlus(info: CustomerInfo) {
 }
 
 export function PremiumProvider({ children }: PropsWithChildren) {
+  const social=useSocial();
   const [status, setStatus] = useState<PremiumStore['status']>(supported ? 'loading' : 'preview');
   const [active, setActive] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -53,10 +56,21 @@ export function PremiumProvider({ children }: PropsWithChildren) {
     let disposed = false;
     let listening = false;
     const update = (info: CustomerInfo) => { if (!disposed) setActive(hasPlus(info)); };
+    setActive(false);
     setStatus('loading');
     void (async () => {
       try {
         await connectStore();
+        if (disposed) return;
+        if (social.status === 'ready' && social.me?.id) {
+          const {alias} = await api<{alias:string|null}>('/v1/journey/customer');
+          if (disposed) return;
+          if (alias && (await Purchases.getAppUserID()) !== alias) await Purchases.logIn(alias);
+        } else if (!await Purchases.isAnonymous()) {
+          // Never expose a named customer's entitlements while reconnecting or switching accounts.
+          if (!disposed) setStatus(social.status==='connecting' ? 'loading' : 'error');
+          return;
+        }
         if (disposed) return;
         Purchases.addCustomerInfoUpdateListener(update);
         listening = true;
@@ -70,7 +84,7 @@ export function PremiumProvider({ children }: PropsWithChildren) {
       disposed = true;
       if (listening) Purchases.removeCustomerInfoUpdateListener(update);
     };
-  }, [attempt]);
+  }, [attempt, social.me?.id, social.status]);
 
   const loadPlans = useCallback(async () => {
     await connectStore();

@@ -1,5 +1,5 @@
 import type { Place, PlaceCategory, PlaceDetails, PlaceKind } from '../data/places';
-import { provinceNameAt } from '../data/provinceLocation';
+import { provinceNameAt, provinceNamesAt } from '../data/provinceLocation';
 import type { GeoPoint } from './geocoding';
 import { requestJson } from './request';
 import { createTileLayer, tileBoxString } from './tileCache';
@@ -238,13 +238,17 @@ function coordinateLabel(point: GeoPoint) {
     + Math.abs(point.longitude).toFixed(6) + '° ' + longitudeDirection;
 }
 
-export function makePlace(element: OverpassElement, scanRegion: string): Place | undefined {
+function elementCenter(element: OverpassElement) {
+  return element.center ?? (element.lat !== undefined && element.lon !== undefined ? { lat: element.lat, lon: element.lon } : undefined);
+}
+
+export function makePlace(element: OverpassElement, scanRegion: string, resolvedRegion?: string): Place | undefined {
   const tags = element.tags ?? {};
   const name = tags['name:tr'] || tags.name || tags['name:en'];
-  const point = element.center ?? (element.lat !== undefined && element.lon !== undefined ? { lat: element.lat, lon: element.lon } : undefined);
+  const point = elementCenter(element);
   if (!name || !point) return undefined;
   // İl, taranan bölgeden değil yerin kendi konumundan (data/provinceLocation).
-  const region = provinceNameAt({ latitude: point.lat, longitude: point.lon }, scanRegion);
+  const region = resolvedRegion ?? provinceNameAt({ latitude: point.lat, longitude: point.lon }, scanRegion);
 
   // Anma plaketi, sınır taşı gibi gezilecek yer olmayan tarihî kayıtları ele.
   if (tags.historic && !tags['ref:kulturvarliklari'] && /^(memorial|boundary_stone|milestone|wayside_cross|wayside_shrine|marker|district|yes|building|house|tomb|grave)$/.test(tags.historic)
@@ -419,10 +423,23 @@ export async function getOpenStreetMapPlaces(
   const detail = span <= 0.9;
   const found = new Map<string, Place>();
   const add = (elements: OverpassElement[]) => {
+    if (signal?.aborted) return;
+    const fresh: OverpassElement[] = [];
+    const points: GeoPoint[] = [];
     for (const element of elements) {
+      if (found.has(element.type + '/' + element.id)) continue;
+      const point = elementCenter(element);
+      if (!point) continue;
+      fresh.push(element);
+      points.push({ latitude: point.lat, longitude: point.lon });
+    }
+    if (!fresh.length) return;
+    const provinces = provinceNamesAt(points, regionName);
+    for (let i = 0; i < fresh.length; i++) {
+      const element = fresh[i];
       const id = element.type + '/' + element.id;
       if (found.has(id)) continue;
-      const place = makePlace(element, regionName);
+      const place = makePlace(element, regionName, provinces[i]);
       if (place) found.set(id, place);
     }
   };
@@ -443,7 +460,11 @@ export async function getOpenStreetMapPlaces(
   const result = await (detail ? detailTiles : notableTiles).load(region, {
     signal,
     maxTiles: detail ? 25 : 20,
-    onTile: (elements) => { add(elements); options.onPartial?.(nearest()); },
+    onTile: (elements) => {
+      const before = found.size;
+      add(elements);
+      if (found.size > before) options.onPartial?.(nearest());
+    },
   });
   add(result.items);
   options.onComplete?.({ failedTiles: result.failed, tiles: result.tiles });

@@ -1,8 +1,10 @@
+import { lowerTr } from './turkishCase';
 import type { Place } from './places';
 import { provinces } from './provinces';
 import { toPlace, types as liveTypes } from '../services/wikidataPlaces';
 import type { TypeInfo, WikidataRecord } from '../services/wikidataPlaces';
 import { nearSettlementCenter } from '../services/coordinateRefine';
+import { runCatalogSlices } from './catalogSlices';
 import { datasetOrder } from '../core';
 
 /*
@@ -22,7 +24,8 @@ import { datasetOrder } from '../core';
  */
 
 type Row = [number | string, string, number, number, number, number, number, number, number, string?, string?];
-type Dataset = { v: number; source: string; types: string[]; districts: string[]; rows: Row[] };
+type Catalog = { types: string[]; districts: string[]; count: number; blocks: string[] };
+type Area = { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number };
 const provinceNames = new Map(provinces.map((item) => [item.plate, item.name]));
 const osmKinds: Record<string, string> = { n: 'node', w: 'way', r: 'relation' };
 
@@ -87,14 +90,38 @@ const extraTypes: Record<string, TypeInfo> = {
 
 const worshipTypes = new Set(['Q32815', 'Q1454820', 'Q1238457', 'Q16970', 'Q2031836', 'Q34627', 'Q833913']);
 
-let dataset: Dataset | undefined;
-let rowsByRawId: Map<Row[0], Row> | undefined;
+let catalog: Catalog | undefined;
+let nextBlock = 0;
+const rows: Row[] = [];
+const rowsByRawId = new Map<Row[0], Row>();
 const built = new Map<number | string, Place>();
 const BUILT_LIMIT = 4000;
 
+function getCatalog() {
+  return catalog ??= require('./turkeyPlaces.json') as Catalog;
+}
+
+// A synchronous trip planner can finish the load between two async slices.
+// Commit each block once and expose the index to Rust only when complete.
+function loadBlock() {
+  const { blocks } = getCatalog();
+  if (nextBlock >= blocks.length) return false;
+  const block = JSON.parse(blocks[nextBlock]) as Row[];
+  for (const row of block) {
+    rows.push(row);
+    rowsByRawId.set(row[0], row);
+  }
+  nextBlock += 1;
+  return nextBlock < blocks.length;
+}
+
 function loadDataset() {
-  dataset ??= require('./turkeyPlaces.json') as Dataset;
-  return dataset;
+  while (loadBlock()) { /* synchronous consumers need the complete catalog */ }
+  return getCatalog();
+}
+
+export function prepareMapCatalog(signal: AbortSignal) {
+  return runCatalogSlices(loadBlock, signal);
 }
 
 function rememberPlace(id: Row[0], place: Place) {
@@ -127,8 +154,8 @@ function placeFor(row: Row, typeId: string, districts: string[], regionName: str
   // Tarihî olanlar öne çıkar ("Tarihî cami"); diğerleri haritada en düşük önceliğe iner (önemsiz camiler yer kaplamasın).
   if (worshipTypes.has(typeId)) {
     const historic = (row[6] & 24) !== 0;
-    const label = historic && /^(Cami|Kilise|Mescit|Sinagog)$/.test(info.label) ? 'Tarihî ' + info.label.toLocaleLowerCase('tr-TR')
-      : (row[6] & 32) ? 'Modern ' + info.label.toLocaleLowerCase('tr-TR') : info.label;
+    const label = historic && /^(Cami|Kilise|Mescit|Sinagog)$/.test(info.label) ? 'Tarihî ' + lowerTr(info.label)
+      : (row[6] & 32) ? 'Modern ' + lowerTr(info.label) : info.label;
     place = { ...place, typeLabel: label, kind: historic ? 'Bilinen tarihî yer' : 'Keşif adayı',
       lesserKnown: historic ? (row[6] & 8) === 0 && row[5] <= 2 : true };
   }
@@ -174,34 +201,55 @@ function capitalizeTr(text: string) {
   return (first === 'i' ? 'İ' : first === 'ı' ? 'I' : first.toUpperCase()) + text.slice(1);
 }
 
-/** Alandaki gömülü yerler (merkeze yakından uzağa, en fazla `limit`). Ağ gerektirmez, birkaç milisaniyede biter. */
-export function offlinePlacesIn(
-  area: { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number },
-  regionName: string,
-  limit = 900,
-): Place[] {
+function inCoverage(area: Area) {
   const south = area.latitude - area.latitudeDelta / 2;
   const north = area.latitude + area.latitudeDelta / 2;
   const west = area.longitude - area.longitudeDelta / 2;
   const east = area.longitude + area.longitudeDelta / 2;
   // Türkiye ve yakını dışında boşuna tarama yapma.
-  if (!(south <= north && west <= east) || north < 35 || south > 43 || east < 25 || west > 46) return [];
-  let data: Dataset;
+  return south <= north && west <= east && north >= 35 && south <= 43 && east >= 25 && west <= 46;
+}
+
+function placeAt(index: number, data: Catalog, regionName: string) {
+  const row = rows[index];
+  return placeFor(row, data.types[row[4]], data.districts, regionName);
+}
+
+/** Synchronous, bounded lookups for trip planning and saved areas. */
+export function offlinePlacesIn(area: Area, regionName: string, limit = 900): Place[] {
+  if (!inCoverage(area) || limit <= 0) return [];
+  let data: Catalog;
   try { data = loadDataset(); } catch { return []; }
-  if (!data.rows.length) return [];
-  // Sıralama Rust çekirdeğinde (core/orvian-core/src/places.rs: 0,1° ızgara).
-  const order = datasetOrder(data.rows, area);
   const places: Place[] = [];
-  for (const rowId of order) {
-    const row = data.rows[rowId];
-    const place = placeFor(row, data.types[row[4]], data.districts ?? [], regionName);
+  for (const rowId of datasetOrder(rows, area)) {
+    const place = placeAt(rowId, data, regionName);
     if (place && places.push(place) >= limit) break;
   }
   return places;
 }
 
+export async function offlinePlacesForMap(area: Area, regionName: string, signal: AbortSignal, limit = 900) {
+  if (!inCoverage(area) || limit <= 0 || signal.aborted) return [];
+  try { if (!await prepareMapCatalog(signal)) return []; } catch { return []; }
+  if (signal.aborted) return [];
+  const data = getCatalog();
+  // The native core reuses one output buffer. Snapshot it before yielding.
+  const order = datasetOrder(rows, area).slice();
+  const places: Place[] = [];
+  let i = 0;
+  const complete = await runCatalogSlices(() => {
+    const end = Math.min(order.length, i + 16);
+    while (i < end) {
+      const place = placeAt(order[i++], data, regionName);
+      if (place && places.push(place) >= limit) return false;
+    }
+    return i < order.length;
+  }, signal);
+  return complete ? places : [];
+}
+
 export function offlineDatasetSize() {
-  try { return loadDataset().rows.length; } catch { return 0; }
+  try { return getCatalog().count; } catch { return 0; }
 }
 
 /** Aynı kimliğin canlı kaydında katalogdaki sınıflandırmayı ve doğrulanmış konumu korur, eksik ayrıntıları tamamlar. */
@@ -216,10 +264,6 @@ export function withOfflinePlaceDetails(place: Place): Place {
     rawId = osm[1][0] + osm[2];
   }
   const data = loadDataset();
-  if (!rowsByRawId) {
-    rowsByRawId = new Map();
-    for (const row of data.rows) rowsByRawId.set(row[0], row);
-  }
   const row = rowsByRawId.get(rawId);
   if (!row) return place;
   const bundled = placeFor(row, data.types[row[4]], data.districts, place.region);

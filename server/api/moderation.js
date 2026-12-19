@@ -30,6 +30,8 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
   const page = ' LIMIT 50 OFFSET ?';
   const stmt = (sql, ...values) => db.prepare(sql).bind(...values);
   const rows = async (sql,...params) => json({ rows:(await stmt(sql + page,...params,offset).all()).results });
+  if(read && action==='journey')return rows('SELECT id,owner,city,kind,title,detail,payload,price,approved,sponsored,reports,created AS created_at,commission FROM journey_cards ORDER BY reports DESC,approved,created DESC');
+  if(read && action==='commissions')return rows("SELECT card,ref,created AS created_at,value,fee FROM journey_actions WHERE kind='visit' ORDER BY created DESC");
   if (read && action==='voice')return json({rows:(await db.prepare('SELECT id,language,phrase FROM voice_work WHERE audio IS NULL ORDER BY requested LIMIT 12').all()).results});
   if (read) {
     if (action === 'flags') return rows(`SELECT f.target, group_concat(DISTINCT f.reason) AS reason, count(*) AS reports,
@@ -56,6 +58,21 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
   }
   if (request.method !== 'POST') return fail(405,'Yöntem');
   const body = await request.json().catch(() => null);
+  if(action==='journey' && body?.id){
+    if(body.resolve===true)await db.batch([stmt('UPDATE journey_cards SET reports=0 WHERE id=?',body.id),stmt('DELETE FROM flags WHERE target=?','journey:'+body.id)]);
+    else if(body.remove===true)await db.batch([stmt('DELETE FROM journey_cards WHERE id=?',body.id),stmt("DELETE FROM flags WHERE target=?",'journey:'+body.id)]);
+    else {
+      const bp=body.basisPoints??0;
+      if(!Number.isInteger(bp)||bp<0||bp>10000)return fail(400,'Oran geçersiz.');
+      await stmt("UPDATE journey_cards SET approved=?,sponsored=CASE WHEN kind='shop' THEN ? ELSE 0 END,commission=? WHERE id=?",Number(body.approved===true),Number(body.sponsored===true),bp,body.id).run();
+    }
+    return json({ok:true});
+  }
+  if(action==='commissions'&&typeof body?.ref==='string'){
+    if(!Number.isSafeInteger(body.amount)||body.amount<=0||body.amount>999999999)return fail(400,'Tutar geçersiz.');
+    const result=await stmt("UPDATE journey_actions SET value=?1,fee=round(?1*(SELECT commission FROM journey_cards WHERE id=card)/10000.0) WHERE ref=?2 AND kind='visit' AND value=0",body.amount,body.ref).run();
+    return result.meta.changes?json({ok:true}):fail(409,'Kayıt bulunamadı veya işlendi.');
+  }
   if(action==='render'){
     if(!/^[a-f0-9]{32}$/.test(body?.id)||typeof body.mp3!=='string'||body.mp3.length>300000)return fail(400,'Geçersiz ses');
     const bytes=Uint8Array.from(atob(body.mp3),c=>c.charCodeAt(0));

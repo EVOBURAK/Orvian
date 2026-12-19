@@ -1,3 +1,4 @@
+import { JourneyLink } from '../features/journey/JourneyLink';
 import { ProfileCover } from '../components/profile/ProfileCover';
 import { useAuth } from '../context/AuthContext';
 import { useStored } from '../features/storage';
@@ -9,7 +10,7 @@ import type { RouteProp } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import * as ImagePicker from 'expo-image-picker';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import { Alert, Image, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Pressable } from '../components/Pressable';
@@ -95,12 +96,11 @@ export function travelerLevel(visited: number) {
   return { title: 'Yeni gezgin', next: 1 };
 }
 
+// Navigation focus changes should not re-render the journal, passport and all
+// of the edit panels. Only propagate data the profile is actually displaying.
 export function ProfileScreen() {
-  const { active: premiumActive } = usePremium();
-  const navigation = useNavigation<BottomTabNavigationProp<RootTabParamList, 'Profil'>>();
   const route = useRoute<RouteProp<RootTabParamList, 'Profil'>>();
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  useScrollToTop(scroll);
+  const [gallery, setGallery] = useState<'memories' | 'shares'>('memories');
   const focused = useIsFocused();
   // Profildeki konum SENİN bulunduğun il. Eskiden Keşfet'te o an seçili bölge (region) yazıyordu: Manisa'ya bakınca
   // profilde "Manisa" görünüyordu. Konum bilinmiyorsa satırda yalnız kullanıcı adı kalır.
@@ -111,6 +111,26 @@ export function ProfileScreen() {
     const [latitude, longitude] = hereKey.split(',').map(Number);
     return provinceNameAt({ latitude, longitude }, '');
   }, [hereKey]);
+  return <>
+    {focused ? <StatusBar style="dark" /> : null}
+    <ProfileContent homeProvince={homeProvince} openArchive={!!(focused && route.params?.openArchive)}
+      gallery={gallery} setGallery={setGallery} showShares={focused && gallery === 'shares'} />
+  </>;
+}
+
+function SettingsAction({ active, floating, open }: { active: boolean; floating?: boolean; open: () => void }) {
+  const focused = useIsFocused();
+  return <IconButton animate={focused && active} icon="settings-outline" label={t('Ayarlar')} floating={floating} onPress={open} />;
+}
+
+const ProfileContent = memo(function ProfileContent({ homeProvince, gallery, setGallery, showShares, openArchive }: {
+  homeProvince: string; gallery: 'memories' | 'shares'; setGallery: (value: 'memories' | 'shares') => void;
+  showShares: boolean; openArchive: boolean;
+}) {
+  const { active: premiumActive } = usePremium();
+  const navigation = useNavigation<BottomTabNavigationProp<RootTabParamList, 'Profil'>>();
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  useScrollToTop(scroll);
   const {
     region, userPlaces, catalogPlaces, savedPlaceIds, toggleSaved, visitedPlaceIds, trips, likedPostIds, savedRouteIds, toggleSavedRoute,
     savedUserRoutes, removeSavedRoute, addSavedRoute, addDiscovery, removeDiscovery, userPosts, removeFeedPost,
@@ -120,21 +140,20 @@ export function ProfileScreen() {
   } = useDiscovery();
   const { showUndo } = useUndo();
   const social = useSocial();
-  const [gallery, setGallery] = useState<'memories' | 'shares'>('memories');
-  const myFeed = useRemoteFeed('mine', social.enabled && social.status === 'ready', focused && gallery === 'shares');
+  const myFeed = useRemoteFeed('mine', social.enabled && social.status === 'ready', showShares);
   const [panel, setPanel] = useState<Panel>();
   const [chatPeer, setChatPeer] = useState<SocialPerson>();
   const [memoryPost, setMemoryPost] = useState<FeedPost>();
   const [memoryFromList, setMemoryFromList] = useState(false);
   const [memoryLimit, setMemoryLimit] = useState(MEMORY_PAGE);
-  const [settingsOpened, setSettingsOpened] = useState(false);
+  const settingsOpened = useKeepMounted(panel === 'settings', 1000);
   const sheetAction = useRef<(() => void) | null>(null);
   // Geziler → "Kaydedilenler": kayıtlı yerler listesi (eskiden Arşiv sekmesine kaydırıyordu; sekme 3 Aralık'ta kaldırıldı).
   useEffect(() => {
-    if (!focused || !route.params?.openArchive) return;
+    if (!openArchive) return;
     setPanel('places');
     navigation.setParams({ openArchive: undefined });
-  }, [focused, navigation, route.params?.openArchive]);
+  }, [openArchive, navigation]);
   const { width: screenWidth, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { split, canvas, gap } = windowLayout(screenWidth - insets.left - insets.right, fontScale);
@@ -233,7 +252,7 @@ export function ProfileScreen() {
   const showEditRef = useCallback(() => showEditLatest.current(), []);
   const openPassport = useMemo(() => openPanel('passport'), [openPanel]);
   const openShare = useMemo(() => openPanel('share'), [openPanel]);
-  const openSettings = useCallback(() => { setSettingsOpened(true); setPanel('settings'); }, []);
+  const openSettings = useCallback(() => setPanel('settings'), []);
   const openInbox = useMemo(() => openPanel('inbox'), [openPanel]);
   const openChat = useCallback((friend: SocialPerson) => { setChatPeer(friend); setPanel('chat'); }, []);
 
@@ -310,6 +329,13 @@ export function ProfileScreen() {
     ? (require('../components/PassportDesigner') as typeof import('../components/PassportDesigner')).PassportDesigner : undefined;
   const ProfileShareSheet = panel === 'share'
     ? (require('../components/ProfileShareSheet') as typeof import('../components/ProfileShareSheet')).ProfileShareSheet : undefined;
+  const detailsMounted = useKeepMounted(detailsVisible, 1000);
+  const notesMounted = useKeepMounted(panel === 'routeNotes', 1000);
+  const passportMounted = useKeepMounted(passportOpen);
+  const archiveMounted = useKeepMounted(Boolean(archive), 1000);
+  const badgesMounted = useKeepMounted(panel === 'badges');
+  const editMounted = useKeepMounted(panel === 'edit');
+  const addMounted = useKeepMounted(panel === 'add');
   const inboxMounted = useKeepMounted(panel === 'inbox');
   const chatMounted = useKeepMounted(panel === 'chat');
   const toolsMounted = useKeepMounted(panel === 'tools', 1000);
@@ -320,14 +346,13 @@ export function ProfileScreen() {
   return (
     <>
       <TravelScreen contentWidth={canvas} ref={scroll} title={t('Profil')} titleAfter={160} topColor="#F0EAFF"
-        titleAction={<IconButton animate={focused && !panel} icon="settings-outline" label={t('Ayarlar')} onPress={openSettings} />}>
-        {focused ? <StatusBar style="dark" /> : null}
+        titleAction={<SettingsAction active={!panel} open={openSettings} />}>
         <View style={styles.main}>
           <View style={styles.header}>
             <Text accessibilityRole="header" style={styles.screenTitle}>{t('Profil')}</Text>
             <IconButton icon="share-outline" label={t('Profili paylaş')} floating onPress={openShare} />
             <DiscoverNotifications badgeColor="#F93159" onOpenTrip={(openTripId) => navigation.navigate('Geziler', { openTripId })} />
-            <IconButton animate={focused && !panel} icon="settings-outline" label={t('Ayarlar')} floating onPress={openSettings} />
+            <SettingsAction active={!panel} floating open={openSettings} />
           </View>
           <View style={{ flexDirection: split ? 'row' : 'column', gap: split ? gap : 14 }}>
           <View style={[styles.main, split && styles.flex]}><Stagger>
@@ -372,6 +397,7 @@ export function ProfileScreen() {
           <TravelPanel style={styles.coverage}>
             <PassportPreview provincesVisited={visitedProvinces.length} seals={earnedCount} onOpen={openPassport} />
           </TravelPanel>
+          <JourneyLink start="passport" visited={visitedProvinces} />
 
           </Stagger></View>
           <View style={[styles.main, split && styles.flex]}><Stagger>
@@ -436,7 +462,7 @@ export function ProfileScreen() {
         </View>
       </TravelScreen>
 
-      <Sheet appearance="minimal" title={panel === 'memory' ? memoryPost?.title || 'Gezi anısı' : 'Anılarım'}
+      {detailsMounted ? <Sheet appearance="minimal" title={panel === 'memory' ? memoryPost?.title || 'Gezi anısı' : 'Anılarım'}
         visible={detailsVisible} onClose={close} onDismiss={finishDismiss} swipeToClose onBack={panel === 'memory' && memoryFromList ? openPanel('memories') : undefined}>
         {panel === 'memory' && memoryPost ? <View style={styles.sheet}>
           {memoryPost.photoUri ? <Image source={{ uri: memoryPost.photoUri }} resizeMode="contain" style={styles.memoryPreview}
@@ -456,9 +482,9 @@ export function ProfileScreen() {
           </View>
           {memoryCount > memoryLimit ? <Button secondary title={t('Daha fazla anı göster')} icon="chevron-down" onPress={() => setMemoryLimit((limit) => limit + MEMORY_PAGE)} /> : null}
         </View> : null}
-      </Sheet>
+      </Sheet> : null}
 
-      <Sheet appearance="minimal" title={t('Rota notlarım')} visible={panel === 'routeNotes'} onClose={close} onDismiss={finishDismiss} swipeToClose>
+      {notesMounted ? <Sheet appearance="minimal" title={t('Rota notlarım')} visible={panel === 'routeNotes'} onClose={close} onDismiss={finishDismiss} swipeToClose>
         {panel === 'routeNotes' ? <View style={styles.sheet}>
           {routeNotes.length ? <Group>{routeNotes.map((trip, index) => {
             const note = trip.notes.trim() || trip.days.find((day) => day.note.trim())?.note.trim();
@@ -468,10 +494,10 @@ export function ProfileScreen() {
             action={<Button secondary title={t('Gezilerime git')} icon="briefcase-outline" onPress={() => afterDismiss(() => navigation.navigate('Geziler'))} />} />}
           <Button secondary title={t('Keşif notlarımı aç')} icon="reader-outline" onPress={() => afterDismiss(openPanel('notes'))} />
         </View> : null}
-      </Sheet>
+      </Sheet> : null}
 
       {/* Gezgin pasaportu: kapak, il ilerlemesi, mühürler */}
-      <Sheet appearance="minimal" title={panel === 'design' ? 'Pasaportu tasarla' : 'Gezgin pasaportu'} visible={passportOpen} onClose={close} swipeToClose
+      {passportMounted ? <Sheet appearance="minimal" title={panel === 'design' ? 'Pasaportu tasarla' : 'Gezgin pasaportu'} visible={passportOpen} onClose={close} swipeToClose
         onBack={panel === 'design' ? () => setPanel('passport') : undefined}>
         {PassportDesigner ? (
           <PassportDesigner value={passportStyle} name={profileName} uri={profilePhotoUri}
@@ -496,11 +522,11 @@ export function ProfileScreen() {
             </Group>
           </View>
         ) : null}
-      </Sheet>
-      <CityBadgeCollection progress={cityProgress} visible={panel === 'badges'} onClose={close} onPlace={openPlace} />
+      </Sheet> : null}
+      {badgesMounted ? <CityBadgeCollection progress={cityProgress} visible={panel === 'badges'} onClose={close} onPlace={openPlace} /> : null}
 
       {/* Arşiv: kayıtlar, rotalar, gidilenler, notlar */}
-      <Sheet appearance="minimal" title={archive?.title ?? 'Arşiv'} visible={Boolean(archive)} onClose={close} onDismiss={finishDismiss} swipeToClose>
+      {archiveMounted ? <Sheet appearance="minimal" title={archive?.title ?? 'Arşiv'} visible={Boolean(archive)} onClose={close} onDismiss={finishDismiss} swipeToClose>
         <View style={styles.sheet}>
           {panel === 'places' && (saved.length ? <Group>{saved.map((place, index) =>
             <PlaceRow key={place.id} place={place} saved last={index === saved.length - 1} onSave={(item) => toggleSaved(item.id)}
@@ -551,14 +577,14 @@ export function ProfileScreen() {
           </Group> : <EmptyState icon="journal-outline" title={t('Henüz keşif notun yok')} body="Profil veya Akış’tan yeni bir not ekleyebilirsin."
             action={<Button icon="add" title={t('Not ekle')} onPress={() => afterDismiss(openPanel('add'))} />} />)}
         </View>
-      </Sheet>
+      </Sheet> : null}
 
-      <Sheet appearance="minimal" title={t('Profili düzenle')} visible={panel === 'edit'} onClose={close}>
+      {editMounted ? <Sheet appearance="minimal" title={t('Profili düzenle')} visible={panel === 'edit'} onClose={close}>
         <ProfileEditPanel cover={coverDraft} onCover={setCoverDraft} name={name} bio={bio} accent={accent} photo={photo} accents={accents} handle={social.me?.handle} province={homeProvince ?? undefined} level={level.title}
           pickingPhoto={pickingPhoto} error={editError} onName={setName} onBio={setBio} onAccent={setAccent}
           onChoosePhoto={() => { void choosePhoto(); }} onRemovePhoto={() => { setPhoto(null); setPhotoChanged(true); }}
           onSave={saveProfile} />
-      </Sheet>
+      </Sheet> : null}
       {ProfileShareSheet ? <ProfileShareSheet name={profileName} photo={profilePhotoUri} bio={profileBio} design={passportStyle}
         visits={visited.length} cityCount={cityCount} badges={recentBadges} showcase={visited.slice(-6).reverse()} handle={social.me?.handle} onClose={close} /> : null}
       {panel === 'premium' ? <Sheet appearance="minimal" title={t('Üyelik')} visible onClose={close} swipeToClose><PremiumPanel /></Sheet> : null}
@@ -580,10 +606,10 @@ export function ProfileScreen() {
         onDirections={(target) => navigation.navigate('Harita', { directionsTo: target })} /> : null}
       {inboxMounted && chats ? <chats.FriendInboxSheet visible={panel === 'inbox'} onClose={close} /> : null}
       {chatMounted && chats && chatPeer ? <chats.FriendChatSheet visible={panel === 'chat'} friend={chatPeer} onClose={close} /> : null}
-      <AddDiscoveryModal appearance="minimal" visible={panel === 'add'} region={region} onClose={close} onSubmit={addDiscovery} />
+      {addMounted ? <AddDiscoveryModal appearance="minimal" visible={panel === 'add'} region={region} onClose={close} onSubmit={addDiscovery} /> : null}
     </>
   );
-}
+});
 
 function memoryKey(item: Memory) {
   return item.kind === 'place' ? 'place-' + item.place.id : 'note-' + item.post.id;

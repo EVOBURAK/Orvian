@@ -1,3 +1,4 @@
+import { lowerTr } from '../data/turkishCase';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -24,11 +25,12 @@ export function CityBadgeCollection({ progress, visible, onClose, onPlace }: {
   const [limit, setLimit] = useState(badgesPerPage);
   const placeAfterDismiss = useRef<Place | undefined>(undefined);
 
+  const collator = useMemo(() => new Intl.Collator('tr'), []);
   const cities = useMemo(() => [...new Map([...badgeCities, ...[...progress.values()].map(({ city }) => city)].map((city) => [city.id, city])).values()]
-    .sort((a, b) => a.name.localeCompare(b.name, 'tr')), [progress]);
-  const normalizedQuery = query.trim().toLocaleLowerCase('tr-TR');
+    .sort((a, b) => collator.compare(a.name, b.name)), [collator, progress]);
+  const normalizedQuery = lowerTr(query.trim());
   const matchingCities = cities.filter((city) => (filter === 'Tümü' || progress.has(city.id))
-    && [city.name, city.area, city.mark].some((label) => label.toLocaleLowerCase('tr-TR').includes(normalizedQuery)));
+    && (!normalizedQuery || [city.name, city.area, city.mark].some((label) => lowerTr(label).includes(normalizedQuery))));
   const selection = cities.find((city) => city.id === focused);
   const visits = selection ? progress.get(selection.id)?.places ?? [] : [];
 

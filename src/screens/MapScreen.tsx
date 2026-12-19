@@ -40,7 +40,7 @@ import { Glass } from '../components/Glass';
 import { EmptyGlass, GlassButton, GlassCapsule, GlassIconButton, ListRow, PlaceImage } from '../components/glass/GlassKit';
 import { SpringPressable, useReduceMotion } from '../components/motion';
 import { useVisitCelebration } from '../components/PassportStamp';
-import { offlinePlacesIn, withOfflinePlaceDetails } from '../data/turkeyPlaces';
+import { offlinePlacesForMap, prepareMapCatalog, withOfflinePlaceDetails } from '../data/turkeyPlaces';
 import { PhotoCredit } from '../components/PhotoCredit';
 import { PlaceBadges } from '../components/PlaceBadges';
 import { CartoonIcon, cartoonIcons, type CartoonIconName } from '../components/CartoonIcon';
@@ -63,6 +63,7 @@ import type { TrafficSignal } from '../services/trafficSignals';
 import { routePinImages } from '../data/routePinImages';
 import { clearManualLocation, collapseTwins, loadCoordinateRefinements, locationStatus, onCoordinatesRefined, refinePlaces, setManualLocation, waitForRouteCoordinate } from '../services/coordinateRefine';
 import { RouteTowns } from '../components/RouteTowns';
+import { RouteExtras, useDestinationAdvice } from '../features/journey/RouteExtras';
 import { TripPlanCard } from '../components/map/TripPlanCard';
 import { timeProfile } from '../services/tripInsights';
 import { VehicleMarker } from '../components/VehicleMarker';
@@ -76,7 +77,7 @@ import { MapDock, animateDock, dockHeight } from '../components/map/MapDock';
 import { MapPlaceList } from '../components/map/MapPlaceList';
 import { MapExploreHeader } from '../components/map/MapExploreHeader';
 import type { RouteTown } from '../services/routeTowns';
-import { setNavigationRunning, setTabBarHidden } from '../navigation/chrome';
+import { setNavigationRunning, setMapDockMounted } from '../navigation/chrome';
 import { getLastLocation, isFresh, isUsableFix, nearestProvince, reportLocation, subscribeLocation } from '../services/currentLocation';
 import type { LocationFix } from '../services/currentLocation';
 import { startNavigationActivity, watchBackgroundNavigationLocation } from '../services/liveActivity';
@@ -130,7 +131,7 @@ const seedPlaces = filterInTurkey(allSeedPlaces.filter((place) => getPlaceCoordi
   getPlaceCoordinates, 10);
 
 /** current: rota hesaplanırken canlı konumla çözülen "Mevcut konum" ucu. */
-type Endpoint = { name: string; point?: GeoPoint; current?: boolean; place?: Place };
+type Endpoint = { name: string; point?: GeoPoint; current?: boolean; place?: Place; afterParking?: Endpoint };
 type RoutePhase = 'verifying' | 'location' | 'routing';
 type Field = 'origin' | 'destination';
 const emptyEndpoint: Endpoint = { name: '' };
@@ -301,10 +302,19 @@ export function MapScreen({ navigation, route }: {
   // Tünel modu: GPS susunca konum rota boyunca tahmin ediliyor (routing/session.estimate).
   const [navEstimated, setNavEstimated] = useState(false);
   const focused = useIsFocused();
-  // Sekmeden ayrılırken ağır tepkiler (haritayı askıya alma, katmanlar, açık sayfalar) kayma bitince: aynı karede
-  // çalışınca Keşfet'e geri geçiş ~0,45 sn donuyordu (16 Aralık 2026). Gelişte hemen true.
-  const onScreen = useKeepMounted(focused, 320);
-  const mapVisible = useAppForeground() && onScreen;
+  // Stop the renderer and scans as soon as we leave. Guidance uses its own
+  // watcher and continues while the map is hidden.
+  const onScreen = focused;
+  const foreground = useAppForeground();
+  const mapVisible = foreground && onScreen;
+  useEffect(() => {
+    if (!foreground || onScreen) return;
+    // Use the hidden map's quiet time. A foreground scan takes over the
+    // cursor if the user opens the map halfway through this work.
+    const controller = new AbortController();
+    const timer = setTimeout(() => { void prepareMapCatalog(controller.signal).catch(() => {}); }, 600);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [foreground, onScreen]);
   const reduceMotion = useReduceMotion();
   const insets = useSafeAreaInsets();
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
@@ -312,7 +322,6 @@ export function MapScreen({ navigation, route }: {
   const attachMap = useCallback((instance: MapCamera | null) => { map.current = instance; }, []);
   const mapReady = useRef(false);
   const pendingPerspective = useRef<(GeoPoint & { zoom?: number }) | null>(null);
-  const carousel = useRef<FlatList<{ place: Place; point: GeoPoint }>>(null);
   const carouselLock = useRef(false);
   const routeTask = useRef<AbortController | null>(null);
   const handledRoute = useRef(0);
@@ -744,12 +753,9 @@ export function MapScreen({ navigation, route }: {
     return index;
   }, [userPlaces, catalogPlaces, fetched]);
   const places = useMemo(() => Array.from(placesById.values()), [placesById, coordsVersion, refinedTick]);
-  const checkInBand = useMemo(() => autoCheckIn && onScreen
-    ? latitudeIndex(places, place => getPlaceCoordinates(place)?.latitude) : null, [places, autoCheckIn, onScreen]);
+  const checkInBand = useMemo(() => autoCheckIn
+    ? latitudeIndex(places, place => getPlaceCoordinates(place)?.latitude) : null, [places, autoCheckIn]);
   const visitedMapPlaces = useMemo(() => new Set(visitedPlaceIds), [visitedPlaceIds]);
-
-  const searchablePlaces = useMemo(() => [...new Map([...catalogPlaces, ...fetched, ...userPlaces]
-    .map((place) => [place.id, place])).values()], [catalogPlaces, fetched, userPlaces]);
 
   // Otomatik check-in: harita açıkken bir yerin 120 m yakınında ~1,5 dk kalınca "gittim" olarak eklenir;
   // yoldan geçerken eklenmez. Bulunduğun şehirler de (her ~5 km'de bir nokta) pasaportuna işlenir.
@@ -763,7 +769,7 @@ export function MapScreen({ navigation, route }: {
     return () => clearInterval(timer);
   }, [autoCheckIn, showsUser, focused]);
   useEffect(() => {
-    if (!checkInBand || !userPoint) return;
+    if (!mapVisible || !checkInBand || !userPoint) return;
     if (!lastTravelPoint.current || distanceMeters(lastTravelPoint.current, userPoint) > 5_000) {
       lastTravelPoint.current = userPoint;
       importTravel([{ latitude: Number(userPoint.latitude.toFixed(4)), longitude: Number(userPoint.longitude.toFixed(4)), at: new Date().toISOString() }], []);
@@ -790,7 +796,7 @@ export function MapScreen({ navigation, route }: {
     celebrateRef.current(place);
     markVisited(place.id);
     showUndo(place.name + ' pasaportuna eklendi', () => undoVisited(place.id));
-  }, [userPoint, dwellTick, checkInBand, visitedMapPlaces, importTravel, markVisited, registerPlaces, showUndo, undoVisited]);
+  }, [mapVisible, userPoint, dwellTick, checkInBand, visitedMapPlaces, importTravel, markVisited, registerPlaces, showUndo, undoVisited]);
   const plannedStops = useMemo(() => plannedPlaceIds.flatMap((id) => {
     const place = placesById.get(id);
     const point = place && getPlaceCoordinates(place);
@@ -1343,7 +1349,6 @@ export function MapScreen({ navigation, route }: {
     // Tarama sonuçları kesilebilir güncelleme: sekme dokunuşu ya da sürükleme gelirse React önce onu işler.
     // (Sekmeye dönünce tarama yeniden başlıyor; 60–110 ms'lik çizimler sıradaki sekme dokunuşunu bekletiyordu.)
     startTransition(() => {
-    registerPlaces(items);
     setFetched((previous: Place[]) => {
       const byId = new Map<string, Place>(previous.map((place): [string, Place] => [place.id, place]));
       let changed = false;
@@ -1368,7 +1373,21 @@ export function MapScreen({ navigation, route }: {
       return next;
     });
     });
-  }, [registerPlaces]);
+  }, []);
+  // Publish only committed changes. A cache hit used to refresh the global
+  // catalogue even when no marker changed, invalidating every visited tab.
+  const lastPublished = useRef(new Map<string, Place>());
+  useEffect(() => {
+    if (!fetched.length) { lastPublished.current.clear(); return; }
+    const next = new Map<string, Place>();
+    const changed: Place[] = [];
+    for (const place of fetched) {
+      next.set(place.id, place);
+      if (lastPublished.current.get(place.id) !== place) changed.push(place);
+    }
+    lastPublished.current = next;
+    if (changed.length) startTransition(() => registerPlaces(changed));
+  }, [fetched, registerPlaces]);
   const scheduleFetched = useCallback(() => {
     if (!publishScannedPlacesRef.current || fetchedTimer.current || !pendingFetched.current.size) return;
     const wait = Math.max(0, 1_000 - (Date.now() - lastFetchedFlush.current));
@@ -1421,9 +1440,18 @@ export function MapScreen({ navigation, route }: {
       let osmSettled = false;
       let osmDone: (() => void) | undefined;
       const osmFinished = new Promise<void>((resolve) => { osmDone = resolve; });
-      // 1) Gömülü Türkiye veri seti: ağ beklemeden, aynı anda haritaya düşer. OpenStreetMap sunucuları çökükken bile
-      //    (bugün üçü de cevap vermiyordu) harita boş kalmaz.
-      const offline = offlinePlacesIn(area, placeRegion);
+      const finishScan = () => {
+        areaSignal.removeEventListener('abort', stopScan);
+        if (placeScan.current === controller) placeScan.current = null;
+      };
+      const offline = await offlinePlacesForMap(area, placeRegion, signal).catch((error) => {
+        finishScan();
+        throw error;
+      });
+      if (signal.aborted) {
+        finishScan();
+        return { result: [], ttlMs: 0 };
+      }
       if (offline.length) addFetched(offline);
       let latest: Place[] = [];
       let gotResults: (() => void) | undefined;
@@ -1441,10 +1469,6 @@ export function MapScreen({ navigation, route }: {
         },
         onSource: (source, ok) => { if (source === 'osm') { if (!ok) osmOk = false; osmSettled = true; osmDone?.(); } },
       }).then((items) => signal.aborted ? [] : items.map(withOfflinePlaceDetails));
-      const finishScan = () => {
-        areaSignal.removeEventListener('abort', stopScan);
-        if (placeScan.current === controller) placeScan.current = null;
-      };
       void full.then(finishScan, finishScan);
       // Tarama durumu yavaş/çökük bir sunucuyu beklemesin: OpenStreetMap bittiğinde YA DA elde yer varsa 3 sn sonra
       // "bitti" sayılır. Geç gelen sonuçlar arka planda haritaya eklenmeye devam eder.
@@ -1815,7 +1839,7 @@ export function MapScreen({ navigation, route }: {
       // Varış yolun ulaşmadığı bir yerdeyse (ören yeri, saray, göl) rotayı en uygun erişim noktasına (ziyaretçi otoparkı ya da
       // diğer motorun oturduğu yol) bitir: bkz. routing/arrival.ts. En çok ~5 sn; bulunamazsa doğrudan rota kalır.
       let arrival: GeoPoint | undefined;
-      if (!via.length && routePreferences.mode === 'Araç' && !routePreferences.avoidTolls) {
+      if (!destination.afterParking && !via.length && routePreferences.mode === 'Araç' && !routePreferences.avoidTolls) {
         const choice = await chooseArrival(start, finish, results[0], routePreferences.mode, controller.signal,
           (signal) => parkingNear(finish, signal)).catch(() => null);
         if (controller.signal.aborted) return;
@@ -2147,7 +2171,7 @@ export function MapScreen({ navigation, route }: {
   /** Oturumdan gelen durumu ekrana yansıt (yeni rota, ilerleme, radar, daha hızlı yol, varış). */
   function applySession(state: SessionState) {
     const gpsWeak = (lastNavigationFix.current?.accuracy ?? 0) > 80;
-    navigationActivity.current?.update(state.progress, gpsWeak ? 'GPS zayıf' : state.estimated ? 'Tünel' : state.rerouting ? 'Yeni rota' : state.offRoute ? 'Rota dışında' : undefined);
+    navigationActivity.current?.update(state.progress, gpsWeak ? 'GPS zayıf' : state.estimated ? 'Tünel' : state.rerouting ? 'Yeni rota' : state.offRoute ? 'Rota dışında' : undefined, state.route.coordinates);
     progressRef.current = state.progress;
     setProgress(state.progress);
     const fix = state.progress;
@@ -2245,7 +2269,7 @@ export function MapScreen({ navigation, route }: {
     setNavSkipped([]);
     session.subscribe((state) => applySessionRef.current(state));
     sessionRef.current = session;
-    navigationActivity.current = startNavigationActivity(destination.name, routePreferences.mode === 'Yaya' || routePreferences.mode === 'Trekking');
+    navigationActivity.current = startNavigationActivity(destination.name, routePreferences.mode === 'Yaya' || routePreferences.mode === 'Trekking', routePreferences.mode === 'Araç');
     setTrip({ startedAt: session.snapshot.startedAt, travelledMeters: 0 });
     setNorthUp(navPrefs.northUpDefault);
     setRouteRevision(0);
@@ -2267,7 +2291,20 @@ export function MapScreen({ navigation, route }: {
     }
   }
 
-  function stopNavigation() {
+  const advice = useDestinationAdvice(focused && navigating && !progress?.arrived && !destination.afterParking ?
+    destination.point ?? resolvedEndpoints.current?.finish : undefined, destination.place, region, progress?.remainingSeconds ?? 0);
+  const alternative = advice?.alternative;
+  const pendingWalk = useRef<Endpoint | null>(null);
+  useEffect(() => {
+    if (!pendingWalk.current) return;
+    if (pendingWalk.current !== destination || routePreferences.mode !== 'Yaya' || !focused || !!routeError || scope !== 'Rota') {
+      pendingWalk.current = null;
+    } else if (current && !navigating && !routePreparing.current) {
+      pendingWalk.current = null;
+      void startNavigation();
+    }
+  });
+  function stopNavigation(options?: { skipFit?: boolean }) {
     navigatingRef.current = false;
     endSession();
     setNavigating(false);
@@ -2275,12 +2312,13 @@ export function MapScreen({ navigation, route }: {
     setProgress(null);
     setTrailViewport(undefined);
     map.current?.animateCamera({ pitch: 0, heading: 0 }, { duration: 400 });
-    if (current) setTimeout(() => fitRoute(current), 420);
+    if (current && !pendingWalk.current && !options?.skipFit) setTimeout(() => fitRoute(current), 420);
   }
 
-  // Harita odaktayken yerel sekme çubuğu gizlenir: yerine haritanın kendi, toplanabilen çubuğu (MapTabBar) çizilir;
-  // navigasyonda ikisi de yok.
-  useEffect(() => { setTabBarHidden(focused); return () => setTabBarHidden(false); }, [focused]);
+  useLayoutEffect(() => {
+    setMapDockMounted(true);
+    return () => setMapDockMounted(false);
+  }, []);
 
   // Trafik ışıkları: rota hazır olunca (önizlemede de, 10 Aralık 2026) ve her yeni rotada; navigasyonda bulunduğun
   // yerden ileriye doğru çekilir.
@@ -2652,14 +2690,12 @@ export function MapScreen({ navigation, route }: {
   }
 
   /** Şeritte kaydırma bir yeri "odaklar": işaret büyür, harita oraya kayar, ayrıntı kartı açılmaz. */
-  function focusFromCarousel(index: number) {
-    const item = carouselItems[index];
-    if (!item || item.place.id === focusedId) return;
+  const focusFromCarousel = useCallback((place: Place, point: GeoPoint) => {
     carouselLock.current = true;
     haptics.selection();
-    setFocusedId(item.place.id);
-    panTo(item.point);
-  }
+    setFocusedId(place.id);
+    if (mapReady.current) map.current?.animateCamera({ center: point }, { duration: 380 });
+  }, []);
 
   function distanceLabel(point?: GeoPoint) {
     if (!point) return undefined;
@@ -2724,7 +2760,7 @@ export function MapScreen({ navigation, route }: {
   }, [filter, markers, hotelMode, lodgingPins, viewport]);
   useEffect(() => { carouselLock.current = false; }, [filter, scope, hotelMode]);
 
-  const focusedIndex = focusedId ? carouselItems.findIndex(({ place }) => place.id === focusedId) : -1;
+
 
   // Görünen yaklaşık konumlu yerleri OpenStreetMap'teki gerçek kayıtlarıyla eşleştir (harita durunca, 1,5 sn sonra).
   // Konum düzeltme, alan taraması bittikten sonra başlar (tarama hep önceliklidir).
@@ -2753,6 +2789,15 @@ export function MapScreen({ navigation, route }: {
   const dayPlanMounted = useKeepMounted(dayPlanOpen);
   const placeSearchMounted = useKeepMounted(placeSearch);
   const tripPickerMounted = useKeepMounted(Boolean(tripPicker));
+  const needsSearchIndex = Boolean(searchField) || placeSearchMounted;
+  const searchablePlaces = useMemo(() => {
+    if (!needsSearchIndex) return [];
+    const index = new Map<string, Place>();
+    for (const list of [catalogPlaces, fetched, userPlaces]) {
+      for (const place of list) index.set(place.id, place);
+    }
+    return Array.from(index.values());
+  }, [needsSearchIndex, catalogPlaces, fetched, userPlaces]);
   const fullPlaceMounted = useKeepMounted(onScreen && Boolean(fullPlace));
   const draftMounted = useKeepMounted(Boolean(draftPoint));
 
@@ -3017,6 +3062,17 @@ export function MapScreen({ navigation, route }: {
     lodging, pathScan, offlineJob, focused, layersOpen, trip, progress, dwellTick, coordsVersion, region, regionPoint, routeRequest, plannedPlaceIds,
     trips, routes, scope, filter, pin, showsUser, insets, screenWidth, screenHeight, mapType, overlays, dense, services, panelOpen, routePreferences });
 
+  // The pin layer can contain dozens of native views. Keep its React nodes
+  // intact when unrelated controls, scan feedback or GPS samples change.
+  const onMarkerPress = scope === 'Rota' && (current || destination.point || destination.name) ? routePlacePress : selectById;
+  const selectedId = selected?.id;
+  const placePins = useMemo(() => {
+    if (zoomedOut || navigating) return null;
+    const items = hotelMode ? visibleMarkers.filter(({ place }) => place.id === selectedId || place.id === focusedId) : visibleMarkers;
+    return items.map(({ place, point }) => <PinMarker key={place.id} place={place} point={point}
+      active={place.id === selectedId || place.id === focusedId} saved={savedMapPlaces.has(place.id)}
+      visited={visitedMapPlaces.has(place.id)} onPressId={onMarkerPress} />);
+  }, [zoomedOut, navigating, hotelMode, visibleMarkers, selectedId, focusedId, savedMapPlaces, visitedMapPlaces, onMarkerPress]);
   const lastMapLayers = useRef<ReactNode>(null);
   const mapContent = !mapRendering ? lastMapLayers.current : <>
         {overlays.trails ? <UrlTile urlTemplate={tileLayers.hikingRoutes.url} maximumZ={17} zIndex={2} tileSize={256} shouldReplaceMapContent={false} /> : null}
@@ -3088,10 +3144,7 @@ export function MapScreen({ navigation, route }: {
           }}>
           <View style={[styles.cluster, cluster.count > 9 && styles.clusterLarge]}><Text style={styles.clusterCount}>{tx(cluster.count)}</Text></View>
         </Marker>) : null}
-        {!zoomedOut && !navigating ? (hotelMode ? visibleMarkers.filter(({ place }) => place.id === selected?.id || place.id === focusedId) : visibleMarkers)
-          .map(({ place, point }) => <PinMarker key={place.id} place={place} point={point}
-          active={place.id === selected?.id || place.id === focusedId} saved={savedMapPlaces.has(place.id)} visited={visitedMapPlaces.has(place.id)}
-          onPressId={scope === 'Rota' && (current || destination.point || destination.name) ? routePlacePress : selectById} />) : null}
+        {placePins}
         {userPoint && (navigating || (scope === 'Rota' && current)) ? <VehicleMarker kind={vehicleKind}
           point={navigating && progress && progress.offset < 40 ? progress.snapped : userPoint}
           heading={navigating ? vehicleHeading : userFix?.heading !== undefined && userFix.heading >= 0 ? userFix.heading : vehicleHeading}
@@ -3119,13 +3172,13 @@ export function MapScreen({ navigation, route }: {
   const [listHotels, setListHotels] = useState(false);
   const [listOrigin, setListOrigin] = useState<GeoPoint>({ latitude: 39, longitude: 35 });
   const [listMounted, setListMounted] = useState(false);
-  function openList() {
+  const openList = useCallback(() => {
     setListSnapshot(listItems);
     setListHotels(hotelMode);
     setListOrigin(userPoint ?? { latitude: viewport.latitude, longitude: viewport.longitude });
     setListMounted(true);
     setListOpen(true);
-  }
+  }, [listItems, hotelMode, userPoint, viewport]);
   return (
     <View style={styles.root}>
       {focused ? <StatusBar style={darkMap || nightNavigation ? 'light' : 'dark'} /> : null}
@@ -3214,6 +3267,21 @@ export function MapScreen({ navigation, route }: {
         visited={arrivalPlace ? visitedPlaceIds.includes(arrivalPlace.id) : false}
         onMarkVisited={arrivalPlace ? () => { if (!visitedPlaceIds.includes(arrivalPlace.id)) { celebrateVisit(arrivalPlace); markVisited(arrivalPlace.id); } } : undefined}
         night={nightNavigation} towns={routeTowns} cameras={routeCameras} signals={countedSignals} ahead={ahead}
+        alternative={alternative && advice ? {why:advice.why,place:alternative,accept:()=>{
+          Alert.alert(alternative.name,'Mevcut navigasyon kapanacak ve yeni rota önizlemesi açılacak.',[
+            {text:'Vazgeç',style:'cancel'},{text:'Rotayı göster',onPress:()=>{
+              stopNavigation({ skipFit:true }); routeInApp({name:alternative.name,point:getPlaceCoordinates(alternative),place:alternative});
+            }}
+          ]);
+        }}:undefined}
+        onWalkLastLeg={routePreferences.mode === 'Araç' && (destination.afterParking || resolvedEndpoints.current?.arrival) ? () => {
+          const target = destination.afterParking ?? { ...destination, point: resolvedEndpoints.current?.finish ?? destination.point };
+          if (!target.point) return;
+          pendingWalk.current = target;
+          stopNavigation();
+          setRoutePreferences({ mode: 'Yaya' });
+          routeInApp(target);
+        } : undefined}
         onExplore={destination.point ? () => {
           const target = destination.point;
           stopNavigation();
@@ -3485,27 +3553,9 @@ export function MapScreen({ navigation, route }: {
           onShare={() => { void sharePlace(selected); }} onTrip={() => setTripPicker(selected)}
           places={places} onNearby={(place) => select(place, { pan: true })} /> : null}
 
-        {scope === 'Keşif' && !compactMap && !selected && !pin && !zoomedOut && carouselItems.length ? <FlatList
-          ref={carousel}
-          key={filter}
-          data={carouselItems}
-          horizontal
-          keyExtractor={({ place }) => place.id}
-          showsHorizontalScrollIndicator={false}
-          snapToInterval={CARD_WIDTH + CARD_GAP}
-          decelerationRate="fast"
-          initialScrollIndex={focusedIndex > 0 ? focusedIndex : undefined}
-          initialNumToRender={4}
-          maxToRenderPerBatch={4}
-          windowSize={5}
-          removeClippedSubviews={Platform.OS === 'android'}
-          getItemLayout={(_, index) => ({ length: CARD_WIDTH + CARD_GAP, offset: (CARD_WIDTH + CARD_GAP) * index, index })}
-          onScrollToIndexFailed={() => undefined}
-          contentContainerStyle={{ paddingHorizontal: (screenWidth - CARD_WIDTH) / 2 - CARD_GAP / 2, paddingVertical: 4 }}
-          onMomentumScrollEnd={(event) => focusFromCarousel(Math.round(event.nativeEvent.contentOffset.x / (CARD_WIDTH + CARD_GAP)))}
-          renderItem={({ item }) => <MiniCard place={item.place} focused={item.place.id === focusedId} saved={savedPlaceIds.includes(item.place.id)}
-            visited={visitedPlaceIds.includes(item.place.id)} distance={distanceLabel(item.point)} onSelect={selectFromCard} />}
-        /> : null}
+        {scope === 'Keşif' && !compactMap && !selected && !pin && !zoomedOut && carouselItems.length ? <PlaceCarousel
+          key={filter} items={carouselItems} width={screenWidth} focusedId={focusedId} saved={savedMapPlaces}
+          visited={visitedMapPlaces} location={userPoint} onSelect={selectFromCard} onFocus={focusFromCarousel} /> : null}
 
         {scope === 'Rota' && !pin ? <Animated.View style={[styles.sheetCard, styles.routePanel, {
           width: Math.min(screenWidth - insets.left - insets.right - 28, 660),
@@ -3610,6 +3660,11 @@ export function MapScreen({ navigation, route }: {
                   : navText('previewNote')}</Text> : null}
                 {allowRouteEnrichment ? <TripPlanCard route={current} mode={routePreferences.mode} towns={routeTowns} tone={routeTone}
                   onShowPoint={focusRoutePoint} /> : null}
+                {allowRouteEnrichment && !destination.afterParking && <RouteExtras route={current} region={region} mode={routePreferences.mode}
+                  tone={routeTone} avoid={routePreferences.avoidTolls} target={destination.place} finish={resolvedEndpoints.current?.finish}
+                  via={() => orderedVia(current)} onAdd={addRouteStop}
+                  onAlternative={place => routeInApp({name:place.name, place, point:getPlaceCoordinates(place)})}
+                  onPark={point => routeInApp({name:'Otopark · '+destination.name,point,afterParking:{...destination,point:resolvedEndpoints.current?.finish ?? destination.point}})} />}
                 {routeTowns.length > 1 ? <RouteTowns towns={routeTowns} durationSeconds={current.durationSeconds} distanceMeters={current.distanceMeters} timeAt={routeTimeAt} tone={routeTone}
                   onShowTown={showTown} onShowPlace={showStay} onAddStay={addStay} /> : null}
 
@@ -3850,6 +3905,31 @@ function PlaceCardBackdrop() {
 }
 
 // memo: kart şeridi her harita çiziminde (tarama, kaydırma) baştan çiziliyordu; kart yalnız kendi bilgisi değişince çizilir.
+const PlaceCarousel = memo(function PlaceCarousel({ items, width, focusedId, saved, visited, location, onSelect, onFocus }: {
+  items: Array<{ place: Place; point: GeoPoint }>; width: number; focusedId: string | null;
+  saved: Set<string>; visited: Set<string>; location?: GeoPoint;
+  onSelect: (place: Place) => void; onFocus: (place: Place, point: GeoPoint) => void;
+}) {
+  const focusedIndex = focusedId ? items.findIndex(({ place }) => place.id === focusedId) : -1;
+  const stride = CARD_WIDTH + CARD_GAP;
+  return <FlatList data={items} horizontal keyExtractor={({ place }) => place.id}
+    showsHorizontalScrollIndicator={false} snapToInterval={stride} decelerationRate="fast"
+    initialScrollIndex={focusedIndex > 0 ? focusedIndex : undefined}
+    initialNumToRender={3} maxToRenderPerBatch={3} windowSize={5}
+    removeClippedSubviews={Platform.OS === 'android'}
+    getItemLayout={(_, index) => ({ length: stride, offset: stride * index, index })}
+    onScrollToIndexFailed={() => undefined}
+    contentContainerStyle={{ paddingHorizontal: (width - stride) / 2, paddingVertical: 4 }}
+    onMomentumScrollEnd={(event) => {
+      const item = items[Math.round(event.nativeEvent.contentOffset.x / stride)];
+      if (item && item.place.id !== focusedId) onFocus(item.place, item.point);
+    }}
+    renderItem={({ item }) => <MiniCard place={item.place} focused={item.place.id === focusedId}
+      saved={saved.has(item.place.id)} visited={visited.has(item.place.id)}
+      distance={location ? formatDistance(distanceMeters(location, item.point)) + ' uzakta' : undefined} onSelect={onSelect} />}
+  />;
+});
+
 const MiniCard = memo(function MiniCard({ place, focused, saved, visited, distance, onSelect }: {
   place: Place; focused: boolean; saved: boolean; visited: boolean; distance?: string; onSelect: (place: Place) => void;
 }) {

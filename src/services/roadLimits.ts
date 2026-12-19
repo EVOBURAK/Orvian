@@ -10,14 +10,31 @@ export function parseMaxspeed(raw?:string){
   return limit>0 && limit<=200?limit:undefined;
 }
 
-function limitFor(tags:Tags,forward:boolean|undefined){
-  if(Object.keys(tags).some(key=>/^maxspeed:.*\b(conditional|lanes)\b/.test(key)) ||
-    (tags['maxspeed:variable'] && tags['maxspeed:variable']!=='no') || tags['oneway:conditional']) return;
-  const value=(dir:string)=>parseMaxspeed(tags['maxspeed:motorcar:'+dir] ?? tags['maxspeed:motorcar']
-    ?? tags['maxspeed:motor_vehicle:'+dir] ?? tags['maxspeed:motor_vehicle']
-    ?? tags['maxspeed:'+dir] ?? tags.maxspeed);
-  const a=value('forward'), b=value('backward');
-  return forward===undefined ? a===b ? a : undefined : forward?a:b;
+// Tags are shared by every segment of a way. Resolve them only for nearby
+// ways, and only once per immutable Overpass response.
+type SpeedRules = { forward?: number; backward?: number; allowEstimate: boolean };
+const speedRules = new WeakMap<Tags, SpeedRules>();
+function rulesFor(tags: Tags) {
+  const cached = speedRules.get(tags);
+  if (cached) return cached;
+  const keys = Object.keys(tags);
+  const variable = keys.some((key) => /^maxspeed:.*\b(conditional|lanes)\b/.test(key))
+    || (!!tags['maxspeed:variable'] && tags['maxspeed:variable'] !== 'no') || !!tags['oneway:conditional'];
+  const value = (dir: string) => parseMaxspeed(tags['maxspeed:motorcar:' + dir] ?? tags['maxspeed:motorcar']
+    ?? tags['maxspeed:motor_vehicle:' + dir] ?? tags['maxspeed:motor_vehicle']
+    ?? tags['maxspeed:' + dir] ?? tags.maxspeed);
+  const explicit = keys.some((key) => /^maxspeed:(forward|backward|motor_vehicle|motorcar)(:|$)/.test(key))
+    || (!!tags.maxspeed && !/^TR:(URBAN|RURAL|TRUNK|MOTORWAY|LIVING_STREET|WALK)$/i.test(tags.maxspeed.trim()));
+  const rules: SpeedRules = variable ? { allowEstimate: false }
+    : { forward: value('forward'), backward: value('backward'), allowEstimate: !explicit };
+  speedRules.set(tags, rules);
+  return rules;
+}
+
+function limitFor(tags: Tags, forward: boolean | undefined) {
+  const limits = rulesFor(tags);
+  if (forward === undefined) return limits.forward === limits.backward ? limits.forward : undefined;
+  return forward ? limits.forward : limits.backward;
 }
 
 /*
@@ -66,7 +83,10 @@ const townRoads=new Set(['residential','living_street']);
 function looksUrban(grid:Grid,x:number,y:number){
   const seen=new Set<OverpassElement>();
   for(let i=x-2;i<=x+2;i++)for(let j=y-2;j<=y+2;j++)for(const seg of grid.get(cell(i,j)) ?? [])
-    if(townRoads.has(seg.tags.highway) || seg.tags.lit==='yes' || namedStreet(seg.tags))seen.add(seg.way);
+    if(townRoads.has(seg.tags.highway) || seg.tags.lit==='yes' || namedStreet(seg.tags)){
+      seen.add(seg.way);
+      if(seen.size>=4)return true;
+    }
   return seen.size>=4;
 }
 /** OSM verisi yokken (Overpass yanıt vermedi) yalnız yol adından: kent içi sokak/cadde 50, otoyol 120. */
@@ -153,6 +173,10 @@ export function pickSpeedLimit(elements:OverpassElement[],point:GeoPoint,heading
     return {limit:best.limit,estimated:false};
   }
   // Etiketsiz: yakın bir yol etiketliyse (paralel kol) ya da yol sınıfları belirsizse tahmin verme.
+  // A missing direction, an unsupported explicit limit or a conditional
+  // restriction is evidence of uncertainty. Do not replace it with a guess.
+  if (!rulesFor(best.tags).allowEstimate) return;
+  if (ranked.some((other) => other !== best && other.score - best.score < 8 && !rulesFor(other.tags).allowEstimate)) return;
   const urban=looksUrban(grid,x,y);
   const estimate=legalLimit(best.tags,urban);
   if(!estimate || ranked.some(c=>c!==best && c.score-best.score<3 && (c.limit || legalLimit(c.tags,urban)!==estimate)))return;

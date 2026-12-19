@@ -123,6 +123,15 @@ public final class VeyoraLiveActivityModule: Module {
 
     Events("onNavigationLocation", "onNavigationLocationUnavailable")
 
+    AsyncFunction("syncCarPlay") { (id: String, destination: String, route: [Double], state: NavStateRecord, meters: Double, seconds: Double, turn: Double) async in
+      await MainActor.run {
+        OrvianCarScene.sync(id, destination, route, state, meters, seconds, turn)
+      }
+    }
+    AsyncFunction("endCarPlay") { (id: String) async in
+      await MainActor.run { OrvianCarScene.end(id) }
+    }
+
     Function("isSupported") { () -> Bool in
       ActivityAuthorizationInfo().areActivitiesEnabled
     }

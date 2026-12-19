@@ -1,3 +1,4 @@
+import { lowerTr } from './turkishCase';
 import type { GeoPoint } from '../services/geocoding';
 
 export type GeoRegion = 'Marmara' | 'Ege' | 'Akdeniz' | 'İç Anadolu' | 'Karadeniz' | 'Doğu Anadolu' | 'Güneydoğu Anadolu';
@@ -92,7 +93,8 @@ export const provinces: Province[] = [
   p(81, 'Düzce', 'Karadeniz', 40.84, 31.16),
 ];
 
+const provinceByName = new Map(provinces.map((province) => [lowerTr(province.name), province]));
+
 export function findProvince(name: string) {
-  const key = name.trim().toLocaleLowerCase('tr-TR');
-  return provinces.find((item) => item.name.toLocaleLowerCase('tr-TR') === key);
+  return provinceByName.get(lowerTr(name.trim()));
 }

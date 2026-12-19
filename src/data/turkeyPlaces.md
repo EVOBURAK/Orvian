@@ -4,6 +4,8 @@ Keşif haritasının, rota üstü durak önerilerinin, "Bugün ne gezeyim?" ve g
 açılan temel katmanı. Canlı kaynaklar (OpenStreetMap/Overpass, Wikidata) bunun üstüne ekler; kimlikler canlı kaynaklarla
 aynıdır (`wd-Q…`, `osm-node-…`), aynı yer iki kez görünmez.
 
+V2 satırları, harita açılışında kademeli okunabilmesi için en çok 192 satırlık JSON dizileri halinde `blocks` içinde saklanır. `count` toplam satır sayısıdır. Betiklerde okuma ve yazma için `scripts/place-catalog.mjs` kullanılır.
+
 ## Kaynaklar ve lisans
 
 - **[Wikidata](https://www.wikidata.org)** (CC0): tarihî yerler, müzeler, ibadet yerleri, doğal yerler; ad (önce Türkçe),

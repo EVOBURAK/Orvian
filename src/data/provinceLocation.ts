@@ -95,6 +95,14 @@ export function provinceNameAt(point: GeoPoint, fallback: string) {
   const plate = provincePlateAt(point);
   return plate ? provinceNames()[plate] ?? fallback : fallback;
 }
+
+/** One native crossing per tile; preserve the same per-point fallback as provinceNameAt. */
+export function provinceNamesAt(points: readonly GeoPoint[], fallback: string) {
+  const plates = provincePlatesOf(points);
+  const names = provinceNames();
+  return Array.from(plates, (plate) => plate ? names[plate] ?? fallback : fallback);
+}
+
 let names: Record<number, string> | undefined;
 function provinceNames() {
   if (!names) names = Object.fromEntries((require('./provinces') as typeof import('./provinces')).provinces.map((item) => [item.plate, item.name]));

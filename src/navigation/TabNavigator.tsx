@@ -1,12 +1,11 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import type { BottomTabBarProps, BottomTabNavigationOptions } from '@react-navigation/bottom-tabs';
+import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useIsFocused } from '@react-navigation/native';
-import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, startTransition, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, PropsWithChildren } from 'react';
-import { ActivityIndicator, Easing, I18nManager, Platform, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { travel } from '../components/TravelUI';
 import { withErrorBoundary } from '../components/ErrorBoundary';
-import { useReduceMotion } from '../components/motion';
 import { FreezeDiscovery } from '../context/DiscoveryContext';
 import { useAppForeground } from '../services/appForeground';
 import { withPerfProbe } from '../services/perfProbe';
@@ -25,6 +24,38 @@ function MapDiscovery({ children }: PropsWithChildren) {
   return <FreezeDiscovery active={focused || navigating}>{children}</FreezeDiscovery>;
 }
 
+// Module evaluation and WebView mounting used to wake up on independent
+// timers. A focus change defers both without rerendering the five scenes.
+let quietAfter = 0;
+function rememberTabSwitch() { quietAfter = performance.now() + 850; }
+
+function scheduleTabWork(delay: number, run: () => void) {
+  let timer: ReturnType<typeof setTimeout>;
+  let idle: number | undefined;
+  let retries = 0;
+  function check() {
+    const remaining = quietAfter - performance.now();
+    if (remaining > 0) { schedule(Math.ceil(remaining)); return; }
+    run();
+    quietAfter = Math.max(quietAfter, performance.now() + 320);
+  }
+  function schedule(ms: number) {
+    timer = setTimeout(() => {
+      if (typeof requestIdleCallback !== 'function') { check(); return; }
+      idle = requestIdleCallback((deadline) => {
+        idle = undefined;
+        if (!deadline.didTimeout && deadline.timeRemaining() < 6 && retries++ < 3) schedule(240);
+        else check();
+      }, { timeout: 1_000 });
+    }, ms);
+  }
+  schedule(delay);
+  return () => {
+    clearTimeout(timer);
+    if (idle !== undefined) cancelIdleCallback(idle);
+  };
+}
+
 function deferredTab<P extends object>(
   load: () => ComponentType<P>, label: string, DiscoveryBoundary = TabDiscovery, immediate = false, warmAfterMs?: number,
 ) {
@@ -39,6 +70,7 @@ function deferredTab<P extends object>(
   });
   function DeferredScreen(props: P) {
     const focused = useIsFocused();
+    const foreground = useAppForeground();
     const [ready, setReady] = useState(immediate);
     const shown = useRef(immediate);
     const [warmed, setWarmed] = useState(false);
@@ -49,18 +81,9 @@ function deferredTab<P extends object>(
     // Harita (15 Aralık 2026, "harita çok geç yükleniyor"): açılıştan biraz sonra, boş bir anda arka planda kurulur.
     // WebView + MapLibre (1,1 MB) sekmeye geçmeden hazır olur. Konum/tarama gibi işler ekran odakta değilken çalışmaz.
     useEffect(() => {
-      if (!warmAfterMs || ready || focused) return;
-      let idle: number | undefined;
-      const timer = setTimeout(() => {
-        const warm = () => startTransition(() => { setReady(true); setWarmed(true); });
-        if (typeof requestIdleCallback === 'function') idle = requestIdleCallback(warm, { timeout: 2_500 });
-        else warm();
-      }, warmAfterMs);
-      return () => {
-        clearTimeout(timer);
-        if (idle !== undefined) cancelIdleCallback(idle);
-      };
-    }, [ready, focused]);
+      if (!warmAfterMs || ready || focused || !foreground) return;
+      return scheduleTabWork(warmAfterMs, () => startTransition(() => { setReady(true); setWarmed(true); }));
+    }, [ready, focused, foreground]);
     useEffect(() => {
       if (ready || !focused) return;
       let secondFrame: number | undefined;
@@ -102,35 +125,11 @@ const SafeTrips = deferredTab(() => (require('../screens/TripsScreen') as typeof
 const SafeFeed = deferredTab(() => (require('../screens/FeedScreen') as typeof import('../screens/FeedScreen')).FeedScreen, 'Akış');
 const SafeProfile = deferredTab(() => (require('../screens/ProfileScreen') as typeof import('../screens/ProfileScreen')).ProfileScreen, 'Profil');
 const Tab = createBottomTabNavigator<RootTabParamList>();
-const deferredModules = [SafeMap.prepare, SafeFeed.prepare, SafeTrips.prepare, SafeProfile.prepare];
-
-// Sekme geçişi (16 Aralık 2026, düzeltme): ilk sürüm yaylıydı ve taşıyordu; taşma sırasında sayfa öbür yöne
-// geçip geri dönüyor, bütün sayfa (harita WebView'ı, camlar dahil) ölçekleniyor, Android'de iki sayfa birden
-// yarı saydam çiziliyordu → titreme ve kasma. Şimdi: kısa, taşmasız zamanlı kayma; yalnız translateX (ucuz),
-// ölçek yok; Android'de yalnız gelen sayfa hızla belirir, giden sayfa hemen çekilir.
-const tabTransition: BottomTabNavigationOptions['transitionSpec'] = {
-  animation: 'timing',
-  config: { duration: 210, easing: Easing.bezier(0.22, 1, 0.36, 1) },
-};
-
-type SceneInterpolator = NonNullable<BottomTabNavigationOptions['sceneStyleInterpolator']>;
-// Yöne göre ayrı eğri (16 Aralık 2026, "sondan başa tıklarken sıkıntı var"): tek eğride gelen sayfa ileri giderken
-// hemen, geri giderken ancak yolun yarısında beliriyordu; giden sayfa da geri giderken daha uzun kalıyordu. Şimdi
-// iki yön aynası: gelen sayfa (dir tarafından gelir) hemen belirir, giden sayfa hızla çekilir.
-function tabSlide(dir: 1 | -1): SceneInterpolator {
-  return ({ current }) => {
-    const offset = I18nManager.isRTL ? -22 : 22;
-    const translateX = current.progress.interpolate({ inputRange: [-1, 0, 1], outputRange: [-offset, 0, offset], extrapolate: 'clamp' });
-    // iOS: Liquid Glass ilk kez yarı saydam bir üst görünüm altında çizilirse görünmez kalabilir; orada solma yok.
-    if (Platform.OS === 'ios') return { sceneStyle: { transform: [{ translateX }] } };
-    const opacity = dir > 0
-      ? current.progress.interpolate({ inputRange: [-1, -0.5, 0, 0.85, 1], outputRange: [0, 0, 1, 0, 0], extrapolate: 'clamp' })
-      : current.progress.interpolate({ inputRange: [-1, -0.85, 0, 0.5, 1], outputRange: [0, 0, 1, 0, 0], extrapolate: 'clamp' });
-    return { sceneStyle: { transform: [{ translateX }], opacity } };
-  };
-}
-const slideForward = tabSlide(1);
-const slideBack = tabSlide(-1);
+const deferredModules = [
+  SafeMap.prepare,
+  () => (require('../components/map/veyoraMapHtml') as typeof import('../components/map/veyoraMapHtml')).prepareMapPage(),
+  SafeFeed.prepare, SafeTrips.prepare, SafeProfile.prepare,
+];
 
 function renderTabBar(props: BottomTabBarProps) {
   return <TravelTabBar {...props} />;
@@ -140,66 +139,33 @@ function usePrepareTabModules() {
   const foreground = useAppForeground();
   const navigating = useNavigationRunning();
   const next = useRef(0);
-  const lastSwitch = useRef(0);
   useEffect(() => {
     if (!foreground || navigating || next.current === deferredModules.length) return;
-    let timer: ReturnType<typeof setTimeout>;
-    let idle: number | undefined;
-    function schedule(delay: number) {
-      timer = setTimeout(() => {
-        if (typeof requestIdleCallback === 'function') {
-          idle = requestIdleCallback((deadline) => {
-            idle = undefined;
-            if (deadline.timeRemaining() < 6) schedule(240);
-            else prepare();
-          });
-        } else prepare();
-      }, delay);
-    }
+    let cancel = scheduleTabWork(1_100, prepare);
     function prepare() {
-      if (Date.now() - lastSwitch.current < 850) {
-        schedule(850);
-        return;
-      }
-      try { deferredModules[next.current++](); } catch { /* Sekmenin kendi hata sınırı açılışta gösterir. */ }
-      if (next.current < deferredModules.length) schedule(320);
+      try { deferredModules[next.current++](); } catch { /* The screen boundary handles errors on actual mount. */ }
+      if (next.current < deferredModules.length) cancel = scheduleTabWork(320, prepare);
     }
-    schedule(1_100);
-    return () => {
-      clearTimeout(timer);
-      if (idle !== undefined) cancelIdleCallback(idle);
-    };
+    return () => cancel();
   }, [foreground, navigating]);
-  return useCallback(() => { lastSwitch.current = Date.now(); }, []);
 }
 
 export function TabNavigator() {
-  const reduceMotion = useReduceMotion();
-  const rememberTabSwitch = usePrepareTabModules();
-  // Geçiş yönü: seçeneklerin hesaplandığı çizim yeni sekmeyle yapılır, animasyon ondan sonra başlar.
-  const lastIndex = useRef(0);
-  const direction = useRef<1 | -1>(1);
+  usePrepareTabModules();
+  // Keep one scene on screen even on a five-tab jump. A spring/shift on the
+  // scene keeps both the WebView and glass layers composited during a reversal.
+  // FreezeDiscovery already isolates inactive tabs. Suspense freezing also
+  // disconnects layout effects, forcing a full native reattach on the next tap.
   return (
-    <Tab.Navigator initialRouteName="Ana Menü" tabBar={renderTabBar} screenListeners={{ focus: rememberTabSwitch }} screenOptions={({ route, navigation }) => {
-      const index = navigation.getState().index;
-      if (index !== lastIndex.current) {
-        direction.current = index > lastIndex.current ? 1 : -1;
-        lastIndex.current = index;
-      }
-      return {
-      headerShown: false,
-      // Keşfet de dondurulmaz (16 Aralık 2026): dondurulmuş sekme açılırken React bütün effect'lerini yeniden bağlıyor,
-      // Harita'dan Keşfet'e dönüş 0,45–0,9 sn donuyordu (dondurmadan 0,15–0,2 sn). Arka plandaki bedeli küçük:
-      // haritada gezinirken 10 sn'de ~5 çizim (~175 ms, emülatör), ağır işleri odak dışındayken kapalı.
-      freezeOnBlur: route.name !== 'Harita' && route.name !== 'Ana Menü',
-      // Harita açılışta (görünmeden) kurulur; diğer sekmeler ilk açılışta.
-      lazy: route.name !== 'Harita',
-      sceneStyle: { backgroundColor: route.name === 'Harita' ? colors.background : travel.background },
-      ...(reduceMotion ? { animation: 'none' } : {
-        animation: 'shift', transitionSpec: tabTransition, sceneStyleInterpolator: direction.current > 0 ? slideForward : slideBack,
-      }),
-    };
-    }}>
+    <Tab.Navigator initialRouteName="Ana Menü" tabBar={renderTabBar}
+      screenListeners={{ focus: rememberTabSwitch }}
+      screenOptions={({ route }) => ({
+        headerShown: false,
+        animation: 'none',
+        freezeOnBlur: false,
+        lazy: route.name !== 'Harita',
+        sceneStyle: { backgroundColor: route.name === 'Harita' ? colors.background : travel.background },
+      })}>
       <Tab.Screen name="Ana Menü" component={SafeHome.component} />
       <Tab.Screen name="Harita" component={SafeMap.component} />
       <Tab.Screen name="Akış" component={SafeFeed.component} />

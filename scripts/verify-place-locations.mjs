@@ -10,6 +10,7 @@
 //   Ağ önbelleği: scripts/.cache/verify-locations/ (yeniden çalıştırınca sunucuya yeniden sorulmaz).
 //   Rapor: scripts/.cache/verify-locations/report.tsv (taşınan her yer: eski/yeni konum, uzaklık, eşleşen OSM öğesi).
 // Lisans: OSM'den alınan konumlar ODbL (veri seti zaten ODbL, bkz. turkeyPlaces.md).
+import { readCatalog, packCatalog } from './place-catalog.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -20,7 +21,7 @@ fs.mkdirSync(cacheDir, { recursive: true });
 const dry = process.argv.includes('--dry');
 const ENDPOINT = 'https://ovp.dresel.systems/api/interpreter';
 
-const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+const data = readCatalog(fs.readFileSync(file, 'utf8'));
 const types = data.types;
 
 // ---- Tür grupları (eşleşen OSM öğesinin türü tutmalı)
@@ -218,6 +219,6 @@ await Promise.all([worker(), worker()]);
 fs.writeFileSync(path.join(cacheDir, 'report.tsv'), report.join('\n'));
 console.log('Sonuç:', JSON.stringify(stats));
 if (!dry) {
-  fs.writeFileSync(file, JSON.stringify(data));
+  fs.writeFileSync(file, JSON.stringify(packCatalog(data)));
   console.log('Yazıldı:', path.relative(root, file));
 }

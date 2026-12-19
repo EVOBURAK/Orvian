@@ -1,5 +1,5 @@
 import type { Place, PlaceCategory, PlaceKind } from '../data/places';
-import { provinceNameAt } from '../data/provinceLocation';
+import { provinceNameAt, provinceNamesAt } from '../data/provinceLocation';
 import type { IconName } from '../icons';
 import { requestJson } from './request';
 import { createTileLayer } from './tileCache';
@@ -191,12 +191,26 @@ export async function getWikidataPlaces(
   if (area.latitudeDelta > 3.6 || area.longitudeDelta > 5) return [];
   const found = new Map<string, Place>();
   const add = (records: WikidataRecord[]) => {
-    for (const record of records) if (!found.has(record.qid) && types[record.type]) found.set(record.qid, toPlace(record, regionName));
+    if (signal?.aborted) return;
+    const fresh = records.filter((record) => !found.has(record.qid) && types[record.type]);
+    if (!fresh.length) return;
+    const points = fresh.filter((record) => record.province == null)
+      .map(({ lat, lon }) => ({ latitude: lat, longitude: lon }));
+    const provinces = provinceNamesAt(points, regionName);
+    let index = 0;
+    for (const record of fresh) {
+      const enriched = record.province == null ? { ...record, province: provinces[index++] } : record;
+      if (!found.has(record.qid)) found.set(record.qid, toPlace(enriched, regionName));
+    }
   };
   const result = await wikidataTiles.load(area, {
     signal,
     maxTiles: 16,
-    onTile: (records) => { add(records); options.onPartial?.(Array.from(found.values())); },
+    onTile: (records) => {
+      const before = found.size;
+      add(records);
+      if (found.size > before) options.onPartial?.(Array.from(found.values()));
+    },
   });
   add(result.items);
   options.onComplete?.({ failedTiles: result.failed, tiles: result.tiles });

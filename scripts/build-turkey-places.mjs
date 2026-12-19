@@ -26,6 +26,7 @@
 //   bayraklar: 1 Türkçe Vikipedi · 2 UNESCO · 4 konum yaklaşık · 8 belgeli tarihî ibadet yeri · 16 tarihî (çıkarım)
 //              · 32 modern ibadet yeri · 64 konum OSM'den düzeltildi · 128 kaynak OSM
 //   ilçe sırası: `districts` dizisinde, yoksa -1.
+import { packCatalog } from './place-catalog.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -503,10 +504,10 @@ async function main() {
   rows.sort((a, b) => b[5] - a[5] || String(a[0]).localeCompare(String(b[0])));
   for (const row of rows) { while (row.length > 9 && !row[row.length - 1]) row.pop(); }
   const date = new Date().toISOString().slice(0, 10);
-  fs.writeFileSync(output, JSON.stringify({
+  fs.writeFileSync(output, JSON.stringify(packCatalog({
     v: 2, source: 'Wikidata (CC0) + OpenStreetMap (ODbL, © OpenStreetMap katkıcıları) · ' + date,
     types: TYPES.map((type) => type.key), districts, rows,
-  }));
+  })));
   const size = fs.statSync(output).size;
   console.log(`${candidateIds.length} aday → ${rows.length} yer (${(size / 1024).toFixed(0)} KB). Ayıklanan: kural ${stats.filtered}, adsız ${stats.unnamed}, ` +
     `ibadet ${stats.worshipDropped}, Türkiye dışı ${stats.outside}. OSM'den konum düzeltilen ${stats.moved}.`);

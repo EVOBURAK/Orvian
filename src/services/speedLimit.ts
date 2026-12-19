@@ -4,7 +4,7 @@ import type { OverpassElement } from './osmPlaces';
 import type { GeoPoint } from './geocoding';
 import { distanceMeters } from './mapGeometry';
 
-import { limitFromRoadName, pickSpeedLimit, type SpeedLimitValue } from './roadLimits';
+import { limitFromRoadName, pickSpeedLimit } from './roadLimits';
 export { pickSpeedLimit, parseMaxspeed, type SpeedLimitValue } from './roadLimits';
 
 const roadFilter = '["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|road|track|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"]';
@@ -84,15 +84,6 @@ export function useSpeedLimit(enabled:boolean, point:GeoPoint|undefined, heading
   const elements=corridor?.elements ?? (point && nearby && distanceMeters(point,nearby.point)<145?nearby.elements:undefined);
   const picked=useMemo(()=>!enabled || !point ? undefined : elements ? pickSpeedLimit(elements,point,heading,road) : limitFromRoadName(road),
     [enabled,point?.latitude,point?.longitude,heading,road,elements]);
-  // Kavşakta ya da iki yol arasında seçim bir an boş kalınca levha yanıp sönmesin: son sınır 8 sn / 150 m korunur.
-  // Kesin sınır, aynı yerde gelen tahminle ezilmez.
-  const held=useRef<{value:SpeedLimitValue;point:GeoPoint;at:number}|undefined>(undefined);
-  if(!enabled || !point){ held.current=undefined; return undefined; }
-  const now=Date.now();
-  const keep=held.current && now-held.current.at<8000 && distanceMeters(held.current.point,point)<150 ? held.current : undefined;
-  if(picked && !(keep && !keep.value.estimated && picked.estimated && now-keep.at<3000)){
-    held.current={value:picked,point,at:now};
-    return picked;
-  }
-  return keep?.value;
+  // Never carry a previous road’s sign or warning into an ambiguous junction.
+  return picked;
 }

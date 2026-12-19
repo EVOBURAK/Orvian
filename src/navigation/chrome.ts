@@ -1,22 +1,22 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 
-/** Navigasyon sırasında sekme çubuğunu gizlemek için küçük, paylaşılan durum. */
-let hidden = false;
-const listeners = new Set<(value: boolean) => void>();
-
-export function setTabBarHidden(value: boolean) {
-  if (hidden === value) return;
-  hidden = value;
-  listeners.forEach((listener) => listener(value));
+// Once MapScreen is mounted its own dock replaces the shared bar. The route
+// index controls visibility synchronously, including fast back-to-back taps.
+let mapDockMounted = false;
+const dockListeners = new Set<() => void>();
+export function setMapDockMounted(value: boolean) {
+  if (mapDockMounted === value) return;
+  mapDockMounted = value;
+  dockListeners.forEach((notify) => notify());
 }
+function subscribeToDock(notify: () => void) {
+  dockListeners.add(notify);
+  return () => { dockListeners.delete(notify); };
+}
+function hasMapDock() { return mapDockMounted; }
 
 export function useTabBarHidden() {
-  const [value, setValue] = useState(hidden);
-  useEffect(() => {
-    listeners.add(setValue);
-    return () => { listeners.delete(setValue); };
-  }, []);
-  return value;
+  return useSyncExternalStore(subscribeToDock, hasMapDock, hasMapDock);
 }
 
 let navigationRunning = false;

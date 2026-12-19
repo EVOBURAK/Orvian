@@ -59,12 +59,13 @@ Gizlilik Politikası: https://orvian-api.burakhusta.workers.dev/gizlilik
 
 ### Yaş derecelendirmesi (yeni anket)
 - Kullanıcı içeriği: **Evet** · Mesajlaşma/sohbet: **Evet** · Sosyal medya özellikleri: **Evet**
-- Konum paylaşımı: **Evet** (gönderiye konum eklenebiliyor) · Flört: Hayır · Reklam: Hayır (reklam ağı yok)
+- Konum paylaşımı: **Evet** (gönderiye konum eklenebiliyor) · Flört: Hayır · Reklam: **Evet** (gerçek AdMob birimi girildiyse; Keşfet'te banner, Plus'ta kapalı)
 - Şiddet, cinsellik, kumar, alkol vb.: **Hiç**
 - Beklenen sonuç **13+** (Kullanım Koşulları da 13 yaş diyor).
 
 ### App Privacy (gizlilik etiketleri)
-Takip (tracking): **Hayır**. Hepsi "Kullanıcıya bağlı", amaç yalnız **Uygulama işlevi**:
+Takip (tracking): **Hayır** (reklamlar kişiselleştirilmemiş istenir, IDFA/ATT yok). Aşağıdakiler "Kullanıcıya bağlı", amaç **Uygulama işlevi**.
+Gerçek AdMob açıldıysa ayrıca, "Kullanıcıya bağlı değil", amaç **Üçüncü taraf reklam**: Tanımlayıcılar › Cihaz kimliği, Kullanım verisi › Ürün etkileşimi ve Reklam verisi, Tanılama › Performans verisi, Konum › Yaklaşık konum (IP'den).
 
 | Apple türü | Orvian'da ne |
 |---|---|
@@ -123,6 +124,29 @@ Subscription: Orvian Plus (auto-renewable): Profile tab > "Gezgin araçları" > 
 No hidden or remotely enabled features. JS updates are delivered with expo-updates and only contain bug fixes
 and changes within the reviewed functionality.
 ```
+
+## 3a. Reklam (AdMob)
+☐ admob.google.com › hesap (sözleşmeleri sen kabul edersin, ödeme bilgisi de sende) › Uygulamalar › Uygulama ekle (iOS ve Android ayrı) › Reklam birimi › **Banner**.
+☐ Kimlikleri EAS `production` ortamına gir (gizli değil, ama `.env`'e değil EAS'e):
+```
+npx eas-cli@latest env:create production --name ADMOB_IOS_APP_ID --value ca-app-pub-XXXX~YYYY --visibility plaintext
+npx eas-cli@latest env:create production --name EXPO_PUBLIC_ADMOB_BANNER_IOS --value ca-app-pub-XXXX/ZZZZ --visibility plaintext
+```
+(Android için `ADMOB_ANDROID_APP_ID`, `EXPO_PUBLIC_ADMOB_BANNER_ANDROID`; ayrıca `android/app/src/main/AndroidManifest.xml` › `APPLICATION_ID`.)
+☐ `app-ads.txt`: AdMob'un verdiği satırı geliştirici web sitesinin köküne koy (App Store'daki "Geliştirici web sitesi" ile aynı alan adı).
+- Uygulama kimliği yeni derleme ister; reklam birimi kimliği OTA ile de değişir. Kimlik girilmezse yayında reklam alanı hiç açılmaz.
+
+## 3b. CarPlay yetkisi (Apple onayı gerekir)
+☐ https://developer.apple.com/contact/carplay/ formunu **sen** gönder (Apple hesabınla, adın/şirketinle). Önerilen metin:
+- Kategori: **Navigation (turn-by-turn)**
+- Açıklama (İngilizce):
+  "Orvian is a Turkey-focused turn-by-turn navigation and discovery app built on OpenStreetMap data.
+  It provides voice guidance, lane and exit hints, speed limits, speed camera and traffic light alerts,
+  road reports and rerouting. We would like to show the active route, upcoming maneuver and ETA on
+  CarPlay using the CarPlay navigation templates (CPMapTemplate) with our own map rendering."
+- Bundle ID: `dev.evocorp.orvian`
+☐ Onay gelince: developer.apple.com › Identifiers › `dev.evocorp.orvian` › **CarPlay Navigation** yetkisini aç, profili yenile;
+EAS'te `ORVIAN_CARPLAY_ENABLED=1` ile yeni derleme. Onay gelmeden bu değişkeni açma: derleme imzalanamaz.
 
 ## 4. KVKK (hukuki; avukata/muhasebeciye teyit ettir)
 - ☐ **Ticaret unvanı ve açık adres:** `src/data/legal.ts` › `legalEntity`, `legalAddress`. Aydınlatma metninde veri sorumlusunun kimliği zorunlu.

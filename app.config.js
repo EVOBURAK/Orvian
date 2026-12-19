@@ -61,7 +61,9 @@ module.exports = ({ config }) => {
   return {
     ...mergedConfig,
     ...(otaRuntime ? { runtimeVersion: otaRuntime } : {}),
-    ios: { ...mergedConfig.ios, ...carPlayConfig, bundleIdentifier: 'dev.evocorp.orvian' },
+    // Expo'suz Xcode derlemesi (GitHub) widget hedefinin ekibini buradan alır; tanımsızken yapılandırma değişmez.
+    ios: { ...mergedConfig.ios, ...carPlayConfig, bundleIdentifier: 'dev.evocorp.orvian',
+      ...(process.env.ORVIAN_APPLE_TEAM_ID ? { appleTeamId: process.env.ORVIAN_APPLE_TEAM_ID } : {}) },
     android: { ...mergedConfig.android, package: 'com.roamly.discovery' },
     plugins,
     extra: {

@@ -108,6 +108,11 @@ async function authorize(): Promise<GoogleIdentity | null> {
       if (error.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
         throw new Error('Google ile giriş için Google Play Hizmetleri gerekli. Güncelleyip tekrar dene.');
       }
+      // 10 = DEVELOPER_ERROR: bu APK'nın imzası (paket adı + SHA-1) Google Cloud'da Android istemcisi olarak kayıtlı
+      // değil. Bağlantı sorunu değildir; tekrar denemek işe yaramaz.
+      if (Platform.OS === 'android' && String(error.code) === '10') {
+        throw new Error('Google ile giriş bu sürümde henüz açık değil. E-postanla devam edebilirsin.');
+      }
     }
     throw new Error('Google ile giriş tamamlanamadı. Bağlantını kontrol edip tekrar dene.');
   }

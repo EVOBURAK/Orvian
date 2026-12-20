@@ -22,7 +22,7 @@ export function EmailVerifyGate() {
         <Text style={styles.lead}>Hesabını açmak için {account?.email ? <Text style={styles.strong}>{tx(account.email)}</Text> : 'e-postana'} gönderdiğimiz 6 haneli kodu gir.</Text>
         <View style={styles.card}><EmailVerifyForm onDone={() => undefined} /></View>
         <Pressable accessibilityRole="button" onPress={() => { void signOut(); }} hitSlop={8} style={styles.signOut}>
-          <Text style={styles.signOutText}>{t('Farklı bir hesapla gir')}</Text>
+          <Text style={styles.signOutText}>{t('Adres yanlış mı? Başka bir hesapla devam et')}</Text>
         </Pressable>
       </ScrollView>
     </KeyboardAvoidingView>

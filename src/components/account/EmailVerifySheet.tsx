@@ -65,7 +65,7 @@ export function EmailVerifyForm({ active = true, onDone }: { active?: boolean; o
   const resend = () => act(async () => {
     const result = await verifyEmail();
     if (result.verified) { await markEmail({ verified: true }); haptics.success(); onClose(); return; }
-    setMessage('Yeni kodu ' + (account?.email ?? 'e-postana') + ' adresine gönderdik.');
+    setMessage('Yeni kodu ' + (account?.email ?? 'e-postana') + ' adresine gönderdik. Gelmediyse istenmeyen (spam) klasörüne bak ve adresi kontrol et.');
     setCooldown(45);
   });
   const confirm = () => act(async () => {

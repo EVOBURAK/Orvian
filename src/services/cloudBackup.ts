@@ -253,6 +253,8 @@ export async function restoreBackup(accountId: string, onProgress?: (text: strin
       const ids=new Set(items.map(id));
       remote[field]=[...items,...local[field].filter((v:any)=>!ids.has(id(v)))];
     }
+    // Ziyaret tarihleri: bu cihazda işaretlenenler de kalır.
+    if(local.travelMemory?.visits)remote.travelMemory={...local.travelMemory,...remote.travelMemory,visits:{...local.travelMemory.visits,...remote.travelMemory?.visits}};
     return [key,JSON.stringify(remote)];
   });
   await AsyncStorage.multiSet(merged.map(([key, value]) => [key === LEGACY_DISCOVERY_KEY ? discoveryStorageKey(accountId) : key, value] as [string, string]));

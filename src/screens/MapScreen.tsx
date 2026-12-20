@@ -1277,9 +1277,9 @@ export function MapScreen({ navigation, route }: {
     preferredAlternative.current = last ? -1 : savedRoute?.alternativeIndex ?? 0;
     // Rota planı / kayıtlı rota açıldı: duraklar bilinçli olarak bu rotanın parçası.
     setUseStops(!last);
-    setDayStops(itinerary?.slice(1, -1).map(({ place }) => place) ?? []);
+    setDayStops(itinerary?.slice(routeRequest.fromHere ? 0 : 1, -1).map(({ place }) => place) ?? []);
     if (itinerary && last) {
-      const first = itinerary.length > 1 ? itinerary[0] : undefined;
+      const first = itinerary.length > 1 && !routeRequest.fromHere ? itinerary[0] : undefined;
       setOrigin(first ? { name: first.place.name, point: first.point, place: first.place } : currentEndpoint);
       setDestination({ name: last.place.name, point: last.point, place: last.place });
       setServiceStops([]);

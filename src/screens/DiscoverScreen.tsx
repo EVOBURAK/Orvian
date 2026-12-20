@@ -18,6 +18,9 @@ import { DiscoverEditorialIntro } from '../components/discover/DiscoverEditorial
 import { EnterRow, Stagger } from '../components/motion';
 import { DiscoverEditorialRoutes, DiscoverFeaturedCarousel } from '../components/discover/DiscoverEditorialRoutes';
 import type { DiscoverEditorialItem } from '../components/discover/DiscoverEditorialRoutes';
+import { PersonalRoutesList, PersonalRoutesShelf } from '../components/discover/PersonalRoutes';
+import { startsFromHere, usePersonalRoutes, useSavePersonalRoute } from '../components/discover/usePersonalRoutes';
+import type { PersonalRoute } from '../services/personalRoutes';
 import { houseAds as defaultAds, isAdId, useCampaigns } from '../data/houseAds';
 import { ShortcutArt } from '../components/AnimatedArtwork';
 import { LocationProbe } from '../components/LocationProbe';
@@ -107,6 +110,7 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
   const {
     region, regionPoint, setRegion, userPlaces, catalogPlaces, registerPlaces, savedPlaceIds, toggleSaved, visitedPlaceIds, toggleVisited,
     plannedPlaceIds, togglePlanned, requestRoutePlan, addRecentSearch, coordsVersion, profileName, profilePhotoUri, savedRouteIds, toggleSavedRoute,
+    requestTripDayRoute, rememberPersonalRoute, unhidePersonalRoute, setRoutePreferences,
   } = useDiscovery();
   const celebrateVisit = useVisitCelebration();
   const savedSet = useMemo(() => new Set(savedPlaceIds), [savedPlaceIds]);
@@ -451,6 +455,24 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
     id, title, source, saved: savedRoutes.has(id),
     metadata: routeExamples.find((route) => route.id === id)?.tollFree.distance ?? '',
   })), [savedRoutes]);
+  /* ── Sana özel rotalar: gezdiklerinden öğrenen öneriler (services/personalRoutes.ts) ── */
+  // Bütün Türkiye seçiliyken bulunduğun yerden; konum da yoksa hazır rotalar gösterilir.
+  const broadPoint = broad ? location ?? getLastLocation() ?? undefined : undefined;
+  const routeCenter = broad ? broadPoint : regionPoint;
+  const personal = usePersonalRoutes(routeCenter, active);
+  const { saved: savedPersonal, toggle: savePersonal } = useSavePersonalRoute(routeCenter, cityLabel);
+  const openPersonal = useCallback((route: PersonalRoute) => {
+    haptics.selection();
+    registerPlaces(route.stops.map(({ place }) => place));
+    rememberPersonalRoute('opened', { themes: [route.theme], placeIds: route.stops.map(({ place }) => place.id) });
+    setRoutePreferences({ mode: route.walking ? 'Yaya' : 'Araç' });
+    requestTripDayRoute(route.stops, startsFromHere(route, getLastLocation() ?? undefined));
+    navigation.navigate('Harita');
+  }, [navigation, registerPlaces, rememberPersonalRoute, requestTripDayRoute, setRoutePreferences]);
+  const hidePersonal = useCallback((route: PersonalRoute) => rememberPersonalRoute('hidden',
+    { themes: [route.theme], placeIds: route.stops.map(({ place }) => place.id) }), [rememberPersonalRoute]);
+  const undoHidePersonal = useCallback((route: PersonalRoute) => unhidePersonalRoute(route.stops.map(({ place }) => place.id)), [unhidePersonalRoute]);
+  const readyRoutesOnly = !routeCenter || personal?.routes.length === 0;
   const featuredPlaces = useMemo(() => {
     const sultan = all.find(({ place }) => place.id === sultanPlace.id)?.place ?? sultanPlace;
     const choices = region === 'Manisa' ? [...manisaFeatures.slice(0, 1), sultan, ...manisaFeatures.slice(1)] : [...picks, ...fallbackFeatures];
@@ -583,8 +605,9 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
             <DiscoverFeaturedCarousel items={featureItems} width={Math.max(1, frameWidth - 20)} onOpen={openFeature} advance={animateEditorial} />
           </View>
           <View style={styles.editorialRoutes}>
-            <DiscoverEditorialRoutes items={recommendations} width={Math.max(1, frameWidth - 36)} onOpen={openRoute}
+            {readyRoutesOnly ? <DiscoverEditorialRoutes items={recommendations} width={Math.max(1, frameWidth - 36)} onOpen={openRoute}
               onSave={toggleSavedRoute} onSeeAll={showRoutes} />
+              : <PersonalRoutesShelf state={personal} active={active} saved={savedPersonal} onOpen={openPersonal} onSave={savePersonal} onSeeAll={showRoutes} />}
           </View>
 
         </Stagger></View>
@@ -662,6 +685,9 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
 
     <Sheet title={t('Sana Özel Rotalar')} visible={routesOpen} onClose={() => setRoutesOpen(false)} onDismiss={dismissRoutes} appearance="minimal" swipeToClose>
       {routesOpen ? <View style={styles.filtersSheet}>
+        {personal ? <PersonalRoutesList state={personal} saved={savedPersonal} onSave={savePersonal} onHide={hidePersonal} onUndoHide={undoHidePersonal}
+          onOpen={(route) => chooseRouteAction(() => openPersonal(route))} /> : null}
+        <Text accessibilityRole="header" style={styles.citySectionTitle}>{t('Hazır rotalar')}</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.ideas}>
           {routeIdeas.map((idea) => <Pressable key={idea.label} accessibilityRole="button" accessibilityLabel={idea.label + ', haritada gün planı oluştur'}
             onPress={() => chooseRouteAction(() => openIdea(idea))} style={({ pressed }) => [styles.idea, pressed && styles.pressed]}>

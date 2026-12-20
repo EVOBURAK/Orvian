@@ -15,6 +15,8 @@ import { clearUserPlacePhotos, removeUserPlaceGallery } from '../services/placeP
 import { applyCoordinateFixes, fetchCoordinateFixes, loadStoredFixes } from '../services/coordinateFix';
 import { clearPlaceCache, pruneMapRegionCache } from '../services/placeCache';
 import type { TravelPoint } from '../services/timelineImport';
+import { emptyTravelMemory, normalizeTravelMemory, rememberRoute } from '../services/travelMemory';
+import type { RouteMemory, TravelMemory } from '../services/travelMemory';
 import { createDiscoveryWriter } from './discoveryPersistence';
 
 export type SavedRoute = {
@@ -82,7 +84,7 @@ export type NewDiscovery = {
 export type FeedComment = { id: string; postId: string; author: string; text: string; createdAt: number };
 
 type TripDayRouteStop = { place: Place; point: GeoPoint };
-type RouteRequest = { version: number; presetId?: string; saved?: SavedRoute; tripDay?: readonly TripDayRouteStop[] };
+type RouteRequest = { version: number; presetId?: string; saved?: SavedRoute; tripDay?: readonly TripDayRouteStop[]; fromHere?: boolean };
 
 type PersistedState = {
   region: string;
@@ -118,6 +120,8 @@ type PersistedState = {
   travelPoints: TravelPoint[];
   /** Harita açıkken bir yerin yanına gelince otomatik "gittim". */
   autoCheckIn: boolean;
+  /** Ziyaret tarihleri, açılan ve beğenilmeyen kişisel rotalar (services/personalRoutes.ts). */
+  travelMemory: TravelMemory;
 };
 
 type DiscoveryContextValue = Omit<PersistedState, 'catalogPlaces'> & {
@@ -134,7 +138,12 @@ type DiscoveryContextValue = Omit<PersistedState, 'catalogPlaces'> & {
   coordsVersion: number;
   requestRoutePlan: (id?: string) => void;
   requestSavedRoutePlan: (route: SavedRoute) => void;
-  requestTripDayRoute: (stops: readonly TripDayRouteStop[]) => void;
+  /** `fromHere`: rota ilk duraktan değil bulunduğun yerden başlar. */
+  requestTripDayRoute: (stops: readonly TripDayRouteStop[], fromHere?: boolean) => void;
+  /** Kişisel rotaya verilen tepki hatırlanır: açmak ilgi, gizlemek "bana göre değil". */
+  rememberPersonalRoute: (reaction: 'opened' | 'hidden', route: Omit<RouteMemory, 'at'>) => void;
+  /** "Bana göre değil" geri alındı. */
+  unhidePersonalRoute: (placeIds: readonly string[]) => void;
   setRoutePreferences: (next: Partial<RoutePreferences>) => void;
   registerPlaces: (items: Place[]) => void;
   /** Yeni paylaşım; cihazdaki gönderinin kimliğini döndürür (Akış sunucu kopyasını buna bağlar). */
@@ -240,6 +249,7 @@ const defaults: PersistedState = {
   onboarded: false,
   travelPoints: [],
   autoCheckIn: true,
+  travelMemory: emptyTravelMemory,
 };
 
 const arrayKeys = ['profileShowcaseIds', 'savedPlaceIds', 'plannedPlaceIds', 'savedRouteIds', 'savedUserRoutes', 'userPlaces', 'userPosts', 'likedPostIds', 'savedPostIds',
@@ -275,6 +285,7 @@ function sanitize(saved: Partial<PersistedState>): PersistedState {
   next.passportStyle = normalizePassportStyle(next.passportStyle);
   next.onboarded = next.onboarded === true;
   next.autoCheckIn = next.autoCheckIn !== false;
+  next.travelMemory = normalizeTravelMemory(next.travelMemory);
   if (typeof next.memberSince !== 'string' || Number.isNaN(Date.parse(next.memberSince))) next.memberSince = new Date().toISOString();
   return next;
 }
@@ -444,6 +455,8 @@ export function DiscoveryProvider({ children, accountId, accountName }: PropsWit
       const savedPlaceIds = current.savedPlaceIds.filter((id) => id !== placeId);
       const plannedPlaceIds = current.plannedPlaceIds.filter((id) => id !== placeId);
       const visitedPlaceIds = current.visitedPlaceIds.filter((id) => id !== placeId);
+      const visits = { ...current.travelMemory.visits };
+      delete visits[placeId];
       const trips = current.trips.map((trip) => ({ ...trip, days: trip.days.map((day) => ({ ...day, placeIds: day.placeIds.filter((id) => id !== placeId) })) }));
       const next = {
         ...current,
@@ -455,6 +468,7 @@ export function DiscoveryProvider({ children, accountId, accountName }: PropsWit
         savedPlaceIds,
         plannedPlaceIds,
         visitedPlaceIds,
+        travelMemory: { ...current.travelMemory, visits },
         profileShowcaseIds: current.profileShowcaseIds.filter((id) => id !== placeId),
         trips,
       };
@@ -494,9 +508,15 @@ export function DiscoveryProvider({ children, accountId, accountName }: PropsWit
     removeSavedRoute: (id) => setState((current) => ({ ...current, savedUserRoutes: current.savedUserRoutes.filter((item) => item.id !== id) })),
     requestRoutePlan: (presetId) => setRouteRequest((current) => ({ version: current.version + 1, presetId })),
     requestSavedRoutePlan: (saved) => setRouteRequest((current) => ({ version: current.version + 1, saved })),
-    requestTripDayRoute: (tripDay) => {
-      if (tripDay.length) setRouteRequest((current) => ({ version: current.version + 1, tripDay }));
+    requestTripDayRoute: (tripDay, fromHere) => {
+      if (tripDay.length) setRouteRequest((current) => ({ version: current.version + 1, tripDay, fromHere }));
     },
+    unhidePersonalRoute: (placeIds) => setState((current) => ({
+      ...current, travelMemory: { ...current.travelMemory, hidden: current.travelMemory.hidden.filter((route) => route.placeIds.join('|') !== placeIds.join('|')) },
+    })),
+    rememberPersonalRoute: (reaction, route) => setState((current) => ({
+      ...current, travelMemory: { ...current.travelMemory, [reaction]: rememberRoute(current.travelMemory[reaction], { ...route, at: Date.now() }) },
+    })),
     setRoutePreferences: (next) => setState((current) => {
       const routePreferences = { ...current.routePreferences, ...next };
       return routePreferences.mode === current.routePreferences.mode && routePreferences.avoidTolls === current.routePreferences.avoidTolls
@@ -537,7 +557,9 @@ export function DiscoveryProvider({ children, accountId, accountName }: PropsWit
     removeFeedComment: (id) => setState((current) => ({ ...current, feedComments: current.feedComments.filter((comment) => comment.id !== id) })),
     toggleVisited: (id) => setState((current) => {
       const visitedPlaceIds = toggle(current.visitedPlaceIds, id);
-      return { ...current, visitedPlaceIds, catalogPlaces: retainPlaces(current, current.savedPlaceIds, current.plannedPlaceIds, current.trips, visitedPlaceIds) };
+      const visits = { ...current.travelMemory.visits };
+      if (visitedPlaceIds.includes(id)) visits[id] = Date.now(); else delete visits[id];
+      return { ...current, visitedPlaceIds, travelMemory: { ...current.travelMemory, visits }, catalogPlaces: retainPlaces(current, current.savedPlaceIds, current.plannedPlaceIds, current.trips, visitedPlaceIds) };
     }),
     addRecentSearch: (item) => setState((current) => ({
       ...current,
@@ -563,7 +585,8 @@ export function DiscoveryProvider({ children, accountId, accountName }: PropsWit
     markVisited: (id) => setState((current) => {
       if (current.visitedPlaceIds.includes(id)) return current;
       const visitedPlaceIds = [...current.visitedPlaceIds, id];
-      return { ...current, visitedPlaceIds, catalogPlaces: retainPlaces(current, current.savedPlaceIds, current.plannedPlaceIds, current.trips, visitedPlaceIds) };
+      const travelMemory = { ...current.travelMemory, visits: { ...current.travelMemory.visits, [id]: Date.now() } };
+      return { ...current, visitedPlaceIds, travelMemory, catalogPlaces: retainPlaces(current, current.savedPlaceIds, current.plannedPlaceIds, current.trips, visitedPlaceIds) };
     }),
     setAutoCheckIn: (autoCheckIn) => setState((current) => ({ ...current, autoCheckIn })),
     exportData: () => JSON.stringify({
@@ -574,6 +597,7 @@ export function DiscoveryProvider({ children, accountId, accountName }: PropsWit
       },
       savedPlaces: state.savedPlaceIds.map((id) => [...seedPlaces, ...state.userPlaces, ...catalogPlaces].find((place) => place.id === id) ?? { id }),
       visitedPlaces: state.visitedPlaceIds,
+      travelMemory: state.travelMemory,
       discoveries: state.userPlaces,
       posts: state.userPosts,
       savedPostIds: state.savedPostIds,

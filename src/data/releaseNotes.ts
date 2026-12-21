@@ -9,11 +9,11 @@ export type ReleaseNote = { icon: IconName; title: string; detail: string };
 export type Release = { id: string; title: string; notes: ReleaseNote[] };
 
 export const currentRelease: Release = {
-  id: 'orvian-personal-routes-2026-12-20',
-  title: 'Rotalar artık seni tanıyor',
+  id: 'orvian-assistant-2026-12-21',
+  title: "Orvian'a sor",
   notes: [
-    { icon: 'sparkles-outline', title: 'Gerçekten sana özel rotalar', detail: 'Keşfet, gittiğin ve kaydettiğin yerlerden öğrenip rotaları sana göre kurar.' },
-    { icon: 'chatbubble-ellipses-outline', title: 'Nedenini söyler', detail: 'Her rotada hangi ziyaretine göre önerildiği yazar. Gittiğin yer tekrar gelmez.' },
-    { icon: 'thumbs-down-outline', title: 'Bana göre değil', detail: 'Beğenmediğin rotayı gizle, benzerleri azalsın.' },
+    { icon: 'sparkles-outline', title: 'Yerler hakkında soru sor', detail: 'Bir yerin sayfasında sor: ne zaman gidilir, ne kadar sürer, neden önemli.' },
+    { icon: 'chatbubbles-outline', title: 'Sohbet eder gibi', detail: 'Takip sorusu sorabilirsin, yanıtlar senin dilinde gelir.' },
+    { icon: 'shield-checkmark-outline', title: 'Uydurmaz', detail: 'Saat ve ücret tahmin etmez, resmî kaynağa yönlendirir.' },
   ],
 };

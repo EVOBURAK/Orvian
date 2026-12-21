@@ -21,6 +21,7 @@ import { useUserPlacePhotos } from '../useUserPlacePhotos';
 import { useCommunityPhotos } from '../../services/social/placePhotos';
 import type { CommunityPhoto } from '../../services/social/placePhotos';
 import { GalleryPhotoCredit, PlaceDetailHero, PlaceDetailPhotoViewer, PlaceDetailThumbnails } from './PlaceDetailPhotography';
+import { PlaceAssistant } from './PlaceAssistant';
 import type { GalleryPhoto } from './PlaceDetailPhotography';
 
 import { t, tx } from '../../i18n';
@@ -143,7 +144,7 @@ function PlaceDetail({ place, top, bottom, topGap, largeText, distance, saved, v
       </View>
 
       <ScrollView key={place.id} style={styles.scroll} contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(15, bottom + 7) }]}
-        showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
         <PlaceDetailHero {...galleryProps} icon={place.icon} onOpen={onOpenGallery} covered={viewerOpen} />
 
         <View style={styles.overview}>
@@ -219,8 +220,12 @@ function useDeferredPlaceContent(placeId: string, presented: boolean) {
 
 function DetailInsights({ place, nearby, onOpenNearby }: Pick<DetailProps, 'place' | 'nearby' | 'onOpenNearby'>) {
   const summary = usePlaceSummary(place);
-  return <PlaceInsights appearance="minimal" place={place} summary={summary.value} summaryLoading={summary.loading} nearby={nearby}
-    onOpenNearby={onOpenNearby} mapLinks="streetView" />;
+  return <>
+    <PlaceInsights appearance="minimal" place={place} summary={summary.value} summaryLoading={summary.loading} nearby={nearby}
+      onOpenNearby={onOpenNearby} mapLinks="streetView" />
+    {/* Orvian asistanı: Vikipedi özeti gelince ona da dayanır (yüklenirken özetsiz sorulabilir). */}
+    <PlaceAssistant place={place} summary={summary.value?.extract} />
+  </>;
 }
 
 function getDetailGallery(place: Place, localUris: readonly string[], main: ReturnType<typeof usePlacePhoto>, community: readonly CommunityPhoto[] = []): GalleryPhoto[] {

@@ -18,6 +18,11 @@ database_id = "e785c29e-073f-43f1-a83f-3df9798e7eb8"
 [[send_email]]
 name = "EMAIL"
 
+# Orvian asistanı (ai.js): Workers AI. Anahtar gerekmez; ücretsiz günlük kota hesap başına. İsteğe bağlı değişkenler:
+# AI_MODEL (varsayılan @cf/google/gemma-4-26b-a4b-it), AI_DAILY_LIMIT (bütün hesaplar için günlük soru sınırı).
+[ai]
+binding = "AI"
+
 [triggers]
 crons = ["*/30 * * * *"]
 

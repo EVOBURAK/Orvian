@@ -3,6 +3,7 @@ import { legalPages, legalPageAliases } from './legalPages.js';
 import { consoleRoute, voiceClipId } from './moderation.js';
 import { journey } from './journey.js';
 import { flushTripActivity, tripRoute, tripTables } from './trips.js';
+import { aiRoute } from './ai.js';
 import mailHero from './mail/hero.jpg';
 import mailLogo from './mail/logo.png';
 import mailHeroes from './mail/heroes.js';
@@ -72,6 +73,7 @@ const mailIcons = {
 //   POST   /v1/push-tokens { token, platform }   cihazın Expo push anahtarını hesaba bağla
 //   DELETE /v1/push-tokens { token? }            anahtarı (yoksa hesabın bütün anahtarlarını) sil
 //   POST   /v1/push-tokens/test                  kendine deneme bildirimi
+//   POST   /v1/ai/ask { lang, question, place?, history? } → { answer }   Orvian asistanı (Workers AI; ayrıntı ai.js)
 // Push: arkadaşlık isteği/kabulü, beğeni ve yorum olunca Expo Push API ile telefona bildirim (uygulama kapalıyken de).
 // Paylaşım sayfaları (HTML, uygulama yüklü olmasa da açılır):
 //   GET /p?ll=enlem,boylam&n=ad&s=alt başlık&i=görsel    yer
@@ -1628,6 +1630,8 @@ async function route(request, env, ctx) {
       { json, fail, userView, limited, notifyUser, readBody: readMessageBody, newId });
     if (handled) return handled;
   }
+  // Orvian asistanı (21 Aralık 2026): Workers AI ile yer hakkında soru-cevap. ai.js
+  if (segments[1] === 'ai') return await aiRoute(request, env, ctx, { me, method, path }, { json, fail, limited, readBody: readMessageBody, sha256 }) ?? fail(404, 'bulunamadı');
   if(path === '/v1/guidance' && method === 'POST'){
     const body=await request.json().catch(()=>null);
     const lang=body?.lang;

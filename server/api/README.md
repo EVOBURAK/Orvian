@@ -74,6 +74,20 @@ npx wrangler deploy
 `GOOGLE_CLIENT_IDS` gizli değildir, ama sır olarak vermek `wrangler.toml`'u değiştirmeden ayarlamayı kolaylaştırır.
 Değişken yoksa uç 503 döner ve uygulama Google hesabını sunucuya bağlamadan eskisi gibi anonim profille devam eder.
 
+## Orvian asistanı (21 Aralık 2026)
+
+Yer kartındaki "Orvian'a sor": `POST /v1/ai/ask` (ayrıntı `ai.js`). Model Cloudflare Workers AI'da çalışır
+(`[ai] binding = "AI"`, varsayılan `@cf/google/gemma-4-26b-a4b-it`, düşünme kapalı); anahtar ya da sır gerekmez,
+uygulamaya hiçbir anahtar gitmez. Yalnız oturum açmış hesaplar sorar (kişi başına saatte 20, günde 60). Soru ve yanıt
+saklanmaz; geçmişsiz aynı soru 7 gün Cloudflare önbelleğinde tutulur.
+
+Ölçüm (21 Aralık 2026, yerel `wrangler dev` + gerçek Workers AI): yanıt 2–12 sn, soru başına ~4–8 neuron
+(ücretsiz plan günde 10.000 neuron → kabaca 1.200+ soru/gün), önbellekten 65 ms.
+
+Canlıya alma: yalnız `npx wrangler deploy` (yeni tablo yok). İsteğe bağlı değişkenler: `AI_MODEL` (başka bir Workers AI
+modeli), `AI_DAILY_LIMIT` (bütün hesaplar için günlük soru üst sınırı; ücretsiz kotayı aşmamak için).
+Yerel deneme: `npx wrangler dev` (`--local` DEĞİL: AI bağlaması uzakta çalışır, kota harcar). Test: `node server/api/ai.test.mjs`.
+
 ## Gizlilik
 
 - Sunucuya giden: profil adı, kullanıcı adı, isteğe bağlı profil fotoğrafı ve biyografi; paylaşımlar (metin, fotoğraf,

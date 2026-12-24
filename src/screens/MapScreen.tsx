@@ -20,7 +20,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import MapView, { Polygon, PROVIDER_GOOGLE, type MKPointOfInterestCategoryType, type Region } from 'react-native-maps';
 import { Accuracy, getForegroundPermissionsAsync, requestForegroundPermissionsAsync, watchHeadingAsync, type LocationSubscription } from 'expo-location';
 import { useRouteTraffic } from '../services/traffic';
-import { maneuverArrow, routeFitCoordinates, routeOverview, shouldUpdateDisplayProgress, simplifyForDisplay, splitDisplayLine } from '../services/routeDisplay';
+import { maneuverArrow, routeFitCoordinates, routeOverview, shouldUpdateDisplayProgress, simplifyForDisplay, travelledLines } from '../services/routeDisplay';
 import { AdaptiveMarker as Marker, AdaptivePolyline as Polyline, AdaptiveTile as UrlTile, OpenMapSurface, setSnapshotMarkers, type MapArrow, type MapCamera, type MapFocus, type MapImmersive, type MapImmersiveLight } from '../components/OpenMapSurface';
 import { ImmersiveOverlay } from '../components/map/ImmersiveOverlay';
 import { CityStaysSheet } from '../components/map/CityStaysSheet';
@@ -85,7 +85,7 @@ import type { NavigationActivitySession } from '../services/liveActivity';
 import { buildNav, followZoom, locate } from '../services/navigation';
 import type { NavProgress } from '../services/navigation';
 import { camerasAlongRoute, chooseArrival, isArrivalCue, learnPace, NavigationSession, orderStops } from '../routing';
-import type { SessionState } from '../routing';
+import type { RouteHazard, SessionState } from '../routing';
 import { getRoadServices, mergeServices, onDrivingSide, pickHighlights, reprojectServices, serviceMeta, servicesForMap, upcoming } from '../services/roadServices';
 import type { RoadService, ServiceKind } from '../services/roadServices';
 import { ServiceCard } from '../components/navigation/ServiceCard';
@@ -109,7 +109,7 @@ import { downloadArea, forgetOfflineArea, listOfflineAreas, MAX_OFFLINE_SPAN } f
 import type { OfflineArea } from '../services/offlineArea';
 import { containsArea, useAreaLoader } from '../services/scanAreas';
 import type { ScanArea } from '../services/scanAreas';
-import { arrivalTime, calculateRoutes, durationDelta, stepIcon, findMoreRoutes, labelRoutes, recommendedRouteIndex } from '../services/routing';
+import { arrivalTime, calculateRoutes, durationDelta, stepIcon, findMoreRoutes, labelRoutes, mergeRoutes, recommendedRouteIndex } from '../services/routing';
 import type { CalculatedRoute } from '../services/routing';
 import { parkingNear } from '../services/arrivalAccess';
 import { useDriveLog, usePersonalPace } from '../services/driveLog';
@@ -509,6 +509,7 @@ export function MapScreen({ navigation, route }: {
   const recommendedLabel = useMemo(() => {
     const shortest = Math.min(...routes.map((route) => route.distanceMeters));
     const pick = routes[recommendedIndex];
+    if (pick?.endsAt) return 'Önerilen · toprağa girmez';
     return pick && pick.distanceMeters <= shortest * 1.03 ? 'Güvenli ve kısa' : 'Önerilen · daha sade yol';
   }, [routes, recommendedIndex]);
   // Yol üstü hizmetler (akaryakıt, lezzet, mola, şarj) ve rotaya eklenen hizmet durakları.
@@ -524,7 +525,14 @@ export function MapScreen({ navigation, route }: {
   const [navServiceKind, setNavServiceKind] = useState<ServiceKind | null>(null);
   // Araç işareti: gidiş yönü ve kameranın yönü (işaret ekrana göre döndürülür).
   const [vehicleHeading, setVehicleHeading] = useState(0);
-  const [cameraHeading, setCameraHeading] = useState(0);
+  const [cameraHeading, writeCameraHeading] = useState(0);
+  // Aynı değer yeniden yazılınca React bütün harita ekranını bir tur daha çalıştırıyordu (navigasyonda her konumda; ölçüldü).
+  const cameraHeadingRef = useRef(0);
+  const setCameraHeading = useCallback((value: number) => {
+    if (cameraHeadingRef.current === value) return;
+    cameraHeadingRef.current = value;
+    writeCameraHeading(value);
+  }, []);
   // Navigasyon: kuzey yukarı / gidiş yönü yukarı ve yolculuk özeti (süre, gerçekte kat edilen yol).
   const [northUp, setNorthUp] = useState(false);
   const [trip, setTrip] = useState({ startedAt: 0, travelledMeters: 0 });
@@ -544,6 +552,8 @@ export function MapScreen({ navigation, route }: {
   const [routeRevision, setRouteRevision] = useState(0);
   // Navigasyon oturumu (src/routing/session.ts): oturtma, rotadan çıkış, yeniden rota, varış, radar, daha hızlı yol.
   const sessionRef = useRef<NavigationSession | null>(null);
+  /** Navigasyon asfaltın bittiği yere mi gidiyor? (Yeniden rotada rota nesnesi değişir; son ayak yürüyüşü bunu kullanır.) */
+  const pavedEnd = useRef<GeoPoint | undefined>(undefined);
   const navigationActivity = useRef<NavigationActivitySession | undefined>(undefined);
   const lastNavigationFix = useRef<LocationFix | undefined>(undefined);
   const sessionRevision = useRef(0);
@@ -552,9 +562,11 @@ export function MapScreen({ navigation, route }: {
   const [routeCameras, setRouteCameras] = useState<AheadCamera[]>([]);
   // Rota üstündeki trafik ışıkları (araç/bisiklet navigasyonu; services/trafficSignals).
   const [routeSignals, setRouteSignals] = useState<TrafficSignal[]>([]);
+  // Hemzemin geçit, kasis ve toprak yola giriş (aynı istekten; routing/hazards).
+  const [routeHazards, setRouteHazards] = useState<RouteHazard[]>([]);
   const [fasterRoute, setFasterRoute] = useState<SessionState['fasterRoute']>();
   const [progress, setProgress] = useState<NavProgress | null>(null);
-  const [displayProgress, setDisplayProgress] = useState<{ route: CalculatedRoute; progress: NavProgress }>();
+  const [displayProgress, setDisplayProgress] = useState<{ route: CalculatedRoute; progress: NavProgress; latest: NavProgress }>();
   const [walkingArOpen, setWalkingArOpen] = useState(false);
   const walkingArAvailable = Platform.OS !== 'web' && focused && navigating && routePreferences.mode === 'Yaya' && !progress?.arrived;
   const walkingArActive = walkingArOpen && walkingArAvailable;
@@ -1826,7 +1838,8 @@ export function MapScreen({ navigation, route }: {
       // sonraki BÜTÜN rotalarda en hızlı yol yerine o (çoğu zaman çok daha uzun) alternatif seçiliyordu.
       const tripKey = JSON.stringify([start, via, finish, routePreferences.mode, routePreferences.avoidTolls]);
       if (tripKey !== lastTripKey.current) { lastTripKey.current = tripKey; preferredAlternative.current = -1; }
-      const loadAlternativesSeparately = !via.length && (routePreferences.mode === 'Araç' || routePreferences.mode === 'Bisiklet');
+      // Araçta duraklı rota da iki motorla karşılaştırılıp yol kayıtlarıyla doğrulanır (24 Aralık 2026).
+      const loadAlternativesSeparately = routePreferences.mode === 'Araç' || (!via.length && routePreferences.mode === 'Bisiklet');
       // OSRM alternatifleri ilk istekle gelir (sunucuda aynı süre, ~0,2 sn); yalnız Valhalla seçenekleri sonradan
       // aranır. Eskiden OSRM ikinci kez soruluyordu ve alternatifler ~3 sn sonra geliyordu (6 Aralık 2026 ölçümü).
       // Yola çıkmış kullanıcıda başlangıç gidiş yönündeki şeride oturtulur (yönsüz istekte karşı şeride oturup
@@ -1864,22 +1877,21 @@ export function MapScreen({ navigation, route }: {
         // Harita ilk rotayı gösterirken alternatif sağlayıcıların çözümleme işini aynı kareye yığma.
         const timer = setTimeout(() => {
           if (controller.signal.aborted) return;
-          void findMoreRoutes([start, arrival ?? finish], routePreferences.mode, routePreferences.avoidTolls, results, controller.signal, { osrmAlternativesIncluded: true })
+          void findMoreRoutes([start, ...via, arrival ?? finish], routePreferences.mode, routePreferences.avoidTolls, results, controller.signal, { osrmAlternativesIncluded: true, heading })
             .then((more) => {
               if (routeTask.current !== controller || controller.signal.aborted || navigatingRef.current || !more.length) return;
               setRouteMeta(Object.fromEntries(more.map((item) => [item.id, { label: item.label, hasToll: item.hasToll }])));
-              const additions = more.filter((item) => !results.some((route) => route.id === item.id));
-              if (!additions.length) return;
-              const merged = [...results, ...additions];
+              // Değişmeyen rota aynı nesne kalır; gerçek yol kaydıyla ölçülünce süresi ya da toprak yolu değişen yenilenir.
+              const merged = mergeRoutes(results, more);
               const existing = routesRef.current;
-              if (existing[0] !== results[0] || existing.length !== results.length) return;
+              if (!merged || existing[0] !== results[0] || existing.length !== results.length) return;
               setRoutes(merged);
-              // Kullanıcı henüz seçmediyse yeni gelen seçeneklerle "güvenli ve kısa" öneri yeniden seçilir.
-              if (preferredAlternative.current < 0) {
-                const best = recommendedRouteIndex(merged, routePreferences.mode);
-                setActiveIndex(best);
-                if (best !== index) fitRoute(merged[best]);
-              }
+              // Kullanıcı henüz seçmediyse yeni gelen seçeneklerle "güvenli ve kısa" öneri yeniden seçilir; seçtiyse kendi rotasında kalır.
+              const picked = preferredAlternative.current;
+              const best = picked < 0 ? recommendedRouteIndex(merged, routePreferences.mode) : Math.max(0, merged.findIndex((item) => item.id === results[picked]?.id));
+              if (picked >= 0) preferredAlternative.current = best;
+              setActiveIndex(best);
+              if (merged[best].id !== results[picked < 0 ? index : picked]?.id) fitRoute(merged[best]);
             })
             .catch(() => undefined)
             .finally(() => {
@@ -2142,16 +2154,11 @@ export function MapScreen({ navigation, route }: {
   const shownProgress = navigating && displayProgress && displayProgress.route === current ? displayProgress.progress : undefined;
   const routeSplit = shownProgress?.segment ?? 0;
   const routeSnap = shownProgress && shownProgress.offset < 40 ? shownProgress.snapped : undefined;
-  const routeLines = useMemo(() => {
-    const overview = current ? overviewLines.get(current.id)?.points ?? current.coordinates : [];
-    if (!navLine || routeSplit <= 0) {
-      const remaining = navLine?.points ?? overview;
-      return { casing: remaining, remaining, travelled: [] as GeoPoint[] };
-    }
-    const split = splitDisplayLine(navLine, routeSplit, routeSnap);
-    return { casing: split.remaining, remaining: split.remaining, travelled: split.travelled };
+  // Rota çizgisi sürüş boyunca değişmez; geçilen kısım üstüne gri çizilir (bkz. travelledLines: harita baştan yüklenmesin).
+  const routeLine = navLine?.points ?? (current ? overviewLines.get(current.id)?.points ?? current.coordinates : []);
+  const travelledLine = useMemo(() => (navLine && (routeSplit > 0 || routeSnap) ? travelledLines(navLine, routeSplit, routeSnap) : undefined),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current, overviewLines, navLine, routeSplit, routeSnap?.latitude, routeSnap?.longitude]);
+    [navLine, routeSplit, routeSnap?.latitude, routeSnap?.longitude]);
   // Sıradaki dönüşün oku: araçta 650 m, yürürken 120 m kala belirir; dönüş geçilince bir sonrakine geçer.
   const arrowCue = progress?.next?.cue;
   const arrowWalking = routePreferences.mode === 'Yaya' || routePreferences.mode === 'Trekking';
@@ -2178,8 +2185,11 @@ export function MapScreen({ navigation, route }: {
     setDisplayProgress((previous) => {
       if (!fix) return undefined;
       const walking = routePreferences.mode === 'Yaya' || routePreferences.mode === 'Trekking';
-      if (previous?.route === state.route && !shouldUpdateDisplayProgress(previous.progress, fix, walking)) return previous;
-      return { route: state.route, progress: fix };
+      const before = previous?.route === state.route ? previous.latest : undefined;
+      if (previous && before && !shouldUpdateDisplayProgress(before, fix, walking)) return previous;
+      // Araç simgesi yeni konuma ~1 sn'de kayar. Gri çizgi kaymanın BAŞLADIĞI yere kadar gelir, aracın önüne geçmez.
+      const step = before ? fix.along - before.along : 0;
+      return { route: state.route, progress: before && !fix.arrived && step > 0 && step < 120 ? before : fix, latest: fix };
     });
     setRerouting(state.rerouting);
     setTrip((value) => value.startedAt === state.startedAt && value.travelledMeters === state.travelledMeters ? value
@@ -2256,7 +2266,7 @@ export function MapScreen({ navigation, route }: {
     endSession();
     const session = new NavigationSession({
       route: current,
-      destination: resolvedEndpoints.current?.arrival ?? resolvedEndpoints.current?.finish ?? current.coordinates[current.coordinates.length - 1],
+      destination: current.endsAt ?? resolvedEndpoints.current?.arrival ?? resolvedEndpoints.current?.finish ?? current.coordinates[current.coordinates.length - 1],
       stops: orderedVia(current),
       mode: routePreferences.mode,
       avoidTolls: routePreferences.avoidTolls,
@@ -2269,6 +2279,7 @@ export function MapScreen({ navigation, route }: {
     setNavSkipped([]);
     session.subscribe((state) => applySessionRef.current(state));
     sessionRef.current = session;
+    pavedEnd.current = current.endsAt;
     navigationActivity.current = startNavigationActivity(destination.name, routePreferences.mode === 'Yaya' || routePreferences.mode === 'Trekking', routePreferences.mode === 'Araç');
     setTrip({ startedAt: session.snapshot.startedAt, travelledMeters: 0 });
     setNorthUp(navPrefs.northUpDefault);
@@ -2325,11 +2336,17 @@ export function MapScreen({ navigation, route }: {
   const signalMode = routePreferences.mode === 'Araç' || routePreferences.mode === 'Bisiklet';
   const signalsWanted = Boolean(current) && signalMode && (navigating || scope === 'Rota');
   useEffect(() => {
-    if (!signalsWanted || !current) { setRouteSignals([]); return undefined; }
+    if (!signalsWanted || !current) { setRouteSignals([]); setRouteHazards([]); return undefined; }
     const controller = new AbortController();
     setRouteSignals([]);
-    void trafficSignalsAlongRoute(current.coordinates, controller.signal, (list) => { if (!controller.signal.aborted) setRouteSignals(list); },
-      progressRef.current?.along ?? 0).catch(() => undefined);
+    void trafficSignalsAlongRoute(current, controller.signal, (list) => { if (!controller.signal.aborted) setRouteSignals(list); },
+      progressRef.current?.along ?? 0, ({ hazards, cameras }) => {
+        if (controller.signal.aborted) return;
+        setRouteHazards(hazards);
+        // Gömülü sette olmayan kamera bulundu: sürüşteki uyarılara eklenir.
+        const session = cameras && routePreferences.mode === 'Araç' ? sessionRef.current : null;
+        if (session) { session.setCameras(camerasAlongRoute(session.snapshot.route)); setRouteCameras(session.cameraList); }
+      }).catch(() => undefined);
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signalsWanted, current]);
@@ -2394,6 +2411,13 @@ export function MapScreen({ navigation, route }: {
     return routeSignals.filter((item) => item.along > along - 20 && item.along - along < 3_000).slice(0, 30);
   }, [navigating, signalStep, routeSignals, viewport.latitudeDelta]);
   const countedSignals = useMemo(() => routeSignals.filter((item) => item.onRoute), [routeSignals]);
+  // Önündeki 5 km'nin hız kameraları ve hemzemin geçitleri haritada da görünür.
+  const roadSignMarkers = useMemo(() => {
+    if (signalStep < 0) return [];
+    const near = (item: { along: number }) => item.along > signalStep * 50 - 20 && item.along - signalStep * 50 < 5_000;
+    return [...routeCameras.filter(near).flatMap((item) => (item.point ? [{ key: item.key, point: item.point, glyph: 'camera' }] : [])),
+      ...routeHazards.filter((item) => item.kind === 'crossing' && near(item)).map((item) => ({ key: item.key, point: item.point, glyph: 'crossing' }))].slice(0, 16);
+  }, [signalStep, routeCameras, routeHazards]);
   useEffect(() => () => {
     navigationActivity.current?.stop();
     sessionRef.current?.stop();
@@ -3090,14 +3114,14 @@ export function MapScreen({ navigation, route }: {
               beyaz şerit gibi görünüyordu; kesikli yürüyüş rotasında kesik aralarından beyaz çıkıyordu. */}
           {/* Kesikli rotada (yaya/trekking) altta açık tonlu düz şerit: rota kesik aralarında da kesintisiz okunur ve
               aynı yoldan geçen gri alternatifleri örter (11 Aralık 2026). */}
-          {routeDash ? <Polyline coordinates={routeLines.casing} strokeColor={navigating ? '#FFFFFFCB' : routeTone + '47'} strokeWidth={navigating ? 11 : 9} zIndex={6} />
-            : <Polyline coordinates={routeLines.casing} strokeColor={navigating ? '#FFFFFF' : shade(routeTone)} strokeWidth={navigating ? 12 : 7} zIndex={6} />}
-          <Polyline coordinates={routeLines.remaining}
+          {routeDash ? <Polyline coordinates={routeLine} strokeColor={navigating ? '#FFFFFFCB' : routeTone + '47'} strokeWidth={navigating ? 11 : 9} zIndex={6} />
+            : <Polyline coordinates={routeLine} strokeColor={navigating ? '#FFFFFF' : shade(routeTone)} strokeWidth={navigating ? 12 : 7} zIndex={6} />}
+          <Polyline coordinates={routeLine}
             strokeColor={routeDash ? shade(routeTone, 0.85) : routeTone} strokeWidth={navigating ? 7 : routeDash ? 6 : 5} lineDashPattern={routeDash} zIndex={7} />
           {routeDash ? null : trafficSpans.map((span) => <Polyline key={'traffic-' + span.key} coordinates={span.points}
             strokeColor={span.level === 2 ? '#D8342A' : '#F09A1C'} strokeWidth={navigating ? 7 : 5} zIndex={7.2} />)}
-          {routeLines.travelled.length > 1 ? <Polyline coordinates={routeLines.travelled}
-            strokeColor="#9AA39F" strokeWidth={navigating ? 7 : 5} zIndex={7} /> : null}
+          {travelledLine && travelledLine.old.length > 1 ? <Polyline coordinates={travelledLine.old} strokeColor="#9AA39F" strokeWidth={7.6} zIndex={7.05} /> : null}
+          {travelledLine && travelledLine.recent.length > 1 ? <Polyline coordinates={travelledLine.recent} strokeColor="#9AA39F" strokeWidth={7.6} zIndex={7.05} /> : null}
         </> : null}
         {scope === 'Rota' && (current || destination.point || destination.name) ? stops.map(({ place, point }, index) => routePinImages['stop-' + (index + 1)]
           ? <Marker key={'stop-' + place.id} coordinate={point} title={place.name} webGlyph={String(index + 1)} webColor={colors.coral}
@@ -3135,6 +3159,8 @@ export function MapScreen({ navigation, route }: {
           tracksViewChanges={false} tappable={false} zIndex={8} title={t('Trafik ışığı')}>
           <View style={styles.signalPin}><TrafficLight size={20} /></View>
         </Marker>)}
+        {roadSignMarkers.map((item) => <Marker key={'road-' + item.key} coordinate={item.point} webGlyph={item.glyph} anchor={{ x: 0.5, y: 0.5 }}
+          tracksViewChanges={false} tappable={false} zIndex={8} title={item.glyph === 'camera' ? t('Hız kamerası') : t('Hemzemin geçit')} />)}
         {scope === 'Keşif' && zoomedOut && !hotelMode ? clusters.map((cluster) => <Marker key={'cluster-' + cluster.id} coordinate={cluster.point} webGlyph={String(cluster.count)} tracksViewChanges={trackMarkers}
           onPress={() => {
             haptics.selection();
@@ -3266,7 +3292,7 @@ export function MapScreen({ navigation, route }: {
         onDismissFaster={() => sessionRef.current?.dismissFasterRoute()} onZoom={zoomNav} revealRequest={navReveal}
         visited={arrivalPlace ? visitedPlaceIds.includes(arrivalPlace.id) : false}
         onMarkVisited={arrivalPlace ? () => { if (!visitedPlaceIds.includes(arrivalPlace.id)) { celebrateVisit(arrivalPlace); markVisited(arrivalPlace.id); } } : undefined}
-        night={nightNavigation} towns={routeTowns} cameras={routeCameras} signals={countedSignals} ahead={ahead}
+        night={nightNavigation} towns={routeTowns} cameras={routeCameras} signals={countedSignals} hazards={routeHazards}
         alternative={alternative && advice ? {why:advice.why,place:alternative,accept:()=>{
           Alert.alert(alternative.name,'Mevcut navigasyon kapanacak ve yeni rota önizlemesi açılacak.',[
             {text:'Vazgeç',style:'cancel'},{text:'Rotayı göster',onPress:()=>{
@@ -3274,7 +3300,7 @@ export function MapScreen({ navigation, route }: {
             }}
           ]);
         }}:undefined}
-        onWalkLastLeg={routePreferences.mode === 'Araç' && (destination.afterParking || resolvedEndpoints.current?.arrival) ? () => {
+        onWalkLastLeg={routePreferences.mode === 'Araç' && (destination.afterParking || resolvedEndpoints.current?.arrival || pavedEnd.current) ? () => {
           const target = destination.afterParking ?? { ...destination, point: resolvedEndpoints.current?.finish ?? destination.point };
           if (!target.point) return;
           pendingWalk.current = target;
@@ -3614,6 +3640,8 @@ export function MapScreen({ navigation, route }: {
                 <RowGroup style={styles.routeGroup}>
                   {routePreferences.mode === 'Araç' ? <RouteOption icon="card-outline" title={t('Ücretli yoldan kaçın')} subtitle={t('Otoyol ve köprü geçişleri dışlanır')}
                     value={routePreferences.avoidTolls} onChange={(avoidTolls) => setRoutePreferences({ avoidTolls })} /> : null}
+                  {routePreferences.mode === 'Araç' ? <RouteOption icon="trail-sign-outline" title={t('Toprak yoldan kaçın')} subtitle={t('Stabilize ve tarla yolları yalnız başka yol yoksa kullanılır')}
+                    value={navPrefs.avoidUnpaved} onChange={navPrefs.setAvoidUnpaved} /> : null}
                 </RowGroup>
                 {routePreferences.mode === 'Trekking' ? <Text style={styles.note}>{t('Uygun patikalar yürüyüş ağına göre seçilir. Zemin ve erişim bilgisi yerel kayıtlara bağlıdır.')}</Text> : null}
               </> : <>
@@ -3633,12 +3661,14 @@ export function MapScreen({ navigation, route }: {
                     onPress={() => { haptics.selection(); setActiveIndex(index); preferredAlternative.current = index; fitRoute(item); }}
                     style={({ pressed }) => [styles.altCard, active && styles.altCardActive, pressed && styles.pressed]}>
                     <View style={styles.altCardHead}>
-                      <Text style={[styles.altLabel, active && styles.routeAccent]} numberOfLines={1}>{routeMeta[item.id]?.label ?? item.label ?? (index === 0 ? 'Önerilen' : 'Alternatif ' + index)}</Text>
+                      <Text style={[styles.altLabel, active && styles.routeAccent]} numberOfLines={1}>{tx(item.endsAt ? 'Asfalt yol' : routeMeta[item.id]?.label ?? item.label ?? (index === 0 ? 'Önerilen' : 'Alternatif ' + index))}</Text>
                       {active ? <Ionicons name="checkmark-circle" size={16} color={travel.pine} /> : null}
                     </View>
                     <Text style={styles.altTime}>{formatDuration(item.durationSeconds)}</Text>
                     <Text style={styles.altMeta}>{formatDistance(item.distanceMeters)}{index ? ' · ' + durationDelta(item.durationSeconds, routes[0].durationSeconds) : ''}</Text>
                     {toll !== undefined && routePreferences.mode === 'Araç' ? <Text style={[styles.altMeta, { color: toll ? colors.coral : colors.greenDark }]}>{toll ? 'Ücretli kesim var' : 'Ücretsiz'}</Text> : null}
+                    {(item.roads?.unpavedMeters ?? 0) >= 300 ? <Text style={[styles.altMeta, { color: colors.coral }]}>{t('{d} toprak yol', { d: formatDistance(item.roads!.unpavedMeters) })}</Text> : null}
+                    {item.endsAt && resolvedEndpoints.current ? <Text style={[styles.altMeta, { color: colors.coral }]}>{t('son {d} yürüyerek', { d: formatDistance(distanceMeters(item.endsAt, resolvedEndpoints.current.finish)) })}</Text> : null}
                     {index === recommendedIndex ? <Text style={[styles.altMeta, { color: colors.greenDark, fontWeight: '700' }]} numberOfLines={1}>{tx(recommendedLabel)}</Text> : null}
                   </Pressable>;
                 })}</ScrollView> : null}
@@ -3649,8 +3679,10 @@ export function MapScreen({ navigation, route }: {
                     trailing={<SmallIcon icon="close" label={place.name + ' durağını çıkar'} onPress={() => removeRouteStop({ place })} />} />)}
                   {serviceStops.map((item) => <ListRow key={item.id} icon={serviceMeta[item.kind].icon} color={serviceMeta[item.kind].color} title={item.name}
                     subtitle={serviceMeta[item.kind].short} trailing={<SmallIcon icon="close" label={item.name + ' durağını çıkar'} onPress={() => removeRouteStop({ service: item })} />} />)}
+                  {(current.roads?.unpavedMeters ?? 0) >= 300 ? <ListRow icon="trail-sign" color={colors.coral} title={t('{d} toprak yol', { d: formatDistance(current.roads!.unpavedMeters) })}
+                    subtitle={t('Daha düzgün ve makul bir yol bulunamadı; yavaş git.')} /> : null}
                   {finishWalkMeters >= 250 ? <ListRow icon="walk" color={colors.coral} title={'Son ' + formatDistance(finishWalkMeters) + ' yürüyerek'}
-                    subtitle={t('Araç yolu yere kadar gitmiyor; rota en yakın yolda biter.')} /> : null}
+                    subtitle={t(current.endsAt ? 'Buradan sonrası toprak yol; rota asfaltın bittiği yerde biter.' : 'Araç yolu yere kadar gitmiyor; rota en yakın yolda biter.')} /> : null}
                   {routePreferences.mode === 'Araç' ? <ListRow icon="shield-checkmark" color={colors.greenDark}
                     title={isNightDriving(new Date(), current.coordinates[0]) ? navText('nightTitle') : navText('route')}
                     subtitle={navText('caution')} /> : null}

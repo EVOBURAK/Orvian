@@ -10,6 +10,27 @@ export function decodePolyline6(shape: string): GeoPoint[] {
   return kernels().decodePolyline6(shape);
 }
 
+/** `decodePolyline6`'nın tersi (yol kaydı isteği için rota kesimi). */
+export function encodePolyline6(points: readonly GeoPoint[]) {
+  let out = '';
+  let previousLatitude = 0;
+  let previousLongitude = 0;
+  const push = (delta: number) => {
+    let value = delta < 0 ? ~(delta << 1) : delta << 1;
+    while (value >= 32) { out += String.fromCharCode((32 | (value & 31)) + 63); value >>= 5; }
+    out += String.fromCharCode(value + 63);
+  };
+  for (const point of points) {
+    const latitude = Math.round(point.latitude * 1e6);
+    const longitude = Math.round(point.longitude * 1e6);
+    push(latitude - previousLatitude);
+    push(longitude - previousLongitude);
+    previousLatitude = latitude;
+    previousLongitude = longitude;
+  }
+  return out;
+}
+
 function longitudeDifference(a: number, b: number) {
   return ((a - b + 540) % 360) - 180;
 }
@@ -31,6 +52,15 @@ export function bearingBetween(a: GeoPoint, b: GeoPoint) {
   const x = Math.cos(a.latitude * toRad) * Math.sin(b.latitude * toRad)
     - Math.sin(a.latitude * toRad) * Math.cos(b.latitude * toRad) * Math.cos((b.longitude - a.longitude) * toRad);
   return ((Math.atan2(y, x) / toRad) + 360) % 360;
+}
+
+/** Noktadan `bearing` yönünde `meters` ötesi (kısa mesafe). */
+export function pointAhead(point: GeoPoint, bearing: number, meters: number): GeoPoint {
+  const angle = (bearing * Math.PI) / 180;
+  return {
+    latitude: point.latitude + (meters * Math.cos(angle)) / 111_195,
+    longitude: point.longitude + (meters * Math.sin(angle)) / (111_195 * Math.cos((point.latitude * Math.PI) / 180)),
+  };
 }
 
 /** İki yön arasındaki en küçük açı (0–180). */

@@ -36,7 +36,9 @@ export function useDriveLog() {
  * temposuyla yavaşça güncellenir (routing/eta.learnPace); sonraki navigasyonda kalan süre baştan buna göre gösterilir.
  */
 export function usePersonalPace() {
-  const [paces, setPaces, loaded] = useStored<Record<string, number>>('nav.pace', {});
+  // v2 (24 Aralık 2026): rota süreleri gerçekçi modele geçti (routing/roads.ts). Eski iyimser tahmine göre öğrenilen
+  // çarpan (şehirde 1,2–1,4) yeni süreyi bir kez daha uzatırdı; tempo baştan öğrenilir.
+  const [paces, setPaces, loaded] = useStored<Record<string, number>>('nav.pace.v2', {});
   const learn = useCallback((mode: string, next: number) => {
     if (!loaded) return;
     setPaces((current) => ({ ...current, [mode]: next }));

@@ -1,4 +1,6 @@
+import { useEffect } from 'react';
 import { useStored } from '../features/storage';
+import { setAvoidUnpaved as applyAvoidUnpaved } from '../routing';
 import { defaultVehicle } from './tripInsights';
 import type { Vehicle } from './tripInsights';
 
@@ -22,6 +24,9 @@ export function useNavPreferences() {
   const [northUpDefault, setNorthUpDefault] = useStored('nav.northUpDefault', false);
   const [autoArrive, setAutoArrive] = useStored('nav.autoArrive', true);
   const [speedTolerance, setSpeedTolerance] = useStored<number>('nav.speedTolerance', 3);
+  // Toprak yoldan kaçın (24 Aralık 2026): rota modülü ayar okumaz, buradan verilir. Sonraki hesapta geçerli olur.
+  const [avoidUnpaved, setAvoidUnpaved] = useStored('nav.avoidUnpaved', true);
+  useEffect(() => { applyAvoidUnpaved(avoidUnpaved); }, [avoidUnpaved]);
   return {
     serviceAlerts, setServiceAlerts,
     routeServices, setRouteServices,
@@ -35,6 +40,7 @@ export function useNavPreferences() {
     northUpDefault, setNorthUpDefault,
     autoArrive, setAutoArrive,
     speedTolerance, setSpeedTolerance,
+    avoidUnpaved, setAvoidUnpaved,
   };
 }
 

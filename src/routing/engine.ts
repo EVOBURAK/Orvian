@@ -179,15 +179,6 @@ export function pointAt(model: NavModel, along: number): { point: GeoPoint; segm
 }
 
 /**
- * Rotadan çıkıldı mı? Konum doğruluğu ve kipe göre tolerans. `wasOff` verilirse histerezis uygulanır:
- * rotadan çıkmış sayılan konum, toleransın %70'ine dönmeden "rotada" sayılmaz (sınırda gidip gelme olmaz).
- */
-export function isOffRoute(progress: NavProgress, accuracy = 15, walking = false, wasOff = false) {
-  const tolerance = (walking ? 35 : 55) + Math.min(60, Math.max(0, accuracy));
-  return progress.offset > (wasOff ? tolerance * 0.7 : tolerance);
-}
-
-/**
  * Hıza göre kamera yakınlığı: şehir içinde yakın, otoyolda daha geniş. `toManeuver` verilirse kavşağa yaklaşırken
  * kamera kendiliğinden yakınlaşır (dönüşün kendisi görünsün): ~250 m kala yakın plan, otoyol çıkışına 700 m kala orta plan.
  */

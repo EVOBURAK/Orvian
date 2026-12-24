@@ -1,6 +1,7 @@
 import { cartoonMapImages } from '../../data/cartoonMapImages';
 import { vehicleMarkerProjection } from '../../data/vehicleSprites';
 import { webVehicleImages } from '../../data/webVehicleImages';
+import { patchMapEngine } from './mapEnginePatch';
 import { FIRST_LABEL_LAYER, MAP_LIMITS, turkeyMask, turkeyOutline, turkeyWithin, veyoraStyle } from './veyoraStyle';
 
 /*
@@ -131,7 +132,12 @@ const map = new maplibregl.Map({
   // cancelPendingTileRequestsWhileZooming KAPALI (11 Aralık 2026): navigasyonda kamera her saniye kayıp kavşakta
   // yakınlaşırken bekleyen karo istekleri iptal ediliyor, haritanın parçaları boş kalıp geç geliyordu.
   localIdeographFontFamily: false, maxTileCacheSize: 600, cancelPendingTileRequestsWhileZooming: false,
+  validateStyle: DEBUG,
 });
+// STİL DOĞRULAMASI (25 Aralık 2026): MapLibre her katman eklemede ve her boya değişiminde bütün stili metne çevirip baştan
+// doğruluyor. Rota çizilirken ve navigasyon başlarken harita bu yüzden yüzlerce milisaniye donuyordu (ölçüldü). Stil sabit
+// ve geliştirmede denetleniyor; yayında atlanır.
+if (!DEBUG) Object.getPrototypeOf(map.style)._validate = () => false;
 map.touchZoomRotate.enableRotation();
 
 /* ── Yol numarası levhaları (sprite yok; tuvalde çizilir) ── */
@@ -198,6 +204,11 @@ el.addEventListener('touchend', cancelLongPress, { passive: true });
 el.addEventListener('touchcancel', cancelLongPress, { passive: true });
 
 /* ── İşaretler (DOM) ── */
+// Yol işaretleri (25 Aralık 2026): hız kamerası ve hemzemin geçit çarpısı.
+const roadSigns = {
+  camera: '<svg viewBox="0 0 24 24" width="15" height="15" fill="#fff"><path d="M9 4.5h6l1.4 2.3H20c.8 0 1.5.7 1.5 1.5v9.2c0 .8-.7 1.5-1.5 1.5H4c-.8 0-1.5-.7-1.5-1.5V8.3c0-.8.7-1.5 1.5-1.5h3.6z"/><circle cx="12" cy="12.7" r="3.5" fill="#D62D20"/></svg>',
+  crossing: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#D62D20" stroke-width="4.2" stroke-linecap="round"><path d="M4 7l16 9M20 7L4 16"/></svg>',
+};
 function paintPin(outer, layer, animate) {
   const glyph = document.createElement('div');
   const art = layer.artwork;
@@ -209,6 +220,11 @@ function paintPin(outer, layer, animate) {
     glyph.innerHTML = '<span class="vy-sig-head"><i></i><i></i><i></i></span><span class="vy-sig-pole"></span><span class="vy-sig-base"></span>';
     outer.style.width = '14px'; outer.style.height = '40px';
     outer.style.marginLeft = '-7px'; outer.style.marginTop = '-37px';
+  } else if (roadSigns[layer.glyph]) {
+    glyph.className = 'vy-dot vy-road-' + layer.glyph;
+    glyph.innerHTML = roadSigns[layer.glyph];
+    outer.style.width = outer.style.height = '26px';
+    outer.style.marginLeft = outer.style.marginTop = '-13px';
   } else if (layer.glyph === 'me') {
     glyph.className = 'vy-me';
     glyph.innerHTML = '<i></i><b></b>';
@@ -373,6 +389,12 @@ function roundCorners(points) {
   out.push(points[points.length - 1]);
   return out;
 }
+/* Akan rota boyası. Basamaklı ('step') geçişte MapLibre her karo için ekran kartının izin verdiği en büyük dokuyu (4096+)
+   her adımda yeniden hesaplıyor; doğrusal geçişte 256 nokta yeter, uç da yumuşak görünür. */
+function flowPaint(color, progress) {
+  const end = Math.max(0.0001, Math.min(0.995, progress));
+  return ['interpolate', ['linear'], ['line-progress'], 0, color, end, color, end + 0.004, 'rgba(0,0,0,0)'];
+}
 const lineReveals = new Map();
 function finishReveal(id, complete) {
   const task = lineReveals.get(id);
@@ -397,7 +419,7 @@ function reveal(id, color) {
     if (now - lastPaint >= 32) {
       lastPaint = now;
       const eased = 1 - Math.pow(1 - t, 3);
-      map.setPaintProperty(id, 'line-gradient', ['step', ['line-progress'], color, Math.max(0.0001, eased), 'rgba(0,0,0,0)']);
+      map.setPaintProperty(id, 'line-gradient', flowPaint(color, eased));
     }
     task.frame = requestAnimationFrame(step);
   };
@@ -434,7 +456,7 @@ function pathAt(points, cumul, fraction) {
 }
 function flowHead(color) {
   if (!map.getSource('vy-flow-head')) {
-    map.addSource('vy-flow-head', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    map.addSource('vy-flow-head', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, maxzoom: LINE_MAXZOOM });
     map.addLayer({ id: 'vy-flow-glow', type: 'circle', source: 'vy-flow-head',
       paint: { 'circle-radius': 15, 'circle-color': color, 'circle-opacity': 0.28, 'circle-blur': 0.85 } });
     map.addLayer({ id: 'vy-flow-dot', type: 'circle', source: 'vy-flow-head',
@@ -507,7 +529,7 @@ function startRouteFlow() {
       for (const item of flow.items) {
         if (!map.getLayer(item.id)) continue;
         if (item.mode === 'gradient') {
-          map.setPaintProperty(item.id, 'line-gradient', ['step', ['line-progress'], drawn.get(item.id)?.color || item.color, progress, 'rgba(0,0,0,0)']);
+          map.setPaintProperty(item.id, 'line-gradient', flowPaint(drawn.get(item.id)?.color || item.color, progress));
         } else if (item.mode === 'slice') {
           const points = item.source.points;
           const source = map.getSource(item.source.id);
@@ -532,6 +554,8 @@ function requestRouteFlow() {
   revealTimer = setTimeout(() => { if (revealPending) { revealPending = 0; startRouteFlow(); } }, 220);
 }
 const drawn = new Map();
+// Çizgi karoları altlıktan (en çok 14) ince bölünmez: yakın ölçekte ekrana 13 yerine 3–6 karo düşer. Karo içi hassasiyet 23 cm.
+const LINE_MAXZOOM = 14;
 let lineOrderDirty = false;
 let nextLineSource = 0;
 function remove(id, animatePin = true) {
@@ -570,24 +594,24 @@ function metersWide(meters, latitude) {
   return ['interpolate', ['exponential', 2], ['zoom'], 10, meters * 1024 / perPixelAtZero, 22, meters * 4194304 / perPixelAtZero];
 }
 function applyArrow(data) {
-  const empty = { type: 'FeatureCollection', features: [] };
-  const shaft = data ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: roundCorners(data.shaft) } } : empty;
-  const head = data ? { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[...data.head, data.head[0]]] } } : empty;
-  if (!map.getSource('vy-arrow-shaft')) {
+  const shape = { type: 'FeatureCollection', features: data ? [
+    { type: 'Feature', properties: { part: 'shaft' }, geometry: { type: 'LineString', coordinates: roundCorners(data.shaft) } },
+    { type: 'Feature', properties: { part: 'head' }, geometry: { type: 'Polygon', coordinates: [[...data.head, data.head[0]]] } },
+  ] : [] };
+  const shaft = ['==', ['get', 'part'], 'shaft'], head = ['==', ['get', 'part'], 'head'];
+  if (!map.getSource('vy-arrow')) {
     if (!data) return;
-    map.addSource('vy-arrow-shaft', { type: 'geojson', data: shaft });
-    map.addSource('vy-arrow-head', { type: 'geojson', data: head });
+    map.addSource('vy-arrow', { type: 'geojson', data: shape, maxzoom: LINE_MAXZOOM });
     const before = map.getLayer(FIRST_LABEL) ? FIRST_LABEL : undefined;
-    map.addLayer({ id: 'vy-arrow-casing', type: 'line', source: 'vy-arrow-shaft', layout: { 'line-cap': 'butt', 'line-join': 'round' },
+    map.addLayer({ id: 'vy-arrow-casing', type: 'line', source: 'vy-arrow', filter: shaft, layout: { 'line-cap': 'butt', 'line-join': 'round' },
       paint: { 'line-color': '#0B3B27', 'line-opacity': 0.92 } }, before);
-    map.addLayer({ id: 'vy-arrow-edge', type: 'line', source: 'vy-arrow-head', layout: { 'line-join': 'round' },
+    map.addLayer({ id: 'vy-arrow-edge', type: 'line', source: 'vy-arrow', filter: head, layout: { 'line-join': 'round' },
       paint: { 'line-color': '#0B3B27', 'line-width': 3, 'line-opacity': 0.92 } }, before);
-    map.addLayer({ id: 'vy-arrow-line', type: 'line', source: 'vy-arrow-shaft', layout: { 'line-cap': 'butt', 'line-join': 'round' },
+    map.addLayer({ id: 'vy-arrow-line', type: 'line', source: 'vy-arrow', filter: shaft, layout: { 'line-cap': 'butt', 'line-join': 'round' },
       paint: { 'line-color': '#FFFFFF' } }, before);
-    map.addLayer({ id: 'vy-arrow-head', type: 'fill', source: 'vy-arrow-head', paint: { 'fill-color': '#FFFFFF', 'fill-antialias': true } }, before);
+    map.addLayer({ id: 'vy-arrow-head', type: 'fill', source: 'vy-arrow', filter: head, paint: { 'fill-color': '#FFFFFF', 'fill-antialias': true } }, before);
   } else {
-    map.getSource('vy-arrow-shaft').setData(shaft);
-    map.getSource('vy-arrow-head').setData(head);
+    map.getSource('vy-arrow').setData(shape);
   }
   if (data) {
     const latitude = data.head[1][1];
@@ -614,7 +638,7 @@ function sourceForLine(previous, points, solid, batch) {
     }
   } else {
     source = { id: 'vy-line-source-' + (++nextLineSource), points: coordinates, solid, layers: new Set() };
-    map.addSource(source.id, { type: 'geojson', data: lineData(coordinates), lineMetrics: solid, tolerance: 0.3 });
+    map.addSource(source.id, { type: 'geojson', data: lineData(coordinates), lineMetrics: solid, tolerance: 0.3, maxzoom: LINE_MAXZOOM });
   }
   sources.set(coordinates, source);
   return source;
@@ -781,7 +805,7 @@ window.veyoraMap = function (command, data) {
   // (isStyleLoaded karolar yüklenirken de false döner; yalnız ilk stilin hazırlanması beklenir.)
   if (command === 'suspend') { suspendDrawing(data); return; }
   if (command === 'prefetch') { wanted = data || []; cancelPrefetch(); flushPrefetch(); return; }
-  if (command === 'navigating') { navigating = Boolean(data); syncTerrain(); return; }
+  if (command === 'navigating') { setNavigating(Boolean(data)); return; }
   if (command === 'reveal') { if (data) requestRouteFlow(); else { revealPending = 0; stopRouteFlow(); } return; }
   if (!loaded && command !== 'region' && command !== 'padding') { queue.push([command, data]); return; }
   if (command === 'immersive') { if (data) enterImmersive(data); else exitImmersive(); return; }
@@ -829,6 +853,9 @@ window.veyoraMap = function (command, data) {
     if (Number.isFinite(data.pitch)) options.pitch = data.pitch;
     const zoom = zoomOf(data);
     if (zoom !== undefined) options.zoom = zoom;
+    // Takip kaymaları birbirinin devamı sayılır: her saniye "hareket bitti/başladı" olayları (bölge hesabı, uygulamaya
+    // mesaj, arazi denetimi) çalışmaz; araç durunca bir kez çalışır.
+    if (navigating && data.linear) options.easeId = 'takip';
     map.easeTo(options);
   } else if (command === 'fit') {
     const pad = data.padding || {};
@@ -1074,6 +1101,15 @@ map.on('moveend', () => {
 // (Marker._updateOpacity → terrain.depthAtPoint → gl.readPixels, işaret başına 2 kez). Haritada yüzlerce işaret var:
 // her karede onlarca senkron GPU beklemesi. Bu yalnız dağın arkasında kalan işareti soldurmak için; kapatıldı.
 maplibregl.Marker.prototype._updateOpacity = function () {};
+// BOŞA MASKE (25 Aralık 2026): MapLibre her karede, kaynağı değişen her katman için ekrandaki bütün karolara kırpma maskesi
+// çiziyor; katman gizli olsa ya da o geçişte hiçbir şey çizmeyecek olsa bile. Navigasyonda 780 çizim çağrısının 412'si
+// buydu (ölçüldü; her biri tam ekran). Çizmeyecek katman maske de istemez: saydamsız geçişte yalnız dolgular çizilir.
+const painting = Object.getPrototypeOf(map.painter);
+const clipTiles = painting._renderTileClippingMasks;
+if (clipTiles) painting._renderTileClippingMasks = function (layer, tiles, toTexture) {
+  if (layer.isHidden(this.transform.zoom) || (this.renderPass === 'opaque' && layer.type !== 'fill')) return;
+  return clipTiles.call(this, layer, tiles, toTexture);
+};
 // 3B arazi açıkken çizim çözünürlüğü en çok 2x (iPhone 3x'te piksel işi ~%55 azalır; fark gözle seçilmiyor).
 const FULL_PIXEL_RATIO = window.devicePixelRatio || 1;
 const TERRAIN_PIXEL_RATIO = Math.min(FULL_PIXEL_RATIO, 2);
@@ -1085,6 +1121,26 @@ let terrainExaggeration = 0;
 // ölçeğinde (z15–17) arazi kabartması gözle zor seçiliyor ama eğik haritayı kaydırınca ufka kadar yükseklik karoları
 // yükleniyor ve her karede derinlik çiziliyordu. Navigasyonda arazi kapalı, gölgelendirme açık kalır.
 let navigating = false;
+// Türkiye dışını örten katmanlar (örtü, örtünün üstünde yeniden çizilen su ve köprüler, sınır çizgileri) yolda hiç
+// görünmez ama 21 katman olarak her karede çiziliyor, her yeni karoda yeniden hazırlanıyordu. Navigasyonda yalnız uzak
+// bakışta (rota özeti) kalır.
+const OVERLAYS = STYLES.day.layers.filter((layer) => /^turkey-(?:mask|glow|line)$|^water-over$|^world-border$|-top$/.test(layer.id));
+function setNavigating(on) {
+  if (navigating === on) return;
+  navigating = on;
+  for (const layer of OVERLAYS) {
+    if (map.getLayer(layer.id)) map.setLayerZoomRange(layer.id, layer.minzoom ?? 0, on ? Math.min(10, layer.maxzoom ?? 24) : layer.maxzoom ?? 24);
+  }
+  syncTerrain();
+}
+// 120 Hz ekranda navigasyon haritası saniyede 120 kez çiziliyordu; kamera zaten sabit hızla kaydığı için 60 yeter.
+const renderMap = map._render;
+let lastFrameAt = 0;
+map._render = function (at) {
+  if (navigating && at - lastFrameAt < 10 && at >= lastFrameAt) { this.triggerRepaint(); return this; }
+  lastFrameAt = at;
+  return renderMap.call(this, at);
+};
 function shadePaint() {
   return theme === 'night'
     ? { 'hillshade-shadow-color': '#05081499', 'hillshade-highlight-color': '#7C8DB833', 'hillshade-accent-color': '#0A0F2266' }
@@ -1170,6 +1226,7 @@ body.night,body.night #map{background:#0E1524}
 .vy-art .vy-body img{filter:none}
 .vy-check{position:absolute;right:0;top:2px;box-sizing:border-box;width:15px;height:15px;border:1.5px solid #fff;border-radius:50%;background:#5F45BD;color:#fff;text-align:center;font:bold 10px/12px system-ui;font-style:normal}
 .vy-dot{width:26px;height:26px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;border:2.5px solid #fff;border-radius:50%;background:#EE7623;color:#fff;font:700 12px system-ui;box-shadow:0 3px 8px #1B145055}
+.vy-road-camera{background:#D62D20}.vy-road-crossing{background:#fff;border-color:#D62D20}
 .vy-signal{position:relative;width:14px;height:40px;display:flex;flex-direction:column;align-items:center;transform-origin:50% 92%;animation:vy-pop .42s cubic-bezier(.2,1.4,.4,1) both}
 .vy-sig-head{box-sizing:border-box;width:14px;height:26px;padding:3px 0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;border-radius:4px;background:#1B1F27;border:1.5px solid #fff;box-shadow:0 2px 5px #0006}
 .vy-sig-head i{width:6px;height:6px;border-radius:50%}
@@ -1190,7 +1247,7 @@ export function prepareMapPage() {
   const { maplibreScript, maplibreStyle } = require('../../vendor/maplibre') as typeof import('../../vendor/maplibre');
   basePage = '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">'
       + '<style>' + maplibreStyle + css + '</style><body class="day"><div id="map" aria-label="Orvian haritası"></div>'
-      + '<script>' + maplibreScript + '</script><script>' + script() + '</script></body></html>';
+      + '<script>' + patchMapEngine(maplibreScript) + '</script><script>' + script() + '</script></body></html>';
   return basePage;
 }
 

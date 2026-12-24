@@ -9,11 +9,12 @@ export type ReleaseNote = { icon: IconName; title: string; detail: string };
 export type Release = { id: string; title: string; notes: ReleaseNote[] };
 
 export const currentRelease: Release = {
-  id: 'orvian-assistant-2026-12-21',
-  title: "Orvian'a sor",
+  id: 'orvian-routes-2026-12-25',
+  title: 'Daha akıllı rota',
   notes: [
-    { icon: 'sparkles-outline', title: 'Yerler hakkında soru sor', detail: 'Bir yerin sayfasında sor: ne zaman gidilir, ne kadar sürer, neden önemli.' },
-    { icon: 'chatbubbles-outline', title: 'Sohbet eder gibi', detail: 'Takip sorusu sorabilirsin, yanıtlar senin dilinde gelir.' },
-    { icon: 'shield-checkmark-outline', title: 'Uydurmaz', detail: 'Saat ve ücret tahmin etmez, resmî kaynağa yönlendirir.' },
+    { icon: 'trail-sign-outline', title: 'Toprak yola sokmaz', detail: 'Asfalt ve sade yol önerilir; sonu topraksa asfaltta biten rota da çıkar.' },
+    { icon: 'navigate-outline', title: 'Yanlış sapakta hızlı', detail: 'Rotadan çıkınca yeni yol birkaç saniyede gelir, boş yere geri döndürmez.' },
+    { icon: 'warning-outline', title: 'Yol uyarıları', detail: 'Güncel hız kameraları; hemzemin geçit, kasis ve toprak yol önceden haber verilir.' },
+    { icon: 'speedometer-outline', title: 'Daha akıcı harita', detail: 'Sürüşe başlayınca harita çok daha çabuk gelir, yolda daha akıcı kayar.' },
   ],
 };

@@ -146,45 +146,56 @@ export function TripSheet(props: Props) {
   const duration = progress ? durationParts(remainingSeconds) : { value: '–', unit: 'dk' };
   const distance = progress ? distanceParts(remainingMeters) : { value: '–', unit: 'km' };
   const eta = progress ? clockAfter(remainingSeconds) : '–';
+  const known = Boolean(progress);
+  const { destination, voice, speaking } = props;
+  const spoken = progress ? [destination,navText('eta'),eta,formatDuration(remainingSeconds),formatDistance(remainingMeters)].join(', ') : t('Varış hesaplanıyor');
 
-  return <View style={styles.sheet}>
-    <NavGlass radius={32} />
-    <View style={styles.lowerHeader}>
+  // Özet satırı yalnız görünen bir değer değişince yeniden kurulur. Sürüşte ekranda yalnız o var; eskiden her konumda
+  // (saniyede bir) bütün parça baştan çiziliyordu. Düğmeler son çizimin işlevlerini ref'ten okur.
+  const travelledStep = Math.round(travelled * 400) / 4;
+  const toggleVoice = useRef(props.onToggleVoice);
+  toggleVoice.current = props.onToggleVoice;
+  const summary = useMemo(() => <View style={styles.lowerHeader}>
     <View {...pan.panHandlers} style={styles.flex}>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => snap(open ? 0 : 1)}
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => snapRef.current(open ? 0 : 1)}
         style={({ pressed }) => [styles.headHit, compact && styles.headCompact, pressed && styles.headPressed]}
         accessibilityHint={t('Seçenekler için yukarı sürükle ya da dokun')}
         accessibilityActions={[{ name: 'increment', label: 'Aç' }, { name: 'decrement', label: 'Kapat' }]}
         onAccessibilityAction={(event) => {
-          if (event.nativeEvent.actionName === 'increment') snap(1);
-          if (event.nativeEvent.actionName === 'decrement') snap(0);
+          if (event.nativeEvent.actionName === 'increment') snapRef.current(1);
+          if (event.nativeEvent.actionName === 'decrement') snapRef.current(0);
         }}
-        accessibilityLabel={progress ? [props.destination,navText('eta'),eta,formatDuration(remainingSeconds),formatDistance(remainingMeters)].join(', ') : t('Varış hesaplanıyor')}>
+        accessibilityLabel={spoken}>
         <View style={styles.grabber} />
         <View style={styles.trio}>
           <Value value={eta} label={navText('eta')} featured compact={compact} />
-          <Value value={duration.value} unit={progress ? localTimeUnit(duration.unit) : undefined} label={navText('duration')} compact={compact} />
-          <Value value={localNumber(distance.value)} unit={progress ? distance.unit : undefined} label={navText('remaining')} compact={compact} />
+          <Value value={duration.value} unit={known ? localTimeUnit(duration.unit) : undefined} label={navText('duration')} compact={compact} />
+          <Value value={localNumber(distance.value)} unit={known ? distance.unit : undefined} label={navText('remaining')} compact={compact} />
         </View>
         <View style={[styles.progress, compact && styles.progressCompact]}>
-          <View style={[styles.progressFill, { width: travelled * 100 + '%' }]} />
+          <View style={[styles.progressFill, { width: `${travelledStep}%` }]} />
         </View>
         <View style={styles.destinationRow}>
           <MotionGlyph name="MapPin" size={18} color={accent} trigger={open?2:1}/>
-          <Text style={styles.destination} numberOfLines={1}>{props.destination}</Text>
+          <Text style={styles.destination} numberOfLines={1}>{destination}</Text>
           <Ionicons name={open ? 'chevron-down' : 'chevron-up'} size={16} color={muted} />
         </View>
       </Pressable>
     </View>
-    <Pressable accessibilityRole="button" accessibilityLabel={props.voice === 'off' ? t('Sesi aç') : t('Sesi kapat')}
-      accessibilityHint={props.voice === 'alerts' ? 'Yalnız uyarılar açık' : undefined}
-      onPress={() => { haptics.selection(); props.onToggleVoice(); }}
+    <Pressable accessibilityRole="button" accessibilityLabel={voice === 'off' ? t('Sesi aç') : t('Sesi kapat')}
+      accessibilityHint={voice === 'alerts' ? 'Yalnız uyarılar açık' : undefined}
+      onPress={() => { haptics.selection(); toggleVoice.current(); }}
       style={({ pressed }) => [styles.voiceButton, pressed && styles.headPressed]}>
-      {props.voice==='off'?<NavSymbol name="mute" size={22} color={muted}/>
-        :props.speaking?<TravelOrb state="listening" size={26} color={accent}/>
-        :<MotionGlyph name={props.voice==='alerts'?'TriangleAlert':'Volume2'} size={22} color={accent}/>}
+      {voice==='off'?<NavSymbol name="mute" size={22} color={muted}/>
+        :speaking?<TravelOrb state="listening" size={26} color={accent}/>
+        :<MotionGlyph name={voice==='alerts'?'TriangleAlert':'Volume2'} size={22} color={accent}/>}
     </Pressable>
-    </View>
+  </View>, [styles, muted, accent, pan, open, compact, known, eta, duration.value, duration.unit, distance.value, distance.unit,
+    travelledStep, destination, spoken, voice, speaking]);
+
+  return <View style={styles.sheet}>
+    <NavGlass radius={32} />
+    {summary}
 
     {!compact ? <Animated.View style={[styles.bodyClip, bodyStyle]} pointerEvents={open ? 'auto' : 'none'}
       importantForAccessibility={open ? 'auto' : 'no-hide-descendants'} accessibilityElementsHidden={!open}>

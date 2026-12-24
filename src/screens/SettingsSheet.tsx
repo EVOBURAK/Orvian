@@ -398,7 +398,9 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
             ] as const} />
           </View>
           <Row icon="card" title={t('Ücretli yollardan kaçın')} subtitle={t('Otoyol ve köprü gişeleri · yalnızca araç rotalarında')}
-            trailing={toggle('Ücretli yollardan kaçın', routePreferences.avoidTolls, (avoidTolls) => setRoutePreferences({ avoidTolls }))} last />
+            trailing={toggle('Ücretli yollardan kaçın', routePreferences.avoidTolls, (avoidTolls) => setRoutePreferences({ avoidTolls }))} />
+          <Row icon="trail-sign" title={t('Toprak yoldan kaçın')} subtitle={t('Stabilize ve tarla yolları yalnız başka yol yoksa kullanılır')}
+            trailing={toggle('Toprak yoldan kaçın', nav.avoidUnpaved, nav.setAvoidUnpaved)} last />
         </Group>
 
         <Group title={navText('preview')} footer={t('Türkçe ve İngilizce sesli yönlendirme çevrimdışı çalışır.')}>

@@ -486,7 +486,11 @@ export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onReg
   }, [send, ensureAwake]);
   useImperativeHandle(ref, () => ({
     animateToRegion: (region) => move({ name: 'region', data: region }),
-    animateCamera: (next, options) => move({ name: 'camera', data: { ...next, duration: options?.duration, linear: (options as { linear?: boolean } | undefined)?.linear } }),
+    animateCamera: (next, options) => {
+      // Takip kamerası sürerken harita bölge olayı göndermez; "+ / −" son istenen ölçekten başlasın.
+      camera.current = { ...camera.current, ...next };
+      move({ name: 'camera', data: { ...next, duration: options?.duration, linear: (options as { linear?: boolean } | undefined)?.linear } });
+    },
     getCamera: async () => camera.current,
     fitToCoordinates: (points = [], options) => {
       if (points.length) move({ name: 'fit', data: { points, padding: options?.edgePadding, animated: options?.animated } });

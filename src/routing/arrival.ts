@@ -1,3 +1,4 @@
+import { routeCost } from './choice';
 import { distanceMeters } from './geo';
 import type { GeoPoint } from './geo';
 import { travelMatrix } from './matrix';
@@ -35,7 +36,6 @@ export type ArrivalChoice = {
 };
 
 const walkSeconds = (meters: number) => (meters * WALK_DETOUR / WALK_SPEED) * WALK_WEIGHT;
-const cost = (route: CalculatedRoute, target: GeoPoint) => route.durationSeconds + walkSeconds(distanceMeters(route.coordinates[route.coordinates.length - 1], target));
 
 /**
  * `first`: varışa doğrudan hesaplanmış önerilen rota. `accessPoints`: yerin çevresindeki otopark adayları (isteğe bağlı,
@@ -50,7 +50,8 @@ export async function chooseArrival(
   if (distanceMeters(target, directEnd) <= ARRIVAL_SNAP_OK_METERS) return null;
 
   const [valhalla, access] = await Promise.allSettled([
-    first.source === 'Valhalla' ? Promise.resolve([] as CalculatedRoute[]) : valhallaRoutes([start, target], 'Araç', false, signal, 6_000, false),
+    // İlk hesapla aynı istek (alternatifli): çoğu zaman önbellekten gelir.
+    first.source === 'Valhalla' ? Promise.resolve([] as CalculatedRoute[]) : valhallaRoutes([start, target], 'Araç', false, signal, 6_000, true),
     accessPoints ? accessPoints(signal) : Promise.resolve([] as GeoPoint[]),
   ]);
   if (signal?.aborted) return null;
@@ -77,7 +78,7 @@ export async function chooseArrival(
     .sort((a, b) => a.estimate - b.estimate)
     .slice(0, 2);
 
-  const baseline = cost(first, target);
+  const baseline = routeCost(first, target);
   let best: ArrivalChoice | null = null;
   let bestCost = baseline - Math.max(60, baseline * 0.08); // belirgin kazanç yoksa servisin kendi seçimi kalır
   for (const item of ranked) {
@@ -86,12 +87,12 @@ export async function chooseArrival(
     const osrm = await calculateRoutes([start, item.point], 'Araç', false, signal, { alternatives }).catch(() => null);
     if (osrm?.length) options.push(osrm);
     // OSRM o noktaya da dolambaçla gidiyorsa Valhalla'nın kendi rotası (aday Valhalla'nın bitişiyse hazır).
-    if (!osrm?.length || cost(osrm[0], target) >= bestCost) {
+    if (!osrm?.length || routeCost(osrm[0], target) >= bestCost) {
       const other = item.route ? [item.route] : await valhallaRoutes([start, item.point], 'Araç', false, signal, 8_000, alternatives).catch(() => null);
       if (other?.length) options.push(other);
     }
     for (const routes of options) {
-      const value = cost(routes[0], target);
+      const value = routeCost(routes[0], target);
       if (value < bestCost) {
         bestCost = value;
         const end = routes[0].coordinates[routes[0].coordinates.length - 1];

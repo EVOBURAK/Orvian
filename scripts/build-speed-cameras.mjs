@@ -1,6 +1,7 @@
 // Türkiye hız kameraları (OpenStreetMap, ODbL) → src/routing/data/speedCameras.ts
 // Kullanım: node scripts/build-speed-cameras.mjs   (~25 sn, ovp.dresel.systems — Avrupa+Türkiye Overpass sunucusu)
-// Kaynak: node[highway=speed_camera] ve enforcement=maxspeed ilişkilerinin "device" üyeleri. Hız sınırı: maxspeed etiketi
+// Kaynak: node[highway=speed_camera] ve enforcement=maxspeed / average_speed (ortalama hız koridoru) ilişkilerinin "device"
+// üyeleri; koridorda cihaz işaretlenmemişse giriş noktası ("from"). Hız sınırı: maxspeed etiketi
 // (kameranın ya da ilişkinin). Yön (direction) varsa saklanır: karşı şeritteki kamera için uyarı verilmesin.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,7 +13,7 @@ const query = `[out:json][timeout:120];
 area["ISO3166-1"="TR"][admin_level=2]->.tr;
 (node["highway"="speed_camera"](area.tr););
 out body;
-relation["enforcement"="maxspeed"](area.tr);
+relation["enforcement"~"^(maxspeed|average_speed)$"](area.tr);
 out body;
 >;
 out skel qt;`;
@@ -32,8 +33,10 @@ for (const element of body.elements) {
   }
 }
 for (const relation of body.elements.filter((e) => e.type === 'relation')) {
-  for (const member of relation.members ?? []) {
-    const node = member.type === 'node' && member.role === 'device' ? nodes.get(member.ref) : undefined;
+  const members = relation.members ?? [];
+  const role = relation.tags?.enforcement === 'average_speed' && !members.some((member) => member.type === 'node' && member.role === 'device') ? 'from' : 'device';
+  for (const member of members) {
+    const node = member.type === 'node' && member.role === role ? nodes.get(member.ref) : undefined;
     if (!node || node.lat === undefined) continue;
     const existing = cameras.get(node.id);
     const limit = speed(relation.tags?.maxspeed) || existing?.[2] || 0;

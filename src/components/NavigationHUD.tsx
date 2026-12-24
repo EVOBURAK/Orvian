@@ -12,14 +12,15 @@ import { Animated, ScrollView, StyleSheet, Text, View, useWindowDimensions } fro
 import { Pressable } from './Pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStored } from '../features/storage';
-import type { NavModel, NavProgress } from '../routing';
-import { formatDistance, formatDuration } from '../routing';
+import type { NavModel, NavProgress, RouteHazard } from '../routing';
+import { formatDistance, formatDuration, hazardAhead } from '../routing';
 import type { GeoPoint } from '../services/geocoding';
 import { haptics } from '../services/haptics';
 import { reportKinds, reportMeta, reportsShared } from '../services/roadReports';
 import type { ReportKind } from '../services/roadReports';
 import type { RoadService, ServiceKind } from '../services/roadServices';
 import type { RouteTown } from '../services/routeTowns';
+import { limitBucket, limitSlice } from '../services/routeAhead';
 import { useRouteSpeedLimits, useSpeedLimit } from '../services/speedLimit';
 import { useSteadySpeed } from '../services/steadySpeed';
 import { useDrivingAdvisories } from '../services/useDrivingAdvisories';
@@ -113,8 +114,8 @@ type Props = {
   onOpenWalkingAr?: () => void;
   /** Haritaya dokunulunca artar: sürüşte gizlenen düğmeler 6 sn görünür. */
   revealRequest?: number;
-  /** Önündeki 5 km (services/routeAhead): hız sınırları bu hat boyunca önceden indirilir. */
-  ahead?: { key: string; line: GeoPoint[] };
+  /** Rota üstündeki hemzemin geçit, kasis ve toprak yol başlangıçları (routing/hazards). */
+  hazards?: RouteHazard[];
 };
 
 const noTowns: RouteTown[] = [];
@@ -199,8 +200,11 @@ export function NavigationHUD(props: Props) {
   const [alertsOnly, setAlertsOnly, alertsLoaded] = useStored('nav.voiceAlertsOnly', false);
   const voice: VoiceLevel = !voiceOn ? 'off' : alertsOnly ? 'alerts' : 'full';
   const currentRoad = props.model && progress ? props.model.steps[progress.stepIndex]?.road : undefined;
-  // Önündeki 5 km'nin hız sınırları önceden iner (sinyal giderse sınır bellekten okunur).
-  const corridor = useRouteSpeedLimits(props.driving && !progress?.arrived, props.ahead);
+  // Önündeki en az 5 km'nin hız sınırları önceden iner (sinyal giderse sınır bellekten okunur).
+  const limitWindow = limitBucket(progress?.along ?? 0);
+  const limitAhead = useMemo(() => (props.driving && props.model ? limitSlice(props.model, limitWindow, props.routeRevision) : undefined),
+    [props.driving, props.model, limitWindow, props.routeRevision]);
+  const corridor = useRouteSpeedLimits(props.driving && !progress?.arrived, limitAhead);
   const speedLimit = useSpeedLimit(props.driving && !progress?.arrived, progress && !progress.offRoute && !waitingForGps && !rerouting && progress.offset < 24 ? progress.snapped : undefined, progress?.bearing, currentRoad, corridor);
   // Kameranın limiti ilerideki noktaya ait olabilir. Güncel yolun doğrulanmış sınırı ayrı tutulur.
   const limit = speedLimit?.limit;
@@ -218,6 +222,10 @@ export function NavigationHUD(props: Props) {
       nextSignal = { key: first.key, distance: Math.max(0, first.along - progress.along), more };
     }
   }
+  // Sıradaki dikkat noktası (routing/hazards): hemzemin geçit, kasis, toprak yola giriş.
+  const nextHazard = progress && !walking && !progress.offRoute && props.hazards ? hazardAhead(props.hazards, progress.along) : undefined;
+  const crossingKey = nextHazard?.kind === 'crossing' && nextHazard.distance <= 300 ? nextHazard.key : undefined;
+  useEffect(() => { if (crossingKey) haptics.warning(); }, [crossingKey]);
   const [ignored,setIgnored] = useState<string>();
   const { advisory, dismiss } = useDrivingAdvisories(props.driving, progress?.arrived ?? false, progress?.snapped ?? props.routeStart);
   const startRegion = useRef<string | undefined>(undefined);
@@ -304,7 +312,8 @@ export function NavigationHUD(props: Props) {
   const showZoomTools = room >= (showAuxTools ? 3 : 2) * (CONTROL_SIZE + 7) - 7 && Boolean(props.onZoom);
   const showSpeed = !arrived && room >= (speedAlert ? 80 : 63);
   const visibleCamera = room >= 143 && props.driving ? props.camera : undefined;
-  const visibleSignal = !updating && room >= (visibleCamera ? 200 : 143) ? nextSignal : undefined;
+  const visibleHazard = !updating && room >= (visibleCamera ? 200 : 143) ? nextHazard : undefined;
+  const visibleSignal = !updating && room >= 143 + (visibleCamera ? 57 : 0) + (visibleHazard ? 57 : 0) ? nextSignal : undefined;
   const calmValue = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (reduce) { calmValue.setValue(calm ? 1 : 0); return undefined; }
@@ -340,7 +349,7 @@ export function NavigationHUD(props: Props) {
 
     {showSpeed ? <View pointerEvents="none" style={[styles.speed, { bottom: instrumentBottom, left: insets.left + 12 }]}>
       <SpeedCluster kmh={waiting ? undefined : kmh} limit={props.driving && !waiting ? limit : undefined} limitEstimated={limitEstimated} driving={props.driving}
-        compact={shortViewport || room < 112} camera={visibleCamera} signal={visibleSignal} />
+        compact={shortViewport || room < 112} camera={visibleCamera} signal={visibleSignal} hazard={visibleHazard} />
     </View> : null}
 
     {/* Alt: bildirimler + panel */}

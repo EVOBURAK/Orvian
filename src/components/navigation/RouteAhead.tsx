@@ -16,7 +16,7 @@ import { tx } from '../../i18n';
  * (kırmızı), yol üstü hizmetler (renkli; dokununca haritada gösterilir), ara duraklar, geçilecek şehirler ve varış.
  * Üst üste binen işaretlerden önemli olan kalır (radar > durak > varış > hizmet > şehir).
  */
-export type AheadCamera = { key: string; along: number; maxspeed?: number };
+export type AheadCamera = { key: string; along: number; maxspeed?: number; point?: { latitude: number; longitude: number } };
 export type AheadSignal = { key: string; along: number };
 
 type Props = {

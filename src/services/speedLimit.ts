@@ -12,13 +12,13 @@ const roadFilter = '["highway"~"^(motorway|trunk|primary|secondary|tertiary|uncl
 export type SpeedCorridor = { key: string; line: GeoPoint[]; elements: OverpassElement[] };
 
 /**
- * ÖNÜNDEKİ 5 KM'NİN HIZ SINIRLARI (2 Aralık 2026): rota boyunca tek bir Overpass sorgusu (her 1 km'de pencere kayar).
+ * ÖNÜNDEKİ YOLUN HIZ SINIRLARI (2 Aralık 2026): rota boyunca tek bir Overpass sorgusu (pencere: routeAhead.limitSlice).
  * Sinyal giderse sınır bu bellekten okunur; indirme başarısız olursa eldeki pencere korunur, geride kalan pencere
  * yenisi gelince bellekten silinir.
  */
 export function useRouteSpeedLimits(enabled: boolean, slice: { key: string; line: GeoPoint[] } | undefined) {
   const [corridor, setCorridor] = useState<SpeedCorridor | undefined>(undefined);
-  // Başarısız indirme yeniden denenir (6 / 15 / 30 sn): eskiden ilk pencere düşerse pencere 1 km kayana kadar sınır yoktu.
+  // Başarısız indirme yeniden denenir (6 / 15 / 30 sn, sonra dakikada bir): pencere ancak 4 km'de bir kayar.
   const [retry, setRetry] = useState(0);
   const key = enabled && slice ? slice.key : undefined;
   useEffect(() => { setRetry(0); }, [key]);
@@ -27,13 +27,13 @@ export function useRouteSpeedLimits(enabled: boolean, slice: { key: string; line
     if (!slice) return undefined;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // ~120 m'de bir nokta (en çok 70): Overpass "around" çoklu nokta ile hat çevresini sorar.
+    // ~120 m'de bir nokta (en çok 90): Overpass "around" çoklu nokta ile hat çevresini sorar.
     const points: GeoPoint[] = [];
     for (const point of slice.line) if (!points.length || distanceMeters(points[points.length - 1], point) >= 120) points.push(point);
     const end=slice.line[slice.line.length-1];
     if(end && points[points.length-1]!==end)points.push(end);
     if(!points.length)return;
-    const step = Math.max(1, Math.ceil(points.length / 70));
+    const step = Math.max(1, Math.ceil(points.length / 90));
     const coords = points.filter((_, index) => index % step === 0 || index === points.length - 1)
       .map((point) => point.latitude.toFixed(5) + ',' + point.longitude.toFixed(5)).join(',');
     // Include untagged roads so the closest road wins even without a known limit.
@@ -43,13 +43,13 @@ export function useRouteSpeedLimits(enabled: boolean, slice: { key: string; line
     overpassQuery(query, controller.signal, 25_000, 5_000)
       .then((response) => { if(response.remark) throw Error(response.remark); if (!controller.signal.aborted) setCorridor({ key: sliceKey, line, elements: response.elements ?? [] }); })
       .catch(() => {
-        if (controller.signal.aborted || retry >= 3) return;
-        timer = setTimeout(() => setRetry((value) => value + 1), [6_000, 15_000, 30_000][retry]);
+        if (controller.signal.aborted || retry >= 8) return;
+        timer = setTimeout(() => setRetry((value) => value + 1), [6_000, 15_000, 30_000][retry] ?? 60_000);
       });
     return () => { controller.abort(); if (timer) clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, key, retry]);
-  // Consecutive 5 km windows overlap. Keep matching their actual segments during
+  // Consecutive windows overlap by 5 km. Keep matching their actual segments during
   // refresh, but discard geometry immediately on a route revision or a GPS jump.
   if(!enabled || !key || !corridor)return;
   const [revision,bucket]=key.split(':');

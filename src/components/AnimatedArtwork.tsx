@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, Image, PixelRatio, View, type ImageSourcePropType } from 'react-native';
+import { Animated, Dimensions, Easing, Image, PixelRatio, Platform, View, type ImageSourcePropType } from 'react-native';
 import { useAppForeground } from '../services/appForeground';
 import { useReduceMotion } from './motion';
 
@@ -150,6 +150,13 @@ const scenes = {
   },
 };
 export type ScoutScene = keyof typeof scenes;
+/*
+ * Android ekran kartı önbelleği ekranın piksel sayısına bağlıdır (piksel × 48 bayt). Maskotun dört dokusu 59 MB; 720p
+ * telefonun bütçesi 55 MB. Sığmayınca ekrandaki BÜTÜN resimler her karede baştan yükleniyor: Keşfet boşta dururken bile
+ * kare 17 yerine 110 ms sürüyordu (25 Aralık 2026, ölçüldü). Bütçe yetmeyen telefonda maskot hareketsiz durur.
+ */
+const screen = Dimensions.get('screen');
+const roomForPerformance = Platform.OS !== 'android' || screen.width * screen.height * PixelRatio.get() ** 2 * 48 >= 108e6;
 type ScoutProps = {scene: ScoutScene; size?:number; active?:boolean; onReady?:()=>void};
 
 function Performance({scene,size,onReady}: Required<Pick<ScoutProps,'scene'|'size'>> & Pick<ScoutProps,'onReady'>) {
@@ -177,7 +184,7 @@ function Performance({scene,size,onReady}: Required<Pick<ScoutProps,'scene'|'siz
 }
 
 export const Scout = memo(function Scout({scene,size=76,active=true,onReady}:ScoutProps) {
-  const reduce = useReduceMotion();
+  const reduce = useReduceMotion() || !roomForPerformance;
   const foreground = useAppForeground();
   const [settled,setSettled]=useState(false);
   useEffect(()=>{

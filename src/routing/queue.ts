@@ -39,6 +39,9 @@ export function waitForServiceSlot(service: string, signal?: AbortSignal) {
   return waitForRouteSlot(service, signal ?? new AbortController().signal);
 }
 
+/** Yalnız testler için: önbellek ve servis sıraları baştan. */
+export function resetQueue() { routeCache.clear(); pending.clear(); slots.clear(); }
+
 /** Aynı isteği paylaş, her rota çağrısının iptalini ayrı işle. */
 export function requestRoutes(
   key: string, timeoutMs: number, signal: AbortSignal | undefined, load: (signal: AbortSignal) => Promise<CalculatedRoute[]>,

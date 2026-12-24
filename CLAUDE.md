@@ -293,6 +293,13 @@ Katmanlar:
 
 - **17 Aralık: App Store hazırlığı** (ayrıntı ve senin yapacakların `docs/APP_STORE.md`). KVKK Aydınlatma Metni (`legal.ts` `kvkk`; kayıt formunda onay kutusundan AYRI bilgilendirme), herkese açık `/gizlilik` `/kosullar` `/kvkk` `/destek` (`node --experimental-strip-types scripts/build-legal-pages.mjs` → `server/api/legalPages.js`; legal.ts değişince yeniden üret + deploy), hesap silinirken Apple izni geri alma (`/v1/auth/apple/revoke`, sırlar APPLE_TEAM_ID/KEY_ID/PRIVATE_KEY), inceleme hesabı (REVIEW_EMAIL/REVIEW_CODE), app.json: Türkçe izin metinleri, `privacyManifests`, `supportsTablet: false`. Bu app.json değişikliği NATIVE: yeni derleme ister.
 
+- **25 Aralık: rota seçimi, rotadan çıkış, navigasyon hızı** (yalnız JS; Rust ABI 4 aynı).
+  - **Rota seçimi (`src/routing/`):** iki motor birlikte sorulur, bütün seçenekler tek cetvelde sıralanır. `roads.ts` yol ölçüsü (gerçekçi hız; toprak ×2,5, ara sokak, dönüş ve U cezası, son ayak yürüyüşü; ekrandaki süre de buradan, 8 Aralık'taki "süre düzeltilmedi" notu eskidi) · `choice.ts` `rankRoutes`, kopya eleme, `verifyRoutes` (en iyi ikisinin ayrıldığı kesim Valhalla `trace_attributes` ile ölçülür) · `planner.ts` `withPavedEnd` = "Asfalt yol": hedefe toprak yol gidiyorsa asfaltın bittiği yerde biten rota (`search_filter.min_road_class`), `CalculatedRoute.endsAt` navigasyonun hedefi olur · `health.ts` cevap vermeyen sunucuyu dinlendirir. Ayar: Toprak yoldan kaçın (`nav.avoidUnpaved`). Ölçüm: 60 yolculukta toprak 23,9 → 18,3 km, en iyi yol 60/60; `audit-routes` 46'da 43 sorunsuz (Aigai ve Uludağ zirvesine yol yok, Göreme'de 380 m).
+  - **Rotadan çıkış (`deviation.ts`, `session.ts`):** karar uzaklık + gidiş yönü + uzaklaşmayla; geri döndüren değil ileriden bağlayan yol seçilir. 60 gerçek yanlış sapakta fark etme 11 → 5 sn, yeni rota 12 → 6 sn, doğru gidişte yanlış alarm 0.
+  - **Yol uyarıları (`hazards.ts`):** hemzemin geçit, kasis, toprak yol, ışık ve kameralar tek Overpass sorgusunda; gömülü kamera 801. Hız sınırı penceresi 9 km, 4 km'de bir.
+  - **Harita motoru yaması (`components/map/mapEnginePatch.ts`):** MapLibre `within` süzgeci Türkiye sınırını (6.892 köşe) her yazı için baştan hesaplıyor, tek harita işçisini kilitliyordu; navigasyon başında altlık 3,9 → 1,3 sn. MapLibre sürümü değişirse `node --experimental-strip-types scripts/test-map-engine.mjs`. Navigasyonda boş maskeler ve Türkiye dışı örtüsü çizilmez, çizgi kaynakları `LINE_MAXZOOM` 14.
+  - **Android ekran kartı bütçesi = ekran pikseli × 48 bayt.** Aşılırsa bütün resimler her karede yeniden yüklenir (720p telefonda kare 17 → 110 ms); büyük dokulu maskot orada hareketsiz (`AnimatedArtwork`). Yeni büyük resim eklerken hesapla.
+
 ## 10. Kaldığımız nokta ve yapılacaklar
 
 ### 10.1 Hemen yapılması gerekenler

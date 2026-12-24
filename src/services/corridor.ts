@@ -17,8 +17,9 @@ const filters: Record<CorridorLayer, readonly string[]> = {
   // Dört hizmet türü tek sorguda: sekme değişince ya da navigasyonda panel açılınca yeniden sorgu gerekmez.
   services: ['["amenity"="fuel"]', '["amenity"="charging_station"]', '["highway"="services"]', '["highway"="rest_area"]',
     '["amenity"="restaurant"]["name"]', '["amenity"="fast_food"]["name"]', '["amenity"="cafe"]["name"]'],
-  // Trafik ışıkları (navigasyon: "ileride ışıklar var"). Etiket dizinli, hızlı.
-  signals: ['["highway"="traffic_signals"]'],
+  // Yoldaki işaretler tek ifadede: trafik ışığı, hız kamerası, hemzemin geçit, kasis (25 Aralık 2026). Ölçüm: dört ayrı
+  // filtre İstanbul'da 1,1 → 3,5–5,6 sn; aynı sonucu veren bu tek ifade 2,2–2,7 sn, diğer şehirlerde ışık sorgusuyla aynı.
+  signals: ['[~"^(highway|railway|traffic_calming)$"~"^(traffic_signals|speed_camera|level_crossing|bump|hump|table|cushion|rumble_strip|yes)$"]'],
   scenic: [
     '["tourism"="viewpoint"]',
     '["natural"="waterfall"]["name"]',
@@ -107,12 +108,12 @@ function pointAt(sample: RouteSample, meters: number) {
 // Avrupa akaryakıt aynası bir kez cevap vermezse 10 dk kullanılmaz: eskiden her parçada 5 sn beklenip sonra
 // asıl sunucuya geçiliyordu (450 km'lik rotada dakikalarca gecikme).
 let europeanFuelOffUntil = 0;
-async function getEuropeanFuel(points: GeoPoint[], query: string, signal?: AbortSignal, allowEmpty = false) {
+async function getEuropeanFuel(points: GeoPoint[], query: string, signal?: AbortSignal, allowEmpty = false, timeoutMs?: number) {
   if (Date.now() < europeanFuelOffUntil) return undefined;
   const inCoverage = points.every(({ latitude, longitude }) => latitude >= 35 && latitude <= 72 && longitude >= -12 && longitude <= 45);
   if (!inCoverage) return undefined;
   try {
-    const result = await queryEuropeanOverpass(query, signal);
+    const result = await queryEuropeanOverpass(query, signal, timeoutMs);
     // Işık sorgusunda boş sonuç da cevaptır (kırsal yolda ışık yok); yavaş yedek sunuculara gidilmez.
     return result?.elements?.length || (allowEmpty && result?.elements) ? result : undefined;
   } catch {
@@ -134,7 +135,7 @@ async function fetchSegment(points: GeoPoint[], layer: CorridorLayer, signal?: A
     layer === 'signals' ? 1500 : layer === 'services' ? 400 : 250);
   // Yol üstü hizmetler de hızlı Avrupa/Türkiye sunucusundan (6 Aralık'a kadar yalnız akaryakıt ve ışıklar oradan geliyordu;
   // hizmetler cevap vermeyen genel sunuculara gidip "yüklenemedi" kalıyordu). Boş cevap da cevaptır (kırsal yol).
-  const regional = layer !== 'scenic' ? await getEuropeanFuel(points, query, signal, layer !== 'fuel') : undefined;
+  const regional = layer !== 'scenic' ? await getEuropeanFuel(points, query, signal, layer !== 'fuel', layer === 'signals' ? 8_000 : undefined) : undefined;
   const response = regional ?? await overpassQuery(query, signal, 20_000, 3_000, { background });
   const items = response.elements ?? [];
   segmentCache.set(key, { expiresAt: Date.now() + 30 * 60_000, items });

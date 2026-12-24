@@ -53,22 +53,46 @@ export function simplifyForDisplay(points: GeoPoint[], toleranceMeters?: number)
   return { points: indexes.map((index) => points[index]), indexes };
 }
 
-/** Navigasyonda: geçilen ve kalan kısım (sadeleştirilmiş çizgiden), ayrım noktası araç konumu. */
-export function splitDisplayLine(line: DisplayLine, segment: number, at?: GeoPoint) {
-  let low = 0;
+/*
+ * GEÇİLEN YOL (25 Aralık 2026). Araç her ilerlediğinde rota "geçilen" ve "kalan" diye ikiye bölünüyor, iki parça da haritaya
+ * baştan gönderiliyordu. Ölçüldü (568 km'lik rota, orta telefon hızı): saniyede ~37 KB veri ve ~2 geç kare; harita bütün
+ * çizgiyi yeniden karolara bölüyordu. Şimdi rota çizgisi sürüş boyunca hiç değişmez, geçilen kısım ÜSTÜNE gri çizilir:
+ * `recent` aracın hemen arkası (en çok ~4 km, her konumda), `old` daha gerisi (yalnız ~2 km'de bir değişir).
+ */
+const PIECE_M = 2_000;
+type Travelled = { cuts: number[]; from: number; old: GeoPoint[] };
+const travelledPieces = new WeakMap<DisplayLine, Travelled>();
+
+function pieceCuts(points: GeoPoint[]) {
+  const cuts = [0];
+  let length = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    const a = points[i - 1], b = points[i];
+    length += Math.hypot((b.longitude - a.longitude) * Math.cos(a.latitude * Math.PI / 180), b.latitude - a.latitude) * 111_320;
+    if (length >= PIECE_M) { cuts.push(i); length = 0; }
+  }
+  return cuts;
+}
+
+/** Navigasyonda geçilen kısım: `segment` tam geometrideki parça, `at` aracın rotadaki yeri. */
+export function travelledLines(line: DisplayLine, segment: number, at?: GeoPoint): { recent: GeoPoint[]; old: GeoPoint[] } {
+  let passed = 0;
   let high = line.indexes.length;
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-    if (line.indexes[middle] <= segment) low = middle + 1;
+  while (passed < high) {
+    const middle = (passed + high) >>> 1;
+    if (line.indexes[middle] <= segment) passed = middle + 1;
     else high = middle;
   }
-  const travelled = line.points.slice(0, low);
-  const remaining = line.points.slice(low);
-  if (at) {
-    travelled.push(at);
-    remaining.unshift(at);
-  }
-  return { travelled, remaining };
+  let pieces = travelledPieces.get(line);
+  if (!pieces) travelledPieces.set(line, pieces = { cuts: pieceCuts(line.points), from: 0, old: [] });
+  let piece = pieces.cuts.length - 1;
+  while (piece > 0 && pieces.cuts[piece] >= passed) piece -= 1;
+  // Bir önceki parça da `recent`te kalır: iki çizginin ek yeri aracın en az 2 km gerisinde, ekranın dışında.
+  const from = pieces.cuts[Math.max(0, piece - 1)];
+  if (from !== pieces.from) Object.assign(pieces, { from, old: line.points.slice(0, from + 1) });
+  const recent = line.points.slice(from, passed);
+  if (at) recent.push(at);
+  return { recent, old: pieces.old };
 }
 
 /** İşaret her konumu izler. Çizginin ayrımı, anlamlı mesafe kat edilince yeniden gönderilir. */

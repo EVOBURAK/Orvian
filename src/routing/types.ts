@@ -1,5 +1,6 @@
 import type { GeoPoint } from './geo';
 import type { NavigationCue } from './maneuvers';
+import type { RoadSummary } from './roads';
 
 export type { GeoPoint };
 export type RouteMode = 'Araç' | 'Bisiklet' | 'Yaya' | 'Trekking';
@@ -35,4 +36,8 @@ export type CalculatedRoute = {
   source?: 'Valhalla';
   /** Valhalla'dan geliyorsa: rotada ücretli kesim var mı (OSRM bu bilgiyi vermez). */
   hasToll?: boolean;
+  /** Araçta: gerçekçi süre, karşılaştırma puanı, toprak ve mahalle yolu (roads.ts). */
+  roads?: RoadSummary;
+  /** Rota yerin kendisinde değil burada, asfaltın bittiği yerde biter (ötesi uzun toprak yol): navigasyonun hedefi. */
+  endsAt?: GeoPoint;
 };

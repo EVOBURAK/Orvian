@@ -61,6 +61,21 @@ export function tilesAlong(line: GeoPoint[], zooms: number[] = [11, 12, 13, 14])
   return tiles;
 }
 
+/**
+ * Hız sınırlarının penceresi (25 Aralık 2026): 9 km'lik parça, 4 km'de bir. Eskiden karolarla birlikte her km'de 5 km'lik
+ * parça yeniden iniyordu: şehirde km başına ~170 KB. Şimdi istek 4 kat, veri ~2,7 kat az; ilerideki en az 5 km hep bellekte.
+ */
+const LIMIT_STEP_M = 4_000;
+export function limitBucket(along: number) { return Math.floor(Math.max(0, along) / LIMIT_STEP_M); }
+export function limitSlice(model: { coords: GeoPoint[]; cumulative: number[]; total: number }, bucket: number, revision: number) {
+  const start = bucket * LIMIT_STEP_M;
+  const from = Math.max(0, start - 300);
+  const to = Math.min(model.total, start + LIMIT_STEP_M + AHEAD_METERS);
+  if (model.coords.length < 2 || to <= from) return undefined;
+  const line = sliceRoute(model.coords, model.cumulative, from, to);
+  return line.length < 2 ? undefined : { key: revision + ':' + bucket, line };
+}
+
 /** Pencerenin hangi km'de olduğu (memo anahtarı için). */
 export function aheadBucket(along: number) {
   return Math.floor(Math.max(0, along) / STEP_METERS);

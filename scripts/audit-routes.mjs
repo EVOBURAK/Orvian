@@ -13,7 +13,8 @@
 //   U dönüşü                 : başlangıç dışında "U dönüşü" adımı
 //   geri dönüş/çıkmaz        : rota bir noktadan geçip ≥ 400 m sonra aynı noktaya (≤ 12 m) geri geliyor (yonca kavşak
 //                              rampaları ~250 m: sayılmaz)
-//   motor farkı              : OSRM ile Valhalla arasında mesafe ya da süre farkı > %25
+//   motor farkı              : seçilen rota iki motorun kısa olanından > %25 uzun; süre tahminleri > %25 ayrı (bilgi)
+//   yol cinsi                : toprak/tarla yolu > 300 m ve öbür motorun rotasında yarısından az (24 Aralık 2026)
 //   hız                      : araçta ortalama hız < 18 km/sa (şehirlerarası) ya da > 105 km/sa
 //   feribot                  : rotada feribot adımı
 import { registerHooks } from 'node:module';
@@ -210,15 +211,25 @@ for (const [name, from, target, mode] of selected) {
   ]);
   const o = osrm.status === 'fulfilled' ? osrm.value[0] : undefined;
   const v = valhalla.status === 'fulfilled' ? valhalla.value[0] : undefined;
-  // Uygulamanın seçtiği: araçta OSRM (yoksa Valhalla), yayada Valhalla (yoksa OSRM).
-  let chosen = mode === 'Araç' ? (o ?? v) : (v ?? o);
-  let engine = chosen === o ? 'OSRM' : 'Valhalla';
+  // Uygulamanın seçtiği (MapScreen ile aynı adımlar): araçta iki motorun ortak sıralaması, sonra yol kayıtlarıyla
+  // doğrulanmış liste ve önerilen rota; yayada Valhalla (yoksa OSRM).
+  let chosen = v ?? o;
+  let direct;
+  if (mode === 'Araç') {
+    try {
+      direct = await R.calculateRoutes([from, to], mode, false);
+      const options = await R.findMoreRoutes([from, to], mode, false, direct);
+      chosen = options[R.recommendedRouteIndex(options, mode)];
+    } catch { chosen = o ?? v; }
+  }
+  let engine = chosen?.source === 'Valhalla' ? 'Valhalla' : 'OSRM';
   let arrival;
   if (chosen && !raw) {
-    const choice = await R.chooseArrival(from, to, chosen, mode, undefined, () => parkingNear(to), false);
+    const choice = await R.chooseArrival(from, to, direct?.[0] ?? chosen, mode, undefined, () => parkingNear(to));
     if (choice) {
       arrival = { point: choice.point, kind: choice.kind, walkMeters: choice.walkMeters, before: { km: +km(chosen.distanceMeters), minutes: min(chosen.durationSeconds), endGap: Math.round(distance(to, chosen.coordinates.at(-1))) } };
-      chosen = choice.routes[0];
+      const options = await R.findMoreRoutes([from, choice.point], mode, false, choice.routes).catch(() => choice.routes);
+      chosen = options[R.recommendedRouteIndex(options, mode)];
       engine = chosen.source === 'Valhalla' ? 'Valhalla' : 'OSRM';
     }
   }
@@ -229,17 +240,23 @@ for (const [name, from, target, mode] of selected) {
     continue;
   }
   const goal = arrival ? arrival.point : to;
-  const check = inspect(chosen, from, goal, mode, chosen === o ? v : o);
-  if (arrival) check.endGap = distance(to, chosen.coordinates.at(-1));
+  const shortest = [o, v].filter(Boolean).sort((a, b) => a.distanceMeters - b.distanceMeters)[0];
+  // Asfaltın bittiği yerde biten rota (planner.withPavedEnd) kendi sonuna göre denetlenir.
+  const paved = chosen.endsAt;
+  const check = inspect(chosen, from, paved ?? goal, mode, shortest);
+  if (arrival || paved) check.endGap = distance(to, chosen.coordinates.at(-1));
+  if (paved) check.notes.push(`asfaltın sonu: son ${Math.round(check.endGap)} m yürüyerek (kapıya kadar toprak yol vardı)`);
   if (o && v && !arrival) {
     const dd = Math.abs(o.distanceMeters - v.distanceMeters) / Math.min(o.distanceMeters, v.distanceMeters);
     const dt = Math.abs(o.durationSeconds - v.durationSeconds) / Math.min(o.durationSeconds, v.durationSeconds);
-    const rival = chosen === o ? v : o;
-    // Seçilen rota diğer motorunkinden %25'ten uzunsa sorun (kısaysa değil).
-    if (dd > 0.25 && chosen.distanceMeters > rival.distanceMeters) check.issues.push(`diğer motor %${Math.round(dd * 100)} daha kısa (OSRM ${km(o.distanceMeters)} / Valhalla ${km(v.distanceMeters)} km)`);
+    // Seçilen rota kısa olandan %25'ten uzunsa sorun.
+    if (chosen.distanceMeters > shortest.distanceMeters * 1.25) check.issues.push(`diğer motor %${Math.round(dd * 100)} daha kısa (OSRM ${km(o.distanceMeters)} / Valhalla ${km(v.distanceMeters)} km)`);
     // Süre: trafik verisi yok; OSRM şehir içinde iyimser, Valhalla kırsal yolda kötümser (bilgi).
     else if (mode === 'Araç' && dt > 0.25) check.notes.push(`süre tahmini belirsiz (OSRM ${min(o.durationSeconds)} / Valhalla ${min(v.durationSeconds)} dk)`);
   }
+  const dirt = Math.round(chosen.roads?.unpavedMeters ?? 0);
+  if (!arrival && dirt > 300 && [o, v].some((item) => item?.roads && item.roads.unpavedMeters < dirt / 2)) check.issues.push(`${dirt} m toprak yol (öbür motorda daha az)`);
+  else if (dirt > 300) check.notes.push(`${dirt} m toprak yol (hedefin yolu)`);
   const other = engine === 'OSRM' ? v : o;
   const otherEnd = other ? distance(to, other.coordinates.at(-1)) : undefined;
   if (arrival) {
@@ -248,7 +265,7 @@ for (const [name, from, target, mode] of selected) {
   }
   const row = {
     name, mode, engine, km: +km(chosen.distanceMeters), minutes: min(chosen.durationSeconds), crowKm: +km(check.crow),
-    ratio: +check.ratio.toFixed(2), startGap: Math.round(check.startGap), endGap: Math.round(check.endGap), approx: Boolean(flags & 4),
+    dirt, ratio: +check.ratio.toFixed(2), startGap: Math.round(check.startGap), endGap: Math.round(check.endGap), approx: Boolean(flags & 4),
     verified: Boolean(flags & 64), otherEndGap: otherEnd === undefined ? undefined : Math.round(otherEnd), issues: check.issues,
     loops: check.loops, uturns: check.uturns, to, from, ms: Date.now() - started, arrival, notes: check.notes,
     osrm: o ? { km: +km(o.distanceMeters), min: min(o.durationSeconds) } : osrm.reason?.message,

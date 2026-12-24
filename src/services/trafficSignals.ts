@@ -1,5 +1,7 @@
-import { clusterAlong } from '../routing';
+import { clusterAlong, hazardKindOf, hazardsAlongRoute, learnCameras } from '../routing';
+import type { CalculatedRoute, FoundCamera, HazardNode, RouteHazard } from '../routing';
 import { snapAlong } from '../core';
+import { parseMaxspeed } from './roadLimits';
 import type { GeoPoint } from './geocoding';
 import { walkCorridor } from './corridor';
 import type { OverpassElement } from './osmPlaces';
@@ -21,6 +23,8 @@ import type { OverpassElement } from './osmPlaces';
  *  - 10–30 m: çoğu bölünmüş yolun KARŞI şeridindeki ışık (rotaya paralel) ya da sağa dönüş cebinin ışığı.
  * Bu yüzden iki eşik: ses ve hız kümesindeki "Işık · 250 m" için ≤ 10 m (`onRoute`); haritada ise geçtiğin kavşaklardaki
  * bütün ışıklar (≤ 25 m) görünsün (Google Haritalar gibi), aynı noktadaki kopyalar 15 m içinde tek.
+ * 25 Aralık 2026: aynı istek rota çevresindeki hız kameralarını (gömülü sete eklenir: routing/cameras.learnCameras),
+ * hemzemin geçitleri ve kasisleri de getirir (`onExtras`); ayrı istek yok.
  * İstek başarısız olursa (Overpass) 10 / 25 / 60 sn sonra yeniden denenir: eskiden bir kez düşünce o yolculukta hiç ışık gelmiyordu.
  */
 export type TrafficSignal = { key: string; point: GeoPoint; along: number; onRoute: boolean };
@@ -36,17 +40,33 @@ function sleep(ms: number, signal: AbortSignal) {
   });
 }
 
-export async function trafficSignalsAlongRoute(coords: GeoPoint[], signal: AbortSignal, onUpdate: (signals: TrafficSignal[]) => void,
-  fromAlong = 0) {
+/** `cameras`: gömülü sette olmayan kamera ya da eksik hız sınırı bulundu (rotanın kameraları yeniden okunmalı). */
+export type RouteExtras = { hazards: RouteHazard[]; cameras: boolean };
+
+export async function trafficSignalsAlongRoute(route: CalculatedRoute, signal: AbortSignal, onUpdate: (signals: TrafficSignal[]) => void,
+  fromAlong = 0, onExtras?: (extras: RouteExtras) => void) {
+  const coords = route.coordinates;
   const seen = new Map<number, GeoPoint>();
+  const nodes = new Map<number, HazardNode>();
   let last = '';
+  onExtras?.({ hazards: hazardsAlongRoute(route, []), cameras: false });
   const receive = (elements: OverpassElement[]) => {
+    const cameras: FoundCamera[] = [];
+    const known = nodes.size;
     for (const element of elements) {
       if (element.type !== 'node' || typeof element.lat !== 'number' || typeof element.lon !== 'number') continue;
+      const tags = element.tags ?? {};
+      const point = { latitude: element.lat, longitude: element.lon };
       // Yaya ışığı da trafiği durdurur; ama yalnız bisiklet geçidi ışığını sayma.
-      if (element.tags?.traffic_signals === 'cyclist') continue;
-      seen.set(element.id, { latitude: element.lat, longitude: element.lon });
+      if (tags.highway === 'traffic_signals' && tags.traffic_signals !== 'cyclist') seen.set(element.id, point);
+      if (tags.highway === 'speed_camera') {
+        const direction = Number(tags.direction);
+        cameras.push({ point, maxspeed: parseMaxspeed(tags.maxspeed), direction: tags.direction && Number.isFinite(direction) ? ((direction % 360) + 360) % 360 : undefined });
+      }
+      if (hazardKindOf(tags)) nodes.set(element.id, { id: element.id, ...point, tags });
     }
+    const learned = learnCameras(cameras);
+    if (learned || nodes.size > known) onExtras?.({ hazards: hazardsAlongRoute(route, [...nodes.values()]), cameras: learned });
     const near = snapAlong(coords, [...seen], ([, point]) => point, ON_MAP_M);
     // Ses/hız kümesi: rotadaki ışıklar, aynı kavşaktakiler (75 m) tek.
     const counted = new Set(clusterAlong(near.filter((item) => item.offset <= ON_ROUTE_M), 75).map(({ item: [id] }) => id));

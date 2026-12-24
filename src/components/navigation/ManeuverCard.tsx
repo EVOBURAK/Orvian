@@ -74,7 +74,6 @@ function ManeuverCardView({ progress, model, walking, compact, status, onReplay,
   const secondStart = model?.stepStarts[nextIndex + 1];
   const gap = firstStart != null && secondStart != null ? secondStart - firstStart : next?.distanceMeters;
   const afterDistance = showAfter && gap && gap >= 5 ? formatDistance(gap) : '';
-  const glyph = glyphFor(next);
   const measure = maneuverDistance(distance);
   const [quantity, unit] = measure.split(' ');
   const heading = status?.title ?? (!progress ? 'Konum bekleniyor' : now ? navText('now') : measure);
@@ -96,12 +95,7 @@ function ManeuverCardView({ progress, model, walking, compact, status, onReplay,
           accessibilityHint={hasRemaining ? open ? 'Kalan dönüşleri kapat' : 'Kalan dönüşleri göster' : undefined}
           onPress={hasRemaining ? () => { haptics.selection(); setOpen((value) => !value); } : undefined}
           style={({ pressed }) => [styles.main, compact && styles.mainCompact, onReplay && styles.withReplay, pressed && styles.pressed]}>
-          <LinearGradient colors={now ? ['#656568','#232325'] : ['#39393C','#131314']}
-            start={{x:0,y:0}} end={{x:1,y:1}} style={[styles.glyphBox, compact && styles.glyphCompact]}>
-            {status?.busy ? <ActivityIndicator color="#FFFFFF" size="small" />
-              : <ManeuverGlyph glyph={status || !progress ? { kind:'icon', icon:'navigate' } : glyph}
-                  size={compact ? 38 : 54} color="#FFFFFF" ghostColor="#ACACB2" />}
-          </LinearGradient>
+          <TurnBadge step={next} idle={Boolean(status || !progress)} busy={Boolean(status?.busy)} now={now} compact={Boolean(compact)} />
           <View style={styles.flex}>
             {titleIsMeasure ? <Text style={styles.distance} numberOfLines={1} adjustsFontSizeToFit>
               {quantity}<Text style={styles.unit}>{' ' + unit}</Text>
@@ -139,6 +133,19 @@ function ManeuverCardView({ progress, model, walking, compact, status, onReplay,
     </View> : null}
   </View>;
 }
+
+/** Dönüş simgesi: yalnız dönüş değişince çizilir (eskiden mesafe her değiştiğinde vektör çizim baştan kuruluyordu). */
+const TurnBadge = memo(function TurnBadge({ step, idle, busy, now, compact }: {
+  step?: RouteStep; idle: boolean; busy: boolean; now: boolean; compact: boolean;
+}) {
+  const styles = cardStyles(useNavigationPalette());
+  return <LinearGradient colors={now ? ['#656568','#232325'] : ['#39393C','#131314']}
+    start={{x:0,y:0}} end={{x:1,y:1}} style={[styles.glyphBox, compact && styles.glyphCompact]}>
+    {busy ? <ActivityIndicator color="#FFFFFF" size="small" />
+      : <ManeuverGlyph glyph={idle ? { kind:'icon', icon:'navigate' } : glyphFor(step)}
+          size={compact ? 38 : 54} color="#FFFFFF" ghostColor="#ACACB2" />}
+  </LinearGradient>;
+});
 
 function ReplayButton({ onReplay, speaking }: { onReplay: () => boolean; speaking: boolean }) {
   const nav = useNavigationPalette();

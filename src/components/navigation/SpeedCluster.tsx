@@ -1,28 +1,36 @@
 import { memo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { maneuverDistance } from '../../i18n/routeUnits';
+import { formatDistance } from '../../routing';
 import { NavSymbol } from './NavSymbol';
 import { NavGlass } from './NavGlass';
 import { navCard, useNavigationPalette } from './navTheme';
 
 import { t, tx, currentLanguage } from '../../i18n';
+export type RoadNotice = { kind: 'crossing' | 'bump' | 'unpaved'; distance: number; length?: number };
 type Props = {
   kmh?: number;
   limit?: number;
   limitEstimated?: boolean;
   camera?: { key: string; distance: number; maxspeed?: number };
   signal?: { key: string; distance: number; more: number };
+  /** Hemzemin geçit, kasis, toprak yol başlangıcı. */
+  hazard?: RoadNotice;
   driving: boolean;
   compact?: boolean;
 };
 
 const ticks = Array.from({length:25},(_,i)=>({transform:[{rotate:(i*10-120)+'deg'}]}));
 
+function hazardLabel({ kind, length = 0 }: RoadNotice) {
+  return kind === 'crossing' ? t('Hemzemin geçit') : kind === 'bump' ? t('Kasis') : t('{d} toprak yol', { d: formatDistance(length) });
+}
+
 export function speedWarning(kmh?: number, limit?: number, estimated = false) {
   return !estimated && kmh !== undefined && limit !== undefined && limit > 0 && kmh > limit + Math.max(4, limit * 0.06);
 }
 
-export const SpeedCluster = memo(function SpeedCluster({ kmh, limit, limitEstimated, camera, signal, driving, compact }: Props) {
+export const SpeedCluster = memo(function SpeedCluster({ kmh, limit, limitEstimated, camera, signal, hazard, driving, compact }: Props) {
   const nav = useNavigationPalette();
   const speeding = speedWarning(kmh, limit, limitEstimated);
   const near = !limitEstimated && limit !== undefined && kmh !== undefined && !speeding && kmh >= limit - 5;
@@ -30,7 +38,7 @@ export const SpeedCluster = memo(function SpeedCluster({ kmh, limit, limitEstima
   const gaugeScale = Math.max(40, limit ? limit * 1.3 : 140);
   const filled = Math.round(Math.min(1, Math.max(0, (kmh ?? 0) / gaugeScale)) * ticks.length);
   const speed = kmh === undefined ? undefined : Math.max(0, Math.round(kmh));
-  if (!driving && speed === undefined && !camera && !signal) return null;
+  if (!driving && speed === undefined && !camera && !signal && !hazard) return null;
 
   return <View style={styles.stack} pointerEvents="none">
     {camera ? <View style={[styles.notice, navCard(nav), { borderColor: nav.hairline }]} accessible
@@ -40,6 +48,16 @@ export const SpeedCluster = memo(function SpeedCluster({ kmh, limit, limitEstima
       <View style={styles.noticeBody}>
         <Text style={[styles.noticeLabel, { color: nav.secondary }]}>{t('Hız kamerası')}</Text>
         <Text style={[styles.noticeDistance, { color: nav.label }]}>{maneuverDistance(camera.distance)}</Text>
+      </View>
+    </View> : null}
+    {hazard ? <View style={[styles.notice, navCard(nav), { borderColor: hazard.kind === 'crossing' ? nav.red : nav.hairline }]} accessible
+      accessibilityLabel={hazardLabel(hazard) + ', ' + maneuverDistance(hazard.distance)}>
+      <NavGlass radius={15} />
+      <View style={[styles.noticeIcon, { backgroundColor: hazard.kind === 'crossing' ? nav.redWash : nav.raised }]}>
+        <NavSymbol name={hazard.kind} size={18} color={hazard.kind === 'crossing' ? nav.red : nav.orange} /></View>
+      <View style={styles.noticeBody}>
+        <Text numberOfLines={1} style={[styles.noticeLabel, { color: nav.secondary }]}>{hazardLabel(hazard)}</Text>
+        <Text style={[styles.noticeDistance, { color: nav.label }]}>{maneuverDistance(hazard.distance)}</Text>
       </View>
     </View> : null}
     {signal ? <View style={[styles.notice, navCard(nav), { borderColor: nav.hairline }]} accessible

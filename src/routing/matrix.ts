@@ -1,7 +1,8 @@
 import { distanceMeters } from './geo';
 import type { GeoPoint } from './geo';
+import { serviceDown } from './health';
 import { requestJson } from './http';
-import { valhallaService } from './providers/valhalla';
+import { valhallaService } from './providers/endpoint';
 import { waitForServiceSlot } from './queue';
 import type { RouteMode } from './types';
 import { kernels } from './kernels';
@@ -44,7 +45,7 @@ async function valhallaMatrix(points: GeoPoint[], mode: RouteMode, signal: Abort
     method: 'POST', signal,
     headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'User-Agent': 'Roamly-Discovery/1.0' },
     body: JSON.stringify({ sources: locations, targets: locations, costing }),
-  }, timeoutMs);
+  }, timeoutMs, 'valhalla');
   const rows = body.sources_to_targets;
   if (!rows || rows.length !== points.length) throw new Error('Süre matrisi alınamadı');
   const snapMeters = rows.map((row, index) => {
@@ -65,7 +66,7 @@ async function osrmMatrix(points: GeoPoint[], mode: RouteMode, signal: AbortSign
   const path = points.map((point) => point.longitude.toFixed(6) + ',' + point.latitude.toFixed(6)).join(';');
   await waitForServiceSlot('osrm', signal);
   const body = await requestJson<TableResponse>('https://routing.openstreetmap.de/' + profile + '/table/v1/driving/' + path + '?annotations=duration,distance',
-    { signal, headers: { Accept: 'application/json', 'User-Agent': 'Roamly-Discovery/1.0' } }, timeoutMs);
+    { signal, headers: { Accept: 'application/json', 'User-Agent': 'Roamly-Discovery/1.0' } }, timeoutMs, 'osrm');
   if (body.code !== 'Ok' || !body.durations || !body.distances) throw new Error('Süre tablosu alınamadı');
   return { durations: body.durations, distances: body.distances, snapMeters: (body.sources ?? []).map((item) => item.distance ?? 0) };
 }
@@ -74,6 +75,7 @@ async function osrmMatrix(points: GeoPoint[], mode: RouteMode, signal: AbortSign
 export async function travelMatrix(points: GeoPoint[], mode: RouteMode, signal?: AbortSignal, timeoutMs = 5_000): Promise<TravelMatrix> {
   if (points.length < 2 || points.length > 25) return estimateMatrix(points, mode);
   for (const load of [valhallaMatrix, osrmMatrix]) {
+    if (load === valhallaMatrix && serviceDown('valhalla')) continue;
     try {
       const result = await load(points, mode, signal, timeoutMs);
       // Yürüyüş süresi mesafeden: iki servis de eğimi bilmiyor, sabit ~5 km/sa varsayıyor.

@@ -103,6 +103,7 @@ Yerel deneme: `npx wrangler dev` (`--local` DEĞİL: AI bağlaması uzakta çal�
   konum); özel arkadaş mesajları (metin ve isteğe bağlı fotoğraf); beğeni, yorum, arkadaşlık; yol bildirimleri (tür,
   konum, gidiş yönü, zaman).
 - Son kullanım saati (`users.seen_at`, saatte en çok bir yazılır; kişi araması sırası), arkadaşlara görünen çevrimiçi/son görülme (`chat_presence`), mesajda okundu ve yazıyor bilgisi (`chat_state`).
+- Kişi açarsa (`visits.js`, `visit_shares`): gezdiği iller, herkeste aynı kimliği olan yerler ve ziyaret ayı; yalnız kendisi de paylaşan arkadaşları görür, kapatınca silinir. Test `node server/api/visits.test.mjs`.
 - Bildirimler açıksa: cihazın Expo push anahtarı (yalnız bildirim göndermek için; kapatınca silinir).
 - Google ile girildiyse: Google hesap kimliği (`sub`). Google ID token yalnız doğrulama için gelir, saklanmaz.
 - E-posta hesabında: e-posta adresi ve şifrenin tuzlu özeti. Apple ile girildiyse Apple hesap kimliği.

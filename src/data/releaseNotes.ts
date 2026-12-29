@@ -9,11 +9,11 @@ export type ReleaseNote = { icon: IconName; title: string; detail: string };
 export type Release = { id: string; title: string; notes: ReleaseNote[] };
 
 export const currentRelease: Release = {
-  id: 'orvian-kesif-2026-12-30',
-  title: 'Yer keşfetmek artık bir an',
+  id: 'orvian-kapisma-2026-12-30',
+  title: 'Arkadaşınla il kapışması',
   notes: [
-    { icon: 'hand-left-outline', title: 'Sisi parmağınla dağıt', detail: 'Gittiğin yerin fotoğrafı sisin altından çıkar.' },
-    { icon: 'ribbon-outline', title: 'İlin damgası basılır', detail: 'İlk kez gittiğin il, haritandaki yerine oturur.' },
-    { icon: 'navigate-outline', title: 'Yolda rahatsız etmez', detail: 'Navigasyon sürerken yalnız kısa bir bildirim çıkar.' },
+    { icon: 'git-compare-outline', title: 'İki harita yan yana', detail: 'Profilinde sen kaç il gezmişsin, arkadaşın kaç il, kim önde görürsün.' },
+    { icon: 'people-outline', title: 'Arkadaşın buraya gitmiş mi?', detail: 'Yer kartında oraya giden arkadaşların ve hangi ay gittikleri yazar.' },
+    { icon: 'lock-closed-outline', title: 'Paylaşmak senin elinde', detail: 'Sen açmadan hiçbir ziyaretin paylaşılmaz; istediğin an kapatır, sunucudan silersin.' },
   ],
 };

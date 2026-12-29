@@ -32,7 +32,8 @@ export const mapInk: MapInk = { locked: dual('#DDD5F0', '#352A54'), open: dual('
  * 81 ilin haritası (29 Aralık 2026). Kilitli iller tek siluet, açılan her il üstüne kendi renginde konur
  * (`scripts/build-passport-art.py`). `onSelect` verilirse illere dokunulur.
  */
-export const ProvinceMap = memo(function ProvinceMap({ open, width, selected, ink = mapInk, onSelect, onReady }: {
+export const ProvinceMap = memo(function ProvinceMap({ open, width, selected, ink = mapInk, layers, onSelect, onReady }: {
+  /** İkinci ve üçüncü renkteki iller (il kapışması). */ layers?: readonly { plates: readonly number[]; color: string }[];
   open: readonly number[]; width: number; selected?: number; ink?: MapInk; onSelect?: (plate: number) => void; onReady?: () => void;
 }) {
   const height = provinceMapHeight(width);
@@ -45,6 +46,7 @@ export const ProvinceMap = memo(function ProvinceMap({ open, width, selected, in
   const content = <>
     <Image source={turkeyMap} style={{ width, height, tintColor: ink.locked }} resizeMode="stretch" fadeDuration={0} onLoadEnd={onReady} accessible={false} />
     {plates.map((plate) => layer(plate, ink.open))}
+    {layers?.map(({ plates: group, color }) => group.map((plate) => provinceArt[plate] && plate !== selected ? layer(plate, color) : null))}
     {selected && provinceArt[selected] ? layer(selected, ink.selected) : null}
   </>;
   if (!onSelect) return <View style={[styles.map, { width, height }]} pointerEvents="none" accessible={false}>{content}</View>;

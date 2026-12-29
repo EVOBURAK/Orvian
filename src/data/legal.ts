@@ -10,7 +10,7 @@ export type LegalKind = 'terms' | 'privacy' | 'kvkk';
 export type LegalSection = { title: string; paragraphs: string[] };
 export type LegalDocument = { title: string; summary: string; sections: LegalSection[] };
 
-export const legalUpdated = '29 Aralık 2026';
+export const legalUpdated = '30 Aralık 2026';
 export const legalContact = 'iletisim@evocorp.dev';
 /** Veri sorumlusu (KVKK md. 10). Ticaret unvanı ve açık adres belli olunca buraya yaz; adres boşsa metinde gösterilmez. */
 export const legalEntity = 'Evo Corp';
@@ -147,6 +147,8 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
         'Topluluk profilin (ad, kullanıcı adı, biyografi, profil fotoğrafı), gönderilerin (metin, fotoğraf, konum), yorumların, beğenilerin, arkadaşlıkların, '
           + 'engellediğin kişiler ve şikâyetlerin Orvian sunucusunda saklanır. “Herkes” seçtiğin gönderileri bütün kullanıcılar ve linki alan herkes, “Arkadaşlar” seçtiklerini yalnız arkadaşların görür. '
           + 'Uygulamayı en son ne zaman kullandığın da saklanır: kişi aramasını sıralar ve arkadaşlarına “çevrimiçi” ya da “son görülme” olarak görünür. Bunu mesaj ayarlarından kapatabilirsin.',
+        'Ziyaretlerini arkadaşlarına açarsan (İl kapışması ya da Ayarlar › Verilerim ve gizlilik) açtığın iller, gittiğin yerler ve hangi ay gittiğin sunucuda saklanır; yalnız kendi ziyaretlerini paylaşan arkadaşların görür. '
+          + 'Gün, saat, anlık konumun ve kendi eklediğin yerler gönderilmez. Kapattığında ya da hesabını sildiğinde bu kayıt sunucudan silinir.',
         'Özel mesajlar, mesajdaki fotoğraflar, sesli mesajlar ve tepkiler, gönderen ve alıcının hesap kimlikleri ve gönderim zamanıyla sunucuda tutulur; yalnız bu iki hesap erişebilir. '
           + 'Yazıştığın arkadaşın, mesajını okuduğunu ve o anda yazdığını görür; okundu bilgisini mesaj ayarlarından kapatabilirsin. '
           + 'Mesajlar uçtan uca şifreli değildir; Orvian ekibi mesaj içeriğini yalnızca yasal zorunluluk ya da şikâyet incelemesi gibi durumlarda görüntüleyebilir.',
@@ -209,7 +211,7 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
           + 'Orvian’ı en son kullandığın zaman, mesajları okuduğun zaman, Orvian Plus abonelik durumun (kart bilgilerin bize ulaşmaz). '
           + 'Çevre: arkadaş listen, arkadaşlık isteklerin ve engellediğin kişiler.',
         'Konum: haritada yerini göstermek, yakındaki yerleri bulmak, rota ve navigasyon için cihazının konumu; ziyaret kaydı için tuttuğun konum noktaları; '
-          + 'gönderine ya da yol bildirimine eklediğin konum; izin verirsen hesabınla ilişkilendirilmeyen yaklaşık konum ve hız örnekleri (trafik yoğunluğu için).',
+          + 'gönderine ya da yol bildirimine eklediğin konum; açarsan arkadaşlarına gösterilen iller, gittiğin yerler ve ziyaret ayı; izin verirsen hesabınla ilişkilendirilmeyen yaklaşık konum ve hız örnekleri (trafik yoğunluğu için).',
         'Görsel ve içerik: profil fotoğrafın, paylaştığın fotoğraflar, mesajla gönderdiğin fotoğraf ve ses kayıtları, Orvian’a sorduğun sesli sorular (yazıya çevrilir, saklanmaz); gönderilerin, yorumların, mesajların, gezilerin ve notların. '
           + 'AR yürüyüşündeki kamera görüntüsü ve hareket sensörü verisi (telefonu sallama kısayolu dahil) yalnızca telefonunda anlık işlenir; kaydedilmez ve hiçbir yere gönderilmez.',
         'İşlem güvenliği: şifrenin tek yönlü (tuzlanmış) özeti, oturum ve bildirim anahtarları, IP adresinin kısa süre tutulan tuzlanmış özeti, şikâyet ve engelleme kayıtları.',
@@ -220,7 +222,7 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
         'Akış, arkadaşlık, mesajlaşma, paylaşım linkleri ve hesabınla gelen, istediğin an kapatabildiğin bulut yedeği: sözleşmenin ifası (md. 5/2-c).',
         'Bildirim göndermek: sözleşmenin ifası (md. 5/2-c); bildirimler ancak telefonunda izin verirsen gönderilir.',
         'Orvian Plus aboneliğini tanımak ve yönetmek: sözleşmenin ifası (md. 5/2-c).',
-        'Yapay zekâ ile yazılı yanıt üretmek ve trafik yoğunluğu için hız örneği toplamak: açık rızan (md. 5/1). İkisini de Ayarlar › Verilerim ve gizlilik’ten istediğin an geri alabilirsin.',
+        'Yapay zekâ ile yazılı yanıt üretmek ve trafik yoğunluğu için hız örneği toplamak: açık rızan (md. 5/1). Ziyaretlerini arkadaşlarına göstermek de ancak sen açarsan, açık rızanla olur. Hepsini Ayarlar › Verilerim ve gizlilik’ten istediğin an geri alabilirsin.',
         'Hesap açarken yaş sınırını denetlemek: hukuki yükümlülüğümüz (md. 5/2-ç).',
         'Hizmetin güvenliğini sağlamak; dolandırıcılık, istenmeyen mesaj ve kötüye kullanımı önlemek; şikâyetleri incelemek: temel hak ve özgürlüklerine zarar '
           + 'vermemek kaydıyla meşru menfaatimiz (md. 5/2-f).',

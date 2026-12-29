@@ -257,7 +257,7 @@ Apple'ın verdiği sonuç: **13+** (171 ülke), Avustralya ve Vietnam **16+**, K
 |---|---|---|
 | Ad | profil adı | Evet |
 | E-posta adresi | hesap, doğrulama kodu | Evet |
-| Kesin konum | gönderi konumu, canlı konum, yedekteki geziler | Evet |
+| Kesin konum | gönderi konumu, canlı konum, yedekteki geziler, arkadaşlara açılan ziyaretler (il, yer, ay) | Evet |
 | Yaklaşık konum | izin verilirse trafik için 220 m'lik bölge ve hız | **Hayır** |
 | Kişiler (Contacts) | arkadaş listesi ve istekler; telefon rehberine erişilmez, Apple sosyal çevreyi bu türde sayıyor | Evet |
 | Fotoğraflar veya videolar | gönderi, mesaj, profil fotoğrafı | Evet |

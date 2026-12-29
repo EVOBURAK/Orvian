@@ -2,6 +2,7 @@ import { PostGrid } from '../profile/PostGrid';
 import { ProfileCover, profileCovers } from '../profile/ProfileCover';
 import { ProfilePortrait, ProfileStats } from '../profile/ProfileIdentity';
 import { ProvinceMap } from '../profile/ProvinceMap';
+import { useVisits } from '../../services/social/visits';
 import { PlusBadge } from '../PlusBadge';
 import { SectionHeader, TabEmpty } from '../profile/ProfileParts';
 import { useKeepMounted } from '../useKeepMounted';
@@ -146,7 +147,12 @@ export function PersonProfileBody({ person, onBlocked, header, onMessage }: { pe
   const photos = useMemo(() => posts.filter((post) => post.photo).sort((a, b) => b.likes - a.likes || b.createdAt - a.createdAt), [posts]);
   const best = photos.length > 1 && photos[0].likes > 0 ? photos[0] : undefined;
   const cover = (best ? photos[1] : photos[0])?.photo;
-  const plates = useMemo(() => {
+  // Arkadaş ziyaretlerini paylaşıyorsa gerçekten gittiği iller; değilse paylaşımlarından çıkanlar.
+  const { friends: sharing } = useVisits();
+  const visits = sharing.find((item) => item.id === shown.id);
+  const [duel, setDuel] = useState(false);
+  const DuelSheet = useKeepMounted(duel) ? (require('./ProvinceDuel') as typeof import('./ProvinceDuel')).ProvinceDuelSheet : null;
+  const posted = useMemo(() => {
     const points = posts.flatMap((post) => post.point ? [post.point] : []);
     // Noktası olmayan paylaşımda ("Uzungöl, Trabzon") il adından bakılır.
     const named = posts.flatMap((post) => post.point ? [] : (post.location ?? '').split(/[,·/]/).flatMap((part) => findProvince(part.trim())?.plate ?? []));
@@ -189,7 +195,8 @@ export function PersonProfileBody({ person, onBlocked, header, onMessage }: { pe
       { label: 'Arkadaş', value: profile?.friends },
       { label: 'Beğeni', value: loading && !posts.length ? undefined : likes },
     ]} />
-    {plates.length ? <PlacesMap name={shown.name} plates={plates} /> : null}
+    {visits || posted.length ? <PlacesMap name={shown.name} plates={visits?.plates ?? posted} visited={!!visits} onDuel={visits ? () => { haptics.selection(); setDuel(true); } : undefined} /> : null}
+    {DuelSheet ? <DuelSheet visible={duel} friendId={shown.id} onClose={() => setDuel(false)} /> : null}
 
     {loading && !posts.length ? <ActivityIndicator color={travel.pine} style={styles.spinner} />
       : failed ? <TabEmpty icon="cloud-offline-outline" title={t('Bağlantı kurulamadı')} body={tx(failed)} action={t('Tekrar dene')} actionIcon="refresh" onAction={() => refresh((v) => v + 1)} />
@@ -203,17 +210,18 @@ export function PersonProfileBody({ person, onBlocked, header, onMessage }: { pe
   </>);
 }
 
-/** Paylaşımlarında konum olan iller. Yalnız senin de görebildiğin paylaşımlardan çıkar. */
-function PlacesMap({ name, plates }: { name: string; plates: number[] }) {
+/** Gittiği iller (ziyaretlerini paylaşan arkadaş) ya da paylaşımlarında konum olan iller. İkisini de yalnız görebildiğin kadarıyla. */
+function PlacesMap({ name, plates, visited, onDuel }: { name: string; plates: number[]; visited: boolean; onDuel?: () => void }) {
   const [width, setWidth] = useState(0);
   const names = plates.flatMap((plate) => provinces.find((item) => item.plate === plate)?.name ?? []);
   return <View style={styles.places} onLayout={(event) => setWidth(Math.floor(event.nativeEvent.layout.width) - 28)}>
     <View style={styles.placesHead}>
-      <Text style={styles.placesTitle}>{t('Paylaştığı iller')}</Text>
-      <Text style={styles.placesCount}>{plates.length}</Text>
+      <Text style={styles.placesTitle}>{t(visited ? 'Gittiği iller' : 'Paylaştığı iller')}</Text>
+      <Text style={styles.placesCount}>{plates.length}{visited ? <Text style={styles.placesOf}> {t('/ 81 il')}</Text> : null}</Text>
     </View>
     {width > 0 ? <View accessible accessibilityLabel={name + ': ' + names.map((item) => tx(item)).join(', ')}><ProvinceMap open={plates} width={width} /></View> : null}
     <Text style={styles.placesNames} numberOfLines={2}>{names.slice(0, 6).map((item) => tx(item)).join(' · ')}{names.length > 6 ? ' +' + (names.length - 6) : ''}</Text>
+    {onDuel ? <View style={styles.duel}><Action icon="git-compare-outline" label={t('İl kapışması')} onPress={onDuel} /></View> : null}
   </View>;
 }
 
@@ -296,6 +304,8 @@ const styles = StyleSheet.create({
   placesHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, paddingHorizontal: 4 },
   placesTitle: { flexShrink: 1, color: travel.ink, fontSize: 19, lineHeight: 25, fontWeight: '800', letterSpacing: -0.4 },
   placesCount: { color: travel.pine, fontSize: 24, lineHeight: 29, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  placesOf: { color: travel.muted, fontSize: 15, fontWeight: '700' },
+  duel: { flexDirection: 'row' },
   placesNames: { color: travel.muted, fontSize: 15, lineHeight: 21, fontWeight: '600', paddingHorizontal: 4 },
   featured: { height: 250, borderRadius: 28, borderCurve: 'continuous', overflow: 'hidden', justifyContent: 'flex-end', backgroundColor: pin('#2A1B4E'), marginBottom: 8 },
   featuredText: { flexDirection: 'row', alignItems: 'flex-end', gap: 6, padding: 16 },

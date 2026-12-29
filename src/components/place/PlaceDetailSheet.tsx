@@ -16,6 +16,7 @@ import { formatDistance } from '../../i18n/routeUnits';
 import { useReduceMotion } from '../motion';
 import { PassportStampHost } from '../PassportStamp';
 import { PlaceInsights, usePlaceSummary } from '../PlaceInsights';
+import { FriendsHere } from '../social/FriendsHere';
 import { PlacePhotoGallery } from '../PlacePhotoGallery';
 import { TravelButton, TravelIconButton, travel } from '../TravelUI';
 import { usePlacePhoto } from '../usePlacePhoto';
@@ -158,6 +159,7 @@ function PlaceDetail({ place, top, bottom, topGap, largeText, distance, saved, v
           </View> : null}
           {place.description ? <Text style={styles.description}>{placeDescription(place.description)}</Text> : null}
         </View>
+        <FriendsHere placeId={place.id} />
 
         <View style={[styles.leadActions, largeText && styles.stacked]}>
           {point ? <TravelButton title={t('Yol tarifi al')} icon="navigate-outline" onPress={onDirections} style={styles.directions} /> : null}

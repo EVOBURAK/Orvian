@@ -40,6 +40,7 @@ import { Sheet } from '../components/Sheet';
 import { GuestPage } from '../components/account/GuestPage';
 import { SignInPrompt } from '../components/account/SignInPrompt';
 import { FriendsCard } from '../components/social/FriendsCard';
+import { DuelCard } from '../components/social/ProvinceDuel';
 import { DiscoverNotifications } from '../components/DiscoverNotifications';
 import { useKeepMounted } from '../components/useKeepMounted';
 import { useSocial } from '../context/SocialContext';
@@ -447,6 +448,7 @@ const ProfileContent = memo(function ProfileContent({ homeProvince, tab, setTab,
         <Rise key={tab} style={[styles.tabBody, { minHeight: screenHeight - insets.top - 220 }]}>
           {tab === 'map' ? <>
             <JourneyLink start="passport" visited={visitedProvinces}>{(open) => <TravelMap provinces={provinceStamps} width={inner} onOpen={open} />}</JourneyLink>
+            <DuelCard count={visitedProvinces.length} />
             {recapYear ? <RecapCard year={recapYear} /> : null}
             <EntryRow image={<Image source={passportArt} style={styles.passportArt} resizeMode="contain" accessible={false} fadeDuration={0} />}
                 title={t('Gezgin pasaportu')} detail={t('Damgaların, kapağın ve fotoğraf çerçeven')} onPress={openPassport} />

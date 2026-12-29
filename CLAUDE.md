@@ -352,6 +352,10 @@ Katmanlar:
 
 - **29 Aralık (gece): keşif anı** (eski mürekkep rozeti yerine; `components/discovery/`). "Gittim" olunca yerin fotoğrafı sis altında gelir, parmakla dağıtılır (`FogVeil`), ilin damgası basılır; ilde ilk yerse il haritadaki yerine oturur. Konumdan kendiliğinden gelende önce küçük kart (`DiscoveryTeaser`), navigasyonda yalnız kısa bildirim. Tetik hâlâ `useVisitCelebration` (`PassportStamp.tsx`); iOS pageSheet içinde `still` (silme hareketi sayfayı sürükler, sis kendiliğinden dağılır). Sis dokusu `scripts/build-fog-art.py`.
 
+- **30 Aralık: arkadaş ziyaretleri ve il kapışması** (sürüm notu `orvian-kapisma-2026-12-30`; sunucuda yeni tablo `visit_shares`, yayından önce `schema.sql`).
+  - Paylaşım kişinin kendi düğmesiyle açılır ve karşılıklıdır; giden yalnız iller, ortak yer kimlikleri ve **ay**. Gün, saat, konum ve kişinin kendi eklediği yer gitmez (kalıp hem `services/social/visits.ts` hem `server/api/visits.js` içinde, birlikte değiştir).
+  - `VisitSync` (eşitleme, App.tsx), `FriendsHere` (yer kartları), `ProvinceDuel` (Profil › Haritam, arkadaş profili). Sunucu uç noktayı bilmiyorsa (404) hiçbiri görünmez.
+
 ## 10. Kaldığımız nokta ve yapılacaklar
 
 ### 10.1 Hemen yapılması gerekenler

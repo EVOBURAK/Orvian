@@ -47,6 +47,7 @@ function Tabs({ restored }: { restored: boolean }) {
   const { AccountGateHost } = require('./src/components/account/AccountGate') as typeof import('./src/components/account/AccountGate');
   const { PlusGateHost } = require('./src/components/account/PlusGate') as typeof import('./src/components/account/PlusGate');
   const { NotificationCenter } = require('./src/components/social/NotificationCenter') as typeof import('./src/components/social/NotificationCenter');
+  const { VisitSync } = require('./src/components/social/VisitSync') as typeof import('./src/components/social/VisitSync');
   const { ShakeToAsk } = require('./src/components/ShakeToAsk') as typeof import('./src/components/ShakeToAsk');
   const [navReady,markReady]=useState(false);
   const [initialState]=useState(()=>{
@@ -70,6 +71,7 @@ function Tabs({ restored }: { restored: boolean }) {
       <PassportStampHost />
       <AccountGateHost />
       <PlusGateHost />
+      <VisitSync />
   </>;
 }
 

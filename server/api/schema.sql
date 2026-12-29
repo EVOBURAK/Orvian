@@ -241,6 +241,12 @@ CREATE TABLE IF NOT EXISTS sponsored_places (
  id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL, url TEXT, phone TEXT,
  lat REAL NOT NULL, lon REAL NOT NULL, image BLOB, ends_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL DEFAULT 0
 );
+-- Arkadaşlara açılan ziyaretler (30 Aralık 2026). Satır varsa kişi paylaşmayı kendisi açmıştır; kapatınca silinir.
+-- plates: [35,45] · places: [["wd-Q1",202612]] (yalnız ay; gün, saat ve konum yok)
+CREATE TABLE IF NOT EXISTS visit_shares (
+  member TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  plates TEXT NOT NULL, places TEXT NOT NULL, updated_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS chosen_handles (member TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, handle TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS push_preferences (token TEXT PRIMARY KEY REFERENCES push_tokens(token) ON DELETE CASCADE, lang TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS voice_work (id TEXT PRIMARY KEY, language TEXT NOT NULL, phrase TEXT NOT NULL, requested INTEGER NOT NULL, audio BLOB);

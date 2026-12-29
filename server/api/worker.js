@@ -9,6 +9,7 @@ import { FREE_VOICE_MS, freeTier, PLUS, plusHook, plusOf, syncPlus } from './plu
 import { acceptedLanguage, dirOf, langOf, mailText, pageText, pushText } from './strings.js';
 import { profanityFilter } from './profanity.js';
 import { CHAT_LEVEL, chatExtras } from './messages.js';
+import { visitRoute } from './visits.js';
 import mailHero from './mail/hero.jpg';
 import mailLogo from './mail/logo.png';
 import mailHeroes from './mail/heroes.js';
@@ -36,6 +37,7 @@ const mailIcons = {
 //
 // Uç noktalar (JSON):
 //   POST   /v1/users                 { name, handle? }            → { user, token }
+//   GET|PUT|DELETE /v1/visits        arkadaşlara açılan ziyaretler (il + yer + ay), bkz. visits.js
 //   POST   /v1/auth/google/code      { idToken } → 202 kod e-postaya · { idToken, code } → { ok }  (her Google girişinde)
 //   POST   /v1/auth/google           { idToken, name? }  [Bearer isteğe bağlı] → { user, token?, restored? }
 //          Google kimliği bir profile bağlıysa: o profil + yeni anahtar (restored: true; aynı profilse anahtarsız).
@@ -804,6 +806,7 @@ function accountDeletion(db,meId) {
     db.prepare('DELETE FROM place_photos WHERE owner = ?1').bind(meId),
     db.prepare('DELETE FROM media_parts WHERE id IN (SELECT id FROM media WHERE owner = ?1)').bind(meId),
     db.prepare('DELETE FROM media WHERE owner = ?1').bind(meId),
+    db.prepare('DELETE FROM visit_shares WHERE member = ?1').bind(meId),
     db.prepare('DELETE FROM friendships WHERE a = ?1 OR b = ?1').bind(meId),
     db.prepare('DELETE FROM blocks WHERE user = ?1 OR blocked = ?1').bind(meId),
     db.prepare('DELETE FROM flags WHERE reporter = ?1').bind(meId),
@@ -1797,6 +1800,7 @@ async function route(request, env, ctx) {
     if (await limited(env, 'plus-sync', meId, 10, 60_000)) return fail(429, 'Biraz bekleyip tekrar dene.');
     return json({ plus: await syncPlus(env, meId, now) });
   }
+  if (path === '/v1/visits') return visitRoute(request, env, { me, method, url, now }, { json, fail, limited, readBody: (req) => readMessageBody(req, 80_000) });
   if (segments[1] === 'journey') return journey(request,env,{me,segments,method,now},{json,fail,limited,readBody:readMessageBody,newId,offensive});
   // Ortak geziler (16 Aralık 2026): trips.js
   if (segments[1] === 'trips') {

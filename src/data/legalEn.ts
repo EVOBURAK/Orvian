@@ -134,6 +134,8 @@ export function englishLegal({ contact, entity, address, minAge }: LegalFacts): 
           'Your community profile (name, username, bio, profile photo), your posts (text, photo, location), comments, likes, friendships, the people you blocked and your reports are stored on the Orvian server. '
             + 'Posts for “Everyone” can be seen by all users and by anyone who has the link; posts for “Friends” can be seen only by your friends. '
             + 'The time you last used the app is stored as well: it sorts the people search and your friends see it as “online” or “last seen”. You can turn this off in the message settings.',
+          'If you open your visits to friends (Province duel, or Settings › My data and privacy), the provinces you unlocked, the places you visited and the month of each visit are stored on the server; only friends who share their own visits can see them. '
+            + 'The day, the time, your current location and places you added yourself are not sent. When you turn this off or delete your account, the record is deleted from the server.',
           'Private messages, the photos in them, voice messages and reactions are stored on the server together with the account identifiers of the sender and the recipient and the time of sending; only these two accounts can open them. '
             + 'The friend you are writing to can see that you have read a message and that you are typing; you can turn read receipts off in the message settings. '
             + 'Messages are not end-to-end encrypted. The Orvian team can view the content of a message only in cases such as a legal obligation or the review of a report.',
@@ -196,7 +198,7 @@ export function englishLegal({ contact, entity, address, minAge }: LegalFacts): 
             + 'the time you last used Orvian, the time you read your messages and the status of your Orvian Plus subscription (your card details never reach us). '
             + 'Your circle: your friend list, your friend requests and the people you blocked.',
           'Location: the location of your device to show you on the map, to find places nearby and for routes and navigation; the location points you keep for your visit log; '
-            + 'the location you add to a post or a road report; and, if you allow it, samples of approximate location and speed that are not linked to your account (for traffic density).',
+            + 'the location you add to a post or a road report; if you turn it on, the provinces, places and months of your visits shown to your friends; and, if you allow it, samples of approximate location and speed that are not linked to your account (for traffic density).',
           'Images and content: your profile photo, the photos you share, the photos and voice recordings you send in messages, the questions you ask Orvian by voice (turned into text, not stored); your posts, comments, messages, trips and notes. '
             + 'The camera image and motion sensor data of the AR walk (including the shake shortcut) are processed only on your phone and only in the moment; they are not recorded and not sent anywhere.',
           'Security: the one-way (salted) hash of your password, session and notification keys, a salted hash of your IP address that is kept for a short time, and records of reports and blocks.',
@@ -207,7 +209,7 @@ export function englishLegal({ contact, entity, address, minAge }: LegalFacts): 
           'Feed, friends, messages, share links and the cloud backup that comes with your account and that you can switch off at any time: performing the contract (KVKK Art. 5/2-c; GDPR Art. 6(1)(b)).',
           'Sending notifications: performing the contract (KVKK Art. 5/2-c; GDPR Art. 6(1)(b)); notifications are sent only if you allow them on your phone.',
           'Recognising and managing an Orvian Plus subscription: performing the contract (KVKK Art. 5/2-c; GDPR Art. 6(1)(b)).',
-          'Writing answers with artificial intelligence and collecting speed samples for traffic density: your explicit consent (KVKK Art. 5/1; GDPR Art. 6(1)(a)). You can withdraw either of them at any time in Settings › My data and privacy; this does not affect processing that took place before.',
+          'Writing answers with artificial intelligence and collecting speed samples for traffic density, and showing your visits to your friends if you turn that on: your explicit consent (KVKK Art. 5/1; GDPR Art. 6(1)(a)). You can withdraw any of them at any time in Settings › My data and privacy; this does not affect processing that took place before.',
           'Checking the age limit when an account is opened: our legal obligation under Turkish law (KVKK Art. 5/2-ç) and our legitimate interest in keeping the community closed to children (GDPR Art. 6(1)(f)).',
           'Keeping the service secure, preventing fraud, spam and abuse, and reviewing reports: our legitimate interest, as long as it does not harm your fundamental rights and freedoms (KVKK Art. 5/2-f; GDPR Art. 6(1)(f)).',
           'Answering lawful requests from authorities: our legal obligation (KVKK Art. 5/2-ç; GDPR Art. 6(1)(c)). Establishing, exercising or defending a legal claim: KVKK Art. 5/2-e; GDPR Art. 6(1)(f).',

@@ -62,6 +62,8 @@ import { plusOnly } from '../services/plusGate';
 import { pinLimitFor, routeColors, useMapDensity, useNavPreferences, useNavTheme, useNavThemeShake, useRouteColor, useVehicle } from '../services/navPreferences';
 import type { RouteColorId } from '../services/navPreferences';
 import { useTrafficShare } from '../services/traffic';
+import { startSharing, stopSharing, useVisits } from '../services/social/visits';
+import { useMyVisits } from '../components/social/VisitSync';
 import { VehicleEditor } from '../components/map/TripPlanCard';
 import type { MapDensity } from '../services/navPreferences';
 
@@ -126,6 +128,7 @@ const searchIndex: Array<{ label: string; page: PageId; words: string }> = [
   { label: 'Arama geçmişini temizle', page: 'data', words: 'son aramalar' },
   { label: 'Tüm verileri sil', page: 'data', words: 'sıfırla reset fabrika' },
   { label: 'Trafiğe anonim katkı', page: 'data', words: 'trafik yoğunluk hız konum paylaş izin gizlilik anonim' },
+  { label: 'Ziyaretlerimi arkadaşlarım görsün', page: 'data', words: 'arkadaş il kapışması ziyaret paylaş gizlilik izin' },
   { label: 'Yapay zekâ yanıtları', page: 'data', words: 'asistan orvian sor izin ai' },
   { label: 'Telefonu sallayınca aç', page: 'data', words: 'salla sallama hareket asistan orvian sor kısayol' },
   { label: 'Sürüm', page: 'about', words: 'versiyon' },
@@ -226,6 +229,16 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
   const [aiAllowed, setAiAllowed] = useAiPermission();
   const [shakeAsk, setShakeAsk] = useShakeToAsk();
   const [trafficShare, setTrafficShare] = useTrafficShare();
+  const visitShare = useVisits();
+  const myVisits = useMyVisits();
+  const [visitBusy, setVisitBusy] = useState(false);
+  async function shareVisits(on: boolean) {
+    if (visitBusy) return;
+    setVisitBusy(true);
+    try { await (on ? startSharing(myVisits()) : stopSharing()); }
+    catch (problem) { Alert.alert(t('Olmadı'), problem instanceof Error ? tx(problem.message) : t('Tekrar dene.')); }
+    finally { setVisitBusy(false); }
+  }
   const [showTour,setShowTour]=useState(false);
   const modelSupported=language.language==='tr'||language.language==='en';
   const [previewing,setPreviewing]=useState(false);
@@ -580,6 +593,9 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
             trailing={toggle('Telefonu sallayınca aç', shakeAsk, setShakeAsk)} last={!social.enabled} />
           {social.enabled ? <Row icon="sparkles" title={t('Yapay zekâ yanıtları')} trailing={toggle('Yapay zekâ yanıtları', aiAllowed, setAiAllowed)} last /> : null}
         </Group>
+        {visitShare.status === 'ready' ? <Group title={t('Arkadaşlar')} footer={t('Açıkken arkadaşların açtığın illeri, gittiğin yerleri ve hangi ay gittiğini görür; sen de onlarınkini görürsün. Gün, saat, konumun ve kendi eklediğin yerler paylaşılmaz. Kapatınca sunucudan silinir.')}>
+          <Row icon="people" title={t('Ziyaretlerimi arkadaşlarım görsün')} trailing={toggle('Ziyaretlerimi arkadaşlarım görsün', visitShare.mine, (on) => { void shareVisits(on); })} last />
+        </Group> : null}
         {social.enabled ? <Group title={t('Trafik')} footer={t('Açıkken araçla navigasyonda geçtiğin yaklaşık 220 metrelik bölge, gidiş yönün ve ortalama hızın kimliğin olmadan Orvian sunucusuna gider, en geç iki saat içinde silinir. Yavaşlayan yolları herkes böyle görür.')}>
           <Row icon="car-sport" title={t('Trafiğe anonim katkı')} trailing={toggle('Trafiğe anonim katkı', trafficShare === true, setTrafficShare)} last />
         </Group> : null}

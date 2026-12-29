@@ -51,6 +51,7 @@ import { PlaceBadges } from '../components/PlaceBadges';
 import { CartoonIcon, cartoonIcons, type CartoonIconName } from '../components/CartoonIcon';
 import { cartoonPlaceIcon } from '../data/cartoonPlaceIcon';
 import { PlaceInsights, usePlaceSummary } from '../components/PlaceInsights';
+import { FriendsHere } from '../components/social/FriendsHere';
 import { SearchResultRow, SearchSheet } from '../components/SearchSheet';
 import { Sheet } from '../components/Sheet';
 import { TravelButton, TravelIconButton, TravelMaterial, travel } from '../components/TravelUI';
@@ -4308,6 +4309,7 @@ function PlaceDetailContents({ place, point, distance, saved, visited, planned, 
         </View>
       </Pressable>
       {about ? <Text style={styles.detailAbout} numberOfLines={expanded ? undefined : 2}>{about}</Text> : null}
+      {place.sponsored ? null : <FriendsHere placeId={place.id} />}
 
       <View style={styles.detailActions}>
         <DetailAction primary icon="navigate" title={t('Yol tarifi')} label={t('Yol tarifi al')} onPress={() => { haptics.light(); onDirections(); }} />

@@ -10,6 +10,7 @@ import { searchAddresses } from './geocoding';
 import { distanceMeters } from './mapGeometry';
 import { catalogLodging, dedupeLodging, getLodging } from './mapLayers';
 import { findMentions, nameKey, nearestTown, prepareNames, provinceSpot, sameSpot, unknownNames, type Mention, type Spot } from './placeNames';
+import { stopsOnRoute, type RouteStop } from './routeStops';
 import { calculateRoutes, formatDuration, recommendedRouteIndex } from './routing';
 import { asks, isForeign, questionText, spotFacts, SUMMARY_MAX, todayLine } from './travelFacts';
 import { currentLanguage, t } from '../i18n';
@@ -34,7 +35,8 @@ export type TravelRequest = {
 type Hotel = { place: Place; meters: number };
 export type TravelResult =
   | { kind: 'plan'; days: DayPlan[]; bases: Spot[] }
-  | { kind: 'route'; km: number; minutes: number; roads: boolean }
+  /** `stops`: yolun gerçekten yanından geçtiği bilinen yerler (routeStops.ts). */
+  | { kind: 'route'; km: number; minutes: number; roads: boolean; stops?: RouteStop[] }
   | { kind: 'stay'; hotels: Hotel[]; offline: boolean };
 
 export type Reading = {
@@ -63,6 +65,9 @@ const amount = (text: string, unit: string) => {
   const word = text.match(new RegExp('\\b(' + Object.keys(NUMBER).join('|') + ')\\s+(?:' + unit + ')'))?.[1];
   return digits ? Number(digits) : word ? NUMBER[word] : undefined;
 };
+/** "Çocuklu", "yormadan" az durak; "dolu dolu" çok durak demektir. */
+const pace = (text: string) => /cocuk|bebek|yasli|annem|babam|yormad|yorulmad|yavas|rahat|sakin|dinlen|kids|children|toddler|relaxed|slow|kinder|enfant|ninos|bambini|детьми|spokoj/.test(text) ? 3
+  : /dolu dolu|yogun|olabildigince cok|cok yer|packed|as much as/.test(text) ? 6 : undefined;
 const between = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 
 const STAY = /\b(?:otel|hotel|pansiyon|hostel|konakla|nerede kal|nerde kal|kalacak yer|kalinacak yer|bungalov|accommodation|where to stay|unterkunft|hebergement|alloggio|alojamiento)|отел|гостиниц|ホテル|宿泊|酒店|住宿|호텔|숙소|فندق|فنادق|إقامة|أين أقيم|أين أنام/;
@@ -71,6 +76,8 @@ const PLAN = /gezi plan|gezi program|rota olustur|rota ciz|rota oner|program(?:i
 const IS_THERE = /\bvar mi(?:dir)?\b|\bis there\b|\bare there\b|\bgibt es\b|\by a t il\b|\best ce qu il y a\b|\bhay\b|\bc e\b|\bci sono\b|есть ли|ありますか|有没有|있나요|있어요|هل يوجد|هل توجد|هل هناك/;
 const PLAN_WORD = /plan|program|\brota|itinerary|itineraire|itinerario|маршрут|旅程|行程|일정|برنامج|خطة|مسار/;
 const ROUTE = /guzergah|kac km|kac kilometre|mesafe|yol tarifi|nasil gid|nasil gec|nasil ulas|nasil var|ne kadar uzak|yol nasil|yolu nasil|directions|how far|how (?:do i|can i|to) (?:get|go)|wie (?:komme|weit)|comment aller|quelle distance|como (?:llegar|llego|ir)|come (?:arriv|si arriva)|как (?:добраться|доехать)|сколько км|行き方|どうやって行|怎么去|怎么走|어떻게 가|가는 법|كيف (?:أصل|أذهب|نصل|نذهب)|كم (?:كيلومتر|كم|تبعد|يبعد)|المسافة|الطريق إلى/;
+/** "İzmir'den Kaş'a giderken nerede durayım": iki yer adıyla birlikte yol sorusudur, durak önerisi kartta gelir. */
+const ROADSIDE = /giderken|yol ustu|yol uzerinde|g.d.rk.n|on the way|along the way|road trip|auf dem weg|unterwegs|sur la route|en chemin|de camino|en el camino|lungo la strada|по дороге|по пути|途中|路上|沿途|가는 길|في الطريق/;
 const DURATION = /kac saat|kac dakika|ne kadar sur|how long/;
 const LINGER = /gezil|gezme|ayir|kalmal|zaman/;
 const NEARBY = /\b(?:yakinim|yakinlarda|buralarda|buraya yakin|cevremde|civarimda|bulundugum yer|near me|around me|nearby|close to me|in der nahe|in meiner nahe|pres de moi|autour de moi|cerca de mi|vicino a me)|рядом со мной|поблизости|近くの|この辺|我附近|附近的|내 주변|근처|بالقرب مني|قريب مني|حولي/;
@@ -87,7 +94,9 @@ export function readTrip(previous: TravelRequest, query: string, options: { here
 
   // "Bodrum'dan daha sakin bir yer": -den burada başlangıç değil karşılaştırmadır.
   const compared = (item: Mention) => /^\s*(?:daha|baska|sonra|less|more)\b/i.test(normalizeSearch(query.slice(item.end)).slice(0, 12));
-  const start = mentions.find((item) => item.role === 'from' && !compared(item));
+  const start = mentions.find((item) => item.role === 'from' && !compared(item))
+    // Eki ya da yönü anlaşılmayan dilde ilk söylenen yer başlangıçtır.
+    ?? (mentions.length === 2 && ROADSIDE.test(text) ? mentions.find((item) => item.role !== 'to') : undefined);
   const ends = mentions.filter((item) => item !== start);
   const target = ends.find((item) => item.role === 'to') ?? ends.at(-1);
 
@@ -101,7 +110,7 @@ export function readTrip(previous: TravelRequest, query: string, options: { here
   const travelTime = DURATION.test(text) && !LINGER.test(text) && (mentions.length > 1 || mentions.some((item) => item.role === 'to' || item.role === 'from'));
 
   const wantsStay = STAY.test(text) && !planAsked && !saidCount;
-  const wantsRoute = !saidDays && !wantsStay && (ROUTE.test(text) || travelTime || bare || Boolean(start && target && (target.role === 'to' || words.length <= 6)));
+  const wantsRoute = !saidDays && !wantsStay && (ROUTE.test(text) || (mentions.length > 1 && !planAsked && ROADSIDE.test(text)) || travelTime || bare || Boolean(start && target && (target.role === 'to' || words.length <= 6)));
   const wantsPlan = !wantsStay && !wantsRoute && !weather && (planAsked || Boolean(saidDays) || Boolean(saidCount));
 
   const interest: PlanInterest = /muze|museum|musee|museo/.test(text) ? 'Müze' : /tarih|histor|antik|ancient|geschicht/.test(text) ? 'Tarih'
@@ -132,7 +141,7 @@ export function readTrip(previous: TravelRequest, query: string, options: { here
   const req: TravelRequest = {
     ...previous, kind, city, from, interest, named, tour: tour && tour.length > 1 ? tour : undefined,
     days: between(saidDays ?? (weekend ? 2 : previous.days), 1, 5),
-    count: between(saidCount ?? previous.count, 1, 8),
+    count: between(saidCount ?? (wantsPlan ? pace(text) : undefined) ?? previous.count, 1, 8),
     mode: saidMode ?? previous.mode,
   };
   // Uzun yolda yaya kalması istenmez: "yürüyerek müze gezisi"nden sonra "İzmir'e kaç km" araçla sorulmuştur.
@@ -284,7 +293,10 @@ export async function calculateTrip(r: TravelRequest, visited: Set<string>, sign
       .catch((error) => { throw signal.aborted ? error : Error('unreachable'); });
     const route = routes[recommendedRouteIndex(routes, mode)] ?? routes[0];
     if (!route) throw Error('unreachable');
-    return { kind: 'route', km: route.distanceMeters / 1000, minutes: Math.ceil(route.durationSeconds / 60), roads: true };
+    const found: TravelResult = { kind: 'route', km: route.distanceMeters / 1000, minutes: Math.ceil(route.durationSeconds / 60), roads: true };
+    preview(found);
+    const stops = mode === 'Araç' ? stopsOnRoute(route.coordinates, route.distanceMeters, visited) : [];
+    return stops.length ? { ...found, stops } : found;
   }
   if (r.kind === 'stay') {
     const area = { ...city.point, latitudeDelta: .18, longitudeDelta: .24 };

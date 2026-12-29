@@ -1,6 +1,8 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import { memo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { useDiscovery } from '../../context/DiscoveryContext';
+import { catalogPlace } from '../../data/turkeyPlaces';
 import { t, tn, tType, tx } from '../../i18n';
 import type { IconName } from '../../icons';
 import { spotArea, type Spot } from '../../services/placeNames';
@@ -14,17 +16,21 @@ const FIRST = 3;
 /** Yanıtta geçen yerler: ada dokununca haritada açılır; sağda yol tarifi ve geziye ekle. */
 export const PlaceRows = memo(function PlaceRows({ spots, actions }: { spots: Spot[]; actions: PlaceActions }) {
   const [all, setAll] = useState(false);
+  // Gidilen yer yalnız telefonda işaretlenir; asistana gönderilmez.
+  const { visitedPlaceIds } = useDiscovery();
+  const visited = useMemo(() => new Set(visitedPlaceIds), [visitedPlaceIds]);
   const shown = all ? spots : spots.slice(0, FIRST);
   return <View style={styles.box}>
     {shown.map((spot, index) => {
       const name = tx(spot.name);
+      const been = spot.row !== undefined && visited.has(catalogPlace(spot.row)?.id ?? '');
       const detail = [spot.type && spot.kind !== 'il' && spot.kind !== 'ilçe' ? tType(spot.type) : '', spotArea(spot)].filter(Boolean).join(' · ');
       return <View key={spot.key} style={[styles.row, index > 0 && styles.divided]}>
         <Pressable accessibilityRole="button" accessibilityLabel={name + ', ' + t('Haritada gör')} onPress={() => actions.onOpen(spot)} style={styles.main}>
           <View style={styles.icon}><Ionicons name={icons[spot.kind]} size={18} color={tone.accent} /></View>
           <View style={styles.text}>
             <Text style={styles.name} numberOfLines={2}>{name}</Text>
-            <Text style={styles.detail} numberOfLines={1}>{detail || t('Haritada gör')}</Text>
+            <Text style={styles.detail} numberOfLines={1}>{been ? <Text style={styles.been}>{t('Gittin')}{detail ? ' · ' : ''}</Text> : null}{detail || (been ? '' : t('Haritada gör'))}</Text>
           </View>
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel={name + ', ' + t('Yol tarifi')} onPress={() => actions.onDirections(spot)} style={styles.action}>
@@ -51,6 +57,7 @@ const styles = StyleSheet.create({
   text: { flex: 1, minWidth: 0 },
   name: { color: tone.ink, fontSize: 15, lineHeight: 20, fontWeight: '700' },
   detail: { color: tone.muted, fontSize: 13, lineHeight: 17 },
+  been: { color: '#0F7A50', fontWeight: '700' },
   action: { width: 44, height: 48, alignItems: 'center', justifyContent: 'center' },
   more: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
   moreText: { color: tone.accent, fontSize: 14, fontWeight: '700' },

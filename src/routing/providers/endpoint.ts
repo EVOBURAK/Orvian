@@ -11,4 +11,4 @@ export function valhallaEndpoint() { return endpoint; }
 export function valhallaService(name: string) { return endpoint.replace(/\/route\/?$/, '') + '/' + name; }
 /** OSRM kökü: arkasına '/routed-car/route/v1/driving/…' gelir (profiller: routed-car, routed-bike, routed-foot). */
 export function setOsrmEndpoint(url?: string) { if (url) osrm = url.replace(/\/+$/, ''); }
-export function osrmService(profile: string, name: 'route' | 'table') { return osrm + '/' + profile + '/' + name + '/v1/driving/'; }
+export function osrmService(profile: string, name: 'route' | 'table' | 'nearest') { return osrm + '/' + profile + '/' + name + '/v1/driving/'; }

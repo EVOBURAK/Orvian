@@ -25,6 +25,7 @@ import type { ChatMessage, Conversation } from './assistant/chatStore';
 import { HistoryPanel } from './assistant/HistoryPanel';
 import type { PlaceActions } from './assistant/PlaceRows';
 import type { ResultActions } from './assistant/ResultCard';
+import { starters } from './assistant/starters';
 import { tone } from './assistant/tone';
 import { TripForm, tools } from './assistant/TripForm';
 import { TripPicker } from './assistant/TripPicker';
@@ -37,7 +38,6 @@ import { useShakeToAsk } from './ShakeToAsk';
 import { Notice } from './social/chat/ChatParts';
 
 type Page = { page: 'chat' } | { page: 'history' } | { page: 'form'; start: TravelRequest; picking?: 'city' | 'from'; note?: string };
-const examples = ['Şirince’de ne yapılır?', 'Kaş mı Kalkan mı?', 'Kapadokya’da 3 günlük plan yap', 'Ege’de sakin bir kasaba öner'] as const;
 const label = (spot: Spot) => [tx(spot.name), spot.kind === 'il' ? t('Türkiye') : spotArea(spot)].filter(Boolean).join(' · ');
 
 /** "Yakınımda ne var": yer sorudan değil konumdan bulunmuş. Konum ve ona yakın yerin adı sorulmadan gönderilmez. */
@@ -57,6 +57,7 @@ export function TravelAssistantSheet({ close }: { close: () => void }) {
   const [draft, setDraft] = useState('');
   const [adding, setAdding] = useState<Place>();
   const [shake] = useShakeToAsk();
+  const [examples] = useState(() => starters(trips));
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [room, setRoom] = useState(0);
   /** Sohbetin son isteği ve okuması: "peki orada ne yenir?", "3 gün olsun" bunlara dayanır. */
@@ -271,7 +272,7 @@ export function TravelAssistantSheet({ close }: { close: () => void }) {
                 <View style={s.flex}><Text style={s.name}>{t(tool.title)}</Text><Text style={s.meta}>{t(tool.example)}</Text></View>
                 <Ionicons name="chevron-forward" size={17} color={tone.accent} />
               </Pressable>)}
-              <View style={s.chips}>{examples.map((example) => <Pressable key={example} accessibilityRole="button" onPress={() => send(t(example))} style={s.chip}><Text style={s.chipText}>{t(example)}</Text></Pressable>)}</View>
+              <View style={s.chips}>{examples.map((example) => <Pressable key={example} accessibilityRole="button" onPress={() => send(example)} style={s.chip}><Text style={s.chipText}>{example}</Text></Pressable>)}</View>
               {shake ? <View style={s.tip}><Ionicons name="phone-portrait-outline" size={15} color={tone.muted} /><Text style={s.meta}>{t('Telefonunu sallayınca da açılır')}</Text></View> : null}
             </View> : null}
             {pairs.map(({ question, answer: reply }, index) => {

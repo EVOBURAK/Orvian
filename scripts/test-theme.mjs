@@ -1,7 +1,7 @@
 /* Karanlık tema renk çevirisi: node --experimental-strip-types --no-warnings scripts/test-theme.mjs */
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { calm, darkColor, darkImage, dual, dualImage, luminance, parseColor, pin } from '../src/appearance/darkColors.ts';
+import { calm, darkColor, darkImage, dual, dualImage, lightColor, lightImage, luminance, parseColor, pin } from '../src/appearance/darkColors.ts';
 
 const contrast = (a, b) => { const [x, y] = [luminance(parseColor(a)), luminance(parseColor(b))].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 const card = darkColor('#FFFFFF', 'fill');
@@ -51,4 +51,14 @@ for (const role of ['fill', 'text']) for (const color of uses[role]) assert.ok(!
 assert.ok(!purple(calm('#A585FF')));
 assert.ok(contrast('#FFFFFF', darkColor('#6B44C9', 'fill')) >= 4.5, 'düğme yazısı');
 assert.equal(darkColor('#EE7623', 'fill'), '#EE7623', 'turuncu kalır');
+// Aydınlıkta da mor yok (30 Aralık 2026): mor maviye döner, okunurluk aynı kalır; seçilen Lavanta ve sabit renk değişmez.
+for (const role of ['fill', 'text']) for (const color of uses[role]) assert.ok(color === '#6A4E91' || !purple(lightColor(color)), `aydınlıkta mor kaldı: ${color} → ${lightColor(color)}`);
+for (const color of uses.text) for (const back of ['#FFFFFF', '#F8F5FE', '#EDE4FB']) {
+  if (contrast(color, back) >= 4.5) assert.ok(contrast(lightColor(color), lightColor(back)) >= 4.5, `aydınlıkta soluk: ${color} / ${back}`);
+}
+assert.ok(contrast('#FFFFFF', lightColor('#5B32B1')) >= 4.5 && contrast('#FFFFFF', lightColor('#6B44C9')) >= 4.5, 'aydınlıkta düğme yazısı');
+assert.equal(lightColor('#EE7623'), '#EE7623');
+assert.equal(lightColor('#FFFFFF'), '#FFFFFF');
+assert.equal(lightColor(pin('#6B44C9')), pin('#6B44C9'), 'navigasyonun kendi rengi kalır');
+assert.ok(!lightImage('linear-gradient(180deg, #FFFFFF 0%, #DCCEF859 100%)').includes('DCCEF8'));
 console.log(`tema: ${uses.text.size} yazı rengi (en düşük ${lowest.toFixed(1)}:1), ${uses.fill.size} zemin · tamam`);

@@ -33,10 +33,12 @@ const unpack = (place: Packed): Place | undefined => 'offline' in place ? offlin
 function packResult(result: TravelResult): unknown {
   if (result.kind === 'plan') return { ...result, days: result.days.map((day) => ({ ...day, stops: day.stops.map((stop) => ({ ...stop, place: pack(stop.place) })) })) };
   if (result.kind === 'stay') return { ...result, hotels: result.hotels.map((hotel) => ({ ...hotel, place: pack(hotel.place) })) };
+  if (result.kind === 'route' && result.stops) return { ...result, stops: result.stops.map((stop) => ({ ...stop, place: pack(stop.place) })) };
   return result;
 }
 function unpackResult(result: TravelResult): TravelResult {
   if (result.kind === 'plan') return { ...result, days: result.days.map((day) => ({ ...day, stops: day.stops.flatMap((stop) => { const place = unpack(stop.place as Packed); return place ? [{ ...stop, place }] : []; }) })) };
+  if (result.kind === 'route' && result.stops) return { ...result, stops: result.stops.flatMap((stop) => { const place = unpack(stop.place as Packed); return place ? [{ ...stop, place }] : []; }) };
   if (result.kind === 'stay') return { ...result, hotels: result.hotels.flatMap((hotel) => { const place = unpack(hotel.place as Packed); return place ? [{ ...hotel, place }] : []; }) };
   return result;
 }

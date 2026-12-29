@@ -102,21 +102,30 @@ export function luminance(color: Rgba) {
   return 0.2126 * f(color.r) + 0.7152 * f(color.g) + 0.0722 * f(color.b);
 }
 
-const calmed = new Map<string, string>();
-/** Mor tonu mordan çıkarır: soluk ve koyu olanlar nötr gri, canlı olanlar mavi. Gözün gördüğü parlaklık korunur. */
-export function calm(color: string): string {
-  const known = calmed.get(color);
-  if (known !== undefined) return known;
+/** Morun yerine geçen renkler: canlı tonlar (düğme, vurgu) ve soluk tonlar (zemin, yazı, çizgi) ayrı seçilir. */
+type Family = { vivid: number; /** Bu doygunluktan sonrası canlı sayılır (koyu ve açık tonda ayrı). */ from: number; deep: number; strength: number; page: number; ink: number; pale: (s: number, l: number) => number; lift: (seen: number) => number };
+const night: Family = { vivid: 217, from: 0.38, deep: 0.29, strength: 0.92, page: 220, ink: 220, pale: (s) => Math.min(0.12, s * 0.3),
+  // Düğme mavisi biraz canlanır; beyaz yazı yine 4,5 kontrastın üstünde kalır.
+  lift: (seen) => (seen > 0.07 && seen < 0.17 ? Math.min(0.17, seen * 1.4) : seen) };
+/**
+ * AYDINLIK TEMA (30 Aralık 2026, kullanıcı isteği: "beyaz temada da mor yakışmıyor"). Ekran kodu hâlâ eski mor paletle yazılır;
+ * mor çizilirken maviye, lavanta zemin soğuk beyaza döner. Parlaklık korunduğu için okunurluk aynı kalır.
+ */
+const day: Family = { vivid: 217, from: 0.3, deep: 0.27, strength: 0.9, page: 216, ink: 218, pale: (s, l) => (l > 0.8 ? Math.min(0.5, s * 0.6) : Math.min(0.3, s * 0.45)),
+  lift: (seen) => (seen > 0.035 && seen < 0.13 ? Math.min(0.13, seen * 1.8) : seen) };
+
+function repaint(color: string, family: Family, known: Map<string, string>): string {
+  const done = known.get(color);
+  if (done !== undefined) return done;
   const parsed = parseColor(color);
   let result = color;
   if (parsed) {
     const { h, s, l } = toHsl(parsed);
     if (h > 232 && h < 306 && s > 0.06) {
-      const vivid = l < 0.93 && l > 0.29 && s >= (l > 0.8 ? 0.6 : 0.38);
-      const [hue, tone] = vivid ? [217, Math.min(0.92, s * 1.15)] : [220, Math.min(0.12, s * 0.3)];
+      const vivid = l < 0.93 && l > family.deep && s >= (l > 0.8 ? 0.6 : family.from);
+      const [hue, tone] = vivid ? [family.vivid, Math.min(family.strength, s * 1.15)] : [l > 0.8 ? family.page : family.ink, family.pale(s, l)];
       const seen = luminance(parsed);
-      // Düğme mavisi biraz canlanır; beyaz yazı yine 4,5 kontrastın üstünde kalır.
-      const target = vivid && seen > 0.07 && seen < 0.17 ? Math.min(0.17, seen * 1.4) : seen;
+      const target = vivid ? family.lift(seen) : seen;
       let [low, high] = [0, 1];
       for (let i = 0; i < 14; i += 1) {
         const middle = (low + high) / 2;
@@ -125,9 +134,22 @@ export function calm(color: string): string {
       result = fromHsl(hue, tone, high, parsed.a);
     }
   }
-  if (calmed.size > 4000) calmed.clear();
-  calmed.set(color, result);
+  if (known.size < 4000) known.set(color, result);
   return result;
+}
+const nightColors = new Map<string, string>();
+const dayColors = new Map<string, string>();
+/** Mor tonu mordan çıkarır: soluk ve koyu olanlar nötr gri, canlı olanlar mavi. Gözün gördüğü parlaklık korunur. */
+export const calm = (color: string) => repaint(color, night, nightColors);
+/** Aydınlık temada ekrana çizilen renk. */
+export const lightColor = (color: string) => repaint(color, day, dayColors);
+/** Profil renklerinden "Lavanta": kişinin kendi seçtiği mor, aydınlıkta mor kalır. */
+dayColors.set('#6A4E91', '#6A4E91');
+const dayImages = new Map<string, string>();
+export function lightImage(image: string) {
+  let known = dayImages.get(image);
+  if (known === undefined) dayImages.set(image, known = image.replace(/#[0-9a-f]{3,8}/gi, lightColor));
+  return known;
 }
 
 const solid = (hex: string, a: number) => (a < 1 ? hex + two(a * 255).toUpperCase() : hex);

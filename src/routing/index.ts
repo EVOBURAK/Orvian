@@ -33,6 +33,7 @@ export { clusterAlong, snapAlongRoute } from './along';
 export { bestStopOrder, orderStops, travelMatrix } from './matrix';
 export { driveTable, TABLE_MAX_TARGETS } from './table';
 export type { DriveTable } from './table';
+export { setHomeCountry } from './homeland';
 export { setRoutingKernels } from './kernels';
 export type { RoutingKernels } from './kernels';
 export { ARRIVAL_SNAP_OK_METERS, chooseArrival } from './arrival';

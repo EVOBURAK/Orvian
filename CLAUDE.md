@@ -358,6 +358,12 @@ Katmanlar:
 
 - **30 Aralık: uygulama içi güncelleme sessiz** (`services/updateUrgency.ts`, `AppUpdateContext`). Sürüm arka planda iner, sonraki açılışta ya da bir saatten uzun aradan sonra gelir; Ayarlar › Hakkında'da "Yeni sürüm hazır · Şimdi aç". Zorunlu ekran yalnız `eas update` sırasında `ORVIAN_OTA_URGENT=<ISO zaman>` verilirse çıkar (o andan eski sürümü çalıştıranlara; sonraki birkaç yayında da aynı zamanı ver). Mağaza sürümü ekranında "Sonra" var. Test: `scripts/test-update.mjs`.
 
+- **30 Aralık (gece): beyaz temada mavi, yeni Ayarlar, yol üstü duraklar** (sürüm notu `orvian-ferah-2026-12-30`).
+  - **Renk:** kod hâlâ mor yazılır; aydınlıkta da çizim anında maviye çevrilir (`darkColors.ts` `day` ailesi, `lightColor`). Mor kalması gereken yerde `pin()`; kişinin seçtiği Lavanta profil rengi olduğu gibi kalır. Yerli bileşene verilen renkte `lightColor` elle çağrılır (`LiquidTabs.tsx`).
+  - **Ayarlar** kullanıcıya göre: Uygulama / Yolculuk / Gizlilik ve destek. Geliştirici satırı ekleme.
+  - **Asistan:** "giderken nerede durayım" sorusuna gerçek yol üstündeki yerler (`services/routeStops.ts`); başlangıç kullanıcının konumuysa duraklar modele gönderilmez.
+  - **Rota yurt dışına çıkmaz (`src/routing/homeland.ts`):** Kaş merkezi, araçla yalnız limandan girilen bir sokağa oturuyordu ve iki motor da Rodos ve Meis feribotuyla gidiyordu (9 sa 53 dk; doğrusu 5 sa 33 dk). Rota Türkiye'den çıkıyorsa uç nokta komşu sokağa alınıp yeniden sorulur.
+
 ## 10. Kaldığımız nokta ve yapılacaklar
 
 ### 10.1 Hemen yapılması gerekenler

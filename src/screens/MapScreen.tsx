@@ -3952,7 +3952,7 @@ export function MapScreen({ navigation, route }: {
                   </View>
                   {!showServiceList ? <RowGroup style={styles.routeGroup}>
                     <ListRow icon="car-sport" color={serviceMeta.fuel.color} title={t('Akaryakıt, lezzet, mola ve şarj')}
-                      subtitle={t('Rota boyunca aranır; elle açılır (Ayarlar › Navigasyon)')} value={t('Göster')}
+                      subtitle={t('Rota boyunca aranır; elle açılır (Ayarlar › Rota tercihleri)')} value={t('Göster')}
                       onPress={() => { haptics.selection(); setServicesOpen(true); }} />
                   </RowGroup> : <>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.serviceTabs}>

@@ -128,6 +128,7 @@ const EVERYDAY = words('ramazan bayrami kurban sevgililer somewhere anywhere gez
   + 'duragi duragin duragini duraga duraginda duraktan durakta duraklari duraklarin karsi karsiya karsida karsidan karsisi karsisinda yildizli yildizsiz arama aramada aramasi '
   + 'arasina arasindan aralarinda etkinlik etkinlikler etkinlikleri etkinlikten osmanli bizans roma romali almanya fransa italya ispanya hollanda belcika avusturya isvicre '
   + 'ingiltere irlanda isvec norvec danimarka finlandiya polonya romanya macaristan bulgaristan yunanistan gurcistan ermenistan azerbaycan rusya ukrayna amerika kanada japonya '
+  + 'bulacagim bulacagin bulacagiz bulacak bulabilir bulabilirim bulamadim buldum bulunan bulundugum bulunur bulmak '
   + 'kore cin hindistan iran irak suriye misir avustralya portekiz cekya sirbistan hirvatistan arnavutluk makedonya bosna germany france italy spain greece georgia russia');
 
 /* ───────────── Takma ve yabancı adlar ───────────── */
@@ -333,7 +334,8 @@ function entriesFor(key: string): Entry[] {
 
 /* ───────────── Sözcükler ve ekler ───────────── */
 type Token = { raw: string; key: string; start: number; end: number; capital: boolean; first: boolean; tail?: string };
-const TOKEN = /[\p{L}\p{N}\u0307]+(?:['’ʼ`´][\p{L}\p{N}\u0307]+)?/gu;
+// Japonca, Çince ve Korecede ad ile ek bitişiktir ("Kaş까지", "Kaşへ"): Latin harfli ad orada biter.
+const TOKEN = /[A-Za-z\u00C0-\u024F\u0307]+(?=[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF])|[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]+|[\p{L}\p{N}\u0307]+(?:['’ʼ`´][\p{L}\p{N}\u0307]+)?/gu;
 
 function tokenize(text: string): Token[] {
   const shouting = !/\p{Ll}/u.test(text);

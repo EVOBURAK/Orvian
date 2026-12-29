@@ -45,7 +45,7 @@ export function useNavPreferences() {
 }
 
 /**
- * Rota çizgisinin rengi (28 Aralık 2026, kullanıcı isteği): standart mavi, Ayarlar › Rota ve navigasyon › Rota rengi'nden
+ * Rota çizgisinin rengi (28 Aralık 2026, kullanıcı isteği): standart mavi, Ayarlar › Harita › Rota rengi'nden
  * değişir. Navigasyonda koyu yeşildi; koyu yeşil arazinin içinde kayboluyordu. `day`: planlamadaki açık harita, `night`:
  * navigasyonun koyu haritası. Turuncu ve kırmızı listede yok: rota üstünde trafik yoğunluğunu gösteriyorlar.
  */
@@ -88,7 +88,7 @@ export function pinLimitFor(density: MapDensity, ios: boolean) {
   return density === 'sade' ? 36 : density === 'normal' ? 70 : 130;
 }
 
-/** Aracım (yakıt türü, tüketim, birim fiyat): rota panelindeki yakıt/enerji tahmini. Ayarlar › Rota ve navigasyon › Aracım. */
+/** Aracım (yakıt türü, tüketim, birim fiyat): rota panelindeki yakıt/enerji tahmini. Ayarlar › Aracım. */
 export function useVehicle() {
   return useStored<Vehicle>('nav.vehicle', defaultVehicle);
 }

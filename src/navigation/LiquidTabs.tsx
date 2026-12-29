@@ -2,7 +2,7 @@ import { createNativeBottomTabNavigator } from '@react-navigation/bottom-tabs/un
 import type { NativeBottomTabNavigationOptions } from '@react-navigation/bottom-tabs/unstable';
 import { useReduceMotion } from '../components/motion';
 import { isDark } from '../appearance/appearance';
-import { calm } from '../appearance/darkColors';
+import { calm, lightColor } from '../appearance/darkColors';
 import { travel } from '../components/TravelUI';
 import { usePlannedStopCount } from '../context/DiscoveryContext';
 import { t } from '../i18n';
@@ -38,7 +38,7 @@ export function LiquidTabs({ scenes, onFocus }: { scenes: TabScenes; onFocus: ()
   const reduceMotion = useReduceMotion();
   const stops = usePlannedStopCount();
   const mapBarHidden = useMapBarHidden();
-  const activeTint = isDark() ? calm('#BFA5FF') : travel.pine;
+  const activeTint = isDark() ? calm('#BFA5FF') : lightColor(travel.pine);
   const { shots, stage } = useTabFace(activeTint);
   return <><Tabs.Navigator initialRouteName="Ana Menü"
     screenListeners={{ focus: onFocus, tabPress: () => haptics.selection() }}

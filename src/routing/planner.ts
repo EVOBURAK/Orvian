@@ -1,6 +1,7 @@
 import type { CalculatedRoute, GeoPoint, RouteMode } from './types';
 import { distinctRoutes, measureEnd, rankRoutes, verifyRoutes } from './choice';
 import { distanceMeters } from './geo';
+import { keepHome, settledPoints, stayHome } from './homeland';
 import { osrmRoutes } from './providers/osrm';
 import { valhallaRoutes } from './providers/valhalla';
 import { avoidsUnpaved } from './roads';
@@ -36,6 +37,10 @@ const MAX_PAVED_WALK_M = 7_000;
  *  - Yaya/Trekking: önce Valhalla (eğime göre süre: 8,5 km yokuşa 217 dk; OSRM 40 dk diyordu), OSRM yedek.
  */
 export async function calculateRoutes(points: GeoPoint[], mode: RouteMode, avoidTolls: boolean, signal?: AbortSignal, options: { alternatives?: boolean; heading?: number; all?: boolean } = {}) {
+  return stayHome(points, mode, signal, (settled) => calculate(settled, mode, avoidTolls, signal, options));
+}
+
+async function calculate(points: GeoPoint[], mode: RouteMode, avoidTolls: boolean, signal: AbortSignal | undefined, options: { alternatives?: boolean; heading?: number; all?: boolean }) {
   const heading = options.heading;
   const all = options.all ?? false;
   // Yönlü istek (yeniden rota) bulamazsa yönsüz bir kez daha denenir: yanlış ölçülmüş bir yön rotasız bırakmasın.
@@ -232,6 +237,7 @@ export function recommendedRouteIndex(routes: readonly CalculatedRoute[], mode: 
 export async function findMoreRoutes(points: GeoPoint[], mode: RouteMode, avoidTolls: boolean, base: CalculatedRoute[], signal?: AbortSignal, options: { osrmAlternativesIncluded?: boolean; heading?: number } = {}) {
   if ((mode !== 'Araç' && (mode !== 'Bisiklet' || points.length !== 2)) || !base.length) return labelRoutes(base);
   if (mode === 'Araç') return moreDrivingRoutes(points, avoidTolls, base, signal, options.heading);
+  points = settledPoints(points, mode);
   const requests: Array<Promise<CalculatedRoute[]>> = [];
   // İlk istek OSRM alternatiflerini zaten getirdiyse (uygulama böyle soruyor) aynı isteği yeniden atma.
   if (!options.osrmAlternativesIncluded && base.length === 1 && base[0].source !== 'Valhalla') requests.push(osrmRoutes(points, mode, signal));
@@ -244,10 +250,11 @@ export async function findMoreRoutes(points: GeoPoint[], mode: RouteMode, avoidT
     }
   }
   if (signal?.aborted) throw new Error('İptal edildi');
-  return labelRoutes(dropDetours(merged));
+  return labelRoutes(dropDetours(keepHome(merged, points)));
 }
 
 async function moreDrivingRoutes(points: GeoPoint[], avoidTolls: boolean, base: CalculatedRoute[], signal?: AbortSignal, heading?: number) {
+  points = settledPoints(points, 'Araç');
   const target = points[points.length - 1];
   const alternatives = points.length === 2;
   // Aynı istekler önbellekten/sürmekte olandan gelir (queue.ts): ilk hesapta yetişmeyen Valhalla burada katılır.
@@ -256,12 +263,12 @@ async function moreDrivingRoutes(points: GeoPoint[], avoidTolls: boolean, base: 
       within(settle(valhallaRoutes(points, 'Araç', false, signal, alternatives ? fallbackSingleTimeout : 20_000, alternatives, heading)), LATE_OPINION_MS)];
   const found = (await Promise.all(wanted)).flatMap((result) => result?.routes ?? []);
   if (signal?.aborted) throw new Error('İptal edildi');
-  let ranked = rankRoutes(distinctRoutes([...base, ...found]), target);
+  let ranked = rankRoutes(distinctRoutes(keepHome([...base, ...found], points)), target);
   ranked = await verifyRoutes(ranked, target, signal);
   // Ücretsiz seçenek yalnız önerilen rotalarda ücretli kesim varsa aranır (eskiden her yolculukta bir istek).
   if (!avoidTolls && ranked.slice(0, 3).some((route) => route.hasToll) && !ranked.some((route) => route.hasToll === false)) {
     const free = await settle(valhallaRoutes(points, 'Araç', true, signal, 20_000, alternatives, heading));
-    ranked = rankRoutes(distinctRoutes([...ranked, ...free.routes]), target);
+    ranked = rankRoutes(distinctRoutes(keepHome([...ranked, ...free.routes], points)), target);
   }
   ranked = await withPavedEnd(points, avoidTolls, ranked, signal);
   if (signal?.aborted) throw new Error('İptal edildi');

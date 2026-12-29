@@ -388,6 +388,34 @@ const trip = [at(0, 0), at(6000, 0)];
 const shortcut = (kmh) => [{ corners: [[0, 0], [1000, 0]], kmh: 65, name: 'D250' }, { corners: [[1000, 0], [5000, 0]], kmh }, { corners: [[5000, 0], [6000, 0]], kmh: 65, name: 'D250' }];
 const around = (kmh) => [{ corners: [[0, 0], [1000, 0]], kmh }, { corners: [[1000, 0], [1000, 1200]], kmh }, { corners: [[1000, 1200], [5000, 1200]], kmh }, { corners: [[5000, 1200], [5000, 0]], kmh }, { corners: [[5000, 0], [6000, 0]], kmh }];
 
+test('yurt içi yolculuk yurt dışına uğramaz: varış komşu sokağa alınır, sokak hatırlanır; iki ucu da içeride değilse dokunulmaz', async () => {
+  // Limandaki sokağa (x = 0) yalnız "yurt dışından" (x < -2000) girilebiliyor; 60 m yandaki sokağa doğrudan yol var.
+  R.setHomeCountry((point) => point.longitude > at(0, -2000).longitude);
+  const target = at(9000, 0); const street = at(9000, 60); const start = at(0, 0);
+  const abroad = [{ corners: [[0, 0], [0, -4000]], kmh: 65 }, { corners: [[0, -4000], [9000, -4000]], kmh: 65 }, { corners: [[9000, -4000], [9000, 0]], kmh: 65 }];
+  const direct = [{ corners: [[0, 0], [9000, 0], [9000, 60]], kmh: 65 }];
+  let nearest = 0;
+  const osrm = (text) => {
+    if (text.includes('/nearest/')) { nearest += 1; return { code: 'Ok', waypoints: [{ name: 'Liman', distance: 5, location: [target.longitude, target.latitude] }, { name: 'Liman', distance: 9, location: [target.longitude, target.latitude] }, { name: 'Çarşı', distance: 60, location: [street.longitude, street.latitude] }] }; }
+    return ok(osrmRoute(text.includes(street.longitude.toFixed(6) + ',') ? direct : abroad));
+  };
+  try {
+    await withServers({ osrm, valhalla: () => 503 }, async (calls) => {
+      const [best] = await R.calculateRoutes([start, target], 'Araç', false, undefined, { alternatives: false });
+      assert.ok(best.distanceMeters < 9200, 'doğrudan yol: ' + best.distanceMeters);
+      assert.equal(nearest, 1);
+      R.resetQueue();
+      const before = calls.osrm;
+      await R.calculateRoutes([at(30, 0), target], 'Araç', false, undefined, { alternatives: false });
+      assert.equal(nearest, 1, 'sokak hatırlanır');
+      assert.equal(calls.osrm, before + 1, 'yeniden rotada ek istek yok');
+      const [outside] = await R.calculateRoutes([at(0, -3000), target], 'Araç', false, undefined, { alternatives: false });
+      assert.ok(outside, 'yurt dışından başlayan yolculuk engellenmez');
+      assert.equal(nearest, 1);
+    });
+  } finally { R.setHomeCountry(undefined); }
+});
+
 test('yol uyarıları: çok hatlı geçit tek, yan yolun kasisi sayılmaz, kısa toprak parça söylenmez; yakın geçit kasisten önce', async () => {
   const roads = await import(pathToFileURL(path.join(root, 'src', 'routing', 'roads.ts')).href);
   const coordinates = Array.from({ length: 201 }, (_, i) => at(i * 20, 0));

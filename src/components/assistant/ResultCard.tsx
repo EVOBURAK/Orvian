@@ -1,10 +1,11 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { memo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import type { Place } from '../../data/places';
-import { t, tx } from '../../i18n';
+import { getPlaceCoordinates, type Place } from '../../data/places';
+import { t, tn, tType, tx } from '../../i18n';
 import { formatDistance, formatDuration } from '../../i18n/routeUnits';
 import type { IconName } from '../../icons';
+import { haptics } from '../../services/haptics';
 import { spotStop, type TravelRequest, type TravelResult } from '../../services/travelAssistant';
 import { Pressable } from '../Pressable';
 import { TravelButton } from '../TravelUI';
@@ -28,6 +29,7 @@ export const ResultCard = memo(function ResultCard({ request: r, result, calcula
 }) {
   const [chosen, choose] = useState<boolean>();
   const open = chosen ?? last;
+  const [added, setAdded] = useState<readonly string[]>([]);
   const title = result.kind === 'route' ? tx(r.from.name) + ' → ' + tx(r.city.name) : tx(r.city.name) + ' · ' + t(names[result.kind]);
   const summary = result.kind === 'route' ? km(result.km) + ' · ' + time(result.minutes)
     : result.kind === 'plan' ? result.days.length + ' ' + t('Gün') + ' · ' + t('{n} durak', { n: result.days.reduce((sum, day) => sum + day.stops.length, 0) })
@@ -43,7 +45,25 @@ export const ResultCard = memo(function ResultCard({ request: r, result, calcula
     </Pressable>
     {!open ? null : result.kind === 'route' ? <>
       <Text style={styles.meta}>{t(result.roads ? 'Yol ağına göre' : 'Yaklaşık mesafe ve süre')}</Text>
-      <TravelButton icon="navigate-outline" title={t('Haritada aç')} onPress={() => actions.onRoute([spotStop(r.from), spotStop(r.city)], r.mode)} />
+      {result.stops?.length ? <View style={styles.day}>
+        <Text style={styles.dayTitle}>{t('Yol üstünde uğra')}</Text>
+        {result.stops.map(({ place, along }) => {
+          const on = added.includes(place.id);
+          return <View key={place.id} style={styles.pass}>
+            <Pressable accessibilityRole="button" accessibilityHint={t('Haritada aç')} onPress={() => actions.onPlace(place)} style={styles.passMain}>
+              <Text style={styles.name} numberOfLines={2}>{tx(place.name)}</Text>
+              <Text style={styles.meta} numberOfLines={1}>{[place.typeLabel && tType(place.typeLabel), t('{far} sonra', { far: formatDistance(along) })].filter(Boolean).join(' · ')}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={tx(place.name) + ', ' + t('Rotaya ekle')}
+              onPress={() => { haptics.selection(); setAdded(on ? added.filter((id) => id !== place.id) : [...added, place.id]); }} style={styles.round}>
+              <Ionicons name={on ? 'checkmark' : 'add'} size={21} color={tone.accent} />
+            </Pressable>
+          </View>;
+        })}
+      </View> : null}
+      <TravelButton icon="navigate-outline" title={added.length ? tn('{n} durakla haritada aç', added.length) : t('Haritada aç')} onPress={() => actions.onRoute([spotStop(r.from),
+        ...(result.stops ?? []).filter(({ place }) => added.includes(place.id)).flatMap(({ place }) => { const point = getPlaceCoordinates(place); return point ? [{ point, place }] : []; }),
+        spotStop(r.city)], r.mode)} />
     </> : result.kind === 'plan' ? <>
       {r.named ? null : <Text style={styles.meta}>{t('Keşfet’te seçili bölgene göre hazırlandı. Başka bir yer adı da yazabilirsin.')}</Text>}
       {result.days.map((day, index) => {
@@ -93,6 +113,8 @@ const styles = StyleSheet.create({
   dayTitle: { color: tone.ink, fontSize: 15, lineHeight: 20, fontWeight: '800' },
   round: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: tone.soft },
   stop: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  pass: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  passMain: { flex: 1, minWidth: 0, minHeight: 48, justifyContent: 'center' },
   order: { width: 26, lineHeight: 26, borderRadius: 13, overflow: 'hidden', textAlign: 'center', color: tone.accent, backgroundColor: tone.soft, fontSize: 13, fontWeight: '800' },
   name: { color: tone.ink, fontSize: 15, lineHeight: 20, fontWeight: '600' },
 });

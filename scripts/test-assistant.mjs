@@ -270,3 +270,55 @@ test('Arapça, Korece ve Japonca soruda da plan, yol ve gün anlaşılır', () =
   assert.deepEqual(kind('İzmir 3일 일정'), ['plan', 3]);
   assert.equal(kind('İzmir 旅程')[0], 'plan');
 });
+
+test('Yol üstü durakları yolun gerçekten yanındadır, sırayla ve aralıklıdır', () => {
+  const { stopsOnRoute } = src('services/routeStops.ts');
+  // İzmir → Kaş yolunun kaba çizgisi (Aydın, Muğla, Köyceğiz, Fethiye).
+  const line = [[38.42, 27.14], [37.85, 27.84], [37.6, 27.99], [37.2, 28.36], [36.97, 28.69], [36.8, 28.8], [36.65, 29.13], [36.35, 29.32], [36.2, 29.64]].map(([latitude, longitude]) => ({ latitude, longitude }));
+  const started = performance.now();
+  const stops = stopsOnRoute(line, 400_000);
+  if (show) console.log(Math.round(performance.now() - started) + ' ms', stops.map((stop) => stop.place.name + ' ' + Math.round(stop.along / 1000) + ' km, sapma ' + Math.round(stop.off)));
+  assert.ok(stops.length >= 2 && stops.length <= 4);
+  for (const [index, stop] of stops.entries()) {
+    assert.ok(stop.off <= 3_500 && stop.along > 20_000 && stop.along < 380_000);
+    if (index) assert.ok(stop.along - stops[index - 1].along >= 15_000);
+  }
+  assert.ok(!stopsOnRoute(line, 400_000, new Set([stops[0].place.id])).some((stop) => stop.place.id === stops[0].place.id));
+  assert.deepEqual(stopsOnRoute(line.slice(0, 1), 400_000), []);
+  assert.deepEqual(stopsOnRoute(line, 12_000), []);
+});
+
+test('Duraklar konumdan başlayan yolda sunucuya gitmez, söylenen yerden başlayan yolda gider', () => {
+  const stops = [{ place: { id: 'x', name: 'Aphrodisias', category: 'Tarih', region: 'Aydın', coordinateLabel: '37.7083, 28.7239', typeLabel: 'Antik kent' }, along: 90_000, off: 400 }];
+  const result = { kind: 'route', km: 200, minutes: 150, roads: true, stops };
+  const start = startingRequest('İzmir', { latitude: 38.42, longitude: 27.14 });
+  const here = { key: 'konum', name: 'Konumum', point: { latitude: 38.61234, longitude: 27.86219 }, plate: 45, province: 'Manisa', kind: 'adres' };
+  const mine = readTrip(start, "Kaş'a nasıl gidilir", { here });
+  assert.ok(!JSON.stringify(chatPayload(mine, result, [], 'x', [])).includes('Aphrodisias'));
+  const said = readTrip(start, "İzmir'den Kaş'a giderken nerede durayım?", { here });
+  assert.deepEqual([said.calculate, said.req.kind, said.req.from.name, said.req.city.name], [true, 'route', 'İzmir', 'Kaş']);
+  assert.match(JSON.stringify(chatPayload(said, result, [], 'x', [])), /Aphrodisias \(Antik kent, .*km 90\)/);
+});
+
+test('Tempo: çocukla ve yormadan az, dolu dolu çok durak; mevsim her soruda gider', () => {
+  const { seasonLine } = src('services/travelFacts.ts');
+  const start = startingRequest('İzmir', { latitude: 38.42, longitude: 27.14 });
+  assert.equal(readTrip(start, 'Çocukla İzmir’de 2 günlük plan yap').req.count, 3);
+  assert.equal(readTrip(start, 'Dolu dolu 2 günlük Bursa planı yap').req.count, 6);
+  assert.equal(readTrip(start, 'Bursa’da 2 günlük plan yap').req.count, 4);
+  assert.match(seasonLine(new Date(2026, 11, 30)), /December \(winter\)/);
+  assert.match(seasonLine(new Date(2026, 6, 1)), /July \(summer\)/);
+  assert.match(JSON.stringify(chatPayload(readTrip(start, "Kaş'ta ne yapılır"), undefined, [], 'x', [])), /\((?:winter|spring|summer|autumn)\)/);
+});
+
+test('Hazır sorular her dilde doğru anlaşılır: yol sorusu güzergâh, hafta sonu öneri', () => {
+  const start = startingRequest('İzmir', { latitude: 38.42, longitude: 27.14 });
+  const here = { key: 'konum', name: 'Konumum', point: { latitude: 38.61234, longitude: 27.86219 }, plate: 45, province: 'Manisa', kind: 'adres' };
+  for (const language of ['tr', 'en', 'de', 'fr', 'es', 'it', 'ru', 'az', 'ja', 'zh', 'ko', 'ar']) {
+    const words = language === 'tr' ? {} : JSON.parse(readFileSync(new URL('../src/i18n/locales/' + language + '.json', import.meta.url), 'utf8'));
+    const ask = (key) => readTrip(start, language === 'tr' ? key : words[key], { here });
+    const road = ask('İzmir’den Kaş’a giderken nerede durayım?');
+    assert.deepEqual([language, road.calculate, road.req.kind, road.req.from.name, road.req.city.name], [language, true, 'route', 'İzmir', 'Kaş']);
+    assert.equal(ask('Bu hafta sonu nereye gideyim?').calculate, false, language);
+  }
+});

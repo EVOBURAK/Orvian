@@ -7,7 +7,8 @@ import type { Spot } from './placeNames';
 import { formatDuration } from './routing';
 import { api, apiBase, ApiError, apiToken, serverText } from './social/api';
 import { isEmptyResult, type gatherFacts, type Reading, type TravelRequest, type TravelResult } from './travelAssistant';
-import { asks, placeFacts, SUMMARY_MAX, themedPlaces, todayLine } from './travelFacts';
+import { stopLine } from './routeStops';
+import { asks, placeFacts, seasonLine, SUMMARY_MAX, themedPlaces, todayLine } from './travelFacts';
 
 /*
  * ORVIAN ASİSTANI: soru-cevap (21 Aralık 2026), sohbet biçimi ve akan yanıt (29 Aralık 2026).
@@ -147,7 +148,9 @@ function resultText(r: TravelRequest, result: TravelResult) {
   if (result.kind === 'stay') return 'The app lists these places to stay right below your answer (straight-line distance from the centre). Do NOT list them again; say which area suits whom and what to check before booking: ' + result.hotels.map((hotel) => hotel.place.name + ' (' + hotel.meters + ' m)').join('; ');
   if (r.from.key === 'konum') return 'The app already shows the road distance and duration to ' + r.city.name + ' from where the user is. You do not know that starting point: state no numbers and do not guess it. Give practical tips for arriving.';
   return 'The app shows this route as a card right below your answer: ' + r.from.name + ' → ' + r.city.name + ', ' + Math.round(result.km) + ' km, about ' + formatDuration(result.minutes * 60) + (r.mode === 'Araç' ? ' by car' : ' on foot')
-    + '. Mention the total once at most, no list of route details. Suggest breaks or worthwhile stops on the way and one arrival tip.';
+    + '. Mention the total once at most, no list of route details. ' + (result.stops?.length
+      ? 'Sights this road really passes, in driving order (km from the start), also shown on the card: ' + result.stops.map(stopLine).join('; ') + '. Recommend one or two of these and say why; name no other stops. Add one arrival tip.'
+      : 'Suggest when to take a break and give one arrival tip; name a stop only if you are sure it lies on this road.');
 }
 
 type Facts = Awaited<ReturnType<typeof gatherFacts>>;
@@ -166,7 +169,7 @@ export function chatPayload(reading: Reading, result: TravelResult | undefined, 
     first && !req.named && 'The user did not name a place; this uses the area selected in the app (' + first.spot.name + '). Say so briefly.',
     others.length && 'Other places with the same name: ' + others.map((spot) => spot.name + ' (' + spot.province + ')').join(', ') + '. The answer is about the one in ' + req.city.province + '.',
     !first && 'The user has not named a place yet. Answer for Turkey as a whole. When you suggest places, always give their province. Do not assume a city.',
-    !first && (wants.now || wants.weather) && todayLine(),
+    wants.now || wants.weather ? !first && todayLine() : seasonLine(),
     !first && themedPlaces(question),
     ...facts.map((item) => (facts.length > 1 ? item.spot.name + ' (' + item.spot.province + '): ' : '') + item.text),
   ].filter((line): line is string => Boolean(line)).join('\n').slice(0, SUMMARY_MAX);

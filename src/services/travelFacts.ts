@@ -165,12 +165,20 @@ async function forecast(point: GeoPoint, signal: AbortSignal) {
 
 export const todayLine = () => 'Today: ' + todayISO() + ' (' + new Date().toLocaleDateString('en-GB', { weekday: 'long' }) + ').';
 
+const SEASONS = ['winter', 'spring', 'summer', 'autumn'] as const;
+/** Mevsim her soruda gider: aralıkta "Kaş'ta ne yapılır"a tekne turu ve yüzme önerilmesin. */
+export function seasonLine(now = new Date()) {
+  const season = SEASONS[Math.floor((now.getMonth() + 1) % 12 / 3)];
+  return 'It is ' + now.toLocaleDateString('en-GB', { month: 'long' }) + ' (' + season + '). Let the advice fit the season unless the user names another time: what is good now, what is closed, too cold or too hot. Do not comment on the date itself.';
+}
+
 /** Bir yerin bilgisi, en önemlisi önce; toplam `max` karaktere sığar. */
 export async function spotFacts(spot: Spot, question: string, signal: AbortSignal, max = SUMMARY_MAX): Promise<{ about: string; text: string }> {
   const want = asks(question);
   const [intro, weather] = await Promise.all([
     patient(encyclopedia(spot, signal)),
-    want.weather && spot.kind !== 'bölge' ? patient(forecast(spot.point, signal)) : undefined,
+    // "Bu hafta sonu Kaş'ta ne yapılır" sorusunun cevabı da havaya bağlıdır.
+    (want.weather || want.now) && spot.kind !== 'bölge' ? patient(forecast(spot.point, signal)) : undefined,
   ]);
   const province = provinces.find((item) => item.plate === spot.plate);
   const local = spot.plate ? dishes(spot.plate) : '';
@@ -210,11 +218,11 @@ export async function placeFacts(place: Place, question: string, summary: string
     lines.push('The user also mentions ' + spot.name + ' (' + [lowerTr(spot.type ?? ''), spotArea(spot)].filter(Boolean).join(', ') + ')'
       + (point ? ', ' + km(distanceMeters(point, spot.point)) + ' from here in a straight line' : '') + ': ' + facts.text.replace(/\n/g, ' '));
   }
-  if (want.weather && point && !others.length) {
+  if ((want.weather || want.now) && point && !others.length) {
     const weather = await patient(forecast(point, signal));
     if (weather) lines.push('Weather forecast (Open-Meteo): ' + weather);
   }
-  if (want.weather || want.now) lines.push(todayLine());
+  lines.push(want.weather || want.now ? todayLine() : seasonLine());
   if (want.food && home && dishes(home.plate)) lines.push('Regional dishes of ' + home.name + ': ' + dishes(home.plate) + '.');
   const themed = point && themedPlaces(question, { point, plate: home?.plate ?? 0, kind: 'yer' }, 7);
   if (themed) lines.push(themed);

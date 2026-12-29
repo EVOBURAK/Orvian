@@ -230,7 +230,7 @@ export function TripPlanCard({ route, mode, towns, tone, onShowPoint }: Props) {
   </View>;
 }
 
-const fuelLabels: Record<FuelKind, string> = { benzin: 'Benzin', dizel: 'Dizel', lpg: 'LPG', elektrik: 'Elektrik' };
+export const fuelLabels: Record<FuelKind, string> = { benzin: 'Benzin', dizel: 'Dizel', lpg: 'LPG', elektrik: 'Elektrik' };
 const defaults: Record<FuelKind, number> = { benzin: 7, dizel: 5.5, lpg: 9, elektrik: 17 };
 
 /** Araç bilgisi düzenleyici: yakıt türü, karma tüketim (±0,5), birim fiyat. Ayarlar'da da kullanılır. */

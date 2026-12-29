@@ -344,6 +344,12 @@ Katmanlar:
   - **Pasaport ve 81 il:** `components/profile/{TravelMap,ProvinceMap,ProvinceStamp,PassportBook}`, `features/journey/Passport.tsx`; il siluetleri ve damga görselleri `scripts/build-passport-art.py` ile üretilir (`assets/passport`, `data/provinceMap.ts`).
   - **Soru kuralları** (`travelAssistant.ts`, `travelFacts.asks`) metni `questionText` ile sadeleştirir; `normalizeSearch` Korece, Japonca ve Arapça kelimeleri parçalıyor.
 
+- **29 Aralık (akşam): harita sürümü ve yönetim konsolu** (sürüm notu `orvian-harita-2026-12-29`).
+  - **Harita:** işaretlerin adı yakınlaşınca altında yazar (`AdaptiveMarker` `caption`, `veyoraMapHtml` `layoutNames`); alttaki çubuk haritaya dokununca kaybolmaz; "Az bilinen" `services/littleKnown.ts`; rota önizleme yalnız kullanıcı yurt dışındayken (Apple'ın inceleyeni). Karanlık temada mor, `darkColors.ts` `calm()` ile gri-maviye çekilir.
+  - **Sponsorlu yerler:** tablo `sponsored_places`, uygulamada `services/sponsoredPlaces.ts`. Telefon bütün listeyi indirir, seçim telefonda yapılır (konum gönderilmez). Her zaman "Sponsorlu" yazar; koordinatı düzeltilmez.
+  - **Yönetim konsolu (`desktop/`, depoya girmez):** `client.py` sunucu, anahtar (DPAPI), Windows Hello; `console.py` PySide6 arayüz. Yerel deneme: `ORVIAN_CONSOLE_HOST=http://127.0.0.1:<port>` (yalnız kaynaktan). Derleme PyInstaller, dosya `Desktop/OrvianConsole.exe`; açılış denemesi `--smoke`.
+  - **Konsol uçları (`moderation.js`):** `overview`, `log`, `gift-plus`, `rotate-key`, `publish-place` (`id` ile düzenleme). Her yazma işlemi `moderation_log`'a yazılır; yanlış anahtar 10 dakikada 20 denemeden sonra 429.
+
 ## 10. Kaldığımız nokta ve yapılacaklar
 
 ### 10.1 Hemen yapılması gerekenler

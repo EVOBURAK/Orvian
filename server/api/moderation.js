@@ -5,7 +5,7 @@ export async function voiceClipId(sha256,lang,line) {
 }
 
 // The console has its own credentials. User tokens never grant moderation privileges.
-export async function consoleRoute(request, db, { json, fail, sha256, newId, cleanText, fold, randomToken, passwordHash, accountDeletion }) {
+export async function consoleRoute(request, db, { json, fail, sha256, newId, cleanText, fold, randomToken, passwordHash, accountDeletion, strike }) {
   const url = new URL(request.url);
   const path = url.pathname;
   const read = request.method === 'GET';
@@ -23,8 +23,8 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
   }
   // Haritadaki sponsorlu işletmeler. Liste bütünüyle gider, hangisinin görüneceğini telefon seçer: konum sunucuya gelmez.
   if (read && path === '/v1/sponsored-places') {
-    const { results } = await db.prepare('SELECT id,name,kind,detail,url,phone,lat latitude,lon longitude,image IS NOT NULL photo FROM sponsored_places WHERE ends_at=0 OR ends_at>? ORDER BY created_at DESC LIMIT 300').bind(now).all();
-    return json({ places: results.map((row) => ({ ...row, photo: undefined, image: row.photo ? url.origin + '/v1/sponsored-places/' + row.id : undefined })) });
+    const { results } = await db.prepare('SELECT id,name,kind,detail,url,phone,lat latitude,lon longitude,image IS NOT NULL photo,updated_at FROM sponsored_places WHERE ends_at=0 OR ends_at>? ORDER BY created_at DESC LIMIT 300').bind(now).all();
+    return json({ places: results.map((row) => ({ ...row, photo: undefined, updated_at: undefined, image: row.photo ? url.origin + '/v1/sponsored-places/' + row.id + '?v=' + row.updated_at : undefined })) });
   }
   if (read && path.startsWith('/v1/sponsored-places/')) {
     const row = await db.prepare('SELECT image banner FROM sponsored_places WHERE id=?').bind(path.split('/').pop()).first();
@@ -32,9 +32,11 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
     return new Response(new Uint8Array(row.banner),{headers:{'Content-Type':'image/jpeg','Cache-Control':'public, max-age=86400','X-Content-Type-Options':'nosniff'}});
   }
   const key = /^Bearer ([a-f0-9]{64})$/.exec(request.headers.get('Authorization') || '');
-  if (!key) return fail(403, 'Yetki gerekli');
+  // Yalnız başarısız denemeler sayılır: başkasının denemesi yöneticinin doğru anahtarını kilitleyemez.
+  const refuse = async (message) => (strike && await strike()) ? fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.') : fail(403, message);
+  if (!key) return refuse('Yetki gerekli');
   const hash = await sha256(key[1]);
-  if (!await db.prepare('SELECT 1 FROM console_keys WHERE digest=?').bind(hash).first()) return fail(403, 'Yetki geçersiz');
+  if (!await db.prepare('SELECT 1 FROM console_keys WHERE digest=?').bind(hash).first()) return refuse('Yetki geçersiz');
   const action = path.slice('/v1/console/'.length);
   const offset = Math.max(0, Math.min(1000000, Number.parseInt(url.searchParams.get('offset'),10) || 0));
   const page = ' LIMIT 50 OFFSET ?';
@@ -43,13 +45,31 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
   if(read && action==='journey')return rows('SELECT id,owner,city,kind,title,detail,payload,price,approved,sponsored,reports,created AS created_at,commission FROM journey_cards WHERE reports<1000000 ORDER BY reports DESC,approved,created DESC');
   if(read && action==='commissions')return rows("SELECT card,ref,created AS created_at,value,fee FROM journey_actions WHERE kind='visit' ORDER BY created DESC");
   if (read && action==='voice')return json({rows:(await db.prepare('SELECT id,language,phrase FROM voice_work WHERE audio IS NULL ORDER BY requested LIMIT 12').all()).results});
+  const log = (id, note = '', done = action) => stmt('INSERT INTO moderation_log(operator,action,target,note,created_at) VALUES (?,?,?,?,?)',hash.slice(0,12),done,id,note,now);
   if (read) {
+    // Konsolun açılış ekranı: sayılar ve son 14 günün üyelik/gönderi dağılımı (Türkiye saatiyle gün).
+    if (action === 'overview') {
+      const DAY = 86400000, day = '(created_at+10800000)/86400000', from = (Math.floor((now + 10800000) / DAY) - 13) * DAY - 10800000;
+      const counts = await stmt(`SELECT (SELECT count(*) FROM users) users,(SELECT count(*) FROM users WHERE created_at>=?1) users_week,(SELECT count(*) FROM users WHERE seen_at>=?2) users_active,
+        (SELECT count(*) FROM posts) posts,(SELECT count(*) FROM posts WHERE created_at>=?1) posts_week,(SELECT count(DISTINCT target) FROM flags) flags,
+        (SELECT count(*) FROM journey_cards WHERE approved=0 AND reports<1000000) waiting,(SELECT count(*) FROM campaigns) ads,(SELECT count(*) FROM suspended_accounts) suspended,
+        (SELECT count(*) FROM sponsored_places WHERE ends_at=0 OR ends_at>?3) places,(SELECT count(*) FROM sponsored_places WHERE ends_at BETWEEN ?3 AND ?4) places_ending,
+        (SELECT count(*) FROM plus_members WHERE max(until,gift)>?3) plus`,now-7*DAY,now-DAY,now,now+7*DAY).first();
+      const daily = async (table) => (await stmt('SELECT '+day+' day,count(*) n FROM '+table+' WHERE created_at>=? GROUP BY day',from).all()).results;
+      const first = Math.floor((from + 10800000) / DAY), [users, posts] = [await daily('users'), await daily('posts')];
+      const spread = (list) => Array.from({ length: 14 }, (_, i) => list.find((row) => Math.floor(row.day) === first + i)?.n ?? 0);
+      return json({ counts, from, users: spread(users), posts: spread(posts) });
+    }
+    if (action === 'log') return rows('SELECT seq,operator,action,target,note,created_at FROM moderation_log ORDER BY seq DESC');
     // Şikâyet edilen özel mesajın fotoğrafı ya da sesi; şikâyet yoksa kimse açamaz.
     if (action === 'message-media') {
       const id = (url.searchParams.get('target') || '').slice(8);
       const item = await stmt(`SELECT v.data_base64 audio,p.data_base64 image FROM direct_messages m LEFT JOIN direct_message_voices v ON v.message_id=m.id
         LEFT JOIN direct_message_photos p ON p.message_id=m.id WHERE m.id=? AND EXISTS(SELECT 1 FROM flags WHERE target='message:'||m.id)`,id).first();
-      return item?.audio || item?.image ? json(item) : fail(404,'Bulunamadı');
+      if (!item?.audio && !item?.image) return fail(404,'Bulunamadı');
+      // Özel mesajın dosyasını kimin ne zaman açtığı da geçmişte kalır.
+      await log('message:'+id).run();
+      return json(item);
     }
     if (action === 'flags') return rows(`SELECT f.target, group_concat(DISTINCT f.reason) AS reason, count(*) AS reports,
       max(f.created_at) created_at, CASE WHEN f.target LIKE 'message:%' AND dm.id IS NOT NULL THEN 'Özel mesaj' WHEN f.target LIKE 'reply:%' AND jr.id IS NOT NULL THEN 'Video yorumu'
@@ -73,12 +93,13 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
     if (action === 'users') {
       const q = cleanText(url.searchParams.get('q'),80) || '';
       return rows(`SELECT 'user:'||u.id target,u.id member,u.name,u.handle,u.bio,u.avatar media,u.created_at,s.reason banned,
-        EXISTS(SELECT 1 FROM email_logins WHERE user=u.id AND verified=1) has_password
+        EXISTS(SELECT 1 FROM email_logins WHERE user=u.id AND verified=1) has_password,
+        (SELECT until FROM plus_members WHERE member=u.id) plus_until,(SELECT gift FROM plus_members WHERE member=u.id) plus_gift
         FROM users u LEFT JOIN suspended_accounts s ON s.member=u.id
         WHERE instr(u.search,?)>0 OR u.id=? OR u.handle=? ORDER BY u.created_at DESC,u.id`,fold(q),q,q);
     }
     if (action === 'ads') return json({rows:await ads()});
-    if (action === 'places') return rows("SELECT 'place:'||id target,id,name title,kind,detail text,url,phone,lat,lon,ends_at,created_at FROM sponsored_places ORDER BY created_at DESC,id");
+    if (action === 'places') return rows("SELECT 'place:'||id target,id,name title,kind,detail text,url,phone,lat,lon,ends_at,created_at,updated_at,image IS NOT NULL photo FROM sponsored_places ORDER BY created_at DESC,id");
     return fail(404,'Bulunamadı');
   }
   if (request.method !== 'POST') return fail(405,'Yöntem');
@@ -91,12 +112,15 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
       if(!Number.isInteger(bp)||bp<0||bp>10000)return fail(400,'Oran geçersiz.');
       await stmt("UPDATE journey_cards SET approved=?,sponsored=CASE WHEN kind='shop' THEN ? ELSE 0 END,commission=? WHERE id=?",Number(body.approved===true),Number(body.sponsored===true),bp,body.id).run();
     }
+    await log('journey:'+String(body.id).slice(0,40),'',body.resolve===true?'dismiss':body.remove===true?'delete':body.approved===true?'approve':'unpublish').run();
     return json({ok:true});
   }
   if(action==='commissions'&&typeof body?.ref==='string'){
     if(!Number.isSafeInteger(body.amount)||body.amount<=0||body.amount>999999999)return fail(400,'Tutar geçersiz.');
     const result=await stmt("UPDATE journey_actions SET value=?1,fee=round(?1*(SELECT commission FROM journey_cards WHERE id=card)/10000.0) WHERE ref=?2 AND kind='visit' AND value=0",body.amount,body.ref).run();
-    return result.meta.changes?json({ok:true}):fail(409,'Kayıt bulunamadı veya işlendi.');
+    if(!result.meta.changes)return fail(409,'Kayıt bulunamadı veya işlendi.');
+    await log('commission:'+body.ref.slice(0,40),(body.amount/100).toFixed(2)+' TL').run();
+    return json({ok:true});
   }
   if(action==='render'){
     if(!/^[a-f0-9]{32}$/.test(body?.id)||typeof body.mp3!=='string'||body.mp3.length>300000)return fail(400,'Geçersiz ses');
@@ -107,7 +131,12 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
   }
   const target = String(body?.target || '');
   const note = cleanText(body?.note, 240);
-  const log = id => stmt('INSERT INTO moderation_log(operator,action,target,note,created_at) VALUES (?,?,?,?,?)',hash.slice(0,12),action,id,note,now);
+  // Anahtar yenileme: konsol yeni anahtarı kendisi üretir, sunucuya yalnız özeti gelir. Eskisi o anda geçersiz olur.
+  if (action === 'rotate-key') {
+    if (!/^[a-f0-9]{64}$/.test(body?.digest) || body.digest === hash) return fail(400,'Anahtar geçersiz.');
+    await db.batch([stmt('INSERT INTO console_keys(digest,created_at) VALUES(?,?)',body.digest,now),stmt('DELETE FROM console_keys WHERE digest=?',hash),log('key:'+body.digest.slice(0,12))]);
+    return json({ok:true});
+  }
   if (action === 'publish-place') {
     const name = cleanText(body.name,60), detail = cleanText(body.detail,140), phone = cleanText(body.phone,24) || null;
     const lat = Number(body.latitude), lon = Number(body.longitude), endsAt = Number(body.endsAt) || 0;
@@ -126,9 +155,16 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
       if (typeof body.jpeg !== 'string' || body.jpeg.length > 750000 || !body.jpeg.startsWith('/9j/')) return fail(400,'JPEG geçersiz veya çok büyük.');
       try { image = Uint8Array.from(atob(body.jpeg), c=>c.charCodeAt(0)).buffer; } catch { return fail(400,'JPEG geçersiz.'); }
     }
+    if (body.id) {
+      const edited = await stmt('UPDATE sponsored_places SET name=?,kind=?,detail=?,url=?,phone=?,lat=?,lon=?,image=CASE WHEN ? THEN NULL ELSE coalesce(?,image) END,ends_at=?,updated_at=? WHERE id=?',
+        name,body.kind,detail,link,phone,lat,lon,Number(body.removeImage===true),image,endsAt,now,String(body.id)).run();
+      if (!edited.meta.changes) return fail(404,'Kayıt bulunamadı. Listeyi yenileyin.');
+      await log('place:'+body.id,name,'edit-place').run();
+      return json({ok:true,id:body.id});
+    }
     const id = newId();
-    const [result] = await db.batch([stmt('INSERT INTO sponsored_places(id,name,kind,detail,url,phone,lat,lon,image,ends_at,created_at) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE (SELECT count(*) FROM sponsored_places)<300',
-      id,name,body.kind,detail,link,phone,lat,lon,image,endsAt,now),log('place:'+id)]);
+    const [result] = await db.batch([stmt('INSERT INTO sponsored_places(id,name,kind,detail,url,phone,lat,lon,image,ends_at,created_at,updated_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE (SELECT count(*) FROM sponsored_places)<300',
+      id,name,body.kind,detail,link,phone,lat,lon,image,endsAt,now,now),log('place:'+id,name)]);
     if (!result.meta.changes) return fail(409,'En çok 300 sponsorlu yer olabilir.');
     return json({ok:true,id});
   }
@@ -161,7 +197,7 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
       render.push(stmt('INSERT OR IGNORE INTO voice_work(id,language,phrase,requested) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM campaigns WHERE id=?)',key,lang,line,now,id));
     }
     const [result] = await db.batch([stmt('INSERT INTO campaigns SELECT ?,?,?,?,?,? WHERE (SELECT count(*) FROM campaigns)<6',id,title,subtitle,image,body.url,now),
-      stmt('INSERT INTO campaign_details SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM campaigns WHERE id=?)',id,province,speech,lang,banner,id),...render,log('ad:'+id)]);
+      stmt('INSERT INTO campaign_details SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM campaigns WHERE id=?)',id,province,speech,lang,banner,id),...render,log('ad:'+id,title)]);
     if (!result.meta.changes) return fail(409,'Altı aktif reklam var. Önce birini kaldırın.');
     return json({ok:true,id});
   }
@@ -189,6 +225,14 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
     }
     ops.push(stmt('INSERT INTO moderation_log(operator,action,target,note,created_at) VALUES(?,?,?,?,?)',hash.slice(0,12),action,target,'',now));
     await db.batch(ops);
+    return json({ok:true});
+  }
+  // Hediye Plus: `gift` bitiş anıdır; 0 gün hediyeyi geri alır, satın alınan üyeliğe dokunmaz (plus.js).
+  if (action === 'gift-plus' && kind === 'user') {
+    if (!Number.isInteger(body.days) || body.days < 0 || body.days > 3660) return fail(400,'Gün sayısı geçersiz.');
+    if (!await stmt('SELECT id FROM users WHERE id=?',id).first()) return fail(404,'Kullanıcı bulunamadı');
+    await db.batch([stmt('INSERT INTO plus_members(member,gift) VALUES(?1,?2) ON CONFLICT(member) DO UPDATE SET gift=excluded.gift',id,body.days ? now + body.days*86400000 : 0),
+      log(target,body.days+' gün')]);
     return json({ok:true});
   }
   if (action === 'withdraw' && kind === 'place') ops.push(stmt('DELETE FROM sponsored_places WHERE id=?',id));
@@ -231,6 +275,6 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
     }
     ops.push(stmt('DELETE FROM flags WHERE target=?',target));
   } else return fail(400,'İşlem geçersiz');
-  await db.batch([...ops,log(target)]);
+  await db.batch([...ops,log(target,note)]);
   return json({ok:true});
 }

@@ -35,6 +35,15 @@ const push = await call('/v1/push-tokens', { method: 'POST', body: { token: 'Exp
 assert.equal(push.status, 200, 'push kaydı');
 assert.equal(sql.prepare('SELECT count(*) n FROM push_tokens').get().n, 1);
 
+// 1b) Yönetim yolu: anahtarsız 403, tarayıcıya açık değil, arka arkaya yanlış deneme durdurulur.
+const guarded = await call('/v1/console/users');
+assert.equal(guarded.status, 403);
+assert.equal(guarded.headers.get('Access-Control-Allow-Origin'), null);
+let refused = guarded;
+for (let i = 0; i < 20; i += 1) refused = await call("/v1/console/users", { token: "f".repeat(64) });
+assert.equal(refused.status, 429);
+assert.equal((await call('/v1/campaigns')).headers.get('Access-Control-Allow-Origin'), '*');
+
 // 2) Her yanıtta güvenlik başlıkları; HTML sayfada CSP.
 assert.equal(push.headers.get('X-Content-Type-Options'), 'nosniff');
 const home = await call('/', { token: null });

@@ -1348,7 +1348,11 @@ async function route(request, env, ctx) {
     return json({ id });
   }
   if (path.startsWith('/v1/campaigns/') || path === '/v1/campaigns' || path === '/v1/sponsored-places' || path.startsWith('/v1/sponsored-places/') || path.startsWith('/v1/console/')) {
-    return consoleRoute(request, db, { json, fail, sha256, newId, cleanText, fold, randomToken, passwordHash, accountDeletion });
+    const answer = await consoleRoute(request, db, { json, fail, sha256, newId, cleanText, fold, randomToken, passwordHash, accountDeletion,
+      strike: async () => limited(env, 'console-key', await who(request, env), 20, 600_000) });
+    // Yönetim yolları tarayıcıdan çağrılmaz: hiçbir site sonucu okuyamasın.
+    if (path.startsWith('/v1/console/')) for (const name of Object.keys(cors)) answer.headers.delete(name);
+    return answer;
   }
 
   // --- sayfalar

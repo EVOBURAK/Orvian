@@ -239,7 +239,7 @@ CREATE TABLE IF NOT EXISTS campaign_details (
 -- Haritadaki sponsorlu işletmeler (29 Aralık 2026): yalnız yönetim uygulamasından eklenir. ends_at 0 = süresiz.
 CREATE TABLE IF NOT EXISTS sponsored_places (
  id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL, url TEXT, phone TEXT,
- lat REAL NOT NULL, lon REAL NOT NULL, image BLOB, ends_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
+ lat REAL NOT NULL, lon REAL NOT NULL, image BLOB, ends_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS chosen_handles (member TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, handle TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS push_preferences (token TEXT PRIMARY KEY REFERENCES push_tokens(token) ON DELETE CASCADE, lang TEXT NOT NULL);

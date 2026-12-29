@@ -1,3 +1,4 @@
+import { isLittleKnown } from '../services/littleKnown';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Image, StyleSheet, Text, View } from 'react-native';
@@ -37,7 +38,7 @@ export function RandomDiscoveryTool({ onOpenPlace }: { onOpenPlace?: (place: Pla
     if (!point) return [];
     const distance = distanceMeters(here.point, point);
     if (distance > 50_000) return [];
-    if (filter === 'lesser' && !place.lesserKnown) return [];
+    if (filter === 'lesser' && !isLittleKnown(place)) return [];
     if (filter === 'museum' && !(place.typeLabel === 'Müze' || /müze/i.test(place.name))) return [];
     if (filter === 'nature' && !['Doğa', 'Manzara', 'Yürüyüş'].includes(place.category)) return [];
     return [{ place, distance }];

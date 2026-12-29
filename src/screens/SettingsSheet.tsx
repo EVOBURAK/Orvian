@@ -162,7 +162,7 @@ function fold(text: string) {
 
 function SponsorInquiry(){
   const [expanded,toggle]=useState(false);
-  const offers=['Keşfet bannerı','Rota sponsorluğu','Banner ve sesli anons'];
+  const offers=['Haritada sponsorlu yer','Keşfet bannerı','Rota sponsorluğu','Banner ve sesli anons'];
   const [offer,select]=useState(0);
   const [region,setRegion]=useState('');
   const [brand,setBrand]=useState('');

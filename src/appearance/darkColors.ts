@@ -2,8 +2,10 @@
  * KARANLIK TEMA: RENK ÇEVİRİSİ (29 Aralık 2026). Uygulamada binlerce yerde açık tema rengi yazılı. Her ekrana ikinci bir
  * palet eklemek yerine renk, ekrana çizilirken GÖREVİNE göre çevrilir (install.ts): zemin mi, yazı mı, kenar çizgisi mi.
  *  - Açık zemin koyulaşır, rengini korur (şeftali rozet koyu turuncu olur). Sayfa en koyu, beyaz kart bir ton açık.
- *  - Koyu yazı ve simge açılır; mor vurgu daha parlak mora döner. Zaten açık olan yazı (kapak üstünde beyaz) kalır.
- *  - Orta tonlu dolgular (mor düğme, turuncu rozet) ve fotoğraf perdeleri değişmez.
+ *  - Koyu yazı ve simge açılır. Zaten açık olan yazı (kapak üstünde beyaz) kalır.
+ *  - Karanlıkta mor yoktur (kullanıcı isteği, 29 Aralık 2026): çevrilen her mor ton `calm` ile zeminde nötr griye, vurguda
+ *    maviye döner; parlaklığı aynı kaldığı için kontrast bozulmaz.
+ *  - Turuncu, yeşil gibi öbür orta tonlu dolgular ve fotoğraf perdeleri değişmez.
  *  - Koyu saydam katman (basılı hâl, ince ayraç) beyaz saydama döner.
  * Çevrilmemesi gereken renk `pin()` ile yazılır (navigasyonun kendi temaları, trafik levhası).
  * Kurallar `scripts/test-theme.mjs` ile denetlenir: karanlıkta yazı/zemin kontrastı en az 4,5.
@@ -67,8 +69,10 @@ const images = new Map<string, string>();
 export function dualImage(light: string, dark: string) { images.set(light, dark); return light; }
 export function darkImage(image: string) {
   let known = images.get(image);
-  if (known === undefined) images.set(image, known = image.replace(/#[0-9a-f]{3,8}/gi, (color) => darkColor(color, 'fill')));
-  return known;
+  if (known === undefined) known = image.replace(/#[0-9a-f]{3,8}/gi, (color) => darkColor(color, 'fill'));
+  const calmed = known.replace(/#[0-9a-f]{3,8}/gi, calm);
+  if (calmed !== images.get(image)) images.set(image, calmed);
+  return calmed;
 }
 
 const two = (value: number) => Math.round(Math.max(0, Math.min(255, value))).toString(16).padStart(2, '0');
@@ -96,6 +100,34 @@ function fromHsl(h: number, s: number, l: number, a: number): string {
 export function luminance(color: Rgba) {
   const f = (v: number) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
   return 0.2126 * f(color.r) + 0.7152 * f(color.g) + 0.0722 * f(color.b);
+}
+
+const calmed = new Map<string, string>();
+/** Mor tonu mordan çıkarır: soluk ve koyu olanlar nötr gri, canlı olanlar mavi. Gözün gördüğü parlaklık korunur. */
+export function calm(color: string): string {
+  const known = calmed.get(color);
+  if (known !== undefined) return known;
+  const parsed = parseColor(color);
+  let result = color;
+  if (parsed) {
+    const { h, s, l } = toHsl(parsed);
+    if (h > 232 && h < 306 && s > 0.06) {
+      const vivid = l < 0.93 && l > 0.29 && s >= (l > 0.8 ? 0.6 : 0.38);
+      const [hue, tone] = vivid ? [217, Math.min(0.92, s * 1.15)] : [220, Math.min(0.12, s * 0.3)];
+      const seen = luminance(parsed);
+      // Düğme mavisi biraz canlanır; beyaz yazı yine 4,5 kontrastın üstünde kalır.
+      const target = vivid && seen > 0.07 && seen < 0.17 ? Math.min(0.17, seen * 1.4) : seen;
+      let [low, high] = [0, 1];
+      for (let i = 0; i < 14; i += 1) {
+        const middle = (low + high) / 2;
+        if (luminance(parseColor(fromHsl(hue, tone, middle, 1))!) < target) low = middle; else high = middle;
+      }
+      result = fromHsl(hue, tone, high, parsed.a);
+    }
+  }
+  if (calmed.size > 4000) calmed.clear();
+  calmed.set(color, result);
+  return result;
 }
 
 const solid = (hex: string, a: number) => (a < 1 ? hex + two(a * 255).toUpperCase() : hex);
@@ -150,12 +182,12 @@ const convert = { fill, text, line };
 /** Açık tema rengini karanlık karşılığına çevirir; değişmeyecekse aynısını döndürür. */
 export function darkColor(color: string, role: ColorRole): string {
   const chosen = duals.get(color);
-  if (chosen !== undefined) return chosen;
+  if (chosen !== undefined) return calm(chosen);
   const known = cache[role].get(color);
   if (known !== undefined) return known;
   const parsed = parseColor(color);
   const base = parsed ? toHex({ ...parsed, a: 1 }) : '';
-  const result = (parsed && parsed.a > 0 ? convert[role](parsed, base) : parsed && role === 'fill' ? clear(parsed) : undefined) ?? color;
+  const result = calm((parsed && parsed.a > 0 ? convert[role](parsed, base) : parsed && role === 'fill' ? clear(parsed) : undefined) ?? color);
   if (cache[role].size > 4000) cache[role].clear();
   cache[role].set(color, result);
   return result;

@@ -1,3 +1,4 @@
+import { isLittleKnown } from '../services/littleKnown';
 import { TravelAssistant } from '../components/TravelAssistant';
 import { distinctPlaces, famousFirst, inProvince, lensFor, placeMatches, placesNear, provinceFor, type PlaceTheme } from '../services/placeScope';
 import { findProvince } from '../data/provinces';
@@ -84,7 +85,7 @@ const isOutdoor = (place: Place) => place.category === 'Manzara' || place.catego
 
 function matchesIntent(place: Place, intent: Intent, saved: Set<string>) {
   switch (intent) {
-    case 'hidden': return Boolean(place.lesserKnown);
+    case 'hidden': return isLittleKnown(place);
     case 'museums': return isMuseum(place);
     case 'views': return place.category === 'Manzara';
     case 'history': return placeMatches(place,'Tarih');

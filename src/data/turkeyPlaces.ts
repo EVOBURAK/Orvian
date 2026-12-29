@@ -263,6 +263,34 @@ export async function offlinePlacesForMap(area: Area, regionName: string, signal
   return complete ? places : [];
 }
 
+/* Tanınmış yerlerin (en az 5 dilde Vikipedi maddesi ya da UNESCO) kaba ızgarası: "az bilinen" kuralı sorar (services/littleKnown). */
+const KNOWN_CELL = 0.02;
+let knownGrid: Map<string, Row[]> | undefined;
+/** Noktanın `meters` yakınında tanınmış bir yer var mı? Katalog henüz bütünüyle yüklenmediyse undefined. */
+export function catalogNearKnown(point: { latitude: number; longitude: number }, meters: number): boolean | undefined {
+  if (!catalog || nextBlock < catalog.blocks.length) return undefined;
+  if (!knownGrid) {
+    knownGrid = new Map();
+    for (const row of rows) {
+      if (row[5] < 5 && !(row[6] & 2)) continue;
+      const key = Math.floor(row[2] / 1e5 / KNOWN_CELL) + ':' + Math.floor(row[3] / 1e5 / KNOWN_CELL);
+      const cell = knownGrid.get(key);
+      if (cell) cell.push(row); else knownGrid.set(key, [row]);
+    }
+  }
+  const north = 111_320;
+  const east = north * Math.cos(point.latitude * Math.PI / 180);
+  const y = Math.floor(point.latitude / KNOWN_CELL);
+  const x = Math.floor(point.longitude / KNOWN_CELL);
+  const reach = Math.ceil(meters / (KNOWN_CELL * east));
+  for (let dy = -reach; dy <= reach; dy += 1) for (let dx = -reach; dx <= reach; dx += 1) {
+    for (const row of knownGrid.get((y + dy) + ':' + (x + dx)) ?? []) {
+      if (Math.hypot((row[2] / 1e5 - point.latitude) * north, (row[3] / 1e5 - point.longitude) * east) < meters) return true;
+    }
+  }
+  return false;
+}
+
 /* Ad dizini (services/placeNames.ts) 16 bin kaydın adını `Place` kurmadan okur. Katalog yüklenmeden boştur. */
 export const catalogRowName = (index: number): string | undefined => rows[index]?.[1];
 export const catalogRowLinks = (index: number) => rows[index]?.[5] ?? 0;

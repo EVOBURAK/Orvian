@@ -43,4 +43,20 @@ assert.equal(photo.headers.get('Content-Type'),'image/jpeg');
 assert.deepEqual([...new Uint8Array(await photo.arrayBuffer())],[255,216,255,217]);
 assert((await call('withdraw',{target:'ad:xyz'})).ok);
 assert.equal((await publicGet('/xyz')).status,404);
+// Haritadaki sponsorlu yerler
+const spot={name:'Örnek Lokanta',kind:'food',detail:'Ev yemekleri',url:'https://example.org/',latitude:38.61,longitude:27.42,jpeg:'/9j/2Q=='};
+const spots=url=>consoleRoute(new Request('https://local/v1/sponsored-places'+url),db,deps);
+for(const bad of [{latitude:0},{latitude:null},{kind:'x'},{url:'http://example.org/'},{url:''},{phone:'abc'},{endsAt:5}])
+  assert.equal((await call('publish-place',{...spot,...bad})).status,400,JSON.stringify(bad));
+assert.equal((await call('publish-place',spot,false)).status,403);
+assert((await call('publish-place',spot)).ok);
+const listed=(await spots('')).places[0];
+assert.deepEqual([listed.name,listed.latitude,listed.image],['Örnek Lokanta',38.61,'https://local/v1/sponsored-places/xyz']);
+assert.equal((await spots('/xyz')).headers.get('Content-Type'),'image/jpeg');
+assert.equal((await call('places')).rows[0].target,'place:xyz');
+sql.exec('UPDATE sponsored_places SET ends_at=5');
+assert.equal((await spots('')).places.length,0);
+assert.equal((await call('delete',{target:'place:xyz'})).status,400);
+assert((await call('withdraw',{target:'place:xyz'})).ok);
+assert.equal((await call('places')).rows.length,0);
 console.log('Console routes passed');

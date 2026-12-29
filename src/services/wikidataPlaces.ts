@@ -163,7 +163,7 @@ export function toPlace(record: WikidataRecord, regionName: string, typeInfo?: T
     description: record.desc ? capitalizeTr(record.desc) + '.' : info.label + '.',
     duration: '',
     coordinateLabel: record.lat.toFixed(5) + ', ' + record.lon.toFixed(5),
-    verificationLabel: 'Wikidata · ' + info.label + (lesserKnown ? ' · az bilinen' : '') + (record.snapped ? ' · konum yerleşim merkezinden, yaklaşık' : ''),
+    verificationLabel: 'Wikidata · ' + info.label + (record.snapped ? ' · konum yerleşim merkezinden, yaklaşık' : ''),
     sourceUrl: record.article ?? 'https://www.wikidata.org/wiki/' + record.qid,
     icon: info.icon,
     color: info.category === 'Tarih' || info.category === 'Mimari miras' ? '#8A5A22' : info.category === 'Manzara' ? '#D2573F' : '#0E6B66',

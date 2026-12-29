@@ -1,7 +1,7 @@
 /* Karanlık tema renk çevirisi: node --experimental-strip-types --no-warnings scripts/test-theme.mjs */
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { darkColor, darkImage, dual, dualImage, luminance, parseColor, pin } from '../src/appearance/darkColors.ts';
+import { calm, darkColor, darkImage, dual, dualImage, luminance, parseColor, pin } from '../src/appearance/darkColors.ts';
 
 const contrast = (a, b) => { const [x, y] = [luminance(parseColor(a)), luminance(parseColor(b))].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 const card = darkColor('#FFFFFF', 'fill');
@@ -9,7 +9,7 @@ const page = darkColor('#F8F5FE', 'fill');
 
 assert.equal(darkColor(pin('#FFFFFF'), 'fill'), pin('#FFFFFF'), 'sabit renk çevrilmez');
 const pair = dual('#FFFFFF', '#46366B');
-assert.equal(darkColor(pair, 'fill'), '#46366B');
+assert.equal(darkColor(pair, 'fill'), calm('#46366B'));
 assert.equal(dual('#FFFFFF', '#46366B'), pair, 'aynı çift aynı anahtar');
 assert.notEqual(dual('#FFFFFF', '#123456'), pair, 'aynı açık renk iki ayrı koyuya gidebilir');
 assert.equal(darkColor(dual('#FFFFFF', '#123456'), 'text'), '#123456');
@@ -39,4 +39,16 @@ for (const color of uses.fill) {
   const value = contrast(ink, darkColor(color, 'fill'));
   assert.ok(value >= 7, `zemin ${color} → ${darkColor(color, 'fill')} kontrast ${value.toFixed(2)}`);
 }
+// Karanlıkta mor kalmaz (kullanıcı isteği): hiçbir yazı, zemin ve çizgi mor tonda değildir; mavi düğmenin beyaz yazısı okunur.
+const purple = (color) => {
+  const { r, g, b } = parseColor(color);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  if (d < 14) return false;
+  const h = ((max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60);
+  return h > 235 && h < 303;
+};
+for (const role of ['fill', 'text']) for (const color of uses[role]) assert.ok(!purple(darkColor(color, role)), `mor kaldı: ${role} ${color} → ${darkColor(color, role)}`);
+assert.ok(!purple(calm('#A585FF')));
+assert.ok(contrast('#FFFFFF', darkColor('#6B44C9', 'fill')) >= 4.5, 'düğme yazısı');
+assert.equal(darkColor('#EE7623', 'fill'), '#EE7623', 'turuncu kalır');
 console.log(`tema: ${uses.text.size} yazı rengi (en düşük ${lowest.toFixed(1)}:1), ${uses.fill.size} zemin · tamam`);

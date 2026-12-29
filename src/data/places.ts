@@ -39,6 +39,8 @@ export type Place = {
   imageUrl?: string;
   /** OpenStreetMap etiketlerinden gelen pratik bilgiler. */
   details?: PlaceDetails;
+  /** Ücretli tanıtım: haritada ve listelerde her zaman "Sponsorlu" etiketiyle görünür (services/sponsoredPlaces). */
+  sponsored?: boolean;
 };
 
 export type PlaceDetails = {
@@ -93,7 +95,8 @@ const parsedLabels = new Map<string, PlaceCoordinates | null>();
 
 export function getPlaceCoordinates(place: Place): PlaceCoordinates | undefined {
   // Yaklaşık konumu doğrulanmış yerler (services/coordinateRefine.ts) önce gelir.
-  const override = coordinateOverrides.get(place.id);
+  // Sponsorlu işletmenin yerini yönetim girer: ada göre düzeltme onu başka bir işletmeye taşıyordu.
+  const override = place.sponsored ? undefined : coordinateOverrides.get(place.id);
   if (override) return override;
   const label = place.coordinateLabel;
   const cached = parsedLabels.get(label);

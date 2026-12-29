@@ -9,13 +9,13 @@ export type ReleaseNote = { icon: IconName; title: string; detail: string };
 export type Release = { id: string; title: string; notes: ReleaseNote[] };
 
 export const currentRelease: Release = {
-  id: 'orvian-pasaport-2026-12-29',
-  title: 'Gittiğin illerin kilidi açılıyor',
+  id: 'orvian-harita-2026-12-29',
+  title: 'Harita artık daha düzenli',
   notes: [
-    { icon: 'lock-open-outline', title: '81 il haritası', detail: 'Bir ilin kilidi, o ildeyken açılır.' },
-    { icon: 'book-outline', title: 'Yeni gezgin pasaportu', detail: 'Her ilin kendi damgası var, sayfaları çevir.' },
-    { icon: 'mic-outline', title: 'Orvian’a sesli sor', detail: 'Sorunu söyle, yanıt sohbet gibi gelsin.' },
-    { icon: 'chatbubbles-outline', title: 'Sohbet ve profiller yenilendi', detail: 'Mesaj düzenle, sohbet sabitle, içinde ara.' },
-    { icon: 'navigate-outline', title: 'Navigasyon hizaları düzeldi', detail: 'Hız göstergesi artık panelin altında kalmıyor.' },
+    { icon: 'text-outline', title: 'İşaretlerin altında adlar', detail: 'Haritaya yaklaşınca yerlerin adı yazar.' },
+    { icon: 'albums-outline', title: 'Yeni yer kartları', detail: 'Fotoğraf, bilgi ve düğmeler bir arada.' },
+    { icon: 'map-outline', title: 'Çubuklar yerinde kalıyor', detail: 'Haritaya dokununca öneriler kaybolmuyor.' },
+    { icon: 'sparkles-outline', title: 'Gerçekten az bilinen yerler', detail: 'Ünlü yerler artık bu listeye girmiyor.' },
+    { icon: 'moon-outline', title: 'Karanlık tema sadeleşti', detail: 'Mor yerine sakin gri ve mavi.' },
   ],
 };

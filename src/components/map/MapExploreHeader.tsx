@@ -26,7 +26,6 @@ export type MapExploreHeaderProps<T extends string> = {
   busy?: boolean;
   /** Yerler yüklenemedi: altında "Yeniden dene" düğmesi çıkar. */
   failed?: boolean;
-  compact?: boolean;
   plannedStopCount?: number;
   selectedLens: T;
   lenses: readonly MapExploreLens<T>[];
@@ -40,7 +39,7 @@ export type MapExploreHeaderProps<T extends string> = {
 };
 
 export function MapExploreHeader<T extends string>({
-  status, statusActive = false, busy = false, failed = false, compact = false, plannedStopCount = 0,
+  status, statusActive = false, busy = false, failed = false, plannedStopCount = 0,
   selectedLens, lenses, onLens, onRetry, onSearch, onRoute, hotelsOn = false, onHotels,
 }: MapExploreHeaderProps<T>) {
   const { width, fontScale } = useWindowDimensions();
@@ -63,7 +62,7 @@ export function MapExploreHeader<T extends string>({
       </View>
       <InboxAction size={54} />
     </View>
-    <LensRail<T> hidden={compact} wide={wide} lenses={lenses} selectedLens={selectedLens} onLens={onLens} hotelsOn={hotelsOn} onHotels={onHotels} />
+    <LensRail<T> wide={wide} lenses={lenses} selectedLens={selectedLens} onLens={onLens} hotelsOn={hotelsOn} onHotels={onHotels} />
     {failed ? <Pressable accessibilityRole="button" accessibilityLabel={t('Yeniden dene')} accessibilityHint={t('Yerleri yeniden yükler')} onPress={onRetry} style={styles.retry}>
       <TravelMaterial radius={20} floating />
       <Ionicons name="refresh" size={16} color={travel.pine} />
@@ -85,11 +84,10 @@ const RouteButton = memo(function RouteButton({ plannedStopCount, onRoute }: { p
 });
 
 type LensRailProps<T extends string> = {
-  hidden: boolean; wide: boolean; lenses: readonly MapExploreLens<T>[]; selectedLens: T; onLens: (value: T) => void; hotelsOn: boolean; onHotels?: () => void;
+  wide: boolean; lenses: readonly MapExploreLens<T>[]; selectedLens: T; onLens: (value: T) => void; hotelsOn: boolean; onHotels?: () => void;
 };
-const LensRail = memo(function LensRail<T extends string>({ hidden, wide, lenses, selectedLens, onLens, hotelsOn, onHotels }: LensRailProps<T>) {
-  return <View accessibilityElementsHidden={hidden} importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'} pointerEvents={hidden ? 'none' : 'auto'}
-    style={[styles.rail, wide && styles.wideRail, hidden && styles.hidden]}>
+const LensRail = memo(function LensRail<T extends string>({ wide, lenses, selectedLens, onLens, hotelsOn, onHotels }: LensRailProps<T>) {
+  return <View style={[styles.rail, wide && styles.wideRail]}>
     <TravelMaterial radius={24} floating />
     <ScrollView horizontal accessibilityRole="tablist" showsHorizontalScrollIndicator={false} style={styles.railScroll} contentContainerStyle={styles.lenses}>
       {onHotels ? <>
@@ -149,7 +147,6 @@ const styles = StyleSheet.create({
   badge: { minWidth: 18, minHeight: 18, paddingHorizontal: 4, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFFE8' },
   badgeText: { color: travel.pine, fontSize: 10, fontWeight: '800', fontVariant: ['tabular-nums'] },
   rail: { height: 48, borderRadius: 24, borderCurve: 'continuous', boxShadow: '0px 5px 16px #25144324' },
-  hidden: { display: 'none' },
   railScroll: { flexGrow: 0, borderRadius: 24, overflow: 'hidden' },
   lenses: { flexDirection: 'row', alignItems: 'center', gap: 2, padding: 4 },
   lens: { height: 40, minWidth: 44, borderRadius: 20, borderCurve: 'continuous', paddingHorizontal: 13, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },

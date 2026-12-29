@@ -167,3 +167,17 @@ test('Yer ayrıntısındaki yakındakiler açılan yere göre sıralı', () => {
   assert.deepEqual(meters, [...meters].sort((a, b) => a - b));
   assert.ok(!near.includes(tower));
 });
+
+test('"Az bilinen" ünlü yerleri, il merkezindekileri ve müzeleri göstermez; her ilde yine de vardır', () => {
+  const { isLittleKnown } = require('../src/services/littleKnown.ts');
+  const all = offlinePlacesIn({ latitude: 39, longitude: 35, latitudeDelta: 14, longitudeDelta: 24 }, 'Türkiye', 20_000);
+  const hidden = all.filter(isLittleKnown);
+  // Hafsa Sultan Hamamı (Manisa merkez), Orhan Gazi Külliyesi (Bursa merkez).
+  for (const id of ['wd-Q131738669', 'wd-Q97205834']) assert.ok(!isLittleKnown(offlinePlaceById(id)), id);
+  assert.ok(!hidden.some(({ details }) => (details?.sitelinks ?? 0) >= 5 || details?.unesco));
+  assert.ok(!hidden.some(({ typeLabel }) => /müze/i.test(typeLabel ?? '')));
+  const cities = new Set(hidden.map(({ region }) => region));
+  const empty = provinces.map(({ name }) => name).filter((name) => !cities.has(name));
+  assert.deepEqual(empty, []);
+  assert.ok(hidden.length > 2000 && hidden.length < all.length * .45, hidden.length + ' / ' + all.length);
+});

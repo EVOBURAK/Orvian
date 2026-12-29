@@ -1,3 +1,4 @@
+import { isLittleKnown } from '../../services/littleKnown';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { memo, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
@@ -59,7 +60,7 @@ function matches(lens: Lens, place: Place, meters: number, saved: boolean, visit
     case 'history': return place.category === 'Tarih' || place.category === 'Mimari miras';
     case 'nature': return place.category === 'Doğa' || place.category === 'Yürüyüş';
     case 'view': return place.category === 'Manzara';
-    case 'hidden': return Boolean(place.lesserKnown);
+    case 'hidden': return isLittleKnown(place);
     case 'saved': return saved;
     case 'unvisited': return !visited;
     case 'walk': return meters <= WALK_METERS;

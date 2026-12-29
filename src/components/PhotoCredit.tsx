@@ -4,9 +4,9 @@ import { openWebUrl } from '../services/safeUrl';
 import { colors } from '../theme';
 import { t } from '../i18n';
 
-export function PhotoCredit({ photo, showSubject, onDark }: { photo: PlacePhoto; showSubject?: boolean; onDark?: boolean }) {
+export function PhotoCredit({ photo, showSubject, onDark, short }: { photo: PlacePhoto; showSubject?: boolean; onDark?: boolean; short?: boolean }) {
   return (
-    <Text style={[styles.credit, onDark && styles.onDark]} numberOfLines={onDark ? 1 : undefined}>
+    <Text style={[styles.credit, onDark && styles.onDark, short && styles.short]} numberOfLines={onDark || short ? 1 : undefined}>
       {showSubject && photo.subject ? photo.subject + ' · ' : ''}
       <Text accessibilityRole="link" style={styles.link} onPress={() => { openWebUrl(photo.attributionUrl); }}>{photo.author}</Text>
       {' · '}
@@ -19,5 +19,6 @@ export function PhotoCredit({ photo, showSubject, onDark }: { photo: PlacePhoto;
 const styles = StyleSheet.create({
   credit: { fontSize: 11, lineHeight: 17, color: colors.muted },
   link: { textDecorationLine: 'underline' },
+  short: { fontSize: 10, lineHeight: 13 },
   onDark: { color: colors.onDark, fontSize: 10, lineHeight: 14 },
 });

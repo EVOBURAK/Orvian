@@ -209,6 +209,15 @@ const roadSigns = {
   camera: '<svg viewBox="0 0 24 24" width="15" height="15" fill="#fff"><path d="M9 4.5h6l1.4 2.3H20c.8 0 1.5.7 1.5 1.5v9.2c0 .8-.7 1.5-1.5 1.5H4c-.8 0-1.5-.7-1.5-1.5V8.3c0-.8.7-1.5 1.5-1.5h3.6z"/><circle cx="12" cy="12.7" r="3.5" fill="#D62D20"/></svg>',
   crossing: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#D62D20" stroke-width="4.2" stroke-linecap="round"><path d="M4 7l16 9M20 7L4 16"/></svg>',
 };
+// Sponsorlu işletmenin tabelası: türüne göre çizim (services/sponsoredPlaces.ts sponsorKinds).
+const sponsorSigns = {
+  'ad-food': '<path d="M7 3v7a2.5 2.5 0 0 0 5 0V3M9.5 12.5V21M17 3c-2 1.5-2.5 4-2.5 7H17zM17 3v18"/>',
+  'ad-cafe': '<path d="M4 9h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 10h1.5a2.5 2.5 0 0 1 0 5H17M8 3v2.5M12.5 3v2.5"/>',
+  'ad-hotel': '<path d="M3 19V6M3 15h18v4M21 15v-2a4 4 0 0 0-4-4h-6v6"/><circle cx="7" cy="11" r="1.8"/>',
+  'ad-shop': '<path d="M5 8h14l1 12H4zM8.5 10.5V7a3.5 3.5 0 0 1 7 0v3.5"/>',
+  'ad-tour': '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
+  'ad-other': '<path d="M4 10v10h16V10M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM10 20v-5h4v5"/>',
+};
 function paintPin(outer, layer, animate) {
   const glyph = document.createElement('div');
   const art = layer.artwork;
@@ -225,6 +234,12 @@ function paintPin(outer, layer, animate) {
     glyph.innerHTML = roadSigns[layer.glyph];
     outer.style.width = outer.style.height = '26px';
     outer.style.marginLeft = outer.style.marginTop = '-13px';
+  } else if (sponsorSigns[layer.glyph]) {
+    // Sponsorlu işletme (29 Aralık 2026): yer işaretleri damla biçiminde, bu turuncu köşeli tabela; karışmaz.
+    glyph.className = 'vy-ad';
+    glyph.innerHTML = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + sponsorSigns[layer.glyph] + '</svg>';
+    outer.style.width = '38px'; outer.style.height = '44px';
+    outer.style.marginLeft = '-19px'; outer.style.marginTop = '-43px';
   } else if (layer.glyph === 'me') {
     glyph.className = 'vy-me';
     glyph.innerHTML = '<i></i><b></b>';
@@ -259,7 +274,71 @@ function paintPin(outer, layer, animate) {
   }
   if (!animate) glyph.classList.add('vy-keep');
   outer.replaceChildren(glyph);
+  if (layer.caption) {
+    const name = document.createElement('span');
+    name.className = layer.tag ? 'vy-name vy-name-ad' : 'vy-name';
+    name.dir = 'auto';
+    name.textContent = layer.caption;
+    if (layer.tag) { const tag = document.createElement('em'); tag.textContent = layer.tag; name.append(tag); }
+    outer.append(name);
+  }
 }
+/* ── İşaretlerin altındaki adlar (29 Aralık 2026) ──
+ * Yakınlaşınca her işaretin altında yerin adı yazar. Yer kalmıyorsa ad gizli kalır: başka bir işaretin ya da adın üstüne
+ * binmez. Sıra: seçili yer, sponsorlu işletme, zaten görünen ad, sonra haritadaki sıra (önemliler önce gelir). */
+const NAME_ZOOM = 12.4, AD_NAME_ZOOM = 10.5, NAME_WIDTH = 112;
+const nameRuler = document.createElement('canvas').getContext('2d');
+let nameTimer = 0;
+function nameSize(entry) {
+  if (entry.nameSize) return entry.nameSize;
+  nameRuler.font = '600 11.5px system-ui';
+  const width = nameRuler.measureText(entry.caption).width + 6;
+  // Kelime kelime sarılır: iki satıra sığan genişlik, en uzun kelimeden dar olamaz.
+  const box = Math.min(NAME_WIDTH, width);
+  return entry.nameSize = { width: box, height: (width > NAME_WIDTH ? 28 : 15) + (entry.tag ? 15 : 0) };
+}
+function layoutNames() {
+  nameTimer = 0;
+  if (suspended || immersive) return;
+  const zoom = map.getZoom(), canvas = map.getCanvas(), width = canvas.clientWidth, height = canvas.clientHeight;
+  const pins = [], boxes = [];
+  for (const entry of drawn.values()) {
+    if (entry.kind !== 'pin') continue;
+    const at = map.project([entry.longitude, entry.latitude]);
+    if (at.x < -60 || at.y < -60 || at.x > width + 60 || at.y > height + 60) { if (entry.named) nameShown(entry, false); continue; }
+    const box = entry.box, left = at.x + box.left, top = at.y + box.top;
+    pins.push({ entry, x: at.x, bottom: top + box.height });
+    // İşaret damla biçiminde: köşeleri boş, o yüzden kapladığı alan kutusundan dar sayılır.
+    boxes.push({ entry, left: left + box.width * 0.2, right: left + box.width * 0.8, top: top + box.height * 0.12, bottom: top + box.height });
+  }
+  const wanted = pins.filter(({ entry }) => entry.caption);
+  const weight = ({ entry }) => (entry.order >= 10 ? 4 : 0) + (entry.tag ? 2 : 0) + (entry.named ? 1 : 0);
+  wanted.sort((a, b) => weight(b) - weight(a));
+  for (const pin of wanted) {
+    const { entry } = pin, active = entry.order >= 10;
+    let shown = active || zoom >= (entry.tag ? AD_NAME_ZOOM : NAME_ZOOM);
+    if (shown) {
+      const size = nameSize(entry), left = pin.x - size.width / 2, top = pin.bottom - 1;
+      const own = { entry, left, top, right: left + size.width, bottom: top + size.height };
+      // Sponsorlu işletmenin adı ve etiketi hep görünür; öbür adlar ona yer açar.
+      if (!active && !entry.tag) shown = !boxes.some((other) => other.entry !== entry && other.left + 3 < own.right && other.right - 3 > own.left && other.top + 3 < own.bottom && other.bottom - 2 > own.top);
+      if (shown) boxes.push(own);
+    }
+    if (Boolean(entry.named) !== shown) nameShown(entry, shown);
+  }
+}
+function nameShown(entry, shown) {
+  entry.named = shown;
+  const name = entry.marker.getElement().querySelector('.vy-name');
+  if (name) name.classList.toggle('on', shown);
+}
+/** Boyutlar öğeden okunmaz (tarayıcıya yerleşim hesaplatır); paintPin'in yazdığı değerlerdir. */
+function rememberName(entry, layer) {
+  const style = entry.marker.getElement().style;
+  entry.box = { width: parseFloat(style.width) || 26, height: parseFloat(style.height) || 26, left: parseFloat(style.marginLeft) || 0, top: parseFloat(style.marginTop) || 0 };
+  if (entry.caption !== layer.caption || entry.tag !== layer.tag) { entry.caption = layer.caption; entry.tag = layer.tag; entry.nameSize = null; }
+}
+function scheduleNames(delay) { clearTimeout(nameTimer); nameTimer = setTimeout(layoutNames, delay); }
 function pinInteraction(outer, layer) {
   outer.style.zIndex = String(100 + (layer.order || 0));
   outer.style.pointerEvents = layer.tappable === false ? 'none' : '';
@@ -296,6 +375,9 @@ function pinElement(id, layer) {
   return outer;
 }
 
+map.on('moveend', () => scheduleNames(30));
+// Uzaklaşırken adlar üst üste binmesin: eşik geçilince hareket bitmeden kaybolur.
+map.on('zoom', () => { document.body.classList.toggle('vy-far', map.getZoom() < NAME_ZOOM - 0.15); });
 const mapAlignedPins = new Set();
 map.on('rotate', () => mapAlignedPins.forEach(renderPinTurn));
 function shortestTurn(delta) { return ((delta % 360 + 540) % 360) - 180; }
@@ -821,7 +903,7 @@ function upsert(id, layer, batch) {
     if (previous?.marker) {
       // Seçili işaretin boyutu değişirken dokunulan DOM öğesini yerinde tut.
       const element = previous.marker.getElement();
-      if (previous.shape !== shape) paintPin(element, layer, false);
+      if (previous.shape !== shape) { paintPin(element, layer, false); previous.named = false; rememberName(previous, layer); }
       if (previous.order !== layer.order || previous.tappable !== layer.tappable) pinInteraction(element, layer);
       if (previous.tilt !== layer.artwork?.tilt) pinPitch(element, layer.artwork?.tilt);
       movePin(previous, layer);
@@ -843,6 +925,7 @@ function upsert(id, layer, batch) {
       tilt: layer.artwork?.tilt, glide: Boolean(layer.artwork?.glide), order: layer.order, tappable: layer.tappable,
       frame: null, lastTargetAt: performance.now(), ride: null, rideTurn: null };
     drawn.set(id, entry);
+    rememberName(entry, layer);
     if (entry.glide) mapAlignedPins.add(entry);
     entry.ride = rideFor(entry, layer);
     settlePin(entry);
@@ -918,8 +1001,8 @@ function dressLine(entry, layer) {
 }
 function pinShape(layer) {
   const a = layer.artwork;
-  return a ? [a.name, a.size, a.checked ? 1 : 0, a.light, Number.isFinite(a.tilt), layer.glyph, layer.ax, layer.ay].join('|')
-    : 'dot|' + layer.glyph + '|' + layer.color;
+  return a ? [a.name, a.size, a.checked ? 1 : 0, a.light, Number.isFinite(a.tilt), layer.glyph, layer.ax, layer.ay, layer.caption, layer.tag].join('|')
+    : ['dot', layer.glyph, layer.color, layer.caption, layer.tag].join('|');
 }
 
 /* ── Şehir odağı (3 Aralık 2026) ──
@@ -928,7 +1011,7 @@ function pinShape(layer) {
 const BASE_BOUNDS = ${JSON.stringify(MAP_LIMITS.bounds)};
 let focusState = null;
 function focusColors() {
-  return theme === 'night' ? { mask: '#1A1D1A', line: '#B79BFF', glow: '#9469F0' } : { mask: '#E3DEEC', line: '#5B3CC4', glow: '#A08CF5' };
+  return theme === 'night' ? { mask: '#1A1D1A', line: '#9CBDF5', glow: '#4F86E6' } : { mask: '#E3DEEC', line: '#5B3CC4', glow: '#A08CF5' };
 }
 function paintFocus() {
   const c = focusColors();
@@ -1029,6 +1112,7 @@ window.veyoraMap = function (command, data) {
       if (layer.kind === 'line' && layer.geometry !== undefined) batch.coordinatesByLayer.set(id, data.geometry[layer.geometry]);
     }
     data.upserts.sort((a, b) => (a[1].order || 0) - (b[1].order || 0)).forEach(([id, layer]) => upsert(id, layer, batch));
+    scheduleNames(60);
     if (lineOrderDirty) { lineOrderDirty = false; orderLines(); }
     if (batch.fresh.length) startSwap(batch.fresh, batch.old);
     seatPath();
@@ -1348,7 +1432,7 @@ map.on('moveend', () => {
   map.setPadding(next);
 });
 /* ── Arazi (8 Aralık 2026): dağlara derinlik. Mapterhorn yükseklik karoları (terrarium, 512 px, anahtarsız; ölçüldü:
-   Spil Dağı karosu 83 KB, 0,3 sn, en yüksek 1.500 m). Gölgelendirme her zaman açık; 3B arazi kamera eğilince (≥ 12°)
+   Spil Dağı karosu 83 KB, 0,3 sn, en yüksek 1.5 m). Gölgelendirme her zaman açık; 3B arazi kamera eğilince (≥ 12°)
    açılır, düzleşince kapanır (düz bakışta GPU ve veri harcamasın). İşaretler ve rota çizgileri araziye oturur. ── */
 // KASMA DÜZELTMESİ (8 Aralık 2026): 3B arazi açıkken MapLibre her işaret için 100 ms'de bir GPU'dan derinlik okuyor
 // (Marker._updateOpacity → terrain.depthAtPoint → gl.readPixels, işaret başına 2 kez). Haritada yüzlerce işaret var:
@@ -1491,6 +1575,18 @@ body.night,body.night #map{background:#0E1524}
 .vy-sig-head i:nth-child(1){background:#FF4D4D}.vy-sig-head i:nth-child(2){background:#FFC23D}.vy-sig-head i:nth-child(3){background:#38D27A}
 .vy-sig-pole{width:2px;height:9px;background:#1B1F27;box-shadow:0 0 0 1px #fff}
 .vy-sig-base{width:6px;height:6px;margin-top:-1px;border-radius:50%;background:#1B1F27;border:1.5px solid #fff;box-shadow:0 1px 3px #0007}
+.vy-name{position:absolute;left:50%;top:100%;margin-top:-1px;width:max-content;max-width:112px;transform:translateX(-50%);opacity:0;transition:opacity .2s;
+  font:600 11.5px/14px system-ui;color:#271C45;text-align:center;text-shadow:0 0 2px #fff,0 0 3px #fff,0 0 4px #fff,0 1px 3px #fff}
+.vy-name.on{opacity:1}
+.vy-far .vy-name.on:not(.vy-name-ad){opacity:0}
+.vy-far [style*="z-index: 110"] .vy-name.on{opacity:1}
+.night .vy-name{color:#F4F6FB;text-shadow:0 0 2px #0B111E,0 0 3px #0B111E,0 0 4px #0B111E,0 1px 3px #0B111E}
+.vy-name-ad{color:#A8420A;font-weight:800}
+.night .vy-name-ad{color:#FFC08F}
+.vy-name-ad em{display:block;width:max-content;margin:2px auto 0;padding:0 5px;border-radius:6px;background:#C2500F;color:#fff;font:700 9px/13px system-ui;text-shadow:none}
+.vy-ad{position:relative;box-sizing:border-box;width:38px;height:38px;display:flex;align-items:center;justify-content:center;border-radius:12px;border:2.5px solid #fff;
+  background:linear-gradient(160deg,#F58A3C,#D9560F);box-shadow:0 4px 10px #3A170266;transform-origin:50% 100%;animation:vy-pop .42s cubic-bezier(.2,1.4,.4,1) both}
+.vy-ad:after{content:'';position:absolute;left:50%;bottom:-8px;width:10px;height:10px;margin-left:-5px;background:#D9560F;border:solid #fff;border-width:0 2.5px 2.5px 0;transform:rotate(45deg);clip-path:polygon(100% 0,100% 100%,0 100%)}
 .vy-me{width:22px;height:22px}
 .vy-me b{position:absolute;inset:3px;border-radius:50%;background:#2F6BFF;border:3px solid #fff;box-shadow:0 2px 6px #0B1A4A66}
 .vy-me i{position:absolute;inset:-14px;border-radius:50%;background:#2F6BFF33;animation:vy-pulse 2.2s ease-out infinite}

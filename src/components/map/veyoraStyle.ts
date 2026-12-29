@@ -62,15 +62,15 @@ export const palettes: Record<MapTheme, Palette> = {
   },
   // Koyu (standart): çivit kara, mavi-gri yollar ve binalar, koyu yeşil parklar. Parlak rota en iyi bu zeminde seçilir.
   night: {
-    background: '#283050', residential: '#2B3354', commercial: '#2D3556', industrial: '#29304F', park: '#24473F', wood: '#22423B',
-    grass: '#26443E', farmland: '#2A3152', sand: '#34364A', wetland: '#243F47', cemetery: '#25433D', hospital: '#3A3150', school: '#32345A',
+    background: '#25334E', residential: '#28364F', commercial: '#2A3852', industrial: '#26334C', park: '#24473F', wood: '#22423B',
+    grass: '#26443E', farmland: '#27344F', sand: '#34364A', wetland: '#243F47', cemetery: '#25433D', hospital: '#2F3850', school: '#2B3A56',
     ice: '#33395A', water: '#16244A', waterLine: '#1C2D58', waterLabel: '#7F9BD6', building: '#363F63', tower: '#3A4369',
     buildingLine: '#222944', motorway: '#C8913E', motorwayCase: '#6E4C1E', trunk: '#8F7748', trunkCase: '#4F4128', primary: '#56608A',
     primaryCase: '#262D4A', secondary: '#4D5781', secondaryCase: '#262D4A', minor: '#454F78', minorCase: '#252C48', service: '#3E4770',
-    path: '#6E6C78', track: '#5F5D6C', rail: '#555D80', tunnelOpacity: 0.45, label: '#D6DBEC', labelMuted: '#97A0C2', halo: '#283050',
-    city: '#F4F6FB', boundary: '#6E6880', poi: '#A9B1CF', poiDot: '#8E7CC3', aeroway: '#2E3557', pitch: '#26443E',
+    path: '#6E6C78', track: '#5F5D6C', rail: '#555D80', tunnelOpacity: 0.45, label: '#D6DBEC', labelMuted: '#97A0C2', halo: '#25334E',
+    city: '#F4F6FB', boundary: '#66708F', poi: '#A9B1CF', poiDot: '#7C9BD6', aeroway: '#2E3557', pitch: '#26443E',
     mask: '#222622', maskLabel: '#5A5F58', border: '#4B504A',
-    turkey: '#B79DF0', turkeyGlow: '#7B4DE0', province: '#7A6AA6',
+    turkey: '#9CBDF5', turkeyGlow: '#3E78DC', province: '#6680B4',
   },
 };
 

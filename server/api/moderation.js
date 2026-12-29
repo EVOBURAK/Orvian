@@ -21,6 +21,16 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
     const modern=url.searchParams.get('v')==='2';
     return json({ ads:(await ads()).filter(a=>modern || !a.province).slice(0,6) });
   }
+  // Haritadaki sponsorlu işletmeler. Liste bütünüyle gider, hangisinin görüneceğini telefon seçer: konum sunucuya gelmez.
+  if (read && path === '/v1/sponsored-places') {
+    const { results } = await db.prepare('SELECT id,name,kind,detail,url,phone,lat latitude,lon longitude,image IS NOT NULL photo FROM sponsored_places WHERE ends_at=0 OR ends_at>? ORDER BY created_at DESC LIMIT 300').bind(now).all();
+    return json({ places: results.map((row) => ({ ...row, photo: undefined, image: row.photo ? url.origin + '/v1/sponsored-places/' + row.id : undefined })) });
+  }
+  if (read && path.startsWith('/v1/sponsored-places/')) {
+    const row = await db.prepare('SELECT image banner FROM sponsored_places WHERE id=?').bind(path.split('/').pop()).first();
+    if (!row?.banner) return fail(404,'Görsel bulunamadı.');
+    return new Response(new Uint8Array(row.banner),{headers:{'Content-Type':'image/jpeg','Cache-Control':'public, max-age=86400','X-Content-Type-Options':'nosniff'}});
+  }
   const key = /^Bearer ([a-f0-9]{64})$/.exec(request.headers.get('Authorization') || '');
   if (!key) return fail(403, 'Yetki gerekli');
   const hash = await sha256(key[1]);
@@ -68,6 +78,7 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
         WHERE instr(u.search,?)>0 OR u.id=? OR u.handle=? ORDER BY u.created_at DESC,u.id`,fold(q),q,q);
     }
     if (action === 'ads') return json({rows:await ads()});
+    if (action === 'places') return rows("SELECT 'place:'||id target,id,name title,kind,detail text,url,phone,lat,lon,ends_at,created_at FROM sponsored_places ORDER BY created_at DESC,id");
     return fail(404,'Bulunamadı');
   }
   if (request.method !== 'POST') return fail(405,'Yöntem');
@@ -97,6 +108,30 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
   const target = String(body?.target || '');
   const note = cleanText(body?.note, 240);
   const log = id => stmt('INSERT INTO moderation_log(operator,action,target,note,created_at) VALUES (?,?,?,?,?)',hash.slice(0,12),action,id,note,now);
+  if (action === 'publish-place') {
+    const name = cleanText(body.name,60), detail = cleanText(body.detail,140), phone = cleanText(body.phone,24) || null;
+    const lat = Number(body.latitude), lon = Number(body.longitude), endsAt = Number(body.endsAt) || 0;
+    if (!name || !detail || !['food','cafe','hotel','shop','tour','other'].includes(body.kind)) return fail(400,'Adı, türü ve açıklamayı kontrol edin.');
+    if (body.latitude === null || body.longitude === null || !(lat >= 35.7 && lat <= 42.3 && lon >= 25.5 && lon <= 45)) return fail(400,'Konum Türkiye içinde olmalı.');
+    if (phone && !/^\+?[0-9 ()-]{7,24}$/.test(phone)) return fail(400,'Telefon geçersiz.');
+    if (endsAt && endsAt <= now) return fail(400,'Bitiş tarihi geçmiş.');
+    let link = null;
+    if (body.url) {
+      try { const u = new URL(body.url); if (u.protocol !== 'https:' || u.username || u.password || body.url.length > 1024) throw 0; link = u.href; }
+      catch { return fail(400,'Site adresi https:// ile başlamalı.'); }
+    }
+    if (!link && !phone) return fail(400,'Site adresi ya da telefon gerekli.');
+    let image = null;
+    if (body.jpeg) {
+      if (typeof body.jpeg !== 'string' || body.jpeg.length > 750000 || !body.jpeg.startsWith('/9j/')) return fail(400,'JPEG geçersiz veya çok büyük.');
+      try { image = Uint8Array.from(atob(body.jpeg), c=>c.charCodeAt(0)).buffer; } catch { return fail(400,'JPEG geçersiz.'); }
+    }
+    const id = newId();
+    const [result] = await db.batch([stmt('INSERT INTO sponsored_places(id,name,kind,detail,url,phone,lat,lon,image,ends_at,created_at) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE (SELECT count(*) FROM sponsored_places)<300',
+      id,name,body.kind,detail,link,phone,lat,lon,image,endsAt,now),log('place:'+id)]);
+    if (!result.meta.changes) return fail(409,'En çok 300 sponsorlu yer olabilir.');
+    return json({ok:true,id});
+  }
   if (action === 'publish') {
     const title = cleanText(body.title,52), subtitle = cleanText(body.subtitle,105);
     const valid = v => {
@@ -130,7 +165,7 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
     if (!result.meta.changes) return fail(409,'Altı aktif reklam var. Önce birini kaldırın.');
     return json({ok:true,id});
   }
-  if (!/^(post|photo|comment|user|ad|message|reply|ai):[a-zA-Z0-9]+$/.test(target)) return fail(400,'Hedef geçersiz');
+  if (!/^(post|photo|comment|user|ad|place|message|reply|ai):[a-zA-Z0-9]+$/.test(target)) return fail(400,'Hedef geçersiz');
   const [kind,id] = target.split(':');
   const ops = [];
   if (kind==='user' && ['erase-account','revoke-sessions','change-password'].includes(action)) {
@@ -156,7 +191,8 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
     await db.batch(ops);
     return json({ok:true});
   }
-  if (action === 'withdraw' && kind === 'ad') ops.push(stmt('DELETE FROM campaigns WHERE id=?',id));
+  if (action === 'withdraw' && kind === 'place') ops.push(stmt('DELETE FROM sponsored_places WHERE id=?',id));
+  else if (action === 'withdraw' && kind === 'ad') ops.push(stmt('DELETE FROM campaigns WHERE id=?',id));
   else if (kind === 'user' && (action === 'ban' || action === 'unban')) {
     if (!await stmt('SELECT id FROM users WHERE id=?',id).first()) return fail(404,'Kullanıcı bulunamadı');
     if (action === 'ban') {
@@ -164,7 +200,7 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
       ops.push(stmt('INSERT OR REPLACE INTO suspended_accounts VALUES(?,?,?)',id,note,now),
         stmt('DELETE FROM push_tokens WHERE user=?',id));
     } else ops.push(stmt('DELETE FROM suspended_accounts WHERE member=?',id));
-  } else if ((action === 'dismiss' || action === 'delete') && kind !== 'ad') {
+  } else if ((action === 'dismiss' || action === 'delete') && kind !== 'ad' && kind !== 'place') {
     if (action === 'dismiss') {
       if (kind === 'post' || kind === 'photo') ops.push(stmt('UPDATE '+(kind==='post'?'posts':'place_photos')+' SET flags=0 WHERE id=?',id));
       // Geri alınmış mesajın inceleme için saklanan kopyası, inceleme bitince silinir.

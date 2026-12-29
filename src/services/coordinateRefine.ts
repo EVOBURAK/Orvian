@@ -165,6 +165,7 @@ function settlementSnapped(place: Place, point: GeoPoint) {
 
 /** Konumu yaklaşık mı? (az ondalık, GeoNames kaynağı ya da "yaklaşık" etiketi) */
 export function isApproximate(place: Place) {
+  if (place.sponsored) return false;
   if (trusted(place)) return false;
   return decimals(place.coordinateLabel) <= 3 || place.id.startsWith('gn-')
     || /yaklaşık|approx/i.test(place.coordinateLabel + ' ' + (place.verificationLabel ?? ''));

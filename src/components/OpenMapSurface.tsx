@@ -28,7 +28,9 @@ type PinArtwork = {
   rail?: 1 | 2;
 };
 type Pin = { kind: 'pin'; point: GeoPoint; label?: string; glyph?: string; color?: string; order?: number;
-  artwork?: PinArtwork; ax?: number; ay?: number; tappable?: boolean };
+  artwork?: PinArtwork; ax?: number; ay?: number; tappable?: boolean;
+  /** Yakınlaşınca işaretin altında yazan ad; `tag` onun altındaki küçük etiket ("Sponsorlu"). Yalnız Orvian haritasında. */
+  caption?: string; tag?: string };
 /** Rota çizgisinin farklı renkteki parçası (trafik). start/end [boylam, enlem]; from/to parçanın rotadaki yeri (0–1). */
 export type LineSpan = { from: number; to: number; start: [number, number]; end: [number, number]; color: string };
 type Line = { kind: 'line'; points: GeoPoint[]; color?: string; width?: number; dash?: number[]; order?: number; interactive?: boolean;
@@ -60,8 +62,8 @@ function useLayer(layer: Layer, onPress?: () => void) {
 let snapshotMarkers = false;
 export function setSnapshotMarkers(value: boolean) { snapshotMarkers = value; }
 
-export function AdaptiveMarker({ webGlyph, webColor, artwork, ...props }: ComponentProps<typeof Marker> & {
-  webGlyph?: string; webColor?: string; artwork?: PinArtwork;
+export function AdaptiveMarker({ webGlyph, webColor, artwork, caption, tag, ...props }: ComponentProps<typeof Marker> & {
+  webGlyph?: string; webColor?: string; artwork?: PinArtwork; caption?: string; tag?: string;
 }) {
   const { latitude, longitude } = props.coordinate;
   const label = props.title || props.accessibilityLabel;
@@ -78,9 +80,9 @@ export function AdaptiveMarker({ webGlyph, webColor, artwork, ...props }: Compon
   const glide = artwork?.glide;
   const rail = artwork?.rail;
   const tappable = props.tappable !== false && Boolean(props.onPress);
-  const pin = useMemo<Pin>(() => ({ kind: 'pin', point: { latitude, longitude }, label, glyph: webGlyph, color, order, ax, ay, tappable,
+  const pin = useMemo<Pin>(() => ({ kind: 'pin', point: { latitude, longitude }, label, glyph: webGlyph, color, order, ax, ay, tappable, caption, tag,
     artwork: name && size ? { name, size, checked, rotation, light, tilt, glide, rail } : undefined }),
-    [latitude, longitude, label, webGlyph, color, order, ax, ay, tappable, name, size, checked, rotation, light, tilt, glide, rail]);
+    [latitude, longitude, label, webGlyph, color, order, ax, ay, tappable, caption, tag, name, size, checked, rotation, light, tilt, glide, rail]);
   // iOS + New Architecture (bridgeless; Expo Go SDK 58): react-native-maps 1.29 `image` özelliğindeki resmi
   // `[RCTBridge currentBridge]` ile yüklüyor. Köprü olmadığı için resim hiç yüklenmiyor, işaret GÖRÜNMEZ kalıyordu
   // ("57 yer bu alanda" deyip haritada hiçbir şey göstermemesi). iOS'ta resim işaretin içine <Image> olarak konur.

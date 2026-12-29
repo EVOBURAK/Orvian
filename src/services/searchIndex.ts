@@ -2,6 +2,7 @@ import { getPlaceCoordinates, places } from '../data/places';
 import type { Place } from '../data/places';
 import { geoRegions, provinces } from '../data/provinces';
 import { normalizeSearch, searchCatalog } from '../data/searchCatalog';
+import { isInTurkey } from '../data/turkeyBorder';
 import type { CityRow } from '../data/searchCatalog';
 import { heritageGroupId } from '../data/worldHeritage';
 import type { GeoPoint, LocationResult } from './geocoding';
@@ -124,7 +125,7 @@ export function indexPlaces(items: readonly Place[]): IndexedPlace[] {
 let bundledPlaces: IndexedPlace[] | undefined;
 
 /** `near`: yakındaki yerler öne (Sardes'te "Artemis" yazınca 150 km ötedeki Selçuk sonuçları öndeydi, 2 Aralık). */
-export function searchPlaces(query: string, dynamic: readonly IndexedPlace[], region?: string, limit = 8, near?: GeoPoint): Place[] {
+export function searchPlaces(query: string, dynamic: readonly IndexedPlace[], region?: string, limit = 8, near?: GeoPoint, turkeyOnly = false): Place[] {
   const key = normalizeSearch(query);
   if (key.length < 2 || limit === 0) return [];
   const words = key.split(' ');
@@ -134,7 +135,7 @@ export function searchPlaces(query: string, dynamic: readonly IndexedPlace[], re
     for (const { place, name, text } of entries) {
       if (!words.every((word) => text.includes(word))) continue;
       const point = getPlaceCoordinates(place);
-      if (!point) continue;
+      if (!point || (turkeyOnly && !isInTurkey(point))) continue;
       const score = (name === key ? 100 : name.startsWith(key) ? 70 : words.every((word) => name.includes(word)) ? 45 : 20)
         + (region === place.region || (region && place.regionKeys.includes(region)) ? 5 : 0)
         + (place.id.startsWith('gn-') ? 0 : 2)

@@ -1,3 +1,4 @@
+import { PinnedStyles } from '../../appearance/pinned';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { memo, useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -6,10 +7,11 @@ import type { NavModel } from '../../routing';
 import { serviceMeta } from '../../services/roadServices';
 import type { RoadService } from '../../services/roadServices';
 import type { RouteTown } from '../../services/routeTowns';
+import { localDistanceUnit } from '../../i18n/routeUnits';
 import { colors } from '../../theme';
 import { TrafficLight } from './TrafficLight';
 
-import { tx } from '../../i18n';
+import { tx, t } from '../../i18n';
 /*
  * ÖNÜNDEKİ YOL — sağ kenarda dikey şerit (yeni, 1 Aralık 2026). Alt uç = şu an, üst uç = ileride (araçta 25 km,
  * bisiklette 8 km, yürürken 2 km; varış daha yakınsa varış). Üzerinde sırayla: dönüşler (beyaz çentik), radarlar
@@ -89,10 +91,10 @@ export const RouteAhead = memo(function RouteAhead({ along, remaining, mode, mod
   }, [step, span, cameras, signals, model, stepIndex, services, towns, remaining, height]);
 
   const y = (at: number) => height - (at / span) * height;
-  const label = span >= 1000 ? Math.round(span / 1000) + ' km' : Math.round(span / 10) * 10 + ' m';
+  const label = span >= 1000 ? Math.round(span / 1000) + ' ' + localDistanceUnit('km') : Math.round(span / 10) * 10 + ' ' + localDistanceUnit('m');
 
-  return <View style={[styles.wrap, { height: height + 34 }]} pointerEvents="box-none" accessibilityLabel={'Önündeki ' + label + ': '
-    + marks.filter((mark) => mark.type !== 'turn').map((mark) => mark.type === 'camera' ? 'radar' : mark.type === 'signal' ? 'trafik ışığı' : mark.type === 'town' ? mark.name : mark.type === 'service' ? serviceMeta[mark.service.kind].short : mark.type === 'stop' ? 'durak' : 'varış').join(', ')}>
+  return <View style={[styles.wrap, { height: height + 34 }]} pointerEvents="box-none" accessibilityLabel={t('Önündeki {distance}: {list}', { distance: label,
+    list: marks.filter((mark) => mark.type !== 'turn').map((mark) => mark.type === 'camera' ? t('radar') : mark.type === 'signal' ? t('trafik ışığı') : mark.type === 'town' ? mark.name : mark.type === 'service' ? t(serviceMeta[mark.service.kind].short) : mark.type === 'stop' ? t('durak') : t('varış')).join(', ') })}>
     <Text style={styles.top}>{tx(label)}</Text>
     <View style={[styles.track, { height }]}>
       <View style={[styles.fill, { backgroundColor: tone }]} />
@@ -106,7 +108,7 @@ export const RouteAhead = memo(function RouteAhead({ along, remaining, mode, mod
         </View>;
         if (mark.type === 'service') {
           const meta = serviceMeta[mark.service.kind];
-          return <Pressable key={mark.key} accessibilityRole="button" accessibilityLabel={meta.short + ': ' + mark.service.name} hitSlop={6}
+          return <Pressable key={mark.key} accessibilityRole="button" accessibilityLabel={t(meta.short) + ': ' + mark.service.name} hitSlop={6}
             onPress={() => onService(mark.service)} style={[styles.mark, { top: top - 11, backgroundColor: meta.color }]}>
             <Ionicons name={meta.icon} size={12} color={colors.onDark} />
           </Pressable>;
@@ -121,7 +123,7 @@ export const RouteAhead = memo(function RouteAhead({ along, remaining, mode, mod
   </View>;
 });
 
-const styles = StyleSheet.create({
+const styles = PinnedStyles.create({
   wrap: { width: 30, alignItems: 'center' },
   top: { fontSize: 10, fontWeight: '800', color: colors.onDark, backgroundColor: '#101011E6', paddingHorizontal: 5, paddingVertical: 2, borderRadius: 6, overflow: 'hidden', marginBottom: 6 },
   track: { width: 10, borderRadius: 5, backgroundColor: '#101A2EB3', borderWidth: 1.5, borderColor: '#FFFFFFB3' },

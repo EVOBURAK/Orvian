@@ -2,7 +2,9 @@ import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { startTransition, useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Image, Linking, Modal, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Image, Linking, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Alert } from '../../services/appAlert';
+import { Modal } from '../Modal';
 import { Pressable } from '../Pressable';
 import type { ImageSourcePropType } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,7 +12,7 @@ import { getBundledPlaceGallery } from '../../data/placeGalleryPhotos';
 import { getPlaceCoordinates } from '../../data/places';
 import type { Place, PlaceCoordinates } from '../../data/places';
 import type { IconName } from '../../icons';
-import { formatDistance } from '../../services/routing';
+import { formatDistance } from '../../i18n/routeUnits';
 import { useReduceMotion } from '../motion';
 import { PassportStampHost } from '../PassportStamp';
 import { PlaceInsights, usePlaceSummary } from '../PlaceInsights';
@@ -24,7 +26,8 @@ import { GalleryPhotoCredit, PlaceDetailHero, PlaceDetailPhotoViewer, PlaceDetai
 import { PlaceAssistant } from './PlaceAssistant';
 import type { GalleryPhoto } from './PlaceDetailPhotography';
 
-import { t, tx } from '../../i18n';
+import { t, tArea, tx } from '../../i18n';
+import { placeDescription } from '../../i18n/places';
 export type PlaceDetailSheetProps = {
   visible: boolean;
   place: Place | null;
@@ -121,7 +124,7 @@ function PlaceDetail({ place, top, bottom, topGap, largeText, distance, saved, v
     setSelection((previous) => previous?.placeId === place.id && previous.photoId === photoId ? previous : { placeId: place.id, photoId });
   }, [place.id]);
   const galleryProps = { title: place.name, photos: gallery, activeId: activePhoto?.id, onSelect: selectPhoto };
-  const location = [place.district || place.region, distance !== undefined && Number.isFinite(distance) ? formatDistance(distance) : '']
+  const location = [tArea(place.district || place.region), distance !== undefined && Number.isFinite(distance) ? formatDistance(distance) : '']
     .filter(Boolean).join(' · ');
   const viewerOpen = viewingPhotos && Boolean(activePhoto);
 
@@ -153,33 +156,33 @@ function PlaceDetail({ place, top, bottom, topGap, largeText, distance, saved, v
             <Ionicons name="location-outline" size={18} color={travel.ink} />
             <Text style={styles.location}>{tx(location)}</Text>
           </View> : null}
-          {place.description ? <Text style={styles.description}>{tx(place.description)}</Text> : null}
+          {place.description ? <Text style={styles.description}>{placeDescription(place.description)}</Text> : null}
         </View>
 
         <View style={[styles.leadActions, largeText && styles.stacked]}>
           {point ? <TravelButton title={t('Yol tarifi al')} icon="navigate-outline" onPress={onDirections} style={styles.directions} /> : null}
-          <Pressable accessibilityRole="button" accessibilityLabel={saved ? 'Kayıttan çıkar' : 'Kaydet'} accessibilityState={{ selected: saved }}
+          <Pressable accessibilityRole="button" accessibilityLabel={saved ? t('Kayıttan çıkar') : t('Kaydet')} accessibilityState={{ selected: saved }}
             onPress={onSave} style={({ pressed }) => [styles.save, saved && styles.saveActive, pressed && styles.pressed]}>
             <Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={20} color={travel.pine} />
-            <Text style={styles.saveText}>{saved ? 'Kayıtlı' : 'Kaydet'}</Text>
+            <Text style={styles.saveText}>{saved ? t('Kayıtlı') : t('Kaydet')}</Text>
           </Pressable>
         </View>
 
         <View style={styles.actionRows}>
-          <PlaceAction icon={planned ? 'checkmark-circle-outline' : 'git-network-outline'} title={planned ? 'Rotada' : 'Rotaya ekle'}
-            label={planned ? 'Rotadan çıkar' : undefined} selected={planned} onPress={onPlan} />
+          <PlaceAction icon={planned ? 'checkmark-circle-outline' : 'git-network-outline'} title={planned ? t('Rotada') : t('Rotaya ekle')}
+            label={planned ? t('Rotadan çıkar') : undefined} selected={planned} onPress={onPlan} />
           <PlaceAction icon="map-outline" title={t('Haritada göster')} onPress={onMap} />
-          <PlaceAction icon={visited ? 'checkmark-circle-outline' : 'flag-outline'} title={visited ? 'Gidildi' : 'Gittim'}
-            label={visited ? 'Ziyaret işaretini kaldır' : undefined} selected={visited} onPress={onVisited} />
+          <PlaceAction icon={visited ? 'checkmark-circle-outline' : 'flag-outline'} title={visited ? t('Gidildi') : t('Gittim')}
+            label={visited ? t('Ziyaret işaretini kaldır') : undefined} selected={visited} onPress={onVisited} />
         </View>
 
         {detailsReady ? <>
           {gallery.length ? <View style={styles.group}>
             <View style={styles.groupHeader}>
               <Text accessibilityRole="header" style={styles.groupTitle}>{t('Fotoğraflar')}</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel={gallery.length === 1 ? 'Fotoğrafı gör' : `Tüm ${gallery.length} fotoğrafı gör`} onPress={onOpenGallery}
+              <Pressable accessibilityRole="button" accessibilityLabel={gallery.length === 1 ? t('Fotoğrafı gör') : t('Tüm {n} fotoğrafı gör', { n: gallery.length })} onPress={onOpenGallery}
                 style={({ pressed }) => [styles.allPhotos, pressed && styles.pressed]}>
-                <Text style={styles.allPhotosLabel}>{gallery.length === 1 ? 'Fotoğrafı gör' : `Tümünü gör (${gallery.length})`}</Text>
+                <Text style={styles.allPhotosLabel}>{gallery.length === 1 ? t('Fotoğrafı gör') : t('Tümünü gör') + ` (${gallery.length})`}</Text>
                 <Ionicons name="chevron-forward" size={15} color={travel.muted} />
               </Pressable>
             </View>
@@ -232,7 +235,7 @@ function getDetailGallery(place: Place, localUris: readonly string[], main: Retu
   const gallery: GalleryPhoto[] = localUris.map((uri) => ({ id: uri, source: { uri } }));
   // Topluluk fotoğrafları (başka gezginlerin bu yere eklediği), Wikimedia fotoğrafından önce değil sonra.
   const mainUri = main.credit && typeof main.credit.source === 'object' && 'uri' in main.credit.source ? main.credit.source.uri : undefined;
-  const shared = community.filter((photo) => photo.url !== mainUri).map((photo): GalleryPhoto => ({ id: 'c-' + photo.id, source: { uri: photo.url }, attribution: 'Fotoğraf: ' + photo.author.name + ' · Orvian' }));
+  const shared = community.filter((photo) => photo.url !== mainUri).map((photo): GalleryPhoto => ({ id: 'c-' + photo.id, source: { uri: photo.url }, attribution: t('Fotoğraf: {name}', { name: photo.author.name }) + ' · Orvian' }));
   getBundledPlaceGallery(place).forEach((credit) => gallery.push({ id: credit.attributionUrl, source: credit.source, credit }));
 
   if (main.credit) gallery.push({ id: main.credit.attributionUrl, source: main.credit.source, credit: main.credit });
@@ -272,7 +275,7 @@ function PlaceMapLinks({ place, point, largeText }: { place: Place; point: Place
 function MapLink({ title, icon, source, onPress, external = true }: {
   title: string; icon?: IconName; source?: ImageSourcePropType; onPress: () => void; external?: boolean;
 }) {
-  return <Pressable accessibilityRole={external ? 'link' : 'button'} accessibilityLabel={title} onPress={onPress}
+  return <Pressable accessibilityRole={external ? 'link' : 'button'} accessibilityLabel={tx(title)} onPress={onPress}
     style={({ pressed }) => [styles.mapLink, pressed && styles.pressed]}>
     {source ? <Image source={source} style={styles.mapLogo} resizeMode="contain" accessible={false} />
       : icon ? <Ionicons name={icon} size={24} color={icon === 'logo-apple' ? '#171717' : travel.ink} /> : null}

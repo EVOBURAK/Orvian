@@ -30,18 +30,32 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
   const page = ' LIMIT 50 OFFSET ?';
   const stmt = (sql, ...values) => db.prepare(sql).bind(...values);
   const rows = async (sql,...params) => json({ rows:(await stmt(sql + page,...params,offset).all()).results });
-  if(read && action==='journey')return rows('SELECT id,owner,city,kind,title,detail,payload,price,approved,sponsored,reports,created AS created_at,commission FROM journey_cards ORDER BY reports DESC,approved,created DESC');
+  if(read && action==='journey')return rows('SELECT id,owner,city,kind,title,detail,payload,price,approved,sponsored,reports,created AS created_at,commission FROM journey_cards WHERE reports<1000000 ORDER BY reports DESC,approved,created DESC');
   if(read && action==='commissions')return rows("SELECT card,ref,created AS created_at,value,fee FROM journey_actions WHERE kind='visit' ORDER BY created DESC");
   if (read && action==='voice')return json({rows:(await db.prepare('SELECT id,language,phrase FROM voice_work WHERE audio IS NULL ORDER BY requested LIMIT 12').all()).results});
   if (read) {
+    // Şikâyet edilen özel mesajın fotoğrafı ya da sesi; şikâyet yoksa kimse açamaz.
+    if (action === 'message-media') {
+      const id = (url.searchParams.get('target') || '').slice(8);
+      const item = await stmt(`SELECT v.data_base64 audio,p.data_base64 image FROM direct_messages m LEFT JOIN direct_message_voices v ON v.message_id=m.id
+        LEFT JOIN direct_message_photos p ON p.message_id=m.id WHERE m.id=? AND EXISTS(SELECT 1 FROM flags WHERE target='message:'||m.id)`,id).first();
+      return item?.audio || item?.image ? json(item) : fail(404,'Bulunamadı');
+    }
     if (action === 'flags') return rows(`SELECT f.target, group_concat(DISTINCT f.reason) AS reason, count(*) AS reports,
-      max(f.created_at) created_at, coalesce(p.title, ph.name, c.text, u.name, 'Silinmiş içerik') title,
-      coalesce(p.text,c.text,u.bio) AS text, coalesce(p.media,ph.media,u.avatar) media,
+      max(f.created_at) created_at, CASE WHEN f.target LIKE 'message:%' AND dm.id IS NOT NULL THEN 'Özel mesaj' WHEN f.target LIKE 'reply:%' AND jr.id IS NOT NULL THEN 'Video yorumu'
+        WHEN f.target LIKE 'ai:%' THEN 'Yapay zekâ yanıtı' ELSE coalesce(p.title, ph.name, c.text, u.name, 'Silinmiş içerik') END title,
+      coalesce(p.text,c.text,un.kept,dm.body,jr.text,CASE WHEN f.target LIKE 'user:%' THEN u.bio END) AS text,
+      dv.ms voice_ms,dp.width photo_width,un.at unsent_at,
+      coalesce(p.media,ph.media,CASE WHEN f.target LIKE 'user:%' THEN u.avatar END) media,
       u.id member,u.name,u.handle,u.bio,s.reason banned
       FROM flags f LEFT JOIN posts p ON p.id=substr(f.target,6) AND f.target LIKE 'post:%'
       LEFT JOIN comments c ON c.id=substr(f.target,9) AND f.target LIKE 'comment:%'
       LEFT JOIN place_photos ph ON ph.id=substr(f.target,7) AND f.target LIKE 'photo:%'
-      LEFT JOIN users u ON u.id=coalesce(p.author,c.author,ph.owner,CASE WHEN f.target LIKE 'user:%' THEN substr(f.target,6) END)
+      LEFT JOIN direct_messages dm ON dm.id=substr(f.target,9) AND f.target LIKE 'message:%'
+      LEFT JOIN direct_message_voices dv ON dv.message_id=dm.id LEFT JOIN direct_message_photos dp ON dp.message_id=dm.id
+      LEFT JOIN direct_message_unsent un ON un.message_id=dm.id
+      LEFT JOIN journey_replies jr ON jr.id=substr(f.target,7) AND f.target LIKE 'reply:%'
+      LEFT JOIN users u ON u.id=coalesce(p.author,c.author,ph.owner,dm.sender,jr.member,CASE WHEN f.target LIKE 'user:%' THEN substr(f.target,6) END)
       LEFT JOIN suspended_accounts s ON s.member=u.id GROUP BY f.target ORDER BY created_at DESC,f.target`);
     if (action === 'posts') return rows(`SELECT 'post:'||p.id target,p.title,p.text,p.media,p.created_at,p.author member,u.name,u.handle,u.bio,s.reason banned,p.visibility
       FROM posts p JOIN users u ON u.id=p.author LEFT JOIN suspended_accounts s ON s.member=u.id
@@ -94,7 +108,7 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
     if(speech && lang!=='tr' && lang!=='en')return fail(400,'Sesli anonslar yalnızca Türkçe ve İngilizce olarak yayınlanabilir.');
     if(speech && lang==='en' && /\b(?:keyifli|iyi)\s+yolculuklar\b/i.test(speech))
       return fail(400,'Anons Türkçe görünüyor. Lütfen dil olarak Türkçe seçin.');
-    if (!['tr','en','fr','de','it','az','es','ru','zh','ja','ko'].includes(lang)) return fail(400,'Dil geçersiz.');
+    if (!['tr','en','fr','de','it','az','es','ru','zh','ja','ko','ar'].includes(lang)) return fail(400,'Dil geçersiz.');
     if (!title || !subtitle || !valid(body.url) || (body.speech||'').length>100) return fail(400,'Başlığı, açıklamayı ve hedefi kontrol edin.');
     const id = newId();
     let banner=null, image=body.image;
@@ -116,7 +130,7 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
     if (!result.meta.changes) return fail(409,'Altı aktif reklam var. Önce birini kaldırın.');
     return json({ok:true,id});
   }
-  if (!/^(post|photo|comment|user|ad):[a-zA-Z0-9]+$/.test(target)) return fail(400,'Hedef geçersiz');
+  if (!/^(post|photo|comment|user|ad|message|reply|ai):[a-zA-Z0-9]+$/.test(target)) return fail(400,'Hedef geçersiz');
   const [kind,id] = target.split(':');
   const ops = [];
   if (kind==='user' && ['erase-account','revoke-sessions','change-password'].includes(action)) {
@@ -153,13 +167,18 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
   } else if ((action === 'dismiss' || action === 'delete') && kind !== 'ad') {
     if (action === 'dismiss') {
       if (kind === 'post' || kind === 'photo') ops.push(stmt('UPDATE '+(kind==='post'?'posts':'place_photos')+' SET flags=0 WHERE id=?',id));
+      // Geri alınmış mesajın inceleme için saklanan kopyası, inceleme bitince silinir.
+      if (kind === 'message') ops.push(stmt('UPDATE direct_message_unsent SET kept=NULL WHERE message_id=?',id),
+        ...['photos','voices'].map((part) => stmt('DELETE FROM direct_message_'+part+' WHERE message_id=? AND message_id IN (SELECT message_id FROM direct_message_unsent)',id)));
     } else {
       if (kind === 'user') return fail(400,'Hesap silinemez');
       if (kind === 'comment') ops.push(
         stmt('DELETE FROM comment_likes WHERE comment IN (SELECT id FROM comments WHERE id=? OR parent=?)',id,id),
         stmt("DELETE FROM flags WHERE target IN (SELECT 'comment:'||id FROM comments WHERE parent=?)",id),
         stmt('DELETE FROM comments WHERE id=? OR parent=?',id,id));
-      else {
+      else if (kind === 'message') ops.push(stmt('DELETE FROM direct_messages WHERE id=?',id));
+      else if (kind === 'reply') ops.push(stmt('DELETE FROM journey_replies WHERE id=?',id));
+      else if (kind !== 'ai') {
         const table = kind==='post'?'posts':'place_photos';
         const item = await stmt('SELECT media FROM '+table+' WHERE id=?',id).first();
         if (!item) return fail(404,'İçerik artık mevcut değil');

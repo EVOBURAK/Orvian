@@ -3,7 +3,7 @@ import type { Place } from './places';
 import { provinces } from './provinces';
 import { toPlace, types as liveTypes } from '../services/wikidataPlaces';
 import type { TypeInfo, WikidataRecord } from '../services/wikidataPlaces';
-import { nearSettlementCenter } from '../services/coordinateRefine';
+import { isModernCity } from '../services/coordinateRefine';
 import { runCatalogSlices } from './catalogSlices';
 import { datasetOrder } from '../core';
 
@@ -90,6 +90,21 @@ const extraTypes: Record<string, TypeInfo> = {
 
 const worshipTypes = new Set(['Q32815', 'Q1454820', 'Q1238457', 'Q16970', 'Q2031836', 'Q34627', 'Q833913']);
 
+/**
+ * Gidilecek nokta olmayan kayıtlar (28 Aralık 2026). Çok tanındıkları için listelerin başına geliyorlardı: İstanbul'da ikinci
+ * sırada "Konstantinopolis" (şehrin kendisi), Bursa'da İmralı (girişi yasak). Listeye, haritaya ve önerilere girmezler;
+ * daha önce kaydedilmiş olan, kimliğiyle yine bulunur (`offlinePlaceById`).
+ */
+const notDestinations = new Set<Row[0]>([
+  16869, 13089982, 337381, 3515347, 114729598, 441686, 4775050, // bugünkü şehrin eski adı: Konstantinopolis, Nova Roma, Kalkedon, Hrisopolis, Damalis, Hieria, Edessa
+  937499, 1046643, 211263, 1423615, // ilçe, bölge, krallık: Malkara, Anadolu Yaylası, Ermeni Yaylası, Tuvana
+  372292, 1068171, 720583, 557517, // yeri bilinmiyor ya da tartışmalı: Kuşşara, Tarhuntassa, Tigranakert, Ankuwa
+  586568, 3119702, 6000313, 4740416, 3288771, 3656281, 573852, // bugün yok ya da kapalı kazı alanı: Havariyyun, Nea Eklezya, Eski Saray, Amasterionon, Theodosius Limanı, Amik Gölü, Uluburun batığı
+  1026347, 1151606, 1765238, 2001555, 1025512, 6098528, 1758695, 6093268, 6096173, 6096515, 6098962, 6095813, 1340632, // baraj gölünün altında: Samosata, Nevali Çori, Lidar, Norşuntepe, Cafer Höyük, Değirmentepe, Allianoi, Pulur, Tille, Hassek, Kurban Höyük, Gritille, Hallan Çemi
+  343902, 3084314, // girişi yasak ada: İmralı, Uzunada
+  109531718, // Zonguldak Maden Müzesi'nin 1,6 km yanlış yerdeki ikinci kaydı (doğrusu 118958363, OSM ile aynı nokta)
+]);
+
 let catalog: Catalog | undefined;
 let nextBlock = 0;
 const rows: Row[] = [];
@@ -108,7 +123,7 @@ function loadBlock() {
   if (nextBlock >= blocks.length) return false;
   const block = JSON.parse(blocks[nextBlock]) as Row[];
   for (const row of block) {
-    rows.push(row);
+    if (!notDestinations.has(row[0])) rows.push(row);
     rowsByRawId.set(row[0], row);
   }
   nextBlock += 1;
@@ -160,7 +175,7 @@ function placeFor(row: Row, typeId: string, districts: string[], regionName: str
       lesserKnown: historic ? (row[6] & 8) === 0 && row[5] <= 2 : true };
   }
   // Bugünkü şehrin merkezine oturan antik kent kaydı (Konstantinopolis) şehrin kendisidir: gezilecek nokta gibi öne çıkmasın.
-  if (typeId === 'Q15661340' && nearSettlementCenter({ latitude: record.lat, longitude: record.lon }, 2_500)) place = { ...place, kind: 'Keşif adayı', lesserKnown: true };
+  if (typeId === 'Q15661340' && isModernCity(record.qid, { latitude: record.lat, longitude: record.lon })) place = { ...place, kind: 'Keşif adayı', lesserKnown: true };
   if (row[6] & 64) place = { ...place, verificationLabel: place.verificationLabel + ' · konum OpenStreetMap ile doğrulandı' };
   return rememberPlace(row[0], place);
 }
@@ -248,21 +263,88 @@ export async function offlinePlacesForMap(area: Area, regionName: string, signal
   return complete ? places : [];
 }
 
+/* Ad dizini (services/placeNames.ts) 16 bin kaydın adını `Place` kurmadan okur. Katalog yüklenmeden boştur. */
+export const catalogRowName = (index: number): string | undefined => rows[index]?.[1];
+export const catalogRowLinks = (index: number) => rows[index]?.[5] ?? 0;
+/** Yalnız eski kaynaklarda geçen antik kent ya da manastır; kuralın açıklaması services/coordinateRefine.ts `isPaperCity`. */
+function onlyInBooks(row: Row, ancient: number, monastery: number) {
+  if (row[5] > 6 || row[9] || row[6] & 64 || typeof row[0] !== 'number') return false;
+  return row[4] === ancient ? row[5] <= 3 || !row[10] : row[4] === monastery && row[5] > 0 && !row[10];
+}
+
+/** En bilinen yerler (Vikipedi dil sayısı + UNESCO), ağsız: il plakaları ya da bir noktanın çevresi. Satır sıraları döner.
+ *  Yalnız eski kaynaklardan bilinen yerleşimler sayılmaz. */
+export function catalogTop(where: { plates?: readonly number[]; point?: { latitude: number; longitude: number }; meters?: number; minLinks?: number }, limit: number) {
+  const { plates, point, meters = 15_000, minLinks = 1 } = where;
+  const north = meters / 111_320;
+  const east = point ? north / Math.cos(point.latitude * Math.PI / 180) : 0;
+  const found: Array<{ index: number; weight: number }> = [];
+  const { types } = getCatalog();
+  const ancient = types.indexOf('Q15661340');
+  const monastery = types.indexOf('Q44613');
+  for (let index = 0; index < rows.length; index += 1) {
+    const row = rows[index];
+    if (onlyInBooks(row, ancient, monastery)) continue;
+    if (row[5] < minLinks || (plates && !plates.includes(row[7]))) continue;
+    if (point) {
+      const y = (row[2] / 1e5 - point.latitude) / north;
+      const x = (row[3] / 1e5 - point.longitude) / east;
+      if (x * x + y * y > 1) continue;
+    }
+    found.push({ index, weight: row[5] + (row[6] & 2 ? 40 : 0) });
+  }
+  return found.sort((a, b) => b.weight - a.weight).slice(0, limit).map((item) => item.index);
+}
+export function catalogRow(index: number) {
+  const row = rows[index];
+  if (!row) return undefined;
+  const { districts, types } = getCatalog();
+  return { name: row[1], point: { latitude: row[2] / 1e5, longitude: row[3] / 1e5 }, type: types[row[4]], links: row[5],
+    plate: row[7], district: row[8] >= 0 ? districts[row[8]] : undefined, unesco: (row[6] & 2) !== 0, modern: (row[6] & 32) !== 0, photo: Boolean(row[9]) };
+}
+export function catalogPlace(index: number): Place | undefined {
+  return rows[index] ? placeAt(index, getCatalog(), '') : undefined;
+}
+
+/** Listelenen yer sayısı (gidilecek nokta olmayanlar sayılmaz). */
 export function offlineDatasetSize() {
-  try { return getCatalog().count; } catch { return 0; }
+  try { return getCatalog().count - notDestinations.size; } catch { return 0; }
+}
+
+/** Yer kimliğinden ("wd-Q…", "osm-node-…") veri setindeki satır kimliği. */
+function rawIdOf(id: string): Row[0] | undefined {
+  if (id.startsWith('wd-Q')) {
+    const number = Number(id.slice(4));
+    return 'wd-Q' + number === id ? number : undefined;
+  }
+  const osm = /^osm-(node|way|relation)-(.+)$/.exec(id);
+  return osm ? osm[1][0] + osm[2] : undefined;
+}
+
+/** Yalnız kimliği bilinen yeri gömülü veri setinden kurar (bilgisi saklanmadan kaydedilmiş yerlerin onarımı). */
+export function offlinePlaceById(id: string): Place | undefined {
+  const rawId = rawIdOf(id);
+  if (rawId === undefined) return undefined;
+  const { types, districts } = loadDataset();
+  const row = rowsByRawId.get(rawId);
+  return row && placeFor(row, types[row[4]], districts, '');
+}
+
+/** Canlı taramanın sonucu: gidilecek nokta olmayanlar düşer, gömülü veride de olan yer oradaki sınıfı ve konumuyla gelir
+ *  (katalog henüz okunmadıysa olduğu gibi kalır; çizimi bekletmemek için burada okunmaz). */
+export function reconcileLivePlaces(places: Place[]): Place[] {
+  const ready = nextBlock > 0 && nextBlock >= getCatalog().blocks.length;
+  return places.flatMap((place) => {
+    const rawId = rawIdOf(place.id);
+    if (rawId !== undefined && notDestinations.has(rawId)) return [];
+    return [ready && rawId !== undefined ? withOfflinePlaceDetails(place) : place];
+  });
 }
 
 /** Aynı kimliğin canlı kaydında katalogdaki sınıflandırmayı ve doğrulanmış konumu korur, eksik ayrıntıları tamamlar. */
-export function withOfflinePlaceDetails(place: Place): Place {
-  let rawId: Row[0];
-  if (place.id.startsWith('wd-Q')) {
-    rawId = Number(place.id.slice(4));
-    if ('wd-Q' + rawId !== place.id) return place;
-  } else {
-    const osm = /^osm-(node|way|relation)-(.+)$/.exec(place.id);
-    if (!osm) return place;
-    rawId = osm[1][0] + osm[2];
-  }
+function withOfflinePlaceDetails(place: Place): Place {
+  const rawId = rawIdOf(place.id);
+  if (rawId === undefined) return place;
   const data = loadDataset();
   const row = rowsByRawId.get(rawId);
   if (!row) return place;

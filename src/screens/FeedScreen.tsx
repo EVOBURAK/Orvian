@@ -1,14 +1,20 @@
-import { JourneyLink } from '../features/journey/JourneyLink';
+import { SlidingSelection } from '../components/SlidingSelection';
+import { InboxAction } from '../components/social/InboxAction';
+import { provinces } from '../data/provinces';
+import { provincePlateAt } from '../data/provinceLocation';
 import { MotionGlyph } from '../components/OrvianMotion';
 import { windowLayout } from '../components/windowLayout';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
-import { useIsFocused, useNavigation, useRoute, useScrollToTop } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { TravelCanvas, journal } from '../components/TravelCanvas';
+import { GuestPage } from '../components/account/GuestPage';
+import { CartoonIcon } from '../components/CartoonIcon';
 import { StatusBar } from 'expo-status-bar';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Image, Keyboard, Platform, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, FlatList, Image, Keyboard, Platform, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Alert } from '../services/appAlert';
 import { Pressable } from '../components/Pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AddDiscoveryModal } from '../components/AddDiscoveryModal';
@@ -23,8 +29,8 @@ import { PeopleSearchResults, PeopleSheet } from '../components/social/PeopleShe
 import { PersonProfileSheet } from '../components/social/PersonProfileSheet';
 import { FeedStoryRail, FeedStoryViewer } from '../components/feed/FeedStoryRail';
 import type { FeedStory } from '../components/feed/FeedStoryRail';
-import { useVisitCelebration } from '../components/PassportStamp';
-import { TravelButton, TravelIconButton, travel } from '../components/TravelUI';
+import { useVisitToggle } from '../components/useVisit';
+import { TravelButton, TravelIconButton, TravelScrollChrome, travel, type ScrollTracker } from '../components/TravelUI';
 import { useKeepMounted } from '../components/useKeepMounted';
 import { profileInitials, useDiscovery } from '../context/DiscoveryContext';
 import type { FeedComment, NewDiscovery } from '../context/DiscoveryContext';
@@ -34,21 +40,31 @@ import type { FeedEditorialCategory, FeedEditorialPost } from '../data/feedEdito
 import { placePhotos } from '../data/placePhotos';
 import { getPlaceCoordinates, parsePlaceCoordinates, places } from '../data/places';
 import type { FeedPost, Place } from '../data/places';
-import { routeExamples } from '../data/routes';
+import { turkeyRouteExamples } from '../data/routes';
 import type { RouteExample } from '../data/routes';
 import { normalizeSearch } from '../data/searchCatalog';
 import type { IconName } from '../icons';
 import type { RootTabParamList } from '../navigation/types';
-import { shortDate } from '../services/dates';
+import { rootGlow } from '../components/screenGlow';
+import { TravelNotes } from '../components/feed/TravelNotes';
+import { setTabBarMinimized } from '../navigation/chrome';
+import { useSceneFocused } from '../navigation/sceneFocus';
+import { useTabScrollToTop } from '../navigation/useTabScrollToTop';
+import { shortDate } from '../i18n/dates';
+import { localRouteText } from '../i18n/routeUnits';
 import { haptics } from '../services/haptics';
 import { useAppForeground } from '../services/appForeground';
 import { placeLink, postLink, shareLink } from '../services/shareLinks';
-import { api, apiToken } from '../services/social/api';
-import { listFriendConversations } from '../services/social/messages';
+import { api } from '../services/social/api';
 import type { RemotePost, SocialPerson } from '../services/social/api';
 import { useRemoteFeed } from '../services/social/useRemoteFeed';
 
-import { t, tx } from '../i18n';
+import { t, tx, currentLanguage, tParts } from '../i18n';
+const views = [
+  { id: 'posts', label: 'Gönderiler', icon: 'albums-outline' },
+  { id: 'community', label: 'Topluluk', icon: 'people-outline' },
+] as const;
+type FeedView = typeof views[number]['id'];
 type Filter = FeedEditorialCategory | 'all' | 'friends' | 'following' | 'mine' | 'saved';
 const filters: ReadonlyArray<{ id: Filter; label: string; icon: IconName }> = [
   { id: 'all', label: 'Tümü', icon: 'compass-outline' },
@@ -63,7 +79,7 @@ const filters: ReadonlyArray<{ id: Filter; label: string; icon: IconName }> = [
 /** remote: sunucudaki gönderi (başkalarının ya da senin). local: bu cihazdaki kaydı (sunucudaki kopyasıyla eşleşmişse ikisi de). */
 type Entry = { post: FeedPost; editorial?: FeedEditorialPost; category: FeedEditorialCategory; place?: Place; remote?: RemotePost; local?: FeedPost };
 type FeedRow = { key: string; entry: Entry } | { key: string; route: RouteExample };
-type Panel = { kind: 'compose' } | { kind: 'options'; actions: FeedPostAction[] } | { kind: 'comments'; post: FeedPost } | { kind: 'place'; place: Place } |
+type Panel = { kind: 'compose'; storyOnly?:boolean } | { kind: 'options'; actions: FeedPostAction[] } | { kind: 'comments'; post: FeedPost } | { kind: 'place'; place: Place } |
   { kind: 'gallery'; post: FeedPost; photos: readonly CommunityFeedPhoto[]; initial: number } | { kind: 'remoteComments'; post: RemotePost; place?: Place } | { kind: 'people' }
   | { kind: 'person'; person: SocialPerson };
 
@@ -74,11 +90,7 @@ const noActions: readonly FeedPostAction[] = [];
 const rowKey = ({ key }: FeedRow) => key;
 const searchTextByPost = new WeakMap<FeedPost, string>();
 const postByRemote = new WeakMap<RemotePost, FeedPost>();
-const ink = '#211638';
-const muted = '#625B70';
-const accent = '#523883';
-const warm = '#FADDB8';
-const socialArtwork = require('../../assets/experience/orvian-feed-postcard.webp');
+const {ink, muted, accent} = journal;
 const emptyArtwork = require('../../assets/experience/orvian-feed-swallow.webp');
 
 /** Sunucu gönderisini kartın beklediği biçime çevir (aynı nesne için hep aynı sonuç: liste gereksiz yere çizilmez). */
@@ -120,15 +132,15 @@ function feedSearchText(post: FeedPost) {
 function ageLabel(createdAt: number | undefined, now: number) {
   if (createdAt === undefined || !Number.isFinite(createdAt)) return undefined;
   const age = Math.max(0, now - createdAt);
-  if (age < 60_000) return 'Az önce';
-  if (age < hour) return Math.floor(age / 60_000) + ' dk önce';
-  if (age < storyDuration) return Math.floor(age / hour) + ' saat önce';
+  if (age < 60_000) return t('Az önce');
+  if (age < hour) return t('{n} dk önce',{n:Math.floor(age / 60_000)});
+  if (age < storyDuration) return t('{n} saat önce',{n:Math.floor(age / hour)});
   return shortDate(new Date(createdAt));
 }
 
 function entryMedia({ post, place, editorial }: Entry): readonly CommunityFeedPhoto[] {
   if (editorial) return editorial.media;
-  if (post.photoUri) return [{ source: { uri: post.photoUri }, label: post.title || 'Paylaşım fotoğrafı' }];
+  if (post.photoUri) return [{ source: { uri: post.photoUri }, label: post.title || t('Paylaşım fotoğrafı') }];
   const picture = place && placePhotos[place.id];
   return picture ? [{ source: picture.source, label: picture.subject ?? place.name, credit: picture }] : [];
 }
@@ -142,34 +154,54 @@ async function sharePost(post: FeedPost, place?: Place, remote?: RemotePost) {
   if (link) { await shareLink(link, { title: post.title || 'Orvian' }); return; }
   const message = [post.title, post.text, post.location].filter(Boolean).join('\n\n');
   try {
-    await Share.share({ message: message || (post.photoUri ? 'Orvian’da bir keşif fotoğrafı' : 'Orvian'), url: post.photoUri });
+    await Share.share({ message: message || (post.photoUri ? t('Orvian’da bir keşif fotoğrafı') : 'Orvian'), url: post.photoUri });
   } catch {
     Alert.alert(t('Paylaşım açılamadı'), t('Lütfen tekrar dene.'));
   }
 }
 
+const glow = rootGlow('feed');
+
+/** Üye olmadan topluluk yerine giriş kartı: ağır akış hiç kurulmaz. */
 export function FeedScreen() {
+  const { status } = useSocial();
+  if (status === 'guest') return <GuestPage page="feed" />;
+  return <CommunityFeed />;
+}
+
+function CommunityFeed() {
   const navigation = useNavigation<BottomTabNavigationProp<RootTabParamList>>();
-  const focused = useIsFocused();
+  const focused = useSceneFocused();
   const [inboxOpen, setInboxOpen] = useState(false);
   const active = useAppForeground() && focused && !inboxOpen;
   const { bottom, top, left, right } = useSafeAreaInsets();
   const { width: windowWidth, fontScale } = useWindowDimensions();
   const { split, canvas, rail } = windowLayout(windowWidth - left - right, fontScale);
   const list = useRef<FlatList<FeedRow>>(null);
-  useScrollToTop(list);
-  const celebrateVisit = useVisitCelebration();
+  const chromeTrack = useRef<ScrollTracker>(undefined);
+  useTabScrollToTop(list);
+  const toggleVisit = useVisitToggle();
 
   const {
-    region, userPlaces, catalogPlaces, userPosts, profileName, profilePhotoUri, savedPlaceIds, savedPostIds, plannedPlaceIds,
+    region, regionPoint, userPlaces, catalogPlaces, userPosts, profileName, profilePhotoUri, savedPlaceIds, savedPostIds, plannedPlaceIds,
     likedPostIds, followedFeedChannelIds, feedComments, addDiscovery, removeFeedPost, toggleLike, toggleSaved, toggleSavedPost,
-    togglePlanned, toggleFeedChannel, addFeedComment, removeFeedComment, requestRoutePlan, visitedPlaceIds, toggleVisited,
+    togglePlanned, toggleFeedChannel, addFeedComment, removeFeedComment, requestRoutePlan, visitedPlaceIds, registerPlaces,
   } = useDiscovery();
+  const [view, setView] = useState<FeedView>('posts');
+  // Paylaşıma eklenebilecek konum önerisi (akış ile göre süzülmez; bütün gezginler bir arada).
+  const homeCity = useMemo(() => {
+    if (view === 'posts') return '';
+    const explicit = provinces.find(p => p.name === region);
+    if (explicit) return explicit.name;
+    if (region === 'Türkiye' || region === 'Tüm dünya') return '';
+    const plate = provincePlateAt(regionPoint);
+    return provinces.find(p => p.plate === plate)?.name ?? '';
+  }, [region, regionPoint, view]);
   const [filter, setFilter] = useState<Filter>('all');
   // Topluluk akışı: sunucu hazırsa herkesin (ve arkadaşların) paylaşımları; değilse yalnız cihazdakiler + seçkiler.
   const social = useSocial();
   const online = social.status === 'ready';
-  const remote = useRemoteFeed(filter === 'friends' ? 'friends' : 'all', online, active);
+  const remote = useRemoteFeed(view === 'posts' && filter === 'friends' ? 'friends' : 'all', online, active && view !== 'community');
   const [visibility, setVisibility] = useState<FeedVisibility>('public');
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
@@ -180,26 +212,9 @@ export function FeedScreen() {
   const keepInbox = useKeepMounted(inboxOpen);
   const FriendInboxSheet = keepInbox
     ? (require('../components/social/FriendChatSheet') as typeof import('../components/social/FriendChatSheet')).FriendInboxSheet : undefined;
-  const openInbox = useCallback(() => { Keyboard.dismiss(); haptics.selection(); setInboxOpen(true); }, []);
-  const closeInbox = useCallback(() => { setInboxOpen(false); setChatRequest(undefined); setUnreadKey((value) => value + 1); }, []);
-  // Okunmamış mesaj sayısı (zarf düğmesindeki rozet): Akış açıkken yarım dakikada bir.
-  const [unread, setUnread] = useState(0);
-  const [unreadKey, setUnreadKey] = useState(0);
+  const openInbox = useCallback(() => setInboxOpen(true), []);
+  const closeInbox = useCallback(() => { setInboxOpen(false); setChatRequest(undefined); }, []);
   const [chatRequest, setChatRequest] = useState<{ id: string; request: number }>();
-  useEffect(() => {
-    const bearer = online ? apiToken() : undefined;
-    if (!active || !bearer) return undefined;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const load = () => {
-      void listFriendConversations({ bearer, signal: controller.signal })
-        .then((rows) => { if (!controller.signal.aborted) setUnread(rows.reduce((sum, row) => sum + (row.unread ?? 0), 0)); })
-        .catch(() => undefined)
-        .finally(() => { if (!controller.signal.aborted) timer = setTimeout(load, 30_000); });
-    };
-    load();
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [active, online, unreadKey]);
   const openNotificationTrip = useCallback((openTripId: string) => navigation.navigate('Geziler', { openTripId }), [navigation]);
   const actionAfterDismiss = useRef<(() => void) | undefined>(undefined);
   const closeViewer = useCallback(() => setViewer(undefined), []);
@@ -260,7 +275,7 @@ export function FeedScreen() {
     const active = firstActiveStory === undefined ? [] : storyPosts.flatMap((post): FeedStory[] => {
       if (post.createdAt < firstActiveStory) return [];
       const place = post.placeId ? byId.get(post.placeId) : undefined;
-      return [{ id: post.id, label: 'Hikâyen', title: post.title || profileName, source: { uri: post.photoUri },
+      return [{ id: post.id, label: 'Hikâyen', title: post.title || profileName || t('Gezgin'), source: { uri: post.photoUri },
         description: post.text, location: post.location, place, post }];
     });
     // Yüklü sayfalar tutulurken hikâye son kullanım süresini cihaz da kontrol eder.
@@ -311,7 +326,7 @@ export function FeedScreen() {
     const items: FeedRow[] = visible.map((entry) => ({ key: entry.post.id, entry }));
     if (filter === 'route') {
       const covered = new Set(visible.map(({ post }) => post.routeId));
-      for (const route of routeExamples) {
+      for (const route of turkeyRouteExamples) {
         if (!covered.has(route.id) && words.every((word) => normalizeSearch(route.title + ' ' + route.region).includes(word))) {
           items.push({ key: route.id, route });
         }
@@ -359,7 +374,7 @@ export function FeedScreen() {
         if (finish()) { Keyboard.dismiss(); setPanel({ kind: 'remoteComments', post }); }
       })
       .catch((problem: unknown) => {
-        if (finish()) Alert.alert(t('Gönderi açılamadı'), problem instanceof Error ? problem.message : 'Daha sonra tekrar dene.');
+        if (finish()) Alert.alert(t('Gönderi açılamadı'), problem instanceof Error ? tx(problem.message) : t('Daha sonra tekrar dene.'));
       });
     return () => controller.abort();
   }, [focused, navigation, online, openPostRequest, sheetOpen]);
@@ -384,7 +399,8 @@ export function FeedScreen() {
       navigation.setParams({ openProfile: undefined });
       return true;
     }
-    api<{ user: SocialPerson }>('/v1/users/' + encodeURIComponent('@' + openProfileRequest.handle.replace(/^@/, '')), { signal: controller.signal })
+    const key = 'id' in openProfileRequest ? openProfileRequest.id : '@' + openProfileRequest.handle.replace(/^@/, '');
+    api<{ user: SocialPerson }>('/v1/users/' + encodeURIComponent(key), { signal: controller.signal })
       .then(({ user }) => {
         if (!finish()) return;
         Keyboard.dismiss();
@@ -392,7 +408,7 @@ export function FeedScreen() {
         else setPanel({ kind: 'person', person: user });
       })
       .catch((problem: unknown) => {
-        if (finish()) Alert.alert(t('Profil açılamadı'), problem instanceof Error ? problem.message : 'Daha sonra tekrar dene.');
+        if (finish()) Alert.alert(t('Profil açılamadı'), problem instanceof Error ? tx(problem.message) : t('Daha sonra tekrar dene.'));
       });
     return () => controller.abort();
   }, [focused, navigation, online, openProfileRequest, sheetOpen, social.me?.id]);
@@ -414,7 +430,18 @@ export function FeedScreen() {
     next?.();
   }
 
+  function selectView(next: FeedView) {
+    haptics.selection();
+    Keyboard.dismiss();
+    setSearching(false);
+    setQuery('');
+    setTabBarMinimized(false);
+    setView(next);
+    if (view === next && next === 'posts') goTop();
+  }
+
   function toggleSearch() {
+    setView('posts');
     haptics.selection();
     if (searching) setQuery('');
     else goTop();
@@ -423,9 +450,9 @@ export function FeedScreen() {
 
   const { remove: removeRemote, hide: hideRemote, patch: patchRemote, toggleLike: toggleRemoteLike, load: loadRemote, publish: publishRemote } = remote;
   const confirmDelete = useCallback(({ local, remote: shared }: Entry) => {
-    Alert.alert(t('Paylaşım silinsin mi?'), shared ? 'Paylaşım herkesten ve bu cihazdan kaldırılır.' : 'Paylaşım ve ekli fotoğraf cihazdan kaldırılır.', [
-      { text: 'Vazgeç', style: 'cancel' },
-      { text: 'Sil', style: 'destructive', onPress: () => {
+    Alert.alert(t('Paylaşım silinsin mi?'), shared ? t('Paylaşım herkesten ve bu cihazdan kaldırılır.') : t('Paylaşım ve ekli fotoğraf cihazdan kaldırılır.'), [
+      { text: t('Vazgeç'), style: 'cancel' },
+      { text: t('Sil'), style: 'destructive', onPress: () => {
         const finish = () => { if (local) removeFeedPost(local.id); haptics.success(); };
         if (shared) {
           void removeRemote(shared).then(finish).catch(() => Alert.alert(t('Sunucudan silinemedi'), t('İnternet bağlantını kontrol edip tekrar dene.')));
@@ -443,16 +470,16 @@ export function FeedScreen() {
       }).catch(() => Alert.alert(t('Gönderilemedi'), t('Tekrar dene.')));
     };
     Alert.alert(t('Neden şikâyet ediyorsun?'), undefined, [
-      { text: 'Uygunsuz içerik', onPress: () => send('uygunsuz') },
-      { text: 'Spam ya da reklam', onPress: () => send('spam') },
-      { text: 'Yanlış ya da tehlikeli bilgi', onPress: () => send('yanlış') },
-      { text: 'Vazgeç', style: 'cancel' },
+      { text: t('Uygunsuz içerik'), onPress: () => send('uygunsuz') },
+      { text: t('Spam ya da reklam'), onPress: () => send('spam') },
+      { text: t('Yanlış ya da tehlikeli bilgi'), onPress: () => send('yanlış') },
+      { text: t('Vazgeç'), style: 'cancel' },
     ]);
   }, [hideRemote, social]);
   const blockAuthor = useCallback((shared: RemotePost) => {
-    Alert.alert(shared.author.name + ' engellensin mi?', 'Birbirinizin paylaşımlarını görmezsiniz ve arkadaşlığınız biter.', [
-      { text: 'Vazgeç', style: 'cancel' },
-      { text: 'Engelle', style: 'destructive', onPress: () => {
+    Alert.alert(t('{name} engellensin mi?', { name: shared.author.name }), t('Birbirinizin paylaşımlarını görmezsiniz ve arkadaşlığınız biter.'), [
+      { text: t('Vazgeç'), style: 'cancel' },
+      { text: t('Engelle'), style: 'destructive', onPress: () => {
         void social.block(shared.author.id).then(() => { hideRemote((item) => item.author.id === shared.author.id); haptics.success(); })
           .catch(() => Alert.alert(t('Engellenemedi'), t('Tekrar dene.')));
       } },
@@ -464,26 +491,26 @@ export function FeedScreen() {
     const actions: FeedPostAction[] = [];
     const routeId = post.routeId;
     if (place) {
-      actions.push({ label: 'Mekân ayrıntıları', icon: 'location-outline', run: () => setPanel({ kind: 'place', place }) });
-      actions.push({ label: 'Haritada göster', icon: 'map-outline', run: () => openPlace(place) });
+      actions.push({ label: t('Mekân ayrıntıları'), icon: 'location-outline', run: () => setPanel({ kind: 'place', place }) });
+      actions.push({ label: t('Haritada göster'), icon: 'map-outline', run: () => openPlace(place) });
     } else if (shared?.point) {
       const point = shared.point;
-      actions.push({ label: 'Yol tarifi al', icon: 'navigate-outline', run: () => navigation.navigate('Harita', {
-        directionsTo: { name: shared.title || shared.location || shared.author.name + ' konumu', ...point } }) });
+      actions.push({ label: t('Yol tarifi al'), icon: 'navigate-outline', run: () => navigation.navigate('Harita', {
+        directionsTo: { name: shared.title || shared.location || t('{name} konumu', { name: shared.author.name }), ...point } }) });
     }
-    if (routeId) actions.push({ label: 'Rotayı aç', icon: 'navigate-outline', run: () => openRoute(routeId) });
+    if (routeId) actions.push({ label: t('Rotayı aç'), icon: 'navigate-outline', run: () => openRoute(routeId) });
     if (place) actions.push({
-      label: planned.has(place.id) ? 'Duraklardan çıkar' : 'Duraklara ekle',
+      label: planned.has(place.id) ? t('Duraklardan çıkar') : t('Duraklara ekle'),
       icon: planned.has(place.id) ? 'remove-circle-outline' : 'add-circle-outline',
       run: () => { haptics.selection(); togglePlanned(place.id); },
     });
-    if (photos.length) actions.push({ label: 'Fotoğrafları gör', icon: 'images-outline', run: () => setPanel({ kind: 'gallery', post, photos, initial: 0 }) });
+    if (photos.length) actions.push({ label: t('Fotoğrafları gör'), icon: 'images-outline', run: () => setPanel({ kind: 'gallery', post, photos, initial: 0 }) });
     const mine = Boolean(local) || shared?.author.id === social.me?.id;
     if (shared && !mine) {
-      actions.push({ label: 'Şikâyet et', icon: 'flag-outline', run: () => reportPost(shared) });
-      actions.push({ label: shared.author.name + ' kişisini engelle', icon: 'hand-left-outline', run: () => blockAuthor(shared), destructive: true });
+      actions.push({ label: t('Şikâyet et'), icon: 'flag-outline', run: () => reportPost(shared) });
+      actions.push({ label: t('{name} kişisini engelle', { name: shared.author.name }), icon: 'hand-left-outline', run: () => blockAuthor(shared), destructive: true });
     }
-    if (!editorial && mine) actions.push({ label: 'Paylaşımı sil', icon: 'trash-outline', run: () => confirmDelete(entry), destructive: true });
+    if (!editorial && mine) actions.push({ label: t('Paylaşımı sil'), icon: 'trash-outline', run: () => confirmDelete(entry), destructive: true });
     setPanel({ kind: 'options', actions });
   }, [blockAuthor, confirmDelete, navigation, openPlace, openRoute, planned, reportPost, social.me?.id, togglePlanned]);
 
@@ -495,11 +522,11 @@ export function FeedScreen() {
     const action = relation === 'outgoing' ? 'remove' : 'add';
     return {
       followed: relation === 'outgoing',
-      labels: (relation === 'incoming' ? ['Kabul et', 'İstek gitti'] : ['Ekle', 'İstek gitti']) as readonly [string, string],
+      labels: (relation === 'incoming' ? [t('Kabul et'), t('İstek gitti')] : [t('Ekle'), t('İstek gitti')]) as readonly [string, string],
       toggle: () => {
         haptics.selection();
         void social.setFriend(person, action).catch((problem: unknown) =>
-          Alert.alert(t('Olmadı'), problem instanceof Error ? problem.message : 'Tekrar dene.'));
+          Alert.alert(t('Olmadı'), problem instanceof Error ? tx(problem.message) : t('Tekrar dene.')));
       },
     };
   }, [social]);
@@ -513,7 +540,7 @@ export function FeedScreen() {
       const own = shared.author.id === social.me?.id;
       const friend = own ? undefined : friendButton(shared);
       return <CommunityFeedCard
-        author={own ? profileName || shared.author.name : shared.author.name} initials={profileInitials(shared.author.name)}
+        author={own ? profileName || shared.author.name : shared.author.name} initials={profileInitials(shared.author.name)} plus={own ? social.me?.plus : shared.author.plus}
         avatar={own ? profileAvatar : shared.author.avatar ? { uri: shared.author.avatar } : undefined}
         location={[shared.location, shared.visibility === 'friends' ? 'Arkadaşlar' : ''].filter(Boolean).join(' · ') || undefined}
         time={ageLabel(shared.createdAt, now)}
@@ -532,7 +559,7 @@ export function FeedScreen() {
     const count = commentsByPost.get(post.id)?.length ?? 0;
     const isLiked = liked.has(post.id);
     return <CommunityFeedCard
-      author={editorial ? post.author : profileName} initials={editorial ? post.initials : undefined}
+      author={editorial ? post.author : profileName || t('Gezgin')} initials={editorial ? post.initials : undefined} plus={!editorial && social.me?.plus}
       avatar={editorial ? (photos[1]?.source ?? photos[0]?.source) : profileAvatar}
       location={post.location} time={editorial ? undefined : ageLabel(post.createdAt, now)}
       title={post.title} body={post.text} tags={post.tags} photos={photos} photoAspectRatio={post.photoAspectRatio} collage={entry.category !== 'route'}
@@ -568,18 +595,28 @@ export function FeedScreen() {
   const header = useMemo(() => <View style={styles.listHeader}>
     {searching && query.trim().length >= 2 ? <PeopleSearchResults query={query} /> : null}
     {!searching ? <>
-      <View style={styles.storiesSection}>
-        <View style={styles.sectionHead}>
-          <Text accessibilityRole="header" style={styles.sectionTitle}>{t('Hikâyeler')}</Text>
-          {showFriends ? <FriendsLink incoming={incoming} onPress={openPeople} /> : null}
-        </View>
-        <FeedStoryRail stories={stories} onAdd={openComposerOptions} onOpen={openStory} />
+      <View style={styles.shortcuts}>
+        <Pressable accessibilityRole="button" onPress={openComposerOptions}
+          style={({pressed})=>[styles.shortcut,styles.create,pressed && styles.pressed]}>
+          <CartoonIcon name="camera" size={36}/>
+          <Text style={[styles.shortcutLabel,{color:'#421C86'}]}>{t('Paylaş')}</Text>
+        </Pressable>
+        {!stories.length && <Pressable accessibilityRole="button" accessibilityLabel={t('Hikâye ekle')}
+          onPress={()=>setPanel({kind:'compose',storyOnly:true})} style={({pressed})=>[styles.shortcut,styles.storyAction,pressed && styles.pressed]}>
+          <CartoonIcon name="balloon" size={36}/>
+          <Text style={styles.shortcutLabel}>{t('Hikâye ekle')}</Text>
+        </Pressable>}
+        {showFriends && <Pressable accessibilityRole="button"
+          accessibilityLabel={t('Arkadaşlar')+(incoming?', '+incoming+' '+t('yeni istek'):'')} onPress={openPeople}
+          style={({pressed})=>[styles.shortcut,styles.people,pressed && styles.pressed]}>
+          <CartoonIcon name="profile" size={36}/>
+          <Text style={styles.shortcutLabel}>{t('Arkadaşlar')}</Text>
+          {incoming>0 && <View style={styles.requestDot}><Text style={styles.requestDotText}>{incoming>9?'9+':incoming}</Text></View>}
+        </Pressable>}
       </View>
-      <FeedShareHero onCompose={openComposerOptions} />
+      {stories.length>0 && <FeedStoryRail stories={stories} onAdd={()=>setPanel({kind:'compose',storyOnly:true})} onOpen={openStory}/>}
     </> : null}
     <View style={styles.timeline}>
-      {!searching ? <Text accessibilityRole="header" style={styles.sectionTitle}>{t('Paylaşımlar')}</Text> : null}
-      <JourneyLink start="social" />
       <FeedFilters selected={filter} onSelect={chooseFilter} />
     </View>
     {remoteError ? <Pressable accessibilityRole="button" accessibilityLabel={t('Topluluk akışı yüklenemedi, tekrar dene')}
@@ -624,40 +661,58 @@ export function FeedScreen() {
     }).then((post) => {
       setRemoteLinks((current) => ({ ...current, [localId]: post.id }));
     }).catch((problem: unknown) => Alert.alert(t('Paylaşım yalnız cihazında kaldı'),
-      (problem instanceof Error ? problem.message + '. ' : '') + 'İnternet bağlantını kontrol edip yeniden paylaşabilirsin.'));
+      (problem instanceof Error ? tx(problem.message).replace(/[.。]?$/, currentLanguage() === 'ja' || currentLanguage() === 'zh' ? '。' : '. ') : '') + t('İnternet bağlantını kontrol edip yeniden paylaşabilirsin.')));
   }
   const listContentStyle = useMemo(() => [styles.content, { paddingBottom: Math.max(bottom, 8) + 98 }], [bottom]);
 
   const selected = panel?.kind === 'place' ? panel.place : undefined;
   const PlaceDetailSheet = selected
     ? (require('../components/place/PlaceDetailSheet') as typeof import('../components/place/PlaceDetailSheet')).PlaceDetailSheet : undefined;
-  return <View style={[styles.screen, { paddingTop: top, paddingLeft: left, paddingRight: right }]}>
-    <LinearGradient pointerEvents="none" colors={['#F4EFFA', '#FAF8F2', '#F8F6FC']}
-      start={{ x: 0.98, y: 0 }} end={{ x: 0.2, y: 1 }} locations={[0, 0.55, 1]} style={StyleSheet.absoluteFill} />
-    {focused ? <StatusBar style="dark" /> : null}
-    <View style={[styles.intro, split && { maxWidth: canvas }]}>
+  // Büyük "Akış" başlığı ve sekmeler: telefonda listeyle kayar (iOS 26), aramada ve geniş ekranda üstte sabit.
+  const introFixed = split || searching;
+  const intro = <View style={[styles.intro, split && { maxWidth: canvas }]}>
       <View style={styles.topRow}>
         <View style={[styles.titleColumn, fontScale >= 1.65 && styles.titleRow]}>
-          <Text accessibilityRole="header" style={styles.title}>{t('Akış')}</Text>
+          <View style={styles.word}>
+            <Text accessibilityRole="header" style={styles.title}>{t('Akış')}</Text>
+            {windowWidth>=355 && fontScale<1.15 && <Image source={emptyArtwork} accessible={false} resizeMode="contain" style={styles.bird}/>}
+          </View>
         </View>
         <View style={styles.topActions}>
-          <Pressable accessibilityRole="button" accessibilityLabel={searching ? 'Aramayı kapat' : 'Akışta ara'} onPress={toggleSearch}
+          <Pressable accessibilityRole="button" accessibilityLabel={t(searching ? 'Aramayı kapat' : 'Akışta ara')} onPress={toggleSearch}
             style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}>
             <MotionGlyph name={searching ? 'X' : 'Search'} trigger={focused} size={22} color={ink} />
           </Pressable>
           <DiscoverNotifications onOpenTrip={openNotificationTrip} badgeColor={accent} />
-          <FeedInboxButton onPress={openInbox} unread={unread} active={active} />
+          <InboxAction onOpen={openInbox} showing={inboxOpen} />
         </View>
       </View>
+      {!searching && <View accessibilityRole="tablist" style={styles.views}>
+        {views.map(v => <Pressable key={v.id} accessibilityRole="tab" accessibilityState={{selected:view===v.id}}
+          onPress={() => selectView(v.id)} style={({pressed}) => [styles.view,pressed && styles.pressed]}>
+          {windowWidth >= 385 && fontScale <= 1.08 && <Ionicons name={v.icon} size={17} color={view===v.id ? accent : muted} />}
+          <Text style={[styles.viewText,view===v.id && styles.viewTextOn]}>{t(v.label)}</Text>
+        </Pressable>)}
+        <SlidingSelection rail count={views.length} index={views.findIndex(v => v.id === view)}/>
+      </View>}
       {searching ? <View style={styles.searchBar}>
         <Ionicons name="search-outline" size={21} color={accent} />
-        <TextInput accessibilityLabel={t('Akışta ara')} placeholder={social.enabled ? 'Kişi, yer, paylaşım veya etiket ara' : 'Yer, paylaşım veya etiket ara'} placeholderTextColor={travel.faint}
+        <TextInput accessibilityLabel={t('Akışta ara')} placeholder={t(social.enabled ? 'Kişi, yer, paylaşım veya etiket ara' : 'Yer, paylaşım veya etiket ara')} placeholderTextColor={travel.faint}
           autoFocus autoCorrect={false} autoCapitalize="none" value={query}
           onChangeText={(value) => { setQuery(value); goTop(); }} returnKeyType="search" style={styles.searchInput} />
         {query ? <TravelIconButton icon="close" label={t('Arama metnini temizle')} onPress={() => { setQuery(''); goTop(); }} /> : null}
       </View> : null}
-    </View>
-    <View style={{ flex: 1, width: canvas, alignSelf: 'center', flexDirection: 'row' }}>
+    </View>;
+  return <View style={[styles.screen, glow, { paddingTop: top, paddingLeft: left, paddingRight: right }]}>
+    {!glow && <TravelCanvas/>}
+    {focused ? <StatusBar style="dark" /> : null}
+    {introFixed ? intro : null}
+    {view === 'community' ? <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+      onScroll={(event) => chromeTrack.current?.(event)} scrollEventThrottle={32}
+      contentContainerStyle={[styles.community,{paddingBottom:Math.max(bottom,8)+102}]}>
+      {introFixed ? null : <View style={styles.introInCommunity}>{intro}</View>}
+      <TravelNotes home={homeCity} openProfile={handle => navigation.navigate('Akış',{openProfile:{handle,request:Date.now()}})} />
+    </ScrollView> : <View style={{ flex: 1, width: canvas, alignSelf: 'center', flexDirection: 'row' }}>
     {split ? <ScrollView style={{ width: rail, flexGrow: 0 }} keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingLeft: 18, paddingRight: 4, paddingBottom: bottom + 100 }}>
       {header}
@@ -665,14 +720,18 @@ export function FeedScreen() {
     <FlatList style={{ flex: 1 }} ref={list} data={rows} keyExtractor={rowKey} renderItem={enterRow}
       initialNumToRender={3} maxToRenderPerBatch={4} windowSize={7} showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-      contentContainerStyle={listContentStyle} ListHeaderComponent={split ? undefined : header} ListEmptyComponent={empty}
+      onScroll={(event) => chromeTrack.current?.(event)} scrollEventThrottle={32}
+      contentContainerStyle={listContentStyle} ListEmptyComponent={empty}
+      ListHeaderComponent={split ? undefined : introFixed ? header : <><View style={styles.introInList}>{intro}</View>{header}</>}
       ItemSeparatorComponent={FeedSeparator} ListFooterComponent={footer} refreshControl={refresh}
       onEndReachedThreshold={0.6} onEndReached={() => {
         if (online && remote.more && !remote.loading && remote.failedMode !== 'more') void loadRemote('more');
       }}
     />
-    </View>
-    <FeedComposeOptions visible={panel?.kind === 'compose'} onClose={closePanel} onChoose={(mode) => runAfterPanel(() => setComposer(mode))}
+    </View>}
+    <TravelScrollChrome trackRef={chromeTrack} title={introFixed ? undefined : t('Akış')} threshold={44} topColor="#F3F0FD"
+      maxWidth={canvas - 36} action={<TravelIconButton icon="search" label={t('Akışta ara')} onPress={toggleSearch} />} />
+    <FeedComposeOptions visible={panel?.kind === 'compose'} storyOnly={panel?.kind==='compose' && panel.storyOnly} onClose={closePanel} onChoose={(mode) => runAfterPanel(() => setComposer(mode))}
       onDismiss={afterOptionsDismiss} visibility={online ? visibility : undefined} onVisibility={setVisibility} />
     <FeedPostOptions visible={panel?.kind === 'options'} actions={panel?.kind === 'options' ? panel.actions : noActions}
       onClose={closePanel} onChoose={(action) => runAfterPanel(action.run)} onDismiss={afterOptionsDismiss} />
@@ -707,11 +766,10 @@ export function FeedScreen() {
     {panel?.kind === 'gallery' ? <FeedGallerySheet key={panel.post.id} heading={panel.post.title || 'Fotoğraflar'} photos={panel.photos}
       initial={panel.initial} onClose={closePanel} /> : null}
     {selected && PlaceDetailSheet ? <PlaceDetailSheet place={selected} visible onClose={closePanel} saved={saved.has(selected.id)} planned={planned.has(selected.id)}
-      visited={visitedPlaceIds.includes(selected.id)} onSave={() => toggleSaved(selected.id)}
+      visited={visitedPlaceIds.includes(selected.id)} onSave={() => { registerPlaces([selected]); toggleSaved(selected.id); }}
       onVisited={() => {
-        if (!visitedPlaceIds.includes(selected.id)) celebrateVisit(selected);
-        toggleVisited(selected.id);
-      }} onPlan={() => togglePlanned(selected.id)}
+        void toggleVisit(selected);
+      }} onPlan={() => { registerPlaces([selected]); togglePlanned(selected.id); }}
       onMap={() => { closePanel(); openPlace(selected); }}
       onDirections={() => {
         const point = getPlaceCoordinates(selected);
@@ -724,45 +782,8 @@ export function FeedScreen() {
         : Boolean(story.place && saved.has(story.place.id))}
       onClose={closeViewer} onSave={(story) => {
         if (story.post) savePost(story.post);
-        else if (story.place) { haptics.light(); toggleSaved(story.place.id); }
+        else if (story.place) { haptics.light(); registerPlaces([story.place]); toggleSaved(story.place.id); }
       }} onMap={(place) => { setViewer(undefined); openPlace(place); }} /> : null}
-  </View>;
-}
-
-const FeedInboxButton = memo(function FeedInboxButton({ onPress, unread, active }: { onPress: () => void; unread: number; active:boolean }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={'Mesajlar' + (unread ? ', ' + unread + ' okunmamış' : '')} accessibilityHint={t('Özel sohbetlerini açar')}
-    onPress={onPress} style={({ pressed }) => [styles.headerButton, styles.inboxButton, pressed && styles.pressed]}>
-    <MotionGlyph name="MessageCircle" trigger={active ? unread+1 : 0} repeatMs={unread?5300:0} size={24} color={ink} />
-    {unread ? <View style={[styles.requestDot, styles.inboxDot]}><Text style={[styles.requestDotText, styles.inboxDotText]}>{unread > 9 ? '9+' : unread}</Text></View> : null}
-  </Pressable>;
-});
-
-function FriendsLink({ incoming, onPress }: { incoming: number; onPress: () => void }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={'Arkadaşlar' + (incoming ? ', ' + incoming + ' yeni istek' : '')}
-    onPress={onPress} style={({ pressed }) => [styles.friendsLink, pressed && styles.pressed]}>
-    <Ionicons name="people-outline" size={18} color={accent} />
-    <Text style={styles.friendsLabel}>{t('Arkadaşlar')}</Text>
-    {incoming ? <View style={styles.requestDot}><Text style={styles.requestDotText}>{incoming > 9 ? '9+' : incoming}</Text></View> : null}
-  </Pressable>;
-}
-
-function FeedShareHero({ onCompose }: { onCompose: () => void }) {
-  const { width, fontScale } = useWindowDimensions();
-  const roomyText = width < 335 || fontScale > 1.25;
-  return <View style={styles.shareHero}>
-    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-      style={[styles.heroArtwork, roomyText && styles.fadedArt]}>
-      <Image source={socialArtwork} resizeMode="contain" style={styles.heroImage} accessible={false} fadeDuration={0} />
-    </View>
-    <View style={[styles.shareCopy, roomyText && styles.shareCopyWide]}>
-      <Text accessibilityRole="header" style={styles.shareTitle}>{t('Yolculuğunu paylaş')}</Text>
-      <Text style={styles.shareLead}>{t('Fotoğraf veya keşif notu ekle.')}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={t('Paylaş')} onPress={onCompose}
-        style={({ pressed }) => [styles.shareAction, pressed && styles.pressed]}>
-        <Ionicons name="add" size={18} color="#432A24" />
-        <Text style={styles.shareActionText}>{t('Paylaş')}</Text>
-      </Pressable>
-    </View>
   </View>;
 }
 
@@ -771,10 +792,10 @@ function FeedFilters({ selected, onSelect }: { selected: Filter; onSelect: (filt
     style={styles.filterRail} contentContainerStyle={styles.filters} accessibilityRole="tablist">
     {filters.map(({ id, label, icon }) => {
       const active = id === selected;
-      return <Pressable key={id} accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={label}
-        onPress={() => onSelect(id)} style={({ pressed }) => [styles.filterTarget, active && styles.selectedTarget, pressed && styles.pressed]}>
+      return <Pressable key={id} accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={tx(label)}
+        onPress={() => onSelect(id)} style={({ pressed }) => [styles.filterTarget, pressed && styles.pressed]}>
         <View style={[styles.filter, active && styles.filterActive]}>
-          <Ionicons name={icon} size={16} color={active ? accent : muted} />
+          <Ionicons name={icon} size={16} color={active ? '#FFF' : muted} />
           <Text style={[styles.filterText, active && styles.filterTextActive]}>{tx(label)}</Text>
         </View>
       </Pressable>;
@@ -797,26 +818,26 @@ function FeedEmpty({ filter, query, reset, onCompose, onPeople }: { filter: Filt
     <Text style={styles.emptyBody}>{t('Arkadaş ekle; herkese ya da arkadaşlara açık paylaşımları burada görünür.')}</Text>
     <TravelButton title={t('Arkadaş bul')} secondary icon="person-add-outline" onPress={onPeople} />
   </View>;
-  const title = searching ? 'Sonuç bulunamadı' : filter === 'saved' ? 'Henüz paylaşım kaydetmedin'
-    : filter === 'following' ? 'Henüz bir kanalı takip etmiyorsun' : filter === 'mine' ? 'İlk keşif notunu ekle' : 'Henüz paylaşım yok';
+  const title = searching ? t('Sonuç bulunamadı') : filter === 'saved' ? t('Henüz paylaşım kaydetmedin')
+    : filter === 'following' ? t('Henüz bir kanalı takip etmiyorsun') : filter === 'mine' ? t('İlk keşif notunu ekle') : t('Henüz paylaşım yok');
   return <View style={styles.empty}>
     <View style={styles.emptyIcon}>
       <Ionicons name={searching ? 'search-outline' : filter === 'saved' ? 'bookmark-outline' : 'albums-outline'} size={25} color={accent} />
     </View>
     <Text accessibilityRole="header" style={styles.emptyTitle}>{tx(title)}</Text>
     {searching ? <Text style={styles.emptyBody}>{t('Başka bir yer adı veya etiket dene.')}</Text> :
-      <TravelButton title={filter === 'mine' ? 'Paylaş' : 'Tüm paylaşımlara dön'} secondary
+      <TravelButton title={filter === 'mine' ? t('Paylaş') : t('Tüm paylaşımlara dön')} secondary
         icon={filter === 'mine' ? 'add' : 'compass-outline'} onPress={filter === 'mine' ? onCompose : reset} />}
   </View>;
 }
 
 function RouteRow({ route, onOpen }: { route: RouteExample; onOpen: (id: string) => void }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={route.title + ', haritada aç'} onPress={() => onOpen(route.id)}
+  return <Pressable accessibilityRole="button" accessibilityLabel={t('{name}, haritada aç', { name: t(route.title) })} onPress={() => onOpen(route.id)}
     style={({ pressed }) => [styles.routeRow, pressed && styles.pressed]}>
     <View style={styles.routeIcon}><Ionicons name={route.icon} size={22} color={accent} /></View>
     <View style={styles.titleColumn}>
       <Text style={styles.routeTitle}>{tx(route.title)}</Text>
-      <Text style={styles.routeDetail}>{route.region + ' · ' + route.tollFree.distance}</Text>
+      <Text style={styles.routeDetail}>{tParts(route.region) + ' · ' + localRouteText(route.tollFree.distance)}</Text>
     </View>
     <Ionicons name="chevron-forward" size={18} color={travel.muted} />
   </Pressable>;
@@ -825,51 +846,47 @@ function RouteRow({ route, onOpen }: { route: RouteExample; onOpen: (id: string)
 function FeedSeparator() { return <View style={styles.separator} />; }
 
 const styles = StyleSheet.create({
+  views: { flexDirection:'row', width:'100%', alignSelf:'center',maxWidth:680,borderBottomWidth:1,borderColor:'#E0D9F1' },
+  word:{flexDirection:'row',alignItems:'center',gap:6},
+  bird:{width:43,height:40},
+  view:{flex:1,flexDirection:'row',justifyContent:'center',alignItems:'center',minHeight:46,paddingHorizontal:2,gap:5},
+  viewText:{fontSize:15,fontWeight:'600',color:muted,flexShrink:1,textAlign:'center',paddingVertical:7},
+  viewTextOn:{color:accent,fontWeight:'900'},
+  community: {alignSelf:'center', width:'100%', maxWidth:680, paddingHorizontal:16, paddingTop:10, gap:13},
   screen: { flex: 1, backgroundColor: '#FAF8F2' },
+  // Liste içindeki başlık, listenin kenar boşluğunu geri alır (başlık kendi boşluğunu taşır).
+  introInList: { marginHorizontal: -16 },
+  introInCommunity: { marginHorizontal: -16, marginTop: -10 },
   intro: { width: '100%', maxWidth: 690, alignSelf: 'center', paddingHorizontal: 18, paddingTop: Platform.OS === 'android' ? 9 : 4,
-    paddingBottom: 5, gap: 8 },
-  topRow: { minHeight: 57, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 4 },
+    paddingBottom: 4, gap: 1 },
+  topRow: { minHeight: 51, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 4 },
   topActions: { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', marginLeft: 'auto', gap: 7 },
   titleColumn: { flex: 1, minWidth: 0, gap: 2 },
   titleRow: { flexBasis: '100%' },
-  title: { fontSize: 43, lineHeight: 47, fontWeight: '900', letterSpacing: -2.0, color: ink, includeFontPadding: false },
-  headerButton: { width: 46, height: 46, borderRadius: 17, borderCurve: 'continuous', backgroundColor: '#FFFDFC',
+  title: { fontSize: 36, lineHeight: 42, fontWeight: '900', letterSpacing: -1.45, color: ink, includeFontPadding: false },
+  headerButton: { width: 44, height: 44, borderRadius: 21, borderCurve: 'continuous', backgroundColor: '#FFFDFC',
     borderWidth: StyleSheet.hairlineWidth, borderColor: '#DBCFE6', alignItems: 'center', justifyContent: 'center' },
-  inboxButton: { backgroundColor: warm, borderColor: '#F3D2AD' },
-  inboxDot: { position: 'absolute', top: -4, right: -4, backgroundColor: '#E5484D' },
-  inboxDotText: { color: '#FFFFFF' },
   searchBar: { flexDirection: 'row', alignItems: 'center', gap: 9, paddingLeft: 15, minHeight: 48, borderRadius: 18, marginBottom: 4,
     backgroundColor: '#FFFDFC', borderWidth: StyleSheet.hairlineWidth, borderColor: '#DBCFE6' },
   searchInput: { flex: 1, minWidth: 0, paddingRight: 6, minHeight: 46, fontSize: 16, color: ink },
   content: { width: '100%', maxWidth: 690, alignSelf: 'center', paddingHorizontal: 16 },
-  listHeader: { paddingTop: 4, paddingBottom: 8, gap: 14 },
-  shareHero: { minHeight: 132, borderRadius: 22, borderCurve: 'continuous', justifyContent: 'center', overflow: 'hidden',
-    paddingHorizontal: 14, paddingVertical: 12, backgroundColor: '#EEE7F6', borderWidth: StyleSheet.hairlineWidth, borderColor: '#E1D8EC' },
-  shareCopy: { width: '57%', alignItems: 'flex-start', gap: 4 },
-  shareCopyWide: { width: '100%' },
-  shareTitle: { color: ink, fontSize: 24, lineHeight: 27, fontWeight: '900', letterSpacing: -0.72 },
-  shareLead: { color: muted, fontSize: 13.5, lineHeight: 18, fontWeight: '500' },
-  shareAction: { minHeight: 44, marginTop: 3, borderRadius: 15, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center',
-    justifyContent: 'center', gap: 5, backgroundColor: warm },
-  shareActionText: { color: '#432A24', fontSize: 13.5, fontWeight: '900' },
-  heroArtwork: { position: 'absolute', width: '45%', right: 3, top: 3, bottom: 3, overflow: 'hidden' },
-  heroImage: { width: '100%', height: '100%' },
-  fadedArt: { opacity: 0.17 },
-  storiesSection: { gap: 2 },
-  sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 9 },
-  sectionTitle: { flexShrink: 1, color: ink, fontSize: 21, lineHeight: 26, fontWeight: '900', letterSpacing: -0.55 },
-  friendsLink: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 5, flexShrink: 1 },
-  friendsLabel: { flexShrink: 1, color: accent, fontSize: 12.5, fontWeight: '800' },
-  timeline: { gap: 1 },
-  filterRail: { marginHorizontal: -16 },
-  filters: { paddingHorizontal: 16, gap: 9, alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderColor: '#DCD2E6' },
-  filterTarget: { minHeight: 44, justifyContent: 'center', borderBottomWidth: 2, borderColor: 'transparent' },
-  selectedTarget: { borderColor: accent },
-  filter: { minHeight: 32, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    paddingHorizontal: 8, gap: 5, borderRadius: 9, borderCurve: 'continuous' },
-  filterActive: { backgroundColor: '#EAE0F4' },
-  filterText: { color: muted, fontSize: 13, fontWeight: '700' },
-  filterTextActive: { color: accent, fontWeight: '900' },
+  listHeader: {paddingTop:10,paddingBottom:10,gap:10},
+  shortcuts: {flexDirection:'row',gap:8},
+  shortcut: {flex:1,alignItems:'center',justifyContent:'center',borderRadius:21,borderCurve:'continuous',minHeight:78,
+    paddingHorizontal:4,paddingVertical:8,gap:5,borderWidth:1,borderColor:'#FFFFFF'},
+  shortcutLabel: {fontSize:13,fontWeight:'800',letterSpacing:-.18,color:ink,textAlign:'center'},
+  create: {backgroundColor:'#EBE1FE'},
+  storyAction:{backgroundColor:'#FFE9DB'},
+  people:{backgroundColor:'#DBF2E9'},
+  timeline: {gap:1},
+  filterRail: {marginHorizontal:-16},
+  filters: {paddingHorizontal:16,gap:6,alignItems:'center'},
+  filterTarget: {minHeight:44,justifyContent:'center'},
+  filter:{minHeight:37,borderRadius:20,flexDirection:'row',gap:5,paddingHorizontal:13,paddingVertical:5,backgroundColor:'#FFFFFF',
+    alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:'#EDE7F7'},
+  filterActive:{backgroundColor:accent,borderColor:accent},
+  filterText:{fontSize:13,fontWeight:'700',color:muted},
+  filterTextActive:{fontWeight:'800',color:'white'},
   separator: { height: 14 },
   empty: { minHeight: 122, alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 20, padding: 15,
     backgroundColor: '#FFFDFC', borderWidth: StyleSheet.hairlineWidth, borderColor: '#DCD2E6' },
@@ -891,7 +908,7 @@ const styles = StyleSheet.create({
   offlineText: { flex: 1, color: travel.ink, fontSize: 13, fontWeight: '600' },
   loadingFeed: { paddingVertical: 40 },
   loadingMore: { paddingVertical: 18 },
-  requestDot: { minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4,
-    backgroundColor: '#FADDB8', alignItems: 'center', justifyContent: 'center' },
-  requestDotText: { color: '#432A24', fontSize: 11, fontWeight: '900' },
+  requestDot:{position:'absolute',top:6,right:6,minWidth:20,height:20,borderRadius:10,backgroundColor:accent,
+    paddingHorizontal:4,alignItems:'center',justifyContent:'center'},
+  requestDotText: { color: '#FFFFFF', fontSize: 11, fontWeight: '900' },
 });

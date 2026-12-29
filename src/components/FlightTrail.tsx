@@ -28,7 +28,7 @@ export function FlightTrail({clock,width=222,color='#092e96',trail='#08aadd',sti
     });
     return {transform,opacity,dots};
   },[clock,width,still]);
-  return <Animated.View accessible={false} pointerEvents="none" style={{width,height:52,opacity:path.opacity}}>
+  return <Animated.View accessible={false} pointerEvents="none" style={{width,height:52,opacity:path.opacity,direction:'ltr'}}>
     {path.dots.map(({x,y,angle,alpha},i)=><Animated.View key={i} style={{position:'absolute',left:x-3.5,top:y-1.7,
       width:7,height:3.4,borderRadius:2,backgroundColor:trail,opacity:alpha,transform:[{rotate:angle}]}}/>)}
     <Animated.Image accessible={false} source={require('../../assets/animations/flight.png')} fadeDuration={0}

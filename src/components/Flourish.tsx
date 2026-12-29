@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import type { StyleProp, TextStyle, ViewStyle } from 'react-native';
 import { useReduceMotion } from './motion';
+import { currentLocale } from '../i18n';
 
 /*
  * Küçük canlı süsler (1 Aralık 2026, Figma "3D UI Perspective" dili):
@@ -53,7 +54,7 @@ export const ProgressDial = memo(function ProgressDial({ value, size = 64, thick
   </View>;
 });
 
-export function CountUp({ value, style, format = (n: number) => n.toLocaleString('tr-TR'), duration = 900 }: {
+export function CountUp({ value, style, format = (n: number) => n.toLocaleString(currentLocale()), duration = 900 }: {
   value: number; style?: StyleProp<TextStyle>; format?: (n: number) => string; duration?: number;
 }) {
   const reduce = useReduceMotion();

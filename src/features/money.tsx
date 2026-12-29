@@ -4,7 +4,7 @@ import { TravelPanel, travel } from '../components/TravelUI';
 import { spacing } from '../theme';
 import { toolStyles, ToolChoice } from './ui';
 
-import { t, tx } from '../i18n';
+import { currentLocale, t, tx } from '../i18n';
 const unitSets = [
   { id: 'length', label: 'Uzunluk', units: [{ id: 'km', label: 'Kilometre', f: 1000 }, { id: 'mi', label: 'Mil', f: 1609.344 }, { id: 'm', label: 'Metre', f: 1 }, { id: 'ft', label: 'Fit', f: 0.3048 }] },
   { id: 'weight', label: 'Ağırlık', units: [{ id: 'kg', label: 'Kilogram', f: 1 }, { id: 'lb', label: 'Libre', f: 0.45359237 }, { id: 'g', label: 'Gram', f: 0.001 }, { id: 'oz', label: 'Ons', f: 0.028349523 }] },
@@ -35,7 +35,7 @@ export function UnitsTool() {
     </TravelPanel>
     {rows.map((row, index) => index === fromIndex ? null : <View key={row.id} style={styles.expense}>
       <Text style={[toolStyles.itemTitle, toolStyles.flex]}>{tx(row.label)}</Text>
-      <Text style={styles.expenseValue}>{row.result.toLocaleString('tr-TR', { maximumFractionDigits: 3 })}</Text>
+      <Text style={styles.expenseValue}>{row.result.toLocaleString(currentLocale(), { maximumFractionDigits: 3 })}</Text>
     </View>)}
   </View>;
 }

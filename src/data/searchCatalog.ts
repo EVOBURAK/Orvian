@@ -1,6 +1,6 @@
 export type CityRow = readonly [key: string, id: number, name: string, countryCode: string, area: string, latitude: number, longitude: number, population: number];
 type CountryRow = readonly [code: string, name: string, english: string, capital: string, latitude: number, longitude: number, aliases: string[]];
-type HeritageRow = readonly [id: number, name: string, province: string, kind: string, latitude: number, longitude: number];
+export type HeritageRow = readonly [id: number, name: string, province: string, kind: string, latitude: number, longitude: number];
 
 const catalog = require('./geonames-index.json') as {
   countries: readonly CountryRow[];

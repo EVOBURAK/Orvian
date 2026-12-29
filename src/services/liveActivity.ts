@@ -3,9 +3,10 @@ import { Platform } from 'react-native';
 import { glyphFor } from '../components/navigation/navFormat';
 import type { Glyph } from '../components/navigation/navFormat';
 import type { NavProgress } from '../routing';
-import { maneuverDistance } from '../routing';
+import { localNumber, localTimeUnit, maneuverDistance } from '../i18n/routeUnits';
 import type { LocationFix } from './currentLocation';
 import { notifyArrivalInBackground } from './pushNotifications';
+import { t } from '../i18n';
 
 /*
  * DİNAMİK ADA / KİLİT EKRANI (iOS Live Activity) — 1 Aralık 2026.
@@ -39,6 +40,17 @@ export type LiveNavState = {
   /** "Yeni rota", "GPS zayıf" gibi durum (varsa manevra yerine gösterilir). */
   status?: string;
 };
+
+/** Yol göstermenin kesildiği anlar. Metinleri seçili dilde burada kurulur; widget dil bilmez. */
+export type LiveTrouble = 'gps' | 'tunnel' | 'reroute' | 'offRoute';
+const troubleTitle = (trouble: LiveTrouble) => trouble === 'gps' ? t('GPS zayıf') : trouble === 'tunnel' ? t('Tünel')
+  : trouble === 'reroute' ? t('Yeni rota') : t('Rota dışında');
+/** `distance`: Dinamik Ada'nın dar hâlindeki kısa yazı. */
+function troubleState(trouble: LiveTrouble | undefined, title: string) {
+  const route = trouble === 'reroute' || trouble === 'offRoute';
+  return { symbol: route ? 'arrow.clockwise' : 'location.slash', distance: route ? t('Rota') : 'GPS',
+    street: route ? t('Rota yeniden hesaplanıyor…') : t('Güncel konum bekleniyor'), now: false, status: title };
+}
 
 type NavigationEvent = {
   onNavigationLocation: LocationFix & { sessionId: string };
@@ -89,15 +101,17 @@ const clock = (seconds: number) => {
 };
 const minutesText = (seconds: number) => {
   const minutes = Math.max(0, Math.round(seconds / 60));
-  return minutes >= 60 ? Math.floor(minutes / 60) + ' sa ' + (minutes % 60) + ' dk' : minutes + ' dk';
+  const hour = ' ' + localTimeUnit('sa'), minute = ' ' + localTimeUnit('dk');
+  return minutes >= 60 ? Math.floor(minutes / 60) + hour + ' ' + (minutes % 60) + minute : minutes + minute;
 };
 const kmText = (meters: number) => meters < 1000 ? Math.round(meters / 10) * 10 + ' m'
-  : (meters < 10_000 ? (meters / 1000).toFixed(1).replace('.', ',') : String(Math.round(meters / 1000))) + ' km';
+  : (meters < 10_000 ? localNumber((meters / 1000).toFixed(1).replace('.', ',')) : String(Math.round(meters / 1000))) + ' km';
 
 /** Navigasyon ilerlemesinden Live Activity durumu. */
-export function liveStateFrom(progress: NavProgress | null, status: string | undefined, walking: boolean): LiveNavState {
+export function liveStateFrom(progress: NavProgress | null, trouble: LiveTrouble | undefined, walking: boolean, opening = t('Konum alınıyor')): LiveNavState {
   if (!progress) {
-    return { symbol: 'location.north.fill', distance: '', street: status ?? 'Konum alınıyor', eta: '--:--', remaining: '', left: '', progress: 0, now: false, arrived: false, status: status ?? 'Konum alınıyor' };
+    return { eta: '--:--', remaining: '', left: '', progress: 0, arrived: false,
+      ...troubleState(trouble, trouble ? troubleTitle(trouble) : opening), ...(trouble ? {} : { symbol: 'location.north.fill' }) };
   }
   const next = progress.next;
   const toManeuver = next ? progress.toManeuver : progress.remainingMeters;
@@ -105,21 +119,21 @@ export function liveStateFrom(progress: NavProgress | null, status: string | und
   const total = progress.along + progress.remainingMeters;
   return {
     symbol: progress.arrived ? 'flag.checkered' : symbolFor(glyphFor(next ?? undefined)),
-    distance: progress.arrived ? 'Vardın' : now ? 'Şimdi' : maneuverDistance(toManeuver),
-    street: progress.arrived ? 'Hedefe ulaştın' : next?.road || next?.toward || next?.instruction || 'Varışa kadar devam et',
+    distance: progress.arrived ? t('Vardın') : now ? t('Şimdi') : maneuverDistance(toManeuver),
+    street: progress.arrived ? t('Hedefe ulaştın') : next?.road || next?.toward || next?.instruction || t('Varışa kadar devam et'),
     eta: clock(progress.remainingSeconds),
     remaining: minutesText(progress.remainingSeconds),
     left: kmText(progress.remainingMeters),
     progress: total > 0 ? Math.max(0, Math.min(1, progress.along / total)) : 0,
     now,
     arrived: progress.arrived,
-    status,
+    ...(trouble && !progress.arrived ? troubleState(trouble, troubleTitle(trouble)) : {}),
   };
 }
 
 export type NavigationActivitySession = {
   id: string;
-  update(progress: NavProgress | null, status?: string, route?: CarLine): void;
+  update(progress: NavProgress | null, trouble?: LiveTrouble, route?: CarLine): void;
   stop(): void;
 };
 
@@ -135,7 +149,7 @@ function stateKey(state: LiveNavState) {
 type CarLine = {latitude:number; longitude:number}[];
 export function startNavigationActivity(destination: string, walking: boolean, driving = false): NavigationActivitySession {
   const id = `${Date.now()}-${++nextSession}`;
-  let latest = liveStateFrom(null, 'Rota başlıyor', walking);
+  let latest = liveStateFrom(null, undefined, walking, t('Rota başlıyor'));
   let sent = { key: stateKey(latest), at: Date.now() };
   let closed = false;
   let arrivalNotified = false;
@@ -184,12 +198,12 @@ export function startNavigationActivity(destination: string, walking: boolean, d
 
   return {
     id,
-    update(progress, status, route) {
+    update(progress, trouble, route) {
       if (driving && bridge?.syncCarPlay) { pendingLine=route; nav=progress; }
       // Uygulama arka plandayken varınca yerel bildirim (iOS ve Android; Live Activity olmasa da).
       if (progress?.arrived && !arrivalNotified && !closed) { arrivalNotified = true; notifyArrivalInBackground(destination); }
       if (closed || !bridge?.startNavigationActivity) return;
-      latest = liveStateFrom(progress, progress?.arrived ? undefined : status, walking);
+      latest = liveStateFrom(progress, trouble, walking);
       if (latest.arrived) { stop(); return; }
       if (timer !== undefined) return;
       const wait = UPDATE_INTERVAL - (Date.now() - sent.at);

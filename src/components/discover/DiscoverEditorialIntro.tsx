@@ -1,15 +1,18 @@
+import { TravelMaterial } from '../TravelUI';
+import { InboxAction } from '../social/InboxAction';
 import { MotionGlyph } from '../OrvianMotion';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
+import { dual } from '../../appearance/darkColors';
 import { memo, useState } from 'react';
 import { Animated, Image, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Pressable } from '../Pressable';
 import { Scout } from '../AnimatedArtwork';
 import { profileInitials } from '../../context/DiscoveryContext';
 import { DiscoverNotifications } from '../DiscoverNotifications';
-import { editorialScale, useEditorialPulse } from './editorialMotion';
+import { editorialScale, STAGE_MS, useEditorialPulse } from './editorialMotion';
 
-import { t, tx } from '../../i18n';
+import { currentLanguage, currentLocale, t, tx } from '../../i18n';
 export type DiscoverEditorialIntroProps = {
   frameWidth?: number;
   animate?: boolean;
@@ -25,10 +28,11 @@ export type DiscoverEditorialIntroProps = {
   onOpenTrip: (id: string) => void;
 };
 
+const sun = [dual('#FFD68E', '#C9813F4D'), dual('#FFC09D', '#B0604A45'), dual('#FCA8C3', '#8F43733D'), dual('#FBC3DD00', '#1B142900')] as const;
 const ink = '#101126';
 const muted = '#6C6C7B';
 const violet = '#6645E3';
-const searchLabel = 'Şehir, ülke veya yer ara';
+const searchLabel = 'Şehir, ilçe, köy ya da yer ara';
 const subtitle = 'Yakınındaki rotaları, saklı noktaları ve yeni deneyimleri bul.';
 const subtitleLines = 'Yakınındaki rotaları, saklı\nnoktaları ve yeni deneyimleri bul.';
 
@@ -43,18 +47,19 @@ export const DiscoverEditorialIntro = memo(function DiscoverEditorialIntro({ fra
   const heroHeight = Math.max(136, Math.min(218, availableWidth * 0.369));
   const artHeight = heroHeight;
   const titleSize = Math.max(35, Math.min(54, availableWidth * 0.105));
-  const locationLabel = [nearMe ? 'Konumuna yakın, ' + city : city, weatherLabel, 'Bölgeyi değiştir'].filter(Boolean).join(', ');
-  const pulse = useEditorialPulse(animate, 4_800);
+  const locationLabel = [nearMe ? t('Konumuna yakın, {city}', { city: tx(city) }) : tx(city), weatherLabel, nearMe ? undefined : t('Konumunu aç')].filter(Boolean).join(', ');
+  const pulse = useEditorialPulse(animate);
 
   return <View style={[styles.intro, { paddingHorizontal: side }]}>
     <View style={styles.header}>
-      <Pressable accessibilityRole="button" accessibilityLabel={locationLabel} accessibilityLanguage="tr-TR" onPress={onLocation}
-        style={({ pressed }) => [styles.location, pressed && styles.pressed]}>
-        <MotionGlyph name="MapPin" trigger={animate} repeatMs={5800} size={19} color={violet} />
+      <Pressable accessibilityRole="button" accessibilityLabel={locationLabel} accessibilityLanguage={currentLocale()} onPress={onLocation}
+        style={styles.location}>
+        <TravelMaterial floating radius={24}/>
+        <MotionGlyph name="MapPin" trigger={animate} repeatMs={STAGE_MS} size={19} color={violet} />
         <Text style={styles.city} numberOfLines={1} maxFontSizeMultiplier={1.45}>{tx(city)}</Text>
-        <Ionicons name="chevron-down" size={14} color={ink} />
       </Pressable>
       <View style={styles.headerActions}>
+        <InboxAction />
         <DiscoverNotifications onOpenTrip={onOpenTrip} badgeColor="#F93159" />
         <Pressable accessibilityRole="button" accessibilityLabel={t('Profil')} onPress={onProfile}
           style={({ pressed }) => [styles.avatarButton, pressed && styles.pressed]}>
@@ -65,7 +70,7 @@ export const DiscoverEditorialIntro = memo(function DiscoverEditorialIntro({ fra
                 end={{ x: 0.94, y: 0.9 }} style={StyleSheet.absoluteFill} />
               <View style={styles.avatarFacet} />
               <View style={styles.avatarSecondFacet} />
-              <Text style={styles.initials} maxFontSizeMultiplier={1.35}>{profileInitials(profileName) || '?'}</Text>
+              <Text style={styles.initials} maxFontSizeMultiplier={1.35}>{profileInitials(profileName || t('Gezgin'))}</Text>
             </>}
           </View>
         </Pressable>
@@ -75,11 +80,11 @@ export const DiscoverEditorialIntro = memo(function DiscoverEditorialIntro({ fra
     <View style={[styles.hero, { minHeight: heroHeight }]}>
       <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
         style={[styles.illustration, { right: -side, width: heroWidth, height: artHeight }, largeText && styles.quietIllustration]}>
-        <LinearGradient colors={['#FFD68E', '#FFC09D', '#FCA8C3', '#FBC3DD00']} locations={[0, 0.36, 0.68, 1]}
+        <LinearGradient colors={sun} locations={[0, 0.36, 0.68, 1]}
           start={{ x: 0.31, y: 0.02 }} end={{ x: 0.78, y: 0.98 }} style={styles.peach} />
         <View style={[styles.heroClip, { height: heroHeight - 1 }]}>
           <View style={{position:'absolute',right:heroWidth*.053,top:-heroHeight*.013}}>
-            <Scout scene="compass" size={heroHeight*1.065} active={animate}/>
+            <Scout scene="compass" size={heroHeight*1.065} active={animate} every={STAGE_MS}/>
           </View>
         </View>
       </View>
@@ -90,18 +95,19 @@ export const DiscoverEditorialIntro = memo(function DiscoverEditorialIntro({ fra
               style={[styles.dot, index === 1 && styles.centerDot]} />
           </Animated.View>)}
         </View>
-        <Text accessibilityRole="header" accessibilityLanguage="tr-TR" maxFontSizeMultiplier={1.65}
+        <Text accessibilityRole="header" accessibilityLanguage={currentLocale()} maxFontSizeMultiplier={1.65}
           style={[styles.title, { fontSize: titleSize, lineHeight: titleSize * 1.12 }]}>{t('Keşfet')}</Text>
-        <Text style={styles.subtitle} accessibilityLanguage="tr-TR">
-          {availableWidth >= 366 && availableWidth <= 460 && !largeText ? subtitleLines : subtitle}
+        <Text style={styles.subtitle} accessibilityLanguage={currentLocale()}>
+          {currentLanguage()==='tr' && availableWidth >= 366 && availableWidth <= 460 && !largeText ? subtitleLines : t(subtitle)}
         </Text>
       </View>
     </View>
 
     <View style={styles.search}>
-      <Pressable accessibilityRole="search" accessibilityLabel={searchLabel} accessibilityLanguage="tr-TR" onPress={onSearch}
+      <TravelMaterial floating radius={30}/>
+      <Pressable accessibilityRole="search" accessibilityLabel={t(searchLabel)} accessibilityLanguage={currentLocale()} onPress={onSearch}
         style={({ pressed }) => [styles.searchAction, pressed && styles.pressed]}>
-        <MotionGlyph name="Search" trigger={animate} repeatMs={8900} size={24} color={ink} />
+        <MotionGlyph name="Search" trigger={animate} repeatMs={STAGE_MS} size={24} color={ink} />
         <Text style={styles.searchLabel} numberOfLines={1}>{tx(searchLabel)}</Text>
       </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={t('Keşif filtreleri')} onPress={onFilters}
@@ -123,7 +129,7 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, zIndex: 3 },
   headerActions: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 8 },
   location: { minHeight: 44, flexShrink: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: 6, paddingHorizontal: 11, borderRadius: 24, borderCurve: 'continuous', backgroundColor: '#FFFFFFB8',
+    gap: 6, paddingHorizontal: 11, borderRadius: 24, borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth, borderColor: '#FFFFFF92', boxShadow: '0px 4px 12px #4B3B7730' },
   city: { minWidth: 0, flexShrink: 1, color: ink, fontSize: 15, fontWeight: '700', includeFontPadding: false, letterSpacing: -0.25 },
   avatarButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 23,
@@ -148,7 +154,7 @@ const styles = StyleSheet.create({
   title: { color: ink, fontWeight: '900', includeFontPadding: false, letterSpacing: -1.55 },
   subtitle: { color: muted, fontSize: 13.5, lineHeight: 17.5, fontWeight: '500', includeFontPadding: false, marginTop: 5 },
   search: { minHeight: 47, zIndex: 2, flexDirection: 'row', alignItems: 'center', borderRadius: 30, borderCurve: 'continuous',
-    backgroundColor: '#FFFFFFEF', borderWidth: StyleSheet.hairlineWidth, borderColor: '#FFFFFF', boxShadow: '0px 7px 17px #45356018' },
+    borderWidth: StyleSheet.hairlineWidth, borderColor: '#FFFFFF', boxShadow: '0px 7px 17px #45356018' },
   searchAction: { flex: 1, minWidth: 0, minHeight: 45, flexDirection: 'row', alignItems: 'center', gap: 11, paddingLeft: 17 },
   searchLabel: { flex: 1, color: muted, fontSize: 15, fontWeight: '500', letterSpacing: -0.1, includeFontPadding: false },
   filters: { width: 47, height: 45, marginRight: 3, alignItems: 'center', justifyContent: 'center' },

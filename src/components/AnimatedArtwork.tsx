@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Dimensions, Easing, Image, PixelRatio, Platform, View, type ImageSourcePropType } from 'react-native';
 import { useAppForeground } from '../services/appForeground';
+import { STAGE_MS } from './discover/editorialMotion';
 import { useReduceMotion } from './motion';
 
 // Keep each WebP under 2048px to avoid automatic texture downsampling.
@@ -32,18 +33,18 @@ const Sheet = memo(function Sheet({source,width,height,columns,count,start,clock
       height:height*Math.ceil(count/columns)},animation]}/>;
 });
 
-function useFrameClock(active:boolean, count:number, fps:number, rest:number, delay=0) {
+/** `every`: iki oynatma arası (ms). `at`: oynatmanın bu aralık içindeki başlangıcı; aynı aralıktaki çizimler hizalı kalır. */
+function useFrameClock(active:boolean, count:number, fps:number, every:number, at=0) {
   const clock = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     clock.setValue(0);
     if (!active) return;
-    const duration = count*1000/fps + rest;
     const motion = Animated.loop(Animated.timing(clock,{
-      toValue:duration*fps/1000, duration, easing:Easing.linear, isInteraction:false, useNativeDriver:true,
+      toValue:every*fps/1000, duration:every, easing:Easing.linear, isInteraction:false, useNativeDriver:true,
     }));
-    const timer = setTimeout(() => motion.start(),delay);
+    const timer = setTimeout(() => motion.start(),at);
     return () => {clearTimeout(timer);motion.stop();};
-  },[active,clock,count,fps,rest,delay]);
+  },[active,clock,count,fps,every,at]);
   return clock;
 }
 
@@ -157,13 +158,13 @@ export type ScoutScene = keyof typeof scenes;
  */
 const screen = Dimensions.get('screen');
 const roomForPerformance = Platform.OS !== 'android' || screen.width * screen.height * PixelRatio.get() ** 2 * 48 >= 108e6;
-type ScoutProps = {scene: ScoutScene; size?:number; active?:boolean; onReady?:()=>void};
+type ScoutProps = {scene: ScoutScene; size?:number; active?:boolean; every?:number; onReady?:()=>void};
 
-function Performance({scene,size,onReady}: Required<Pick<ScoutProps,'scene'|'size'>> & Pick<ScoutProps,'onReady'>) {
+function Performance({scene,size,every,onReady}: Required<Pick<ScoutProps,'scene'|'size'>> & Pick<ScoutProps,'every'|'onReady'>) {
   const {sheets,poster,rest} = scenes[scene];
   const [loaded,setLoaded] = useState(0);
   const ready = loaded === 15;
-  const clock = useFrameClock(ready,60,60,rest);
+  const clock = useFrameClock(ready,60,60,every ?? 1000+rest);
   const w = PixelRatio.roundToNearestPixel(size);
   const handlers = useMemo(() => sheets.map((_,index) => () => setLoaded(bits => bits | (1<<index))), [sheets]);
   const still = useMemo(() => clock.interpolate({
@@ -183,7 +184,7 @@ function Performance({scene,size,onReady}: Required<Pick<ScoutProps,'scene'|'siz
   </View>;
 }
 
-export const Scout = memo(function Scout({scene,size=76,active=true,onReady}:ScoutProps) {
+export const Scout = memo(function Scout({scene,size=76,active=true,every,onReady}:ScoutProps) {
   const reduce = useReduceMotion() || !roomForPerformance;
   const foreground = useAppForeground();
   const [settled,setSettled]=useState(false);
@@ -196,7 +197,7 @@ export const Scout = memo(function Scout({scene,size=76,active=true,onReady}:Sco
   },[active,foreground,reduce,!!onReady]);
   if (!settled || reduce || !active || !foreground) return <Image accessible={false} source={scenes[scene].poster}
     fadeDuration={0} onLoadEnd={reduce || !active || !foreground?onReady:undefined} resizeMode="contain" style={{width:size,height:size}}/>;
-  return <Performance key={scene} scene={scene} size={size} onReady={onReady}/>;
+  return <Performance key={scene} scene={scene} size={size} every={every} onReady={onReady}/>;
 });
 
 export const ShortcutArt = memo(function ShortcutArt({source,index,active}: {
@@ -206,7 +207,7 @@ export const ShortcutArt = memo(function ShortcutArt({source,index,active}: {
   const foreground = useAppForeground();
   const [width,setWidth] = useState(0);
   const [loaded,setLoaded] = useState(false);
-  const clock = useFrameClock(active && foreground && !reduce && loaded,32,30,3300,140+index*965);
+  const clock = useFrameClock(active && foreground && !reduce && loaded,32,30,STAGE_MS,240+index*330);
   const w = PixelRatio.roundToNearestPixel(width);
   const h = PixelRatio.roundToNearestPixel(width/1.2);
   return <View pointerEvents="none" style={{width:'100%',height:'100%',alignItems:'center',justifyContent:'center'}}

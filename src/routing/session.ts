@@ -93,6 +93,14 @@ const RETRY_MS = [3_000, 5_000, 8_000, 15_000];
 const BUSY_AFTER_MS = 700;
 /** Yeniden rota, isteğin gidip geleceği süre kadar ileriden istenir (sn) ve en çok bu kadar (m). */
 const LEAD_S = 1.2;
+/** Şüphede önden istenen rota: en sık aralık ve kullanılabileceği süre. */
+const SCOUT_GAP_MS = 6_000;
+const SCOUT_FRESH_MS = 5_000;
+/** Araç bu uzaklığa kadar rota çizgisinin üstünde gösterilir (şeritler ve GPS payı). */
+const MATCH_M = 32;
+const MATCH_WALK_M = 20;
+/** Çizgiye oturtma payı: GPS zayıfken (dar sokak, yüksek bina) pay büyür, yoksa araç yolda giderken çizgiden kayıp durur. */
+const matchLimit = (walking: boolean, accuracy: number | undefined) => walking ? Math.max(MATCH_WALK_M, Math.min(35, (accuracy ?? 0) * 1.2)) : Math.max(MATCH_M, Math.min(60, (accuracy ?? 0) * 1.8));
 const LEAD_MAX_M = 45;
 /** Bu kadar yakındaki hedefte alternatifler de istenir (uzun yolda yanıt büyür). */
 const ALTERNATIVES_WITHIN_M = 60_000;
@@ -130,6 +138,9 @@ export class NavigationSession {
   private deviation: DeviationTracker;
   /** Sıkı kuralla çıkıldığı an: sonuç gelene dek ekranda "rota dışında" yazmaz (yanlış alarm olabilir). */
   private suspectSince = 0;
+  /** Sapma şüphesinde arka planda istenen rota: karar kesinleşince beklemeden kullanılır. */
+  private scout: { results: Promise<CalculatedRoute[]>; controller: AbortController; at: number; from: GeoPoint } | null = null;
+  private nextScout = 0;
   private nextReroute = 0;
   private failures = 0;
   private task: AbortController | null = null;
@@ -202,6 +213,8 @@ export class NavigationSession {
     const seconds = this.lastFixAt ? (now - this.lastFixAt) / 1000 : 1;
     this.lastFixAt = now;
     const next = locate(this.state.model, fix, this.hint, { previousAlong: previous?.along, heading: fix.heading, speed: fix.speed, seconds });
+    // Yaya kapıya kadar gider: 40 m kala "vardın" demek erkendi (araçta hedefin önünde durabilmek için gerekli).
+    if (this.walking && next.arrived) next.arrived = next.remainingMeters < 20;
     const poorFix = (fix.accuracy ?? 0) > POOR_FIX_M;
     const moved = this.trackMovement(fix);
     // Telefonun kendi yönü (hareket hâlinde). Android bilmediğinde 0 döndürebiliyor: 0 yalnız harita yönü için kullanılır.
@@ -226,6 +239,8 @@ export class NavigationSession {
     const offRoute = deviation ? deviation.off && (deviation.sure || now - this.suspectSince > 2_500) : this.state.offRoute;
     const onRoute = deviation ? !deviation.off : !this.state.offRoute;
     if (onRoute) this.hint = next.segment;
+    // Kötü ölçümde önceki karar sürer; tek sıçrama aracı çizgiden koparmaz.
+    const matched = next.offset < matchLimit(this.walking, fix.accuracy) && (deviation ? !deviation.leaving && !deviation.off : !this.state.offRoute);
 
     // Kat edilen yol (yalnız güvenilir ölçümler). Sıçrama sınırı 250 m; ama GPS bir süre sustuysa (tünel) aradaki yol
     // hızla açıklanabildiği kadar sayılır (eskiden tünel sonrası her şey atılıyor, sürüş günlüğü eksik km yazıyordu).
@@ -246,14 +261,16 @@ export class NavigationSession {
     // yönü bilmediğinde 0 (kuzey) döndürebiliyor; emülatörde harita sürüş boyunca kuzeye kilitli kalıyor, araç ekranda
     // aşağı/yana gidiyordu (2 Aralık). Rotadayken yanlış GPS yönü kamerayı çeviremez.
     const disagrees = gpsHeading !== undefined && angleBetween(gpsHeading, next.bearing) > 60;
-    const heading = gpsHeading === undefined || (onRoute && disagrees) ? next.bearing : gpsHeading;
+    // Çizgiden ayrıldıysa rotanın yönü geçersizdir: gerçekten gidilen yön, yoksa telefonunki.
+    const heading = matched ? (gpsHeading === undefined || disagrees ? next.bearing : gpsHeading)
+      : moved ?? course ?? this.travelHeading ?? gpsHeading ?? next.bearing;
     // Yeniden rota için gidiş yönü: önce gerçekten kat edilen yolun yönü, yoksa (hareket hâlindeki) GPS yönü.
     this.travelHeading = moved ?? course ?? this.travelHeading;
     // Uyarlamalı süre: yalnız rotadayken ve iyi ölçümde tempo ölçülür; kalan süre her zaman düzeltilir.
     if (onRoute && !poorFix) this.pace.sample(fix.at, next.along, next.remainingSeconds, fix.speed);
     const arrived = next.arrived || this.passedEnd(previous, next) || this.parkedNearEnd(next, fix, now);
     const progress: NavProgress = {
-      ...next, offRoute, arrived, routeSeconds: next.remainingSeconds, remainingSeconds: this.pace.adjust(next.remainingSeconds),
+      ...next, offRoute, matched, arrived, routeSeconds: next.remainingSeconds, remainingSeconds: this.pace.adjust(next.remainingSeconds),
     };
     this.realProgress = progress;
     this.emit({
@@ -263,9 +280,11 @@ export class NavigationSession {
     if (arrived) { this.cancelTasks(); return this.state; }
 
     if (deviation?.confirmed) void this.reroute();
+    else if (deviation?.leaving && !backwards) this.lookAhead(fix, now);
     else if (deviation && !deviation.off) {
       // Sürücü kendiliğinden rotaya döndü: bekleyen yeniden rota artık gereksiz (duraklı/elle istek sürer).
       if (this.task && !this.forced) { this.task.abort(); this.task = null; this.emit({ rerouting: false }); }
+      this.dropScout();
       this.failures = 0;
       if (progress.along > this.firstTurnAt + 15 || now - this.adoptedAt > 60_000) { this.followed = true; this.ignored = 0; }
       this.maybeCheckFaster(progress);
@@ -305,7 +324,7 @@ export class NavigationSession {
     const fix = this.lastFix;
     const silent = now - this.lastFixAt;
     const usable = !this.stopped && !this.state.arrived && !this.state.rerouting && !this.walking && real !== null && fix !== undefined
-      && !real.offRoute && real.offset <= 35 && (fix.accuracy ?? 0) <= 40 && this.speed >= ESTIMATE_MIN_SPEED
+      && !real.offRoute && real.matched !== false && real.offset <= 35 && (fix.accuracy ?? 0) <= 40 && this.speed >= ESTIMATE_MIN_SPEED
       && silent >= ESTIMATE_AFTER_MS && silent <= ESTIMATE_MAX_MS;
     if (!usable || !real) {
       if (this.state.estimated && silent > ESTIMATE_MAX_MS) this.emit({ estimated: false });
@@ -317,11 +336,26 @@ export class NavigationSession {
     const { point, segment } = pointAt(model, along);
     const base = progressAt(model, along, point, segment, 0);
     const progress: NavProgress = {
-      ...base, arrived: false, offRoute: false, estimated: true,
+      ...base, arrived: false, offRoute: false, matched: true, estimated: true,
       routeSeconds: base.remainingSeconds, remainingSeconds: this.pace.adjust(base.remainingSeconds),
     };
     this.emit({ progress, estimated: true, heading: base.bearing, camera: this.upcomingCamera(along) });
     return { point, heading: base.bearing, speed: this.speed };
+  }
+
+  /**
+   * ROTA ÖNİZLEMESİ: ilerlemeyi rotanın `along` metresine koyar (routing/preview.previewStep). Oturtma, rotadan çıkış,
+   * yeniden rota ve tempo öğrenme çalışmaz; ağa istek gitmez. Haritada gösterilecek konumu döndürür.
+   */
+  preview(along: number): { point: GeoPoint; heading: number } | null {
+    if (this.stopped) return null;
+    const model = this.state.model;
+    const target = Math.max(0, Math.min(model.total, along));
+    const { point, segment } = pointAt(model, target);
+    const progress: NavProgress = { ...progressAt(model, target, point, segment, 0), offRoute: false, matched: true };
+    this.emit({ progress, offRoute: false, heading: progress.bearing, arrived: progress.arrived, travelledMeters: target,
+      estimated: false, camera: progress.arrived ? undefined : this.upcomingCamera(target) });
+    return { point, heading: progress.bearing };
   }
 
   /** Yolculuğun ölçülen temposu (varışta kişisel tempoyu güncellemek için); kısa yolculukta undefined. */
@@ -348,6 +382,33 @@ export class NavigationSession {
       .sort((a, b) => a.along - b.along).map(({ point }) => point);
   }
 
+  /** Sapma şüphesi: karar beklenirken rota şimdiden istenir (en çok 6 sn'de bir). Kullanılmazsa hiçbir şey değişmez. */
+  private lookAhead(fix: Fix, now: number) {
+    if (this.walking || this.scout || this.task || this.failures || now < this.nextScout || now < this.nextReroute || this.travelHeading === undefined) return;
+    this.nextScout = now + SCOUT_GAP_MS;
+    const controller = new AbortController();
+    const along = this.state.progress?.along ?? 0;
+    const results = this.plan([this.startPoint(fix), ...this.remainingStops(along), this.options.destination], this.options.mode, this.options.avoidTolls, controller.signal, this.travelHeading);
+    results.catch(() => undefined);
+    this.scout = { results, controller, at: now, from: fix };
+  }
+
+  private dropScout() {
+    this.scout?.controller.abort();
+    this.scout = null;
+  }
+
+  /** Önden istenen rota hâlâ geçerliyse adayları: araç bu arada başka sokağa girmediyse ve istek taze ise. */
+  private async scouted(controller: AbortController) {
+    const scout = this.scout;
+    this.scout = null;
+    if (!scout) return undefined;
+    controller.signal.addEventListener('abort', () => scout.controller.abort());
+    if (this.now() - scout.at > SCOUT_FRESH_MS) { scout.controller.abort(); return undefined; }
+    const results = await scout.results;
+    return results.some((route) => { const start = this.startOf(route); return start.offset < 25 && !start.back; }) ? results : undefined;
+  }
+
   /** Rotadan çıkınca (ya da `force`) bulunduğun yerden varışa yeniden hesaplar. Ağ yoksa eski rotada kalınır. */
   async reroute(force = false, extraStops: GeoPoint[] = []) {
     const fix = this.lastFix;
@@ -366,9 +427,18 @@ export class NavigationSession {
       const along = this.state.progress?.along ?? 0;
       const ahead = [...this.remainingStops(along), ...extraStops];
       const heading = this.walking ? undefined : this.travelHeading;
-      const results = await this.plan([this.startPoint(fix), ...ahead, this.options.destination], this.options.mode, this.options.avoidTolls, controller.signal, heading);
+      if (force) this.dropScout();
+      const asked = this.scout?.from ?? fix;
+      let results = await this.scouted(controller) ?? await this.plan([this.startPoint(this.lastFix ?? fix), ...ahead, this.options.destination], this.options.mode, this.options.avoidTolls, controller.signal, heading);
       if (controller.signal.aborted || this.stopped) return false;
-      const route = this.pick(results);
+      let route = this.pick(results);
+      // Cevap gelene kadar araç yeni rotayı da geçip gittiyse eski cevapla uğraştırma: şu anki yerden bir kez daha sor.
+      if (route && !force && distanceMeters(asked, this.lastFix ?? asked) > 15 && this.movingAway(route)) {
+        const again = await this.plan([this.startPoint(this.lastFix ?? fix), ...ahead, this.options.destination], this.options.mode, this.options.avoidTolls, controller.signal, this.travelHeading).catch(() => undefined);
+        if (controller.signal.aborted || this.stopped) return false;
+        const fresh = again && this.pick(again);
+        if (again && fresh && this.startOf(fresh).offset < this.startOf(route).offset) { results = again; route = fresh; }
+      }
       if (!route) { this.retryLater(); return false; }
       this.failures = 0;
       // Sunucu zaten üstünde olduğun yolu verdi: harita, ses ve kalan süre oynamaz.
@@ -449,6 +519,11 @@ export class NavigationSession {
     return { offset, back: back || (uTurn && toTurn < 400), toTurn };
   }
 
+  /** Araç, yeni gelen rotanın çizgisinden de uzaklaşmış mı? */
+  private movingAway(route: CalculatedRoute) {
+    return !this.walking && this.speed > 3 && this.startOf(route).offset > Math.max(35, (this.lastFix?.accuracy ?? 0) * 1.5);
+  }
+
   /** Adaylardan sürücünün şu anki yerine, hızına ve yönüne en uygun olanı. */
   private pick(results: CalculatedRoute[]): CalculatedRoute | undefined {
     const usable = results.filter((route) => route.coordinates.length > 1);
@@ -512,7 +587,8 @@ export class NavigationSession {
     this.hint = 0;
     this.realProgress = null;
     this.pace.resetSegment();
-    this.deviation.reset();
+    this.deviation.reset(!this.walking && this.speed > 3);
+    this.dropScout();
     this.suspectSince = 0;
     this.dismissed = undefined;
     const model = buildNav(route);
@@ -522,7 +598,7 @@ export class NavigationSession {
     if (fix && this.now() - fix.at < 5_000 && (fix.accuracy ?? 0) <= POOR_FIX_M) {
       const next = locate(model, fix, 0, { heading: fix.heading, speed: fix.speed });
       this.hint = next.segment;
-      progress = { ...next, arrived: false, offRoute: false, routeSeconds: next.remainingSeconds, remainingSeconds: this.pace.adjust(next.remainingSeconds) };
+      progress = { ...next, arrived: false, offRoute: false, matched: next.offset < matchLimit(this.walking, undefined), routeSeconds: next.remainingSeconds, remainingSeconds: this.pace.adjust(next.remainingSeconds) };
       this.realProgress = progress;
     }
     this.state = { ...this.state, route, model, progress, offRoute: false, revision: this.state.revision + 1, fasterRoute: undefined };
@@ -602,6 +678,7 @@ export class NavigationSession {
   }
 
   private cancelTasks() {
+    this.dropScout();
     this.task?.abort();
     this.task = null;
     this.verifyTask?.abort();

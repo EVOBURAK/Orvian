@@ -1,0 +1,12 @@
+{
+  "NSLocationWhenInUseUsageDescription": "Orvian은 주변 장소를 보여 주고, 길 안내 중에는 화면이 잠겨 있어도 경로 안내를 업데이트하기 위해 위치를 사용합니다.",
+  "NSLocationAlwaysAndWhenInUseUsageDescription": "Orvian은 사용자가 길 안내를 시작한 경우에만 화면이 잠긴 상태에서 경로 안내를 업데이트하기 위해 위치를 사용합니다.",
+  "NSLocationAlwaysUsageDescription": "Orvian은 사용자가 길 안내를 시작한 경우에만 화면이 잠긴 상태에서 경로 안내를 업데이트하기 위해 위치를 사용합니다.",
+  "ExpoLocationFullAccuracy": "Orvian은 회전 지점을 정확히 안내하기 위해 길 안내 중 정확한 위치가 필요합니다.",
+  "NSCameraUsageDescription": "Orvian은 도보 길 안내에서 카메라 화면에 방향을 표시하고 메시지에 보낼 사진을 촬영하기 위해 카메라를 사용합니다.",
+  "NSMicrophoneUsageDescription": "Orvian은 친구에게 보내는 음성 메시지와 Orvian에게 하는 음성 질문을 녹음하기 위해 마이크를 사용합니다.",
+  "NSPhotoLibraryUsageDescription": "Orvian은 선택한 사진을 게시물, 메시지, 프로필에 추가하기 위해 사진에 접근합니다.",
+  "NSPhotoLibraryAddUsageDescription": "Orvian은 사용자가 원하면 공유한 경로와 여행 이미지를 사진에 저장합니다.",
+  "NSMotionUsageDescription": "Orvian은 도보 AR 모드에서 휴대폰이 향하는 방향을 확인하기 위해 동작 센서를 사용합니다.",
+  "NSFaceIDUsageDescription": "Orvian은 보안 저장소에 보관된 로그인 정보를 보호하기 위해 Face ID를 사용할 수 있습니다."
+}

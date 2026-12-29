@@ -1,6 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, AppState, Easing, StyleSheet, View } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { Animated, AppState, Easing, I18nManager, StyleSheet, View } from 'react-native';
 import { useAppForeground } from '../services/appForeground';
 import { useReduceMotion } from './motion';
 
@@ -50,28 +49,6 @@ export const TravelOrb = memo(function TravelOrb({state='working', size=22, colo
   </View>;
 });
 
-// Border Beam adapted to native transforms: only the exposed 2 pt rim moves.
-export function BeamFill({radius, colors}: {radius: number; colors: readonly [string,string]}) {
-  const {clock,reduce} = useCycle(4200);
-  const [width,setWidth] = useState(0);
-  const travel = useMemo(() => clock.interpolate({
-    inputRange:[0,.44,.5,.94,1], outputRange:[0,width,width,0,0],
-  }), [clock,width]);
-  const sweep = useMemo(() => clock.interpolate({
-    inputRange:[0,.44,.5,.94,1],outputRange:[-radius,-radius,radius,radius,-radius],
-  }), [clock,radius]);
-  return <View onLayout={e=>setWidth(e.nativeEvent.layout.width)} pointerEvents="none"
-    style={[StyleSheet.absoluteFill,{borderRadius:radius,borderCurve:'continuous',overflow:'hidden',backgroundColor:colors[0]}]}>
-    {!reduce && width>0 ? <Animated.View style={{position:'absolute',left:-58,top:'50%',marginTop:-20,height:40,width:116,
-      transform:[{translateX:travel},{translateY:sweep}]}}>
-      <LinearGradient colors={['#50eaff00','#18deff','#d9ffff','#4db9ff','#50eaff00']}
-        start={{x:0,y:.5}} end={{x:1,y:.5}} style={StyleSheet.absoluteFill}/>
-    </Animated.View> : null}
-    <LinearGradient colors={colors} start={{x:0,y:0}} end={{x:1,y:1}}
-      style={[StyleSheet.absoluteFill,{margin:reduce?0:2,borderRadius:radius-2,borderCurve:'continuous'}]}/>
-  </View>;
-}
-
 // AnimateIcons Lucide paths and keyframes, rendered by scripts/orvian-motion/icons.mjs.
 const glyphs = {
   Volume2: [require('../../assets/animations/lucide/Volume2.png'),800],
@@ -106,7 +83,7 @@ const glyphs = {
  } as const;
 export type GlyphName=keyof typeof glyphs;
 
-export const MotionGlyph=memo(function MotionGlyph({name, size=20, color='#1955b6', trigger=true, repeatMs=0}:{
+export const MotionGlyph=memo(function MotionGlyph({name, size=20, color='#522AA2', trigger=true, repeatMs=0}:{
   name:GlyphName; size?:number; color?:string; trigger?:boolean|number; repeatMs?:number;
 }){
   const reduce=useReduceMotion();
@@ -133,7 +110,9 @@ export const MotionGlyph=memo(function MotionGlyph({name, size=20, color='#1955b
     animation.start();
     return ()=>animation.stop();
   },[clock,name,duration,trigger,reduce,active,ready,repeatMs]);
-  return <View pointerEvents="none" style={{width:side,height:side,margin:(size-side)/2,direction:'ltr',overflow:'hidden'}}>
+  // İleri oku Arapçada sola bakar.
+  const mirrored=name==='ArrowRight'&&I18nManager.isRTL;
+  return <View pointerEvents="none" style={{width:side,height:side,margin:(size-side)/2,direction:'ltr',overflow:'hidden',transform:mirrored?[{scaleX:-1}]:undefined}}>
     <Animated.Image key={name} onLoad={()=>setReady(name)} accessible={false} source={source} fadeDuration={0} resizeMode="stretch"
       style={{position:'absolute',left:0,top:0,width:side*24,height:side,tintColor:color,transform:[{translateX}]}}/>
   </View>;

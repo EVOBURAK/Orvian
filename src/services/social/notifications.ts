@@ -7,7 +7,7 @@ import { t } from '../../i18n';
  * ekranın üstünde kısa bir afişle gösterilir. Kilit ekranı bildirimi (push): services/pushNotifications.ts +
  * sunucu /v1/push-tokens (expo-notifications yerel modül: yeni derleme ister, OTA ile gelmez).
  */
-export type NotificationUser = { id: string; name: string; handle: string; avatar: string | null };
+export type NotificationUser = { id: string; name: string; handle: string; avatar: string | null; plus?: boolean };
 export type RemoteNotification = {
   id: string;
   type: 'friend_request' | 'friend_accepted' | 'like' | 'comment';
@@ -22,12 +22,12 @@ export async function fetchNotifications(signal?: AbortSignal) {
 }
 
 export function notificationText(item: RemoteNotification) {
-  const subject = item.post?.title ? '“' + item.post.title + '”' : 'gönderini';
+  const title = item.post?.title;
   switch (item.type) {
-    case 'friend_request': return 'sana arkadaşlık isteği gönderdi';
-    case 'friend_accepted': return 'arkadaşlık isteğini kabul etti';
-    case 'like': return subject + (item.post?.title ? ' gönderini beğendi' : ' beğendi');
-    case 'comment': return (item.post?.title ? subject + ' gönderine' : 'gönderine') + ' yorum yaptı' + (item.text ? ': ' + item.text : '');
+    case 'friend_request': return t('sana arkadaşlık isteği gönderdi');
+    case 'friend_accepted': return t('arkadaşlık isteğini kabul etti');
+    case 'like': return title ? t('“{title}” gönderini beğendi', { title }) : t('gönderini beğendi');
+    case 'comment': return (title ? t('“{title}” gönderine yorum yaptı', { title }) : t('gönderine yorum yaptı')) + (item.text ? ': ' + item.text : '');
     default: return '';
   }
 }

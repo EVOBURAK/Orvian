@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, AppState, Linking, Platform, View } from 'react-native';
+import { AppState, Linking, Platform, View } from 'react-native';
+import { Alert } from '../../services/appAlert';
 import * as Location from 'expo-location';
+import { SignInPrompt } from '../../components/account/SignInPrompt';
 import { useSocial } from '../../context/SocialContext';
+import { currentLocale, t, tType, tx } from '../../i18n';
+import { localLira } from '../../i18n/routeUnits';
 import { useDiscovery, type Trip } from '../../context/DiscoveryContext';
 import { api } from '../../services/social/api';
 import { newId, useStored } from '../storage';
 import { Button, Copy, Field, Panel, Tabs } from './UI';
-import { cents, lira, settle, type Expense } from './logic';
+import { cents, settle, type Expense } from './logic';
 type Row = Expense & { id: string };
 type Share = { sender: string; name: string; lat: number; lon: number; updated: number; expires: number };
 const endpoint = '/v1/journey/location';
@@ -24,7 +28,7 @@ export function LocationSharing() {
     set('');
     if (s?.key)
       void api(endpoint + '/' + s.key, { method: 'DELETE' }).catch(() =>
-        info('Gönderim durdu. Son nokta en geç 90 saniyede görünümden kalkar.'),
+        info(t('Gönderim durdu. Son nokta en geç 90 saniyede görünümden kalkar.')),
       );
   }, []);
   useEffect(() => {
@@ -33,7 +37,7 @@ export function LocationSharing() {
       clock(Date.now());
       if (session.current && session.current.expires <= Date.now()) {
         stop();
-        info('Paylaşım süresi doldu.');
+        info(t('Paylaşım süresi doldu.'));
       }
       if (status === 'ready' && AppState.currentState === 'active')
         void api<{ rows: Share[] }>(endpoint, { signal: c.signal, timeoutMs: 7000 })
@@ -62,9 +66,9 @@ export function LocationSharing() {
     };
     session.current = current;
     set(recipient);
-    info('Konum izni bekleniyor…');
+    info(t('Konum izni bekleniyor…'));
     try {
-      if (!(await Location.requestForegroundPermissionsAsync()).granted) throw Error('Konum izni gerekli.');
+      if (!(await Location.requestForegroundPermissionsAsync()).granted) throw Error(t('Konum izni gerekli.'));
       if (session.current !== current) return;
       const { key } = await api<{ key: string }>(endpoint, { method: 'POST', body: { recipient } });
       if (session.current !== current) {
@@ -72,7 +76,7 @@ export function LocationSharing() {
         return;
       }
       current.key = key;
-      info('Konum belirleniyor…');
+      info(t('Konum belirleniyor…'));
       let busy = false,
         last = 0;
       const send = async () => {
@@ -91,11 +95,11 @@ export function LocationSharing() {
             method: 'POST',
             body: { recipient, lat: coords.latitude, lon: coords.longitude },
           });
-          if (session.current === current) info('Son gönderim · ' + new Date().toLocaleTimeString('tr-TR'));
+          if (session.current === current) info(t('Son gönderim') + ' · ' + new Date().toLocaleTimeString(currentLocale()));
         } catch {
           if (session.current === current) {
             stop();
-            info('Konum gönderilemedi. Paylaşım durduruldu.');
+            info(t('Konum gönderilemedi. Paylaşım durduruldu.'));
           }
         } finally {
           busy = false;
@@ -107,26 +111,27 @@ export function LocationSharing() {
     } catch (e) {
       if (session.current === current) {
         stop();
-        info(e instanceof Error ? e.message : 'Paylaşım başlatılamadı.');
+        info(e instanceof Error ? tx(e.message) : t('Paylaşım başlatılamadı.'));
       }
     }
   }
   return (
     <>
-      <Panel title="15 dakika · tek arkadaş">
+      <Panel title={t('15 dakika · tek arkadaş')}>
         <Copy>
-          Konumun yaklaşık 20 saniyede bir güncellenir. Bu sayfadan ayrıldığında veya uygulama arka plana geçtiğinde
-          gönderim durur.
+          {t('Konumun yaklaşık 20 saniyede bir güncellenir. Bu sayfadan ayrıldığında veya uygulama arka plana geçtiğinde gönderim durur.')}
         </Copy>
-        {status !== 'ready' ? (
-          <Copy>Paylaşmak için hesabına bağlan.</Copy>
+        {status === 'guest' ? (
+          <SignInPrompt bare icon="people-outline" title={t('Konumunu bir arkadaşınla paylaş')} detail={t('Paylaşmak için hesabınla giriş yap.')} />
+        ) : status !== 'ready' ? (
+          <Copy>{t('Paylaşmak için hesabına bağlan.')}</Copy>
         ) : active ? (
           <Button
             icon="stop-circle-outline"
-            title={'Durdur · ' + (friends.find((f) => f.id === active)?.name ?? 'Paylaşım')}
+            title={t('Durdur') + ' · ' + (friends.find((f) => f.id === active)?.name ?? tType('Paylaşım'))}
             onPress={() => {
               stop();
-              info('Gönderim durdu.');
+              info(t('Gönderim durdu.'));
             }}
           />
         ) : friends.length ? (
@@ -137,33 +142,33 @@ export function LocationSharing() {
               icon="person-outline"
               title={f.name + ' · @' + f.handle}
               onPress={() =>
-                Alert.alert(f.name + ' ile konumunu paylaş?', 'Bu arkadaşın konumunu 15 dakika boyunca görebilir.', [
-                  { text: 'Vazgeç' },
-                  { text: 'Paylaş', onPress: () => void start(f.id) },
+                Alert.alert(t('{name} ile konumunu paylaş?', { name: f.name }), t('Bu arkadaşın konumunu 15 dakika boyunca görebilir.'), [
+                  { text: t('Vazgeç') },
+                  { text: t('Paylaş'), onPress: () => void start(f.id) },
                 ])
               }
             />
           ))
         ) : (
-          <Copy>Önce bir arkadaş ekle.</Copy>
+          <Copy>{t('Önce bir arkadaş ekle.')}</Copy>
         )}
         {!!msg && <Copy>{msg}</Copy>}
       </Panel>
-      <Panel title="Seninle paylaşılanlar">
-        {!rows.length && <Copy>Şu an açık paylaşım yok.</Copy>}
+      <Panel title={t('Seninle paylaşılanlar')}>
+        {!rows.length && <Copy>{t('Şu an açık paylaşım yok.')}</Copy>}
         {rows
           .filter((r) => r.expires > tick && r.updated > tick - 90000)
           .map((r) => (
             <Button
               light
               key={r.sender}
-              title={r.name + ' · ' + new Date(r.updated).toLocaleTimeString('tr-TR')}
+              title={r.name + ' · ' + new Date(r.updated).toLocaleTimeString(currentLocale())}
               icon="map-outline"
               onPress={() =>
-                Alert.alert('Haritada aç', 'Konum Apple Haritalar veya Google Haritalar ile açılacak.', [
-                  { text: 'Vazgeç' },
+                Alert.alert(t('Haritada aç'), t('Konum Apple Haritalar veya Google Haritalar ile açılacak.'), [
+                  { text: t('Vazgeç') },
                   {
-                    text: 'Aç',
+                    text: t('Aç'),
                     onPress: () =>
                       void Linking.openURL(
                         (Platform.OS === 'ios'
@@ -214,7 +219,7 @@ function Ledger({ trip, owner }: { trip?: Trip; owner: string }) {
   const path = '/v1/journey/expenses/' + group?.id;
   const rows = group ? remote : book.rows;
   const members = group ? [...new Set([...group.members.map((m) => m.id), ...rows.map((r) => r.payer)])] : book.people;
-  const label = (who: string) => (group ? (group.members.find((m) => m.id === who)?.name ?? 'Eski üye') : who);
+  const label = (who: string) => (group ? (group.members.find((m) => m.id === who)?.name ?? t('Eski üye')) : tx(who));
   const payments = settle(members, rows);
   const sync = useCallback(
     async (method: string, row?: Row) => {
@@ -231,7 +236,7 @@ function Ledger({ trip, owner }: { trip?: Trip; owner: string }) {
           describe('');
         }
       } catch {
-        report('Ortak defter güncellenemedi. Bağlantını kontrol et.');
+        report(t('Ortak defter güncellenemedi. Bağlantını kontrol et.'));
       } finally {
         setBusy(false);
       }
@@ -244,7 +249,7 @@ function Ledger({ trip, owner }: { trip?: Trip; owner: string }) {
   function add() {
     const value = cents(amount);
     if (!value || !title.trim()) {
-      report('Açıklama ve geçerli bir tutar gir.');
+      report(t('Açıklama ve geçerli bir tutar gir.'));
       return;
     }
     const row = { payer: group ? (me?.id ?? '') : payer, amount: value, title: title.trim(), id: newId() };
@@ -258,18 +263,18 @@ function Ledger({ trip, owner }: { trip?: Trip; owner: string }) {
   }
   return (
     <>
-      <Panel title={group ? 'Ortak defter' : 'Bu cihazdaki defter'}>
+      <Panel title={group ? t('Ortak defter') : t('Bu cihazdaki defter')}>
         <Copy>
-          {group ? 'Herkes kendi ödemesini ekler. ' : 'Kişi eklemek önceki masrafları da yeniden böler. '}
+          {group ? t('Herkes kendi ödemesini ekler.') : t('Kişi eklemek önceki masrafları da yeniden böler.')}{' '}
           {members.map(label).join(' · ')}
         </Copy>
         {group ? (
-          <Button disabled={busy} title="Yenile" icon="refresh-outline" light onPress={() => void sync('GET')} />
+          <Button disabled={busy} title={t('Yenile')} icon="refresh-outline" light onPress={() => void sync('GET')} />
         ) : (
           <>
-            <Field placeholder="Yeni katılımcı" value={name} onChangeText={rename} maxLength={36} />
+            <Field placeholder={t('Yeni katılımcı')} value={name} onChangeText={rename} maxLength={36} />
             <Button
-              title="Kişi ekle"
+              title={t('Kişi ekle')}
               light
               disabled={!loaded || !name.trim() || members.includes(name.trim())}
               onPress={() => {
@@ -277,44 +282,44 @@ function Ledger({ trip, owner }: { trip?: Trip; owner: string }) {
                 rename('');
               }}
             />
-            <Copy>Kim ödedi?</Copy>
+            <Copy>{t('Kim ödedi?')}</Copy>
             <Tabs value={payer} items={members} onChange={select} />
           </>
         )}
         {group?.role !== 'viewer' && (
           <>
-            <Field placeholder="Harcama adı" value={title} onChangeText={describe} />
-            <Field placeholder="Tutar (₺)" value={amount} keyboardType="decimal-pad" onChangeText={price} />
-            <Button title="Masrafı ekle" disabled={!loaded || busy} onPress={add} />
+            <Field placeholder={t('Harcama adı')} value={title} onChangeText={describe} />
+            <Field placeholder={t('Tutar (₺)')} value={amount} keyboardType="decimal-pad" onChangeText={price} />
+            <Button title={t('Masrafı ekle')} disabled={!loaded || busy} onPress={add} />
           </>
         )}
         {!!error && <Copy>{error}</Copy>}
       </Panel>
-      <Panel title={'Toplam · ' + lira(rows.reduce((n, r) => n + r.amount, 0))}>
+      <Panel title={t('Toplam') + ' · ' + localLira(rows.reduce((n, r) => n + r.amount, 0))}>
         {payments.length ? (
           payments.map((p, i) => (
             <Copy key={i}>
-              {label(p.from)} → {label(p.to)} · {lira(p.amount)}
+              {label(p.from)} → {label(p.to)} · {localLira(p.amount)}
             </Copy>
           ))
         ) : (
-          <Copy>Ödenecek borç yok.</Copy>
+          <Copy>{t('Ödenecek borç yok.')}</Copy>
         )}
         {rows.map((r) => (
           <View key={r.id} style={{ gap: 4 }}>
             <Copy>
-              {label(r.payer)} · {r.title} · {lira(r.amount)}
+              {label(r.payer)} · {r.title} · {localLira(r.amount)}
             </Copy>
             {(!group || me?.id === r.payer) && (
               <Button
                 light
                 disabled={busy}
-                title="Kaydı kaldır"
+                title={t('Kaydı kaldır')}
                 onPress={() =>
-                  Alert.alert('Harcama silinsin mi?', r.title, [
-                    { text: 'Vazgeç' },
+                  Alert.alert(t('Harcama silinsin mi?'), r.title, [
+                    { text: t('Vazgeç') },
                     {
-                      text: 'Sil',
+                      text: t('Sil'),
                       style: 'destructive',
                       onPress: () =>
                         group

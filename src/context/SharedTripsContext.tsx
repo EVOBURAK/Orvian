@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Alert } from 'react-native';
+import { Alert } from '../services/appAlert';
 import { places as seedPlaces } from '../data/places';
+import { retiredPlaceById } from '../data/retiredPlaces';
 import type { Place } from '../data/places';
 import { useAppForeground } from '../services/appForeground';
 import { onNotificationReceived } from '../services/pushNotifications';
@@ -15,6 +16,7 @@ import type { RemoteTrip } from '../services/social/sharedTrips';
 import { useDiscovery } from './DiscoveryContext';
 import type { Trip, TripRole } from './DiscoveryContext';
 import { useSocial } from './SocialContext';
+import { t, tx } from '../i18n';
 
 /*
  * ORTAK GEZİ EŞİTLEMESİ (16 Aralık 2026).
@@ -90,7 +92,8 @@ export function SharedTripsProvider({ children }: { children: ReactNode }) {
 
   const lookup = useCallback((id: string): Place | undefined => {
     const { catalogPlaces: catalog, userPlaces: mine } = placesRef.current;
-    return mine.find((place) => place.id === id) ?? catalog.find((place) => place.id === id) ?? seedPlaces.find((place) => place.id === id);
+    return mine.find((place) => place.id === id) ?? catalog.find((place) => place.id === id) ?? seedPlaces.find((place) => place.id === id)
+      ?? retiredPlaceById(id);
   }, []);
   const findLocal = useCallback((sharedId: string) => tripsRef.current.find((trip) => trip.shared?.id === sharedId), []);
 
@@ -130,7 +133,7 @@ export function SharedTripsProvider({ children }: { children: ReactNode }) {
     if (shared) gone.current.add(shared.id);
     if (shared?.role !== 'owner') {
       deleteTrip(localId);
-      if (message && local) setNotice('“' + local.title + '” gezisine artık erişimin yok.');
+      if (message && local) setNotice(t('“{title}” gezisine artık erişimin yok.', { title: local.title }));
       return;
     }
     updateTrip(localId, (current) => {
@@ -148,7 +151,7 @@ export function SharedTripsProvider({ children }: { children: ReactNode }) {
     if (local.shared.role === 'viewer') {
       if (!samePlan(local, base)) {
         updateTrip(localId, () => ({ ...base, packing: local.packing }));
-        setNotice('Bu gezide yalnız bakabilirsin; değişiklik geri alındı.');
+        setNotice(t('Bu gezide yalnız bakabilirsin; değişiklik geri alındı.'));
       }
       return;
     }
@@ -158,11 +161,11 @@ export function SharedTripsProvider({ children }: { children: ReactNode }) {
     try {
       apply(await sendTripOps(local.shared.id, ops), local);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 404) detach(localId, '“' + local.title + '” artık ortak değil; plan sende kaldı.');
+      if (error instanceof ApiError && error.status === 404) detach(localId, t('“{title}” artık ortak değil; plan sende kaldı.', { title: local.title }));
       else if (error instanceof ApiError && (error.status === 403 || error.status === 400)) {
         // Sunucu kabul etmedi: telefon sunucudaki hâle döner (aksi hâlde aynı işlem sürekli denenir).
         updateTrip(localId, () => ({ ...base, packing: local.packing }));
-        setNotice(error.message);
+        setNotice(tx(error.message));
       }
       // Bağlantı hatası: değişiklik telefonda bekler, bir sonraki yoklamada yeniden denenir.
     } finally {
@@ -227,7 +230,7 @@ export function SharedTripsProvider({ children }: { children: ReactNode }) {
       // Taban ile kıyas: yoklama sürerken yapılan (henüz sıraya girmemiş) düzenleme kaybolmaz, yeni planın üstüne kurulur.
       if (remote && now && !pushing.current.has(local.id) && !pending.current.has(local.id)) apply(remote, bases.current.get(local.id) ?? now);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 404) detach(local.id, '“' + local.title + '” artık ortak değil; plan sende kaldı.');
+      if (error instanceof ApiError && error.status === 404) detach(local.id, t('“{title}” artık ortak değil; plan sende kaldı.', { title: local.title }));
     }
   }, [apply, detach]);
 
@@ -248,7 +251,7 @@ export function SharedTripsProvider({ children }: { children: ReactNode }) {
         }
         for (const trip of tripsRef.current) {
           if (trip.shared && !listed.has(trip.shared.id) && !pushing.current.has(trip.id) && (confirmedAt.current.get(trip.shared.id) ?? 0) < asked) {
-            detach(trip.id, '“' + trip.title + '” artık ortak değil; plan sende kaldı.');
+            detach(trip.id, t('“{title}” artık ortak değil; plan sende kaldı.', { title: trip.title }));
           }
         }
         // Bağlantı yokken bekleyen değişiklikler.
@@ -289,7 +292,7 @@ export function SharedTripsProvider({ children }: { children: ReactNode }) {
   // Kullanıcıya gösterilecek uyarı (erişim bitti, değişiklik geri alındı…).
   useEffect(() => {
     if (!notice) return;
-    Alert.alert('Ortak gezi', notice);
+    Alert.alert(t('Ortak gezi'), tx(notice));
     setNotice(undefined);
   }, [notice]);
 

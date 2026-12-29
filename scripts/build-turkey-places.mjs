@@ -401,9 +401,14 @@ async function main() {
     'Q186347', 'Q256020', 'Q28077', 'Q838858', 'Q838159', 'Q162875', 'Q1521433', 'Q853854', 'Q12518', 'Q4989906', 'Q522124', 'Q2142647', 'Q483453',
     'Q2914485', 'Q1371047', 'Q119168232', 'Q38720', 'Q35112127', 'Q82117', 'Q474', 'Q12280', 'Q64732764', 'Q1404229', 'Q34038', 'Q35509']);
   const wikidataIds = new Set();
+  // Gezilecek yer değil, şehrin kendisi: "İstanbul" (Q406) antik kent sayılıp listenin başına geliyordu (28 Aralık 2026).
+  const NOT_PLACES = new Set(['Q406']);
+  // Wikidata noktası gezilen yerden uzak olanlar, OpenStreetMap'ten: Köprülü Kanyon → Oluk Köprü (eski nokta 11,6 km kuzeyde),
+  // Özkonak Yeraltı Şehri → giriş (700 m), Pergamon → akropol (290 m).
+  const MOVED = { Q2090725: [3719207, 3118089], Q118868223: [3880687, 3484073], Q18986: [3913206, 2718402] };
   for (const id of candidateIds) {
     const entity = entities[id];
-    if (!entity?.c) continue;
+    if (!entity?.c || NOT_PLACES.has(id)) continue;
     const name = entity.tr ?? entity.en;
     if (!name || /^Q\d+$/.test(name)) { stats.unnamed += 1; continue; }
     const entry = { ...entity, name };
@@ -426,6 +431,7 @@ async function main() {
         [lat, lon] = position; flags |= 64; snapped = false; stats.moved += 1;
       }
     }
+    if (MOVED[id]) { [lat, lon] = MOVED[id]; flags |= 64; snapped = false; }
     const plate = plateNear(lat / 1e5, lon / 1e5);
     if (!plate) { stats.outside += 1; continue; }
     flags |= (entity.trw ? 1 : 0) | (entity.unesco ? 2 : 0) | (snapped ? 4 : 0) | worship;

@@ -1,12 +1,16 @@
 import { useNavigation } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { RootTabParamList } from '../../navigation/types';
-import { memo, useState } from 'react';
+import { memo, useCallback, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { Sheet } from '../../components/Sheet';
+import { t } from '../../i18n';
+import { getPlaceCoordinates } from '../../data/places';
+import { accountNeeded } from '../../services/accountGate';
 export const titles = {
-  passport: '81 il meydan okuması',
+  passport: '81 il yolculuğu',
   trips: 'Gezi araçları',
   social: 'Gezgin meydanı',
   recap: 'Yılın özeti',
@@ -15,30 +19,33 @@ export const titles = {
   expenses: 'Ortak masraflar',
   nearby: 'Canlı konum',
   market: 'Rotalar ve fırsatlar',
-  plus: 'Orvian Plus',
   planner: 'Akıllı gün planı',
 };
 export type Page = keyof typeof titles;
 const rows = {
-  passport: ['ribbon-outline', 'Görevlerin, yol arkadaşın ve yıllık özetin'],
+  passport: ['ribbon-outline', 'Gittiğin illerin kilidini aç'],
   trips: ['trail-sign-outline', 'Masraf paylaş, paket indir, film oluştur'],
-  social: ['people-outline', 'Videolar, etkinlikler ve yerel rehberler'],
+  social: ['people-outline', 'Rotalar, etkinlikler ve yerel rehberler'],
 } as const;
 export const JourneyLink = memo(function JourneyLink({
   start,
   visited,
+  children,
 }: {
+  /** Verilirse hazır satır yerine bu çizilir; `open` sayfayı açar. */
+  children?: (open: () => void) => ReactNode;
   start: keyof typeof rows;
   visited?: { plate: number }[];
 }) {
   const navigation = useNavigation<BottomTabNavigationProp<RootTabParamList>>();
   const [page, go] = useState<Page>();
+  const open = useCallback(() => { if (!accountNeeded(start === 'trips' ? 'tools' : 'journey')) go(start); }, [start]);
   const Hub = page ? (require('./Hub') as typeof import('./Hub')).Hub : null;
   return (
     <>
-      <Pressable
+      {children ? children(open) : <Pressable
         accessibilityRole="button"
-        onPress={() => go(start)}
+        onPress={open}
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',
@@ -64,15 +71,15 @@ export const JourneyLink = memo(function JourneyLink({
           <Ionicons name={rows[start][0]} size={23} color="#5735AD" />
         </View>
         <View style={{ flex: 1, gap: 3 }}>
-          <Text style={{ fontSize: 16, color: '#211738', fontWeight: '800' }}>{titles[start]}</Text>
-          <Text style={{ color: '#685E79', fontSize: 13 }}>{rows[start][1]}</Text>
+          <Text style={{ fontSize: 16, color: '#211738', fontWeight: '800' }}>{t(titles[start])}</Text>
+          <Text style={{ color: '#685E79', fontSize: 13 }}>{t(rows[start][1])}</Text>
         </View>
         <Ionicons name="chevron-forward" size={19} color="#65567C" />
-      </Pressable>
+      </Pressable>}
       {page && Hub && (
         <Sheet
           visible
-          title={titles[page]}
+          title={t(titles[page])}
           appearance="paper"
           avoidKeyboard
           onClose={() => go(undefined)}
@@ -83,6 +90,11 @@ export const JourneyLink = memo(function JourneyLink({
             page={page}
             go={go}
             visited={visited}
+            onMove={({ place, directions }) => {
+              go(undefined);
+              const point = getPlaceCoordinates(place);
+              navigation.navigate('Harita', directions && point ? { directionsTo: { name: place.name, ...point } } : { focusPlace: place, focusRequest: Date.now() });
+            }}
             openProfile={(handle) => {
               go(undefined);
               navigation.navigate('Akış', { openProfile: { handle, request: Date.now() } });

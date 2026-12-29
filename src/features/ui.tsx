@@ -8,7 +8,7 @@ import { haptics } from '../services/haptics';
 
 import { tx } from '../i18n';
 export function Field({ label, multiline, style, ...props }: TextInputProps & { label: string }) {
-  return <TextInput {...props} multiline={multiline} placeholder={label} accessibilityLabel={label}
+  return <TextInput {...props} multiline={multiline} placeholder={tx(label)} accessibilityLabel={tx(label)}
     placeholderTextColor={travel.muted} style={[toolStyles.field, multiline && toolStyles.fieldMulti, style]} />;
 }
 
@@ -22,7 +22,7 @@ export function Stat({ label, value, accent }: { label: string; value: string; a
 export function ToolChoice({ label, selected, onPress, icon }: {
   label: string; selected: boolean; onPress: () => void; icon?: IconName;
 }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected }}
+  return <Pressable accessibilityRole="button" accessibilityLabel={tx(label)} accessibilityState={{ selected }}
     onPress={() => { haptics.selection(); onPress(); }}
     style={({ pressed }) => [toolStyles.choice, selected && toolStyles.choiceSelected, pressed && toolStyles.pressed]}>
     {selected ? <TravelMaterial radius={16} /> : null}

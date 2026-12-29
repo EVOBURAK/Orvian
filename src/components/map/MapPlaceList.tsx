@@ -6,13 +6,14 @@ import type { Place } from '../../data/places';
 import type { GeoPoint } from '../../services/geocoding';
 import { haptics } from '../../services/haptics';
 import { distanceMeters } from '../../services/mapGeometry';
-import { formatDistance } from '../../services/routing';
+import { formatDistance } from '../../i18n/routeUnits';
 import { PlaceImage } from '../glass/GlassKit';
 import { EnterRow } from '../motion';
 import { Sheet } from '../Sheet';
 import { travel } from '../TravelUI';
+import { liquid } from '../liquid';
 
-import { t, tx } from '../../i18n';
+import { t, tn, tType, tx } from '../../i18n';
 
 /**
  * HARİTA LİSTESİ (16 Aralık 2026): eskiden haritadaki yerler yalnız alttaki tek tek kaydırılan kartlardan görülüyordu.
@@ -93,7 +94,9 @@ function ListContent({ title, items, hotels, origin, fromUser, saved, visited, o
   // Uzaklık ve yön bir kez hesaplanır (yer listesi değişmedikçe).
   const rows = useMemo(() => items.map((item) => {
     const meters = distanceMeters(origin, item.point);
-    return { ...item, meters, side: compass(origin, item.point, meters), key: fold(item.place.name + ' ' + (item.place.typeLabel ?? '') + ' ' + item.place.district) };
+    // Türün hem Türkçesi hem seçili dildeki adı aranır ("cami" / "mosque").
+    const kind = item.place.typeLabel ? item.place.typeLabel + ' ' + tType(item.place.typeLabel) : '';
+    return { ...item, meters, side: compass(origin, item.point, meters), key: fold(item.place.name + ' ' + kind + ' ' + item.place.district) };
   }), [items, origin]);
 
   const lenses = useMemo(() => {
@@ -120,7 +123,6 @@ function ListContent({ title, items, hotels, origin, fromUser, saved, visited, o
 
   const savedCount = rows.filter(({ place }) => saved.has(place.id)).length;
   const visitedCount = rows.filter(({ place }) => visited.has(place.id)).length;
-  const fromLabel = fromUser ? t('senden') : t('harita ortasından');
 
   function chooseLens(value: Lens) {
     haptics.selection();
@@ -154,8 +156,8 @@ function ListContent({ title, items, hotels, origin, fromUser, saved, visited, o
   return <View style={styles.content}>
     <View style={styles.summary}>
       <Text style={styles.summaryTitle} numberOfLines={1}>{tx(title)}</Text>
-      <Text style={styles.summaryText}>{[rows.length + ' ' + (hotels ? t('konaklama yeri') : t('yer')),
-        savedCount ? savedCount + ' ' + t('kayıtlı') : '', visitedCount ? visitedCount + ' ' + t('gidildi') : ''].filter(Boolean).join(' · ')}</Text>
+      <Text style={styles.summaryText}>{[hotels ? tn('{n} konaklama yeri', rows.length) : tn('{n} yer', rows.length),
+        savedCount ? tn('{n} kayıtlı', savedCount) : '', visitedCount ? tn('{n} gidildi', visitedCount) : ''].filter(Boolean).join(' · ')}</Text>
     </View>
 
     <View style={styles.search}>
@@ -189,7 +191,7 @@ function ListContent({ title, items, hotels, origin, fromUser, saved, visited, o
       </Pressable>)}
     </View>
 
-    <Text style={styles.hint}>{t('Uzaklıklar') + ' ' + fromLabel}</Text>
+    <Text style={styles.hint}>{fromUser ? t('Uzaklıklar senden') : t('Uzaklıklar harita ortasından')}</Text>
 
     {list.length ? <View style={styles.list}>
       {list.slice(0, shown).map((item, index) => <EnterRow key={item.place.id} index={index} since={since}>
@@ -211,7 +213,7 @@ const Row = memo(function Row({ item, divided, saved, visited, onOpen, onSave, o
   onOpen: (place: Place) => void; onSave: (place: Place) => void; onDirections: (place: Place) => void;
 }) {
   const { place } = item;
-  const kind = place.typeLabel ?? place.category;
+  const kind = place.typeLabel ? tType(place.typeLabel) : tx(place.category);
   const where = [formatDistance(item.meters), item.side ? t(item.side) : ''].filter(Boolean).join(' ');
   return <View style={[styles.row, divided && styles.divided]}>
     <Pressable accessibilityRole="button" accessibilityLabel={[place.name, kind, where, saved ? t('Kayıtlı') : '', visited ? t('Ziyaret edildi') : ''].filter(Boolean).join(', ')}
@@ -219,7 +221,7 @@ const Row = memo(function Row({ item, divided, saved, visited, onOpen, onSave, o
       <PlaceImage place={place} style={styles.photo} iconSize={30} />
       <View style={styles.flex}>
         <Text style={styles.rowTitle} numberOfLines={2}>{tx(place.name)}</Text>
-        <Text style={styles.rowMeta} numberOfLines={1}>{[tx(kind), place.district].filter(Boolean).join(' · ')}</Text>
+        <Text style={styles.rowMeta} numberOfLines={1}>{[kind, place.district].filter(Boolean).join(' · ')}</Text>
         <View style={styles.rowTags}>
           <Ionicons name="location-outline" size={12} color={travel.pine} />
           <Text style={styles.rowDistance} numberOfLines={1}>{where}</Text>
@@ -250,15 +252,15 @@ const styles = StyleSheet.create({
     backgroundColor: travel.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: travel.line },
   searchInput: { flex: 1, color: travel.ink, fontSize: 16, paddingVertical: 8 },
   sortRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  sort: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 34, paddingHorizontal: 12, borderRadius: 17, backgroundColor: travel.mint },
-  sortOn: { backgroundColor: travel.pine },
+  sort: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 34, paddingHorizontal: 12, ...liquid.quiet, borderRadius: 17 },
+  sortOn: { ...liquid.primary },
   sortText: { color: travel.pine, fontSize: 13, fontWeight: '700' },
   sortTextOn: { color: travel.inverse },
-  dice: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: travel.accent },
+  dice: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', ...liquid.primary },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 34, paddingHorizontal: 12, borderRadius: 17,
-    backgroundColor: travel.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: travel.line },
-  chipOn: { backgroundColor: travel.pine, borderColor: travel.pine },
+    ...liquid.quiet },
+  chipOn: { ...liquid.primary },
   chipText: { color: travel.ink, fontSize: 13, fontWeight: '600' },
   chipCount: { color: travel.faint, fontSize: 12, fontWeight: '700' },
   chipTextOn: { color: travel.inverse },
@@ -274,9 +276,9 @@ const styles = StyleSheet.create({
   rowDistance: { flexShrink: 1, color: travel.pine, fontSize: 12, fontWeight: '700' },
   stars: { color: '#C98A12', fontSize: 11 },
   unesco: { color: travel.accent, fontSize: 10, fontWeight: '800', letterSpacing: 0.4 },
-  action: { width: 38, height: 38, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: travel.mint },
-  go: { backgroundColor: travel.pine },
-  more: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44, borderRadius: 22, backgroundColor: travel.mint },
+  action: { width: 38, height: 38, ...liquid.quiet, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  go: { ...liquid.primary },
+  more: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44, ...liquid.quiet, borderRadius: 22 },
   moreText: { color: travel.pine, fontSize: 14, fontWeight: '700' },
   empty: { alignItems: 'center', gap: 8, paddingHorizontal: 30, paddingVertical: 40 },
   emptyTitle: { color: travel.ink, fontSize: 17, fontWeight: '800', textAlign: 'center' },

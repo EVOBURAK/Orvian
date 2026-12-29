@@ -95,15 +95,15 @@ export function configureNotifications() {
   });
   if (Platform.OS === 'android') {
     void N.setNotificationChannelAsync('social-v2', {
-      name: 'Topluluk', description: 'Arkadaşlık istekleri, beğeniler ve yorumlar',
+      name: t('Topluluk'), description: t('Arkadaşlık istekleri, beğeniler ve yorumlar'),
       sound: 'orvian.wav', importance: N.AndroidImportance.HIGH, lightColor: '#1F4FB8', vibrationPattern: [0, 180, 120, 180],
     }).catch(() => undefined);
     void N.setNotificationChannelAsync('discovery-v2', {
-      name: 'Keşif ve hatırlatmalar', description: 'Günün keşfi, hafta sonu önerileri, gezi hatırlatmaları',
+      name: t('Keşif ve hatırlatmalar'), description: t('Günün keşfi, hafta sonu önerileri, gezi hatırlatmaları'),
       sound: 'orvian.wav', importance: N.AndroidImportance.DEFAULT, lightColor: '#EE7623',
     }).catch(() => undefined);
     void N.setNotificationChannelAsync('navigation-v2', {
-      name: 'Navigasyon', description: 'Arka planda varış bildirimi',
+      name: t('Navigasyon'), description: t('Arka planda varış bildirimi'),
       sound: 'orvian.wav', importance: N.AndroidImportance.HIGH, lightColor: '#1F4FB8',
     }).catch(() => undefined);
   }
@@ -163,16 +163,37 @@ export function onNotificationTap(listener: (tap: NotificationTap) => void) {
   const N = notifications();
   if (!N) return () => undefined;
   configureNotifications();
-  const deliver = (response: import('expo-notifications').NotificationResponse | null) => {
-    if (!response || response.actionIdentifier !== N.DEFAULT_ACTION_IDENTIFIER) return;
-    const id = response.notification.request.identifier;
-    if (handled.has(id)) return;
-    handled.add(id);
-    listener({ id, data: (response.notification.request.content.data ?? {}) as Partial<NotificationPayload> });
+  type Tap = import('expo-notifications').NotificationResponse;
+  let alive=true;
+  let pending:Tap|undefined;
+  let frame:number|undefined;
+  const flush=()=>{
+    if(!alive || !pending || frame!==undefined || AppState.currentState!=='active')return;
+    frame=requestAnimationFrame(()=>{
+      frame=undefined;
+      if(!alive || !pending || AppState.currentState!=='active')return;
+      const request=pending.notification.request;
+      pending=undefined;
+      if(handled.has(request.identifier))return;
+      listener({id:request.identifier,data:(request.content.data??{}) as NotificationTap['data']});
+      handled.add(request.identifier);
+      if(handled.size>80)handled.delete(handled.values().next().value!);
+      try {
+        if(N.getLastNotificationResponse()?.notification.request.identifier===request.identifier)
+          N.clearLastNotificationResponse();
+      }catch{ /* Older binary: the in-memory set still deduplicates deliveries. */ }
+    });
   };
-  const subscription = N.addNotificationResponseReceivedListener(deliver);
-  void N.getLastNotificationResponseAsync().then(deliver).catch(() => undefined);
-  return () => subscription.remove();
+  const deliver=(response:Tap|null)=>{
+    if(!alive || !response || response.actionIdentifier!==N.DEFAULT_ACTION_IDENTIFIER ||
+      handled.has(response.notification.request.identifier))return;
+    pending=response;flush();
+  };
+  const subscription=N.addNotificationResponseReceivedListener(deliver);
+  const app=AppState.addEventListener('change',flush);
+  try{deliver(N.getLastNotificationResponse());}
+  catch{void N.getLastNotificationResponseAsync().then(r=>{if(!pending)deliver(r);}).catch(()=>undefined);}
+  return ()=>{alive=false;subscription.remove();app.remove();if(frame!==undefined)cancelAnimationFrame(frame);};
 }
 
 /** Uygulama öndeyken push gelince (ör. bildirim listesini hemen tazelemek için). */

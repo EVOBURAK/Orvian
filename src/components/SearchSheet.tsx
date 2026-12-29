@@ -15,9 +15,9 @@ import { colors, radius, spacing, type } from '../theme';
 import { DiscoveryRow } from './DiscoveryRow';
 import { ActionButton, IconButton, ui } from './ScreenKit';
 import { Sheet } from './Sheet';
-import { TravelButton, TravelIconButton, TravelMaterial, travel } from './TravelUI';
+import { TravelButton, TravelIconButton, travel } from './TravelUI';
 
-import { t, tx } from '../i18n';
+import { t, tx, tParts, tType } from '../i18n';
 const MinimalSearch = createContext(false);
 
 type Props = {
@@ -81,9 +81,9 @@ function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQ
   const localLocations = useMemo(() => coordinate === undefined ? searchLocations(term, locationsLimit + 1, turkeyOnly) : [],
     [coordinate, locationsLimit, term, turkeyOnly]);
   const nearKey = near ? near.latitude.toFixed(2) + ',' + near.longitude.toFixed(2) : '';
-  const localPlaces = useMemo(() => coordinate === undefined ? searchPlaces(term, index, region, placesLimit + 1, near) : [],
+  const localPlaces = useMemo(() => coordinate === undefined ? searchPlaces(term, index, region, placesLimit + 1, near, turkeyOnly) : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [coordinate, index, placesLimit, region, term, nearKey]);
+    [coordinate, index, placesLimit, region, term, nearKey, turkeyOnly]);
 
   function change(value: string) {
     request.current?.abort();
@@ -116,7 +116,8 @@ function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQ
         .then((results) => { if (!controller.signal.aborted) setLive(results.map((result) => ({ ...result, kind: 'address' as const, span: 0.01 }))); })
         .catch(() => undefined)
         .finally(() => { if (!controller.signal.aborted) setLiveBusy(false); });
-    }, 350);
+    // Ortak Photon sunucusu yalnız seyrek aramaya izin veriyor: her duraksamada değil, yazma durunca sorulur.
+    }, 500);
     return () => { clearTimeout(timer); controller.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [term, coordinate, near?.latitude, near?.longitude]);
@@ -140,9 +141,9 @@ function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQ
       if (controller.signal.aborted) return;
       setOnline(results.map((result) => ({ ...result, kind: 'address', span: 0.08 })));
       setSearched(true);
-      if (!results.length) setNotice('İnternette sonuç bulunamadı. Aramaya şehir ya da ülke ekleyebilirsin.');
+      if (!results.length) setNotice(t('İnternette sonuç bulunamadı. Aramaya il ya da ilçe adı ekleyebilirsin.'));
     } catch {
-      if (!controller.signal.aborted) setNotice('Çevrimiçi aramaya ulaşılamadı. Cihazdaki sonuçları kullanabilir veya tekrar deneyebilirsin.');
+      if (!controller.signal.aborted) setNotice(t('Çevrimiçi aramaya ulaşılamadı. Cihazdaki sonuçları kullanabilir veya tekrar deneyebilirsin.'));
     } finally {
       if (!controller.signal.aborted) setBusy(false);
     }
@@ -166,10 +167,9 @@ function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQ
   return (
     <View style={[styles.content, minimal && styles.neutralContent]}>
       <View style={[styles.field, minimal && styles.neutralField]}>
-        {minimal ? <TravelMaterial radius={28} floating /> : null}
         <Ionicons name="search-outline" size={21} color={minimal ? travel.pine : colors.greenDark} />
         <TextInput ref={input} autoFocus autoCorrect={false} selectTextOnFocus={Boolean(initialQuery)}
-          accessibilityLabel={placeholder} placeholder={placeholder} placeholderTextColor={minimal ? travel.faint : colors.muted}
+          accessibilityLabel={tx(placeholder)} placeholder={tx(placeholder)} placeholderTextColor={minimal ? travel.faint : colors.muted}
           style={[styles.input, minimal && styles.neutralInput]} value={query} onChangeText={change} returnKeyType="search" onSubmitEditing={submit} maxLength={120} />
         {query ? <ClearButton icon="close-circle-outline" label={t('Aramayı temizle')} onPress={() => { change(''); onClear?.(); input.current?.focus(); }} /> : null}
       </View>
@@ -188,7 +188,7 @@ function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQ
       {coordinate === null ? <Text style={[ui.muted, minimal && styles.neutralNotice]}>{t('Enlem −90 ile 90, boylam −180 ile 180 arasında olmalı.')}</Text> : null}
       {localLocations.length ? <SearchGroup title={t('Şehirler ve bölgeler')}>
         {localLocations.slice(0, locationsLimit).map((result, index) => (
-          <SearchResultRow key={result.id} title={result.name} detail={result.subtitle}
+          <SearchResultRow key={result.id} title={result.kind === 'region' ? tType(result.name) : result.name} detail={result.subtitle}
             icon={result.kind === 'country' ? 'globe-outline' : result.kind === 'region' ? 'map-outline' : 'location-outline'}
             divided={index < Math.min(localLocations.length, locationsLimit) - 1} onPress={() => selectLocation(result)} />
         ))}
@@ -210,22 +210,22 @@ function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQ
         {live.map((result, index) => <SearchResultRow key={result.id} title={result.name} detail={result.subtitle}
           icon={(result.icon ?? 'location-outline') as IconName} divided={index < live.length - 1} onPress={() => selectLocation(result)} />)}
         {live.length ? <Text accessibilityRole="link" onPress={() => { void Linking.openURL('https://www.openstreetmap.org/copyright').catch(() => undefined); }}
-          style={[styles.credit, minimal && styles.neutralCredit]}>Adresler: Photon · © OpenStreetMap katkıcıları</Text> : null}
+          style={[styles.credit, minimal && styles.neutralCredit]}>{t('Adresler: Photon · © OpenStreetMap katkıcıları')}</Text> : null}
       </SearchGroup> : null}
       {ready && coordinate === undefined && !localLocations.length && !localPlaces.length && !live.length && !liveBusy && !searched && !busy && !notice
         ? <Text style={[ui.muted, minimal && styles.neutralNotice]}>{t('Eşleşme yok. Daha geniş bir arama için internette ara.')}</Text> : null}
       {notice ? <Text style={[ui.muted, minimal && styles.neutralNotice]} accessibilityLiveRegion="polite">{tx(notice)}</Text> : null}
       {ready && coordinate === undefined && !searched && !liveBusy ? (
-        <OnlineAction secondary title={busy ? 'İnternette aranıyor…' : 'İnternette ara'} icon="globe-outline" busy={busy} onPress={() => { void searchOnline(); }} />
+        <OnlineAction secondary title={busy ? t('İnternette aranıyor…') : t('İnternette ara')} icon="globe-outline" busy={busy} onPress={() => { void searchOnline(); }} />
       ) : null}
       {online.length ? <SearchGroup title={t('İnternet sonuçları')}>
         {online.map((result, index) => <SearchResultRow key={result.id} title={result.name} detail={result.subtitle}
           icon="location-outline" divided={index < online.length - 1} onPress={() => selectLocation(result)} />)}
         <Text accessibilityRole="link" onPress={() => { void Linking.openURL('https://www.openstreetmap.org/copyright').catch(() => undefined); }}
-          style={[styles.credit, minimal && styles.neutralCredit]}>© OpenStreetMap katkıcıları</Text>
+          style={[styles.credit, minimal && styles.neutralCredit]}>{t('© OpenStreetMap katkıcıları')}</Text>
       </SearchGroup> : null}
       <Text accessibilityRole="link" onPress={() => { void Linking.openURL('https://www.geonames.org/export/').catch(() => undefined); }}
-        style={[styles.credit, minimal && styles.neutralCredit]}>Çevrimdışı konum dizini © GeoNames</Text>
+        style={[styles.credit, minimal && styles.neutralCredit]}>{t('Çevrimdışı konum dizini © GeoNames')}</Text>
     </View>
   );
 }
@@ -258,12 +258,12 @@ export function SearchResultRow({ title, detail, icon, divided, onPress }: {
 }) {
   const minimal = useContext(MinimalSearch);
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={[title, detail].filter(Boolean).join(', ')} onPress={onPress}
+    <Pressable accessibilityRole="button" accessibilityLabel={[tx(title), detail && tParts(detail)].filter(Boolean).join(', ')} onPress={onPress}
       style={({ pressed }) => [styles.result, minimal && styles.neutralResult, divided && styles.divided, divided && minimal && styles.neutralDivider, pressed && ui.pressed]}>
       <View style={[styles.icon, minimal && styles.neutralIcon]}><Ionicons name={icon} size={19} color={minimal ? travel.pine : colors.greenDark} /></View>
       <View style={ui.flex}>
         <Text style={[ui.itemTitle, minimal && styles.neutralResultTitle]}>{tx(title)}</Text>
-        {detail ? <Text style={[ui.muted, minimal && styles.neutralMuted]} numberOfLines={2}>{tx(detail)}</Text> : null}
+        {detail ? <Text style={[ui.muted, minimal && styles.neutralMuted]} numberOfLines={2}>{tParts(detail)}</Text> : null}
       </View>
       <Ionicons name="chevron-forward" size={15} color={minimal ? travel.faint : colors.muted} />
     </Pressable>
@@ -273,8 +273,8 @@ export function SearchResultRow({ title, detail, icon, divided, onPress }: {
 const styles = StyleSheet.create({
   content: { gap: spacing.sm },
   neutralContent: { gap: 13 },
-  neutralField: { minHeight: 56, borderRadius: 28, borderCurve: 'continuous', backgroundColor: 'transparent', borderColor: 'transparent',
-    shadowColor: travel.night, shadowOpacity: 0.1, shadowRadius: 9, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
+  // Sayfanın içinde cam camın üstüne gelip grileşiyordu; kutu içerik olduğundan sonuç kartlarıyla aynı beyaz.
+  neutralField: { minHeight: 56, borderRadius: 28, borderCurve: 'continuous', borderColor: '#FFFFFFF0', backgroundColor: '#FFFFFFDB', boxShadow: '0px 4px 16px #1C10350F' },
   neutralInput: { color: travel.ink, paddingVertical: 9 },
   leading: { borderRadius: 20, borderCurve: 'continuous', backgroundColor: travel.mint, borderWidth: 1, borderColor: '#FFFFFFD9' },
   neutralGroupHead: { paddingHorizontal: 4 },

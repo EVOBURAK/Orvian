@@ -1,10 +1,12 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import * as ImagePicker from 'expo-image-picker';
 import { useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert } from '../services/appAlert';
 import { Pressable } from './Pressable';
 import { useSocial } from '../context/SocialContext';
 import type { Place } from '../data/places';
+import { accountNeeded } from '../services/accountGate';
 import { haptics } from '../services/haptics';
 import { deleteCommunityPhoto, shareCommunityPhoto, useCommunityPhotos } from '../services/social/placePhotos';
 import type { CommunityPhoto } from '../services/social/placePhotos';
@@ -12,7 +14,7 @@ import { addUserPlacePhoto, removeUserPlacePhoto } from '../services/placePhotoC
 import type { UserPlacePhoto } from '../services/placePhotoCollection';
 import { TravelMaterial, TravelPanel, travel } from './TravelUI';
 
-import { t } from '../i18n';
+import { t, tx } from '../i18n';
 export function PlacePhotoGallery({ placeId, place, photos, activeUri, onPreview }: {
   placeId: string; place?: Place; photos: readonly UserPlacePhoto[]; activeUri?: string; onPreview: (uri: string) => void;
 }) {
@@ -30,25 +32,26 @@ export function PlacePhotoGallery({ placeId, place, photos, activeUri, onPreview
       await shareCommunityPhoto(place, uri);
       haptics.success();
     } catch (problem) {
-      Alert.alert(t('Paylaşılamadı'), problem instanceof Error ? problem.message : 'Tekrar dene.');
+      Alert.alert(t('Paylaşılamadı'), problem instanceof Error ? tx(problem.message) : t('Tekrar dene.'));
     } finally {
       setSharing(false);
     }
   }
 
   function communityOptions(photo: CommunityPhoto) {
-    Alert.alert(photo.author.name, 'Bu fotoğrafı ' + (photo.mine ? 'sen' : photo.author.name) + ' paylaştı.', [
-      ...(photo.mine ? [{ text: 'Herkesten kaldır', style: 'destructive' as const, onPress: () => {
+    Alert.alert(photo.author.name, photo.mine ? t('Bu fotoğrafı sen paylaştı.') : t('Bu fotoğrafı {name} paylaştı.', { name: photo.author.name }), [
+      ...(photo.mine ? [{ text: t('Herkesten kaldır'), style: 'destructive' as const, onPress: () => {
         void deleteCommunityPhoto(placeId, photo.id).catch(() => Alert.alert(t('Kaldırılamadı'), t('Tekrar dene.')));
-      } }] : [{ text: 'Şikâyet et', onPress: () => {
-        void social.report('photo:' + photo.id, 'yer fotoğrafı').then(() => Alert.alert(t('Teşekkürler'), t('Fotoğraf incelenecek.'))).catch(() => undefined);
+      } }] : [{ text: t('Şikâyet et'), onPress: () => {
+        void social.report('photo:' + photo.id, 'yer fotoğrafı').then(() => Alert.alert(t('Teşekkürler'), t('Fotoğraf incelenecek.')))
+          .catch(() => Alert.alert(t('Şikâyet gönderilemedi'), t(social.status === 'guest' ? 'Şikâyet göndermek için hesabınla giriş yap.' : 'İnternet bağlantını kontrol edip tekrar dene.')));
       } }]),
-      { text: 'Kapat', style: 'cancel' as const },
+      { text: t('Kapat'), style: 'cancel' as const },
     ]);
   }
 
   async function choosePhoto() {
-    if (pending.current) return;
+    if (pending.current || accountNeeded('share')) return;
     pending.current = true;
     setAdding(true);
     try {
@@ -58,9 +61,9 @@ export function PlacePhotoGallery({ placeId, place, photos, activeUri, onPreview
       await addUserPlacePhoto(placeId, image.uri);
       haptics.success();
       // Herkesle paylaş: fotoğraf bu yere bağlanır, diğer gezginler de görür.
-      if (canShare) Alert.alert(t('Herkesle paylaşılsın mı?'), (place?.name ?? 'Bu yer') + ' sayfasında diğer gezginler de bu fotoğrafı görür. Adın fotoğrafın altında yazar.', [
-        { text: 'Yalnız bende kalsın', style: 'cancel' },
-        { text: 'Paylaş', onPress: () => { void share(image.uri); } },
+      if (canShare) Alert.alert(t('Herkesle paylaşılsın mı?'), t('{name} sayfasında diğer gezginler de bu fotoğrafı görür. Adın fotoğrafın altında yazar.', { name: place?.name ?? t('Bu yer') }), [
+        { text: t('Yalnız bende kalsın'), style: 'cancel' },
+        { text: t('Paylaş'), onPress: () => { void share(image.uri); } },
       ]);
     } catch {
       Alert.alert(t('Fotoğraf eklenemedi'), t('Fotoğraflara erişimi veya cihazındaki boş alanı kontrol edip tekrar dene.'));
@@ -72,8 +75,8 @@ export function PlacePhotoGallery({ placeId, place, photos, activeUri, onPreview
 
   function remove(uri: string) {
     Alert.alert(t('Fotoğraf kaldırılsın mı?'), t('Bu yer için eklediğin kopya cihazdan kaldırılacak.'), [
-      { text: 'Vazgeç', style: 'cancel' },
-      { text: 'Kaldır', style: 'destructive', onPress: () => {
+      { text: t('Vazgeç'), style: 'cancel' },
+      { text: t('Kaldır'), style: 'destructive', onPress: () => {
         void removeUserPlacePhoto(placeId, uri).catch(() => {
           Alert.alert(t('Fotoğraf kaldırılamadı'), t('Tekrar deneyebilirsin.'));
         });
@@ -97,28 +100,28 @@ export function PlacePhotoGallery({ placeId, place, photos, activeUri, onPreview
       {photos.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photos}>
         {photos.map(({ uri }, index) => (
           <View key={uri} style={styles.photoItem}>
-            <Pressable accessibilityRole="button" accessibilityLabel={(index + 1) + '. fotoğrafı göster'}
+            <Pressable accessibilityRole="button" accessibilityLabel={t('{n}. fotoğrafı göster', { n: index + 1 })}
               accessibilityState={{ selected: uri === activeUri }} onPress={() => onPreview(uri)}
               style={[styles.thumb, uri === activeUri && styles.active]}>
               <Image source={{ uri }} accessible={false} resizeMode="cover" style={styles.thumbImage} />
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={(index + 1) + '. fotoğrafı kaldır'}
+            <Pressable accessibilityRole="button" accessibilityLabel={t('{n}. fotoğrafı kaldır', { n: index + 1 })}
               onPress={() => remove(uri)} style={styles.remove}>
               <View style={styles.removeIcon}><Ionicons name="close" size={15} color={travel.ink} /></View>
             </Pressable>
           </View>
         ))}
-      </ScrollView> : <Text style={styles.private}>{canShare ? 'Eklediğin fotoğraf cihazında saklanır; istersen herkesle paylaşırsın.' : 'Bu yere eklediğin fotoğraflar cihazında saklanır.'}</Text>}
+      </ScrollView> : <Text style={styles.private}>{canShare ? t('Eklediğin fotoğraf cihazında saklanır; istersen herkesle paylaşırsın.') : t('Bu yere eklediğin fotoğraflar cihazında saklanır.')}</Text>}
       {sharing ? <View style={styles.sharing}><ActivityIndicator size="small" color={travel.ink} /><Text style={styles.private}>{t('Herkesle paylaşılıyor…')}</Text></View> : null}
       {community.length ? <>
-        <Text accessibilityRole="header" style={[styles.title, styles.communityTitle]}>Gezginlerin fotoğrafları · {community.length}</Text>
+        <Text accessibilityRole="header" style={[styles.title, styles.communityTitle]}>{t('Gezginlerin fotoğrafları')} · {community.length}</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photos}>
-          {community.map((photo) => <Pressable key={photo.id} accessibilityRole="button" accessibilityLabel={photo.author.name + ' fotoğrafı'}
+          {community.map((photo) => <Pressable key={photo.id} accessibilityRole="button" accessibilityLabel={t('{name} fotoğrafı', { name: photo.author.name })}
             onPress={() => onPreview('c-' + photo.id)} onLongPress={() => communityOptions(photo)} delayLongPress={350} style={styles.communityItem}>
             <View style={[styles.thumb, activeUri === 'c-' + photo.id && styles.active]}>
               <Image source={{ uri: photo.url }} accessible={false} resizeMode="cover" style={styles.thumbImage} />
             </View>
-            <Text style={styles.author} numberOfLines={1}>{photo.mine ? 'Sen' : photo.author.name}</Text>
+            <Text style={styles.author} numberOfLines={1}>{photo.mine ? t('Sen') : photo.author.name}</Text>
           </Pressable>)}
         </ScrollView>
       </> : null}

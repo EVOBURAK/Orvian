@@ -42,6 +42,19 @@ jobs:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
 
+      # TestFlight'taki son derleme 28 (Expo'suz yapılmıştı), Expo'nun sayacı daha geride. Sayaç geride kalırsa Apple reddeder.
+      - name: Derleme numarası
+        run: |
+          set -euo pipefail
+          now=$(eas build:version:get --platform ios --profile production --json --non-interactive | jq -r '.buildVersion // "0"')
+          echo "Expo sayacı: $now"
+          if [ "$now" -lt 28 ]; then
+            expect -c 'set timeout 120; spawn eas build:version:set --platform ios --profile production; expect "would you like"; send "28\r"; expect eof; lassign [wait] pid spawnid os code; exit $code'
+            now=$(eas build:version:get --platform ios --profile production --json --non-interactive | jq -r '.buildVersion // "0"')
+          fi
+          [ "$now" -ge 28 ] || { echo "::error title=Derleme numarası::Expo sayacı $now, en az 28 olmalı"; exit 1; }
+          echo "::notice title=Derleme numarası::sıradaki $((now + 1))"
+
       - name: Derle (.ipa)
         run: |
           set -o pipefail
@@ -54,6 +67,17 @@ jobs:
           touch build.log
           body=$(tail -n 60 build.log | sed -e 's/%/%25/g' -e 's/\r//g' | awk 'BEGIN{ORS="%0A"} {print}')
           echo "::error title=iOS derleme hatası::${body}"
+
+      # Uygulama içi güncelleme bu derlemeye gidebilsin diye çalışma zamanı kimliği (herkese açık, gizli değil).
+      - name: Çalışma zamanı kimliği
+        continue-on-error: true
+        run: |
+          mkdir -p "$RUNNER_TEMP/ipa" && unzip -q orvian.ipa -d "$RUNNER_TEMP/ipa"
+          app=$(ls -d "$RUNNER_TEMP"/ipa/Payload/*.app | head -1)
+          runtime=$(/usr/libexec/PlistBuddy -c "Print :EXUpdatesRuntimeVersion" "$app/Expo.plist")
+          [ "$runtime" != "file:fingerprint" ] || runtime=$(cat "$app"/EXUpdates.bundle/fingerprint)
+          build=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$app/Info.plist")
+          echo "::notice title=Derleme::$build · runtime $runtime"
 
       - name: Derlemeyi sakla
         uses: actions/upload-artifact@v4

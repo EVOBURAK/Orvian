@@ -6,13 +6,12 @@ import { Pressable } from '../Pressable';
 import type { Trip } from '../../context/DiscoveryContext';
 import { destinationPhoto, placePhotos } from '../../data/placePhotos';
 import type { PlacePhoto } from '../../data/placePhotos';
-import { countdownLabel, parseISODate } from '../../services/dates';
+import { countdownLabel } from '../../i18n/dates';
+import { parseISODate } from '../../services/dates';
 import { haptics } from '../../services/haptics';
 import { tripDatesLabel } from '../../services/tripExport';
-import { useGlassMode } from '../Glass';
 import { PhotoCredit } from '../PhotoCredit';
-import { TravelMaterial } from '../TravelUI';
-import { tx } from '../../i18n';
+import { tx, t, tn } from '../../i18n';
 const accent = '#5F43D7';
 const fallbackArtwork = require('../../../assets/experience/orvian-shortcut-plan.webp');
 
@@ -38,16 +37,14 @@ export const TripCover = memo(function TripCover({ trip, onPress, onDelete }: { 
   const status = start ? countdownLabel(start, Math.max(1, trip.days.length)) : undefined;
   const date = tripDatesLabel(trip);
   const destination = trip.title === trip.destination ? undefined : trip.destination;
-  const plan = tripStopCount(trip) + ' durak · ' + trip.days.length + ' gün';
-  const liquid = useGlassMode() === 'liquid';
+  const plan = tn('{n} durak', tripStopCount(trip)) + ' · ' + tn('{n} gün', trip.days.length);
 
   return (
     <View style={styles.wrapper}>
       <Pressable accessibilityRole="button" accessibilityLabel={[trip.title, destination, date, status, plan].filter(Boolean).join(', ')}
-        accessibilityActions={onDelete ? [{ name: 'delete', label: 'Geziyi sil' }] : undefined}
+        accessibilityActions={onDelete ? [{ name: 'delete', label: t('Geziyi sil') }] : undefined}
         onAccessibilityAction={(event) => { if (event.nativeEvent.actionName === 'delete') onDelete?.(); }}
-        onPress={() => { haptics.light(); onPress(); }} onLongPress={onDelete ? () => { haptics.medium(); onDelete(); } : undefined} style={({ pressed }) => [styles.card, liquid && styles.glassCard, pressed && styles.pressed]}>
-        {liquid ? <TravelMaterial radius={23} /> : null}
+        onPress={() => { haptics.light(); onPress(); }} onLongPress={onDelete ? () => { haptics.medium(); onDelete(); } : undefined} style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
         <View style={styles.artwork}>
           {image ? <Image source={image.source} accessible={false} resizeMode="cover" style={styles.image}
             onError={() => setFailed(image)} fadeDuration={0} /> : <>
@@ -67,7 +64,7 @@ export const TripCover = memo(function TripCover({ trip, onPress, onDelete }: { 
           </View>
         </View>
         {/* 15 Aralık 2026: listeden silme (onay + geri al). Basılı tutmak da siler. */}
-        {onDelete ? <Pressable accessibilityRole="button" accessibilityLabel={trip.title + ', geziyi sil'} hitSlop={6}
+        {onDelete ? <Pressable accessibilityRole="button" accessibilityLabel={trip.title + ', ' + t('geziyi sil')} hitSlop={6}
           onPress={() => { haptics.light(); onDelete(); }} style={({ pressed }) => [styles.delete, pressed && styles.pressed]}>
           <Ionicons name="trash-outline" size={18} color="#B4364A" />
         </Pressable> : null}
@@ -83,8 +80,6 @@ const styles = StyleSheet.create({
   card: { minHeight: 92, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 8, borderRadius: 23, borderCurve: 'continuous',
     borderWidth: 1, borderColor: '#FFFFFF', backgroundColor: '#FFFFFFD9', boxShadow: '0px 4px 14px #34265B16' },
   pressed: { opacity: 0.72 },
-  // iOS 26: kartın zemini Liquid Glass (TravelMaterial); kendi rengi ve çizgisi kalkar.
-  glassCard: { backgroundColor: 'transparent', borderWidth: 0 },
   // Sabit boy (11 Aralık): yüzde genişlik + alignSelf stretch iPhone'da kartı ekran boyu uzatıyordu.
   artwork: { width: 92, height: 76, borderRadius: 16, borderCurve: 'continuous',
     overflow: 'hidden', backgroundColor: '#EFE8FF', alignItems: 'center', justifyContent: 'center' },

@@ -12,6 +12,7 @@ registerHooks({ load(url, context, next) {
 globalThis.caches ??= { default: { match: async () => undefined, put: async () => undefined } };
 const { default: worker } = await import('./worker.js');
 const { flushTripActivity, applyOps } = await import('./trips.js');
+const { pushText } = await import('./strings.js');
 
 const sql = new DatabaseSync(':memory:');
 sql.exec(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
@@ -126,7 +127,9 @@ const sent = [];
 await flushTripActivity(env, Date.now(), async (_env, _ctx, message) => { sent.push(message); });
 assert.ok(sent.length >= 1);
 assert.ok(sent.every((message) => message.to !== message.from));
-assert.match(sent.find((message) => message.from === 'mert').body, /1 yer ekledi/);
+const activity = sent.find((message) => message.from === 'mert');
+assert.match(pushText('tr', activity.kind, activity.vars).body, /1 yer ekledi/);
+assert.match(pushText('en', activity.kind, activity.vars).body, /added 1 place to “/);
 assert.equal(sql.prepare('SELECT count(*) n FROM trip_activity').get().n, 0);
 
 // 10) Üye ayrılır, sahip ayrılamaz; ayrılan artık göremez.

@@ -1,8 +1,10 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
-import { Alert, Platform, Pressable, StyleSheet, Text, TurboModuleRegistry, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TurboModuleRegistry, View } from 'react-native';
+import { Alert } from '../services/appAlert';
 import { usePremium } from '../context/PremiumContext';
 import { useNavigationRunning } from '../navigation/chrome';
-import { currentLanguage } from '../i18n';
+import { Ionicons } from '@react-native-vector-icons/ionicons';
+import { currentLanguage, t } from '../i18n';
 
 type SDK = typeof import('react-native-google-mobile-ads');
 let sdk: SDK | undefined;
@@ -53,11 +55,11 @@ export function AdPrivacyOptions() {
           );
           boot = undefined;
         } catch {
-          Alert.alert(currentLanguage() === 'tr' ? 'Reklam tercihleri açılamadı.' : 'Ad choices unavailable.');
+          Alert.alert(currentLanguage() === 'tr' ? t('Reklam tercihleri açılamadı.') : 'Ad choices unavailable.');
         }
       }}
     >
-      <Text style={styles.text}>{currentLanguage() === 'tr' ? 'Reklam gizliliği' : 'Ad privacy options'}</Text>
+      <Text style={styles.text}>{currentLanguage() === 'tr' ? t('Reklam gizliliği') : 'Ad privacy options'}</Text>
     </Pressable>
   );
 }
@@ -66,21 +68,21 @@ export function DiscoveryAd({ active }: { active: boolean }) {
   const { active: plus, status } = usePremium();
   const navigating = useNavigationRunning();
   const [fits, setFits] = useState(false);
-  const [ready, setReady] = useState(false);
+  const [phase, setPhase] = useState<'pending' | 'ready' | 'unavailable'>('pending');
   const [loaded, setLoaded] = useState(false);
-  const eligible = active && !navigating && !plus && (status === 'ready' || status === 'preview');
+  const eligible = active && (!testMode || __DEV__) && !navigating && !plus && (status === 'ready' || status === 'preview');
   useEffect(() => {
     if (!eligible || !fits) return;
     let live = true;
     const timer = setTimeout(() => {
       void prepare().then((ok) => {
-        if (live) setReady(ok);
+        if (live) setPhase(ok ? 'ready' : 'unavailable');
       });
     }, 1600);
     return () => {
       live = false;
       clearTimeout(timer);
-      setReady(false);
+      setPhase('pending');
       setLoaded(false);
     };
   }, [eligible, fits]);
@@ -88,28 +90,51 @@ export function DiscoveryAd({ active }: { active: boolean }) {
   const Banner = sdk?.BannerAd;
   return (
     <View style={styles.slot} onLayout={(event) => setFits(event.nativeEvent.layout.width >= 320)}>
-      {fits && ready && Banner && sdk ? (
+      {fits && phase !== 'unavailable' && (
         <View style={styles.box}>
-          <Text style={styles.caption}>{testMode ? (currentLanguage() === 'tr' ? 'Test reklamı' : 'Test ad') : (currentLanguage() === 'tr' ? 'Reklam' : 'Ad')}</Text>
-          <Banner
-            size={sdk.BannerAdSize.BANNER}
-            unitId={realUnit ?? sdk.TestIds.BANNER}
-            requestOptions={options}
-            onAdLoaded={() => setLoaded(true)}
-            onAdFailedToLoad={() => {
-              if (!loaded) setReady(false);
-            }}
-          />
+          <View style={styles.header} pointerEvents="none">
+            <View style={styles.tag}>
+              <Ionicons name="megaphone-outline" size={13} color="#615384" />
+              <Text style={styles.caption}>{testMode ? t('Test reklamı') : t('Reklam')}</Text>
+            </View>
+            <View style={styles.rule} />
+            <Text style={styles.network}>Google AdMob</Text>
+          </View>
+          <View style={styles.banner}>
+            {phase === 'ready' && Banner && sdk && (
+              <Banner
+                size={sdk.BannerAdSize.BANNER}
+                unitId={realUnit ?? sdk.TestIds.BANNER}
+                requestOptions={options}
+                onAdLoaded={() => setLoaded(true)}
+                onAdFailedToLoad={() => {
+                  if (!loaded) setPhase('unavailable');
+                }}
+              />
+            )}
+          </View>
         </View>
-      ) : null}
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   slot: { alignSelf: 'stretch', alignItems: 'center' },
-  box: { marginTop: 16, marginBottom: 8, gap: 6, alignItems: 'center', minHeight: 70 },
-  caption: { fontSize: 11, fontWeight: '600', color: '#635F78' },
+  // Match the route rail's margins. The SDK always gets the full, unmasked 320 × 50 surface.
+  box: {
+    alignSelf: 'center', alignItems: 'center', width: '92%', minWidth: 320, maxWidth: 388,
+    marginTop: 20, marginBottom: 12, paddingTop: 10, paddingBottom: 13, gap: 10,
+    borderRadius: 22, borderCurve: 'continuous', backgroundColor: '#FFFFFFEB',
+    boxShadow: '0 4px 14px #32215C09, 0 0 0 1px #EAE5F6',
+  },
+  header: { flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch', paddingHorizontal: 13, gap: 10 },
+  tag: { flexDirection: 'row', flexShrink: 1, gap: 5, alignItems: 'center', borderRadius: 14,
+    backgroundColor: '#F0EBFC', paddingHorizontal: 9, paddingVertical: 4 },
+  rule: { flex: 1, height: 1, backgroundColor: '#EAE6F4' },
+  banner: { width: 320, minHeight: 50, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F7F5FB' },
+  caption: { flexShrink: 1, fontSize: 11, lineHeight: 15, fontWeight: '700', color: '#554578' },
+  network: { fontSize: 11, fontWeight: '500', color: '#706782' },
   options: { paddingHorizontal: 18, minHeight: 50, justifyContent: 'center' },
   text: { color: '#473095', fontSize: 15, fontWeight: '600' },
 });

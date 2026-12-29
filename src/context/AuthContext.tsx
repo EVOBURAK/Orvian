@@ -3,14 +3,19 @@ import { relinkPhotoUris } from '../services/localPhotos';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PropsWithChildren } from 'react';
-import { Alert, AppState, Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
+import { Alert } from '../services/appAlert';
 import { googleSignInAvailable, revokeGoogle, signInWithGoogle as authenticateGoogle, signOutOfGoogle } from '../services/googleSignIn';
 import { api, apiEnabled, ApiError, setApiToken, hasApiToken, onAccountSuspended } from '../services/social/api';
 import { finishPasswordReset, loginEmail, needsCode, registerEmail, requestPasswordReset } from '../services/social/emailAccount';
 import type { EmailAuthResult } from '../services/social/emailAccount';
 import { socialStoreKey, readSocialSession, setPendingAppleToken, writeSocialSession } from '../services/social/session';
+import { adoptGuestData, keepAsGuestData } from '../services/guestData';
+import { setAccountGate } from '../services/accountGate';
+import { t } from '../i18n';
+import { forgetConversations } from '../services/forgetConversations';
 
 /**
  * Orvian hesabı ve oturumu bu cihazda tutulur.
@@ -34,11 +39,17 @@ export type Account = {
   serverLinked?: boolean;
   /** E-posta hesabı: adres koda doğrulandı mı. */
   emailVerified?: boolean;
+  /** Yaş adımını geçti mi (components/account/AgeGate). Doğum tarihi hiçbir yerde saklanmaz. */
+  ageConfirmed?: boolean;
 };
 type StoredAccount = Account & { salt?: string; hash?: string };
 type Session = { mode: 'account'; accountId: string };
 type StoredSession = Session | { mode: 'guest' };
-export type AuthStatus = 'loading' | 'signedOut' | 'signedIn';
+/**
+ * 'guest': üye olmadan kullanım. Bakmak açık, kaydetmek ve planlamak hesap ister; neyin neden açık kaldığı
+ * services/accountGate.ts'te.
+ */
+export type AuthStatus = 'loading' | 'signedOut' | 'guest' | 'signedIn';
 
 const ACCOUNTS_KEY = 'roamly.accounts.v1';
 const SESSION_KEY = 'roamly.auth.session.v1';
@@ -144,6 +155,16 @@ type AuthValue = {
   /** Hesabın e-posta durumunu günceller (doğrulandı / bağlandı). */
   markEmail: (patch: { verified?: boolean; linked?: boolean }) => Promise<void>;
   signOut: () => Promise<void>;
+  /** Hesabın yaş sınırını geçtiğini işaretler. */
+  confirmAge: () => Promise<void>;
+  /** Yaşı tutmayan kişinin hesabını bu telefondan kaldırır; gezileri kalır, üye olmadan devam eder. */
+  leaveAsGuest: () => Promise<void>;
+  /** Üye olmadan devam eder. Kayıtlar yalnız bu telefonda durur; sonradan hesap açılırsa hesaba aktarılır. */
+  continueAsGuest: () => Promise<void>;
+  /** Misafirken giriş ekranı açık mı. Vazgeçilince uygulamaya kaldığı sekmeden dönülür. */
+  signInOpen: boolean;
+  openSignIn: () => void;
+  closeSignIn: () => void;
   /** Hesabı ve şifre özetini bu cihazdan kalıcı olarak siler (App Store: hesap silme zorunlu). */
   deleteAccount: () => Promise<void>;
   /**
@@ -159,6 +180,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [account, setAccount] = useState<Account | null>(null);
   const [appleAvailable, setAppleAvailable] = useState(false);
+  const [signInOpen, setSignInOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -175,10 +197,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
         const raw = await AsyncStorage.getItem(SESSION_KEY);
         if (!active) return;
         const session = raw ? JSON.parse(raw) as StoredSession : null;
+        if (session?.mode === 'guest') { setStatus('guest'); return; }
         if (session?.mode !== 'account' || typeof session.accountId !== 'string') {
-          // Eski misafir oturumunu kaldır. Gezi, profil ve tanıtım verileri ayrı saklanır.
-          if (session?.mode === 'guest') await AsyncStorage.removeItem(SESSION_KEY);
-          if (active) setStatus('signedOut');
+          setStatus('signedOut');
           return;
         }
         const found = (await readAccounts()).find((item) => item.id === session.accountId);
@@ -204,12 +225,27 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, []);
 
   const startSession = useCallback(async (next: StoredAccount) => {
+    // Misafirken kaydedilen yerler, geziler ve rotalar açılan hesaba geçer (yalnız doğrudan misafirlikten girilirse).
+    const previous = await AsyncStorage.getItem(SESSION_KEY).catch(() => null);
+    if (previous?.includes('"guest"')) await adoptGuestData(next.id).catch(() => undefined);
     await AsyncStorage.setItem(SESSION_KEY, JSON.stringify({ mode: 'account', accountId: next.id } satisfies Session));
     const visible = publicAccount(next);
     setAccount(visible);
     setStatus('signedIn');
+    setSignInOpen(false);
     return visible;
   }, []);
+
+  const continueAsGuest = useCallback(async () => {
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify({ mode: 'guest' } satisfies StoredSession)).catch(() => undefined);
+    setApiToken(undefined);
+    setAccount(null);
+    setSignInOpen(false);
+    setStatus('guest');
+  }, []);
+  const openSignIn = useCallback(() => setSignInOpen(true), []);
+  const closeSignIn = useCallback(() => setSignInOpen(false), []);
+  useLayoutEffect(() => { setAccountGate(status === 'guest' ? openSignIn : undefined); }, [status, openSignIn]);
 
   /*
    * HER GİRİŞTE E-POSTA KODU (11 Aralık 2026, istisnasız): şifre bu cihazda kayıtlı olsa bile oturum, e-postaya
@@ -227,26 +263,26 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const challenge = useRef<Challenge | null>(null);
   const [loginChallenge, setLoginChallenge] = useState<{ email: string } | null>(null);
   const openChallenge = useCallback((email: string, confirm: Challenge['confirm'], resend: Challenge['resend']) => new Promise<Account>((resolve, reject) => {
-    challenge.current?.reject(new Error('Giriş iptal edildi.'));
+    challenge.current?.reject(new Error(t('Giriş iptal edildi.')));
     challenge.current = { email, confirm, resend, resolve, reject };
     setLoginChallenge({ email });
   }), []);
   const beginChallenge = useCallback((email: string, password: string) => openChallenge(email,
     async (code) => {
       const result = await loginEmail(email, password, code);
-      if (!result.token) throw new Error('Kod hatalı ya da süresi geçmiş. Yeni kod iste.');
+      if (!result.token) throw new Error(t('Kod hatalı ya da süresi geçmiş. Yeni kod iste.'));
       return adoptServerLogin(email, password, result);
     },
     async () => { await loginEmail(email, password); }), [openChallenge]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const signUpWithEmail = useCallback(async ({ name, email, password }: { name: string; email: string; password: string }) => {
     const address = normalizeEmail(email);
-    if (!name.trim()) throw new Error('Adını yaz.');
-    if (!isValidEmail(address)) throw new Error('Geçerli bir e-posta adresi yaz.');
-    if (password.length < 8) throw new Error('Şifre en az 8 karakter olmalı.');
+    if (!name.trim()) throw new Error(t('Adını yaz.'));
+    if (!isValidEmail(address)) throw new Error(t('Geçerli bir e-posta adresi yaz.'));
+    if (password.length < 8) throw new Error(t('Şifre en az 8 karakter olmalı.'));
     const accounts = await readAccounts();
-    if (accounts.some((item) => item.provider === 'email' && item.email === address)) throw new Error('Bu e-postayla bu cihazda zaten bir hesap var. Giriş yap.');
-    if (accounts.some((item) => item.provider === 'google' && item.email === address)) throw new Error('Bu e-posta bu cihazda Google hesabınla açılmış. Google ile giriş yap.');
+    if (accounts.some((item) => item.provider === 'email' && item.email === address)) throw new Error(t('Bu e-postayla bu cihazda zaten bir hesap var. Giriş yap.'));
+    if (accounts.some((item) => item.provider === 'google' && item.email === address)) throw new Error(t('Bu e-posta bu cihazda Google hesabınla açılmış. Google ile giriş yap.'));
     // Önce sunucu: e-posta orada başka bir hesaba aitse burada durulur. Hesap açılışında e-posta kodu zorunlu
     // (11 Aralık 2026), kod sunucudan geldiği için sunucuya ulaşılamazsa hesap açılmaz.
     let server: EmailAuthResult | undefined;
@@ -256,7 +292,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         result = await registerEmail({ email: address, password, name: name.trim() });
       } catch (error) {
         if (error instanceof ApiError && error.status > 0 && error.status < 500) throw new Error(error.message);
-        throw new Error('Sunucuya ulaşılamadı. Hesap açmak için doğrulama kodu gerekiyor; internetini kontrol edip tekrar dene.');
+        throw new Error(t('Sunucuya ulaşılamadı. Hesap açmak için doğrulama kodu gerekiyor; internetini kontrol edip tekrar dene.'));
       }
       // Bu e-posta sunucuda zaten bu şifreyle kayıtlı (ör. uygulama silinip kurulmuş): giriş sayılır, kod istenir.
       if (needsCode(result)) return beginChallenge(address, password);
@@ -293,7 +329,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     if (!apiEnabled || !found.email) return found;
     const session = await readSocialSession(found.id);
     const result = await registerEmail({ email: found.email, password, name: found.name }, session?.token);
-    if (needsCode(result)) throw new Error('Bu e-posta başka bir Orvian hesabına bağlı. Giriş yap ya da şifreni sıfırla.');
+    if (needsCode(result)) throw new Error(t('Bu e-posta başka bir Orvian hesabına bağlı. Giriş yap ya da şifreni sıfırla.'));
     if (result.token) await writeSocialSession(found.id, { ...session, token: result.token, user: result.user, avatarSource: undefined });
     const next = { ...found, serverLinked: true, emailVerified: result.verified };
     const accounts = await readAccounts();
@@ -308,7 +344,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     // Sunucu yoksa (yalnız geliştirme) eski davranış: cihazdaki hesap.
     if (!apiEnabled) {
       if (found && localMatch) return startSession(found);
-      throw new Error('E-posta veya şifre hatalı.');
+      throw new Error(t('E-posta veya şifre hatalı.'));
     }
     try {
       await loginEmail(address, password);
@@ -318,24 +354,24 @@ export function AuthProvider({ children }: PropsWithChildren) {
         try {
           return startSession(await linkToServer(found, password));
         } catch (problem) {
-          throw new Error(problem instanceof ApiError && problem.status === 0 ? 'Sunucuya ulaşılamadı. İnternetini kontrol edip tekrar dene.' : (problem as Error).message);
+          throw new Error(problem instanceof ApiError && problem.status === 0 ? t('Sunucuya ulaşılamadı. İnternetini kontrol edip tekrar dene.') : (problem as Error).message);
         }
       }
-      if (error instanceof ApiError && error.status === 0) throw new Error('Sunucuya ulaşılamadı. Giriş kodu için internet gerekiyor; bağlantını kontrol edip tekrar dene.');
+      if (error instanceof ApiError && error.status === 0) throw new Error(t('Sunucuya ulaşılamadı. Giriş kodu için internet gerekiyor; bağlantını kontrol edip tekrar dene.'));
       if (error instanceof ApiError && error.status === 429) throw new Error(error.message);
-      throw new Error('E-posta veya şifre hatalı.');
+      throw new Error(t('E-posta veya şifre hatalı.'));
     }
     return beginChallenge(address, password);
   }, [beginChallenge, linkToServer, startSession]);
 
   const confirmLoginCode = useCallback(async (code: string) => {
     const current = challenge.current;
-    if (!current) throw new Error('Giriş süresi doldu. Tekrar giriş yap.');
+    if (!current) throw new Error(t('Giriş süresi doldu. Tekrar giriş yap.'));
     let account: Account;
     try {
       account = await current.confirm(code.replace(/\D/g, ''));
     } catch (error) {
-      throw new Error(error instanceof ApiError && error.status === 0 ? 'Sunucuya ulaşılamadı. İnternetini kontrol edip tekrar dene.' : (error as Error).message);
+      throw new Error(error instanceof ApiError && error.status === 0 ? t('Sunucuya ulaşılamadı. İnternetini kontrol edip tekrar dene.') : (error as Error).message);
     }
     if (challenge.current === current) challenge.current = null;
     setLoginChallenge(null);
@@ -344,59 +380,63 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
   const resendLoginCode = useCallback(async () => {
     const current = challenge.current;
-    if (!current) throw new Error('Giriş süresi doldu. Tekrar giriş yap.');
+    if (!current) throw new Error(t('Giriş süresi doldu. Tekrar giriş yap.'));
     try {
       await current.resend();
     } catch (error) {
-      throw new Error(error instanceof ApiError && error.status === 0 ? 'Sunucuya ulaşılamadı. İnternetini kontrol edip tekrar dene.' : (error as Error).message);
+      throw new Error(error instanceof ApiError && error.status === 0 ? t('Sunucuya ulaşılamadı. İnternetini kontrol edip tekrar dene.') : (error as Error).message);
     }
   }, []);
 
   const cancelLoginChallenge = useCallback(() => {
-    challenge.current?.reject(new Error('Giriş iptal edildi.'));
+    challenge.current?.reject(new Error(t('Giriş iptal edildi.')));
     challenge.current = null;
     setLoginChallenge(null);
   }, []);
 
   const sendPasswordReset = useCallback(async (email: string) => {
     const address = normalizeEmail(email);
-    if (!isValidEmail(address)) throw new Error('Geçerli bir e-posta adresi yaz.');
-    if (!apiEnabled) throw new Error('Şifre sıfırlama için sunucu bağlantısı gerekiyor.');
+    if (!isValidEmail(address)) throw new Error(t('Geçerli bir e-posta adresi yaz.'));
+    if (!apiEnabled) throw new Error(t('Şifre sıfırlama için sunucu bağlantısı gerekiyor.'));
     try {
       await requestPasswordReset(address);
     } catch (error) {
-      throw new Error(error instanceof ApiError && error.status === 0 ? 'Sunucuya ulaşılamadı. İnternetini kontrol edip tekrar dene.' : (error as Error).message);
+      throw new Error(error instanceof ApiError && error.status === 0 ? t('Sunucuya ulaşılamadı. İnternetini kontrol edip tekrar dene.') : (error as Error).message);
     }
   }, []);
 
   const resetPassword = useCallback(async (email: string, code: string, password: string) => {
     const address = normalizeEmail(email);
-    if (password.length < 8) throw new Error('Şifre en az 8 karakter olmalı.');
+    if (password.length < 8) throw new Error(t('Şifre en az 8 karakter olmalı.'));
     try {
       return await adoptServerLogin(address, password, await finishPasswordReset(address, code.trim(), password));
     } catch (error) {
-      throw new Error(error instanceof ApiError && error.status === 0 ? 'Sunucuya ulaşılamadı. İnternetini kontrol edip tekrar dene.' : (error as Error).message);
+      throw new Error(error instanceof ApiError && error.status === 0 ? t('Sunucuya ulaşılamadı. İnternetini kontrol edip tekrar dene.') : (error as Error).message);
     }
   }, [adoptServerLogin]);
 
-  const markEmail = useCallback(async (patch: { verified?: boolean; linked?: boolean }) => {
+  const patchAccount = useCallback(async (patch: Partial<Account>) => {
     if (!account) return;
     const accounts = await readAccounts();
     const found = accounts.find((item) => item.id === account.id);
     if (!found) return;
-    const next = { ...found, ...(patch.verified === undefined ? {} : { emailVerified: patch.verified }), ...(patch.linked === undefined ? {} : { serverLinked: patch.linked }) };
+    const next = { ...found, ...patch };
     await writeAccounts(accounts.map((item) => (item.id === next.id ? next : item)));
     setAccount(publicAccount(next));
   }, [account]);
+  const markEmail = useCallback((patch: { verified?: boolean; linked?: boolean }) => patchAccount({
+    ...(patch.verified === undefined ? {} : { emailVerified: patch.verified }), ...(patch.linked === undefined ? {} : { serverLinked: patch.linked }),
+  }), [patchAccount]);
+  const confirmAge = useCallback(() => patchAccount({ ageConfirmed: true }), [patchAccount]);
 
   const linkEmailAccount = useCallback(async (password: string) => {
     if (!account || account.provider !== 'email') return;
     const found = (await readAccounts()).find((item) => item.id === account.id);
-    if (!found?.salt || !found.hash || !safeEqual(await hashPassword(password, found.salt), found.hash)) throw new Error('Şifre hatalı.');
+    if (!found?.salt || !found.hash || !safeEqual(await hashPassword(password, found.salt), found.hash)) throw new Error(t('Şifre hatalı.'));
     try {
       setAccount(publicAccount(await linkToServer(found, password)));
     } catch (error) {
-      throw new Error(error instanceof ApiError && error.status === 0 ? 'Sunucuya ulaşılamadı. İnternetini kontrol edip tekrar dene.' : (error as Error).message);
+      throw new Error(error instanceof ApiError && error.status === 0 ? t('Sunucuya ulaşılamadı. İnternetini kontrol edip tekrar dene.') : (error as Error).message);
     }
   }, [account, linkToServer]);
 
@@ -425,7 +465,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       return await signInWithProvider('apple', { subject: credential.user, name: given, email: credential.email ?? undefined });
     } catch (error) {
       if (error && typeof error === 'object' && 'code' in error && (error as { code?: string }).code === 'ERR_REQUEST_CANCELED') return null;
-      throw new Error('Apple ile giriş tamamlanamadı. Tekrar dene.');
+      throw new Error(t('Apple ile giriş tamamlanamadı. Tekrar dene.'));
     }
   }, [signInWithProvider]);
 
@@ -435,19 +475,19 @@ export function AuthProvider({ children }: PropsWithChildren) {
     const { subject, name, email, emailVerified, photo, idToken } = identity;
     // Her Google girişinde de Google hesabının e-postasına kod gider (11 Aralık 2026, istisnasız).
     if (apiEnabled) {
-      if (!idToken) throw new Error('Google kimliği alınamadı. Tekrar dene.');
+      if (!idToken) throw new Error(t('Google kimliği alınamadı. Tekrar dene.'));
       const sendGoogleCode = (code?: string) => api<{ codeRequired?: boolean; ok?: boolean; email?: string }>('/v1/auth/google/code',
         { method: 'POST', body: code === undefined ? { idToken } : { idToken, code }, auth: false, timeoutMs: 15_000 });
       let sent;
       try {
         sent = await sendGoogleCode();
       } catch (error) {
-        if (error instanceof ApiError && error.status === 0) throw new Error('Sunucuya ulaşılamadı. Giriş kodu için internet gerekiyor; bağlantını kontrol edip tekrar dene.');
-        throw new Error((error as Error).message || 'Google ile giriş tamamlanamadı.');
+        if (error instanceof ApiError && error.status === 0) throw new Error(t('Sunucuya ulaşılamadı. Giriş kodu için internet gerekiyor; bağlantını kontrol edip tekrar dene.'));
+        throw new Error((error as Error).message || t('Google ile giriş tamamlanamadı.'));
       }
-      return openChallenge(sent.email ?? email ?? 'Google e-postan', async (code) => {
+      return openChallenge(sent.email ?? email ?? t('Google e-postan'), async (code) => {
         const result = await sendGoogleCode(code);
-        if (!result.ok) throw new Error('Kod hatalı ya da süresi geçmiş. Yeni kod iste.');
+        if (!result.ok) throw new Error(t('Kod hatalı ya da süresi geçmiş. Yeni kod iste.'));
         return finishGoogle();
       }, async () => { await sendGoogleCode(); });
     }
@@ -485,7 +525,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       if (blocked) return;
       blocked = true;
       void signOut();
-      Alert.alert('Orvian', 'Hesabın askıya alındı.');
+      Alert.alert('Orvian', t('Hesabın askıya alındı.'));
     });
     const check = () => {
       if (!blocked && AppState.currentState === 'active' && hasApiToken()) {
@@ -518,19 +558,31 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const deleteAccount = useCallback(async () => {
     // Google izni de geri alınır: bir sonraki Google girişi sıfırdan izin ister.
     if (account?.googleSub) await revokeGoogle();
-    if (account) await writeAccounts((await readAccounts()).filter((item) => item.id !== account.id));
+    if (account) {
+      await writeAccounts((await readAccounts()).filter((item) => item.id !== account.id));
+      await forgetConversations(account.id).catch(() => undefined);
+    }
     await AsyncStorage.removeItem(SESSION_KEY);
     setAccount(null);
     setStatus('signedOut');
   }, [account]);
 
+  const leaveAsGuest = useCallback(async () => {
+    if (!account) return;
+    await keepAsGuestData(account.id).catch(() => undefined);
+    if (account.googleSub) await revokeGoogle();
+    await writeAccounts((await readAccounts()).filter((item) => item.id !== account.id));
+    await continueAsGuest();
+  }, [account, continueAsGuest]);
+
   const value = useMemo<AuthValue>(() => ({
     status, account, appleAvailable, googleAvailable: googleSignInAvailable, signUpWithEmail, signInWithEmail,
     loginChallenge, confirmLoginCode, resendLoginCode, cancelLoginChallenge,
     signInWithApple, signInWithGoogle, requestPasswordReset: sendPasswordReset, resetPassword, linkEmailAccount, markEmail, signOut, deleteAccount,
-    revokeAppleAccess,
+    confirmAge, leaveAsGuest, revokeAppleAccess, continueAsGuest, signInOpen: status === 'guest' && signInOpen, openSignIn, closeSignIn,
   }), [status, account, appleAvailable, signUpWithEmail, signInWithEmail, loginChallenge, confirmLoginCode, resendLoginCode, cancelLoginChallenge,
-    signInWithApple, signInWithGoogle, sendPasswordReset, resetPassword, linkEmailAccount, markEmail, signOut, deleteAccount, revokeAppleAccess]);
+    signInWithApple, signInWithGoogle, sendPasswordReset, resetPassword, linkEmailAccount, markEmail, signOut, deleteAccount, confirmAge, leaveAsGuest, revokeAppleAccess,
+    continueAsGuest, signInOpen, openSignIn, closeSignIn]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

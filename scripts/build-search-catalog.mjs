@@ -1,8 +1,10 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { splitHeritage } from './heritage-seeds.mjs';
 
 const source = resolve(process.argv[2] ?? '.expo/geonames');
 const destination = new URL('../src/data/geonames-index.json', import.meta.url);
+const retiredDestination = new URL('../src/data/geonames-retired.json', import.meta.url);
 const cityDestination = new URL('../src/data/geonames-cities.json', import.meta.url);
 const turkeyCityDestination = new URL('../src/data/geonames-turkey-cities.json', import.meta.url);
 const rows = (name) => readFileSync(resolve(source, name), 'utf8').split(/\r?\n/)
@@ -17,9 +19,9 @@ const citySource = rows('cities15000.txt');
 const turkey = rows('TR.txt');
 const turkeyDistricts = turkey.filter((row) => row[7] === 'PPLA2' || row[7] === 'PPLA3');
 const heritageKinds = new Set(['MUS', 'HSTS', 'RUIN', 'CSTL', 'ANS', 'MNMT', 'TMPL', 'AMTH', 'PAL']);
-const heritage = turkey.filter((row) => heritageKinds.has(row[7])).map((row) => [
+const { kept: heritage, retired } = splitHeritage(turkey.filter((row) => heritageKinds.has(row[7])).map((row) => [
   Number(row[0]), row[1], adminNames['TR.' + row[10]] ?? '', row[7], Number(row[4]), Number(row[5]),
-]);
+]));
 
 const commonAliases = {
   1835848: ['Seul'],
@@ -82,6 +84,7 @@ const countries = rows('countryInfo.txt').flatMap(([code, , , , english, capital
 });
 
 writeFileSync(destination, JSON.stringify({ countries, heritage }) + '\n');
+writeFileSync(retiredDestination, JSON.stringify(retired) + '\n');
 writeFileSync(cityDestination, JSON.stringify(cities) + '\n');
 writeFileSync(turkeyCityDestination, JSON.stringify(cities.filter((row) => row[3] === 'TR')) + '\n');
 process.stdout.write(locations.size + ' şehir/ilçe, ' + countries.length + ' ülke, ' + heritage.length + ' tarihî nokta.\n');

@@ -24,10 +24,15 @@ type PinArtwork = {
   light?: VehicleLight;
   tilt?: number;
   glide?: boolean;
+  /** Navigasyonda araç çizilen rotanın üstünde kayar. 1: yalnız konum, 2: burnu da yolun yönüne döner. */
+  rail?: 1 | 2;
 };
 type Pin = { kind: 'pin'; point: GeoPoint; label?: string; glyph?: string; color?: string; order?: number;
   artwork?: PinArtwork; ax?: number; ay?: number; tappable?: boolean };
-type Line = { kind: 'line'; points: GeoPoint[]; color?: string; width?: number; dash?: number[]; order?: number; interactive?: boolean };
+/** Rota çizgisinin farklı renkteki parçası (trafik). start/end [boylam, enlem]; from/to parçanın rotadaki yeri (0–1). */
+export type LineSpan = { from: number; to: number; start: [number, number]; end: [number, number]; color: string };
+type Line = { kind: 'line'; points: GeoPoint[]; color?: string; width?: number; dash?: number[]; order?: number; interactive?: boolean;
+  passed?: string; spans?: LineSpan[] };
 type Tiles = { kind: 'tiles'; url: string; maxZoom?: number; order?: number };
 type Layer = Pin | Line | Tiles;
 type WireLayer = Pin | Tiles | (Omit<Line, 'points'> & { geometry?: number });
@@ -71,10 +76,11 @@ export function AdaptiveMarker({ webGlyph, webColor, artwork, ...props }: Compon
   const light = artwork?.light;
   const tilt = artwork?.tilt;
   const glide = artwork?.glide;
+  const rail = artwork?.rail;
   const tappable = props.tappable !== false && Boolean(props.onPress);
   const pin = useMemo<Pin>(() => ({ kind: 'pin', point: { latitude, longitude }, label, glyph: webGlyph, color, order, ax, ay, tappable,
-    artwork: name && size ? { name, size, checked, rotation, light, tilt, glide } : undefined }),
-    [latitude, longitude, label, webGlyph, color, order, ax, ay, tappable, name, size, checked, rotation, light, tilt, glide]);
+    artwork: name && size ? { name, size, checked, rotation, light, tilt, glide, rail } : undefined }),
+    [latitude, longitude, label, webGlyph, color, order, ax, ay, tappable, name, size, checked, rotation, light, tilt, glide, rail]);
   // iOS + New Architecture (bridgeless; Expo Go SDK 58): react-native-maps 1.29 `image` özelliğindeki resmi
   // `[RCTBridge currentBridge]` ile yüklüyor. Köprü olmadığı için resim hiç yüklenmiyor, işaret GÖRÜNMEZ kalıyordu
   // ("57 yer bu alanda" deyip haritada hiçbir şey göstermemesi). iOS'ta resim işaretin içine <Image> olarak konur.
@@ -98,12 +104,16 @@ export function AdaptiveMarker({ webGlyph, webColor, artwork, ...props }: Compon
   return <Marker {...props} />;
 }
 
-export function AdaptivePolyline(props: ComponentProps<typeof Polyline>) {
+/**
+ * Yalnız Orvian haritasında (öbürlerinde yok sayılır):
+ *  - `passed` aracın geride bıraktığı kısmın rengi: araç kaydıkça sınır altından yumuşakça ilerler.
+ *  - `spans` başka renkteki parçalar (trafik); renkler birbirine karışarak geçer.
+ */
+export function AdaptivePolyline({ passed, spans, ...props }: ComponentProps<typeof Polyline> & { passed?: string; spans?: LineSpan[] }) {
   const { coordinates, strokeColor, strokeWidth, lineDashPattern, zIndex, tappable } = props;
-  const line = useMemo<Line>(() => ({ kind: 'line', points: coordinates, color: strokeColor, width: strokeWidth, dash: lineDashPattern, order: zIndex, interactive: tappable }),
-    [coordinates, strokeColor, strokeWidth, lineDashPattern, zIndex, tappable]);
-  return useLayer(line, props.onPress ? () => props.onPress?.({} as Parameters<NonNullable<typeof props.onPress>>[0]) : undefined)
-    ? null : <Polyline {...props} />;
+  const line = useMemo<Line>(() => ({ kind: 'line', points: coordinates, color: strokeColor, width: strokeWidth, dash: lineDashPattern, order: zIndex, interactive: tappable, passed, spans }),
+    [coordinates, strokeColor, strokeWidth, lineDashPattern, zIndex, tappable, passed, spans]);
+  return useLayer(line, props.onPress ? () => props.onPress?.({} as Parameters<NonNullable<typeof props.onPress>>[0]) : undefined) ? null : <Polyline {...props} />;
 }
 
 export function AdaptiveTile(props: ComponentProps<typeof UrlTile>) {
@@ -264,7 +274,7 @@ function leafletMapSource() {
 }
 
 type MapEvent = { type: 'ready' } | { type: 'region'; region: Region; heading?: number; pitch?: number; zoom?: number }
-  | { type: 'click' | 'contextmenu'; point: GeoPoint } | { type: 'drag' } | { type: 'press'; id: string; at?: number | null } | { type: 'log'; message: string } | { type: 'immersive-end' };
+  | { type: 'click' | 'contextmenu'; point: GeoPoint } | { type: 'drag' } | { type: 'press'; id: string; at?: number | null } | { type: 'log'; message: string };
 type Padding = { top: number; right: number; bottom: number; left: number };
 // `linear`: takip kamerası (navigasyon) sabit hızla kayar; araç simgesiyle aynı adımda ilerler (veyoraMapHtml 'camera').
 type CameraPose = Parameters<MapCamera['animateCamera']>[0] & { duration?: number; linear?: boolean };
@@ -296,18 +306,15 @@ type OpenMapProps = {
   reveal?: string;
   /** Yalnız veyora: sürükleyici görünüm (16 Aralık 2026). `key` değişince yeniden başlar; boş: normal harita. */
   immersive?: MapImmersive | null;
-  /** Rota uçuşu varışa ulaşınca. */
-  onImmersiveEnd?: () => void;
 };
 export type MapImmersiveLight = 'day' | 'golden' | 'night';
-/** center/points [boylam, enlem]. paused: kullanıcı durdurdu. replay: artınca rota uçuşu baştan. */
-export type MapImmersive = { key: string; kind: 'place' | 'route'; center?: [number, number]; zoom?: number;
-  points?: Array<[number, number]>; light: MapImmersiveLight; paused: boolean; replay: number };
+/** Yerin etrafında dönen 3B görünüm. center [boylam, enlem]. paused: kullanıcı durdurdu. */
+export type MapImmersive = { key: string; center: [number, number]; zoom: number; light: MapImmersiveLight; paused: boolean };
 export type MapArrow = { key: string; shaft: Array<[number, number]>; head: Array<[number, number]> };
 export type MapFocus = { key: string; rings: Array<Array<[number, number]>>; bounds: [number, number, number, number] };
 
 export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onRegionChange,
-  onPress, onLongPress, onDrag, renderingEnabled = true, markerPressCutoff, engine = 'leaflet', padding, theme = 'day', prefetch, focus, navigating = false, arrow = null, reveal = '', immersive = null, onImmersiveEnd }: OpenMapProps) {
+  onPress, onLongPress, onDrag, renderingEnabled = true, markerPressCutoff, engine = 'leaflet', padding, theme = 'day', prefetch, focus, navigating = false, arrow = null, reveal = '', immersive = null }: OpenMapProps) {
   const web = useRef<WebView<object>>(null);
   const [viewKey, setViewKey] = useState(0);
   const [viewMounted, setViewMounted] = useState(true);
@@ -393,8 +400,6 @@ export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onReg
   const paddingKey = padding ? [padding.top, padding.right, padding.bottom, padding.left].map(Math.round).join(',') : '';
   const scene = useRef({ padding, paddingKey, theme, prefetch, focus, navigating, arrow, reveal, immersive });
   scene.current = { padding, paddingKey, theme, prefetch, focus, navigating, arrow, reveal, immersive };
-  const immersiveEnd = useRef(onImmersiveEnd);
-  immersiveEnd.current = onImmersiveEnd;
   const sentScene = useRef<typeof scene.current | null>(null);
   const syncScene = useCallback(() => {
     if (engine !== 'veyora' || !ready.current || !presented.current) return;
@@ -408,16 +413,15 @@ export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onReg
     if ((previous?.reveal ?? '') !== next.reveal) send('reveal', next.reveal || null);
     const was = previous?.immersive, now = next.immersive;
     if (was?.key !== now?.key) {
-      send('immersive', now ? { kind: now.kind, center: now.center, zoom: now.zoom, points: now.points, light: now.light, paused: now.paused } : null);
+      send('immersive', now ? { center: now.center, zoom: now.zoom, light: now.light, paused: now.paused } : null);
     } else if (was && now) {
       if (was.light !== now.light) send('immersiveLight', now.light);
       if (was.paused !== now.paused) send('immersivePause', now.paused);
-      if (was.replay !== now.replay) send('immersiveReplay', true);
     }
     sentScene.current = next;
   }, [engine, send]);
   useEffect(() => { syncScene(); }, [syncScene, paddingKey, theme, prefetch?.key, focus?.key, navigating, arrow?.key, reveal,
-    immersive?.key, immersive?.light, immersive?.paused, immersive?.replay]);
+    immersive?.key, immersive?.light, immersive?.paused]);
   const present = useCallback((resuming: boolean) => {
     if (viewDead.current) {
       viewDead.current = false;
@@ -535,7 +539,6 @@ export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onReg
       case 'click': onPress(); break;
       case 'contextmenu': onLongPress(event.point); break;
       case 'drag': onDrag(); break;
-      case 'immersive-end': immersiveEnd.current?.(); break;
     }
   }
   // Keep the 1.4 MB WebView source and all native props out of marker, GPS

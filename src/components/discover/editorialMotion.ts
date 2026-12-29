@@ -2,7 +2,14 @@ import { useEffect, useState } from 'react';
 import { Animated, Platform } from 'react-native';
 import { useReduceMotion } from '../motion';
 
-export function useEditorialPulse(active: boolean, interval = 4_800) {
+/**
+ * Keşfet'in ortak ritmi (ms): maskot, dört kutu, noktalar ve simgeler aynı aralıkta birlikte oynar, kalan sürede ekran
+ * tamamen durur. Her biri kendi aralığında dönünce ekran hiç durmuyordu: kimse dokunmazken saniyede 40 kare çiziliyor,
+ * kaydırma da onlarla yarışıyordu (25 Aralık 2026, ölçüldü).
+ */
+export const STAGE_MS = 14_000;
+
+export function useEditorialPulse(active: boolean, interval = STAGE_MS) {
   const reduceMotion = useReduceMotion();
   const [progress] = useState(() => new Animated.Value(0));
   useEffect(() => {
@@ -12,7 +19,7 @@ export function useEditorialPulse(active: boolean, interval = 4_800) {
     const motion = Animated.loop(Animated.timing(progress, {
       toValue: 1,
       duration: interval,
-      easing: (time) => Math.max(0, (time - (1 - moving)) / moving),
+      easing: (time) => Math.min(1, time / moving),
       isInteraction: false,
       useNativeDriver: Platform.OS !== 'web',
     }));

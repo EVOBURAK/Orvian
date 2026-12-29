@@ -1,97 +1,87 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { usePremium } from '../context/PremiumContext';
+import { plusLooks } from '../data/plus';
+import { plusOnly } from '../services/plusGate';
+import { PlusCorner } from './PlusBadge';
 import { Pressable } from './Pressable';
 import { passportCoverArtwork } from '../data/entryArtwork';
 import { passportCovers, passportFrames } from '../data/passportStyle';
 import type { PassportCoverId, PassportFrameId, PassportStyle } from '../data/passportStyle';
 import { haptics } from '../services/haptics';
-import { radius, spacing, type } from '../theme';
-import { PassportBanner, PassportPortrait } from './PassportAppearance';
-import { TravelButton, travel } from './TravelUI';
+import { PassportPortrait } from './PassportAppearance';
+import { travel } from './TravelUI';
 
 import { t, tx } from '../i18n';
 const covers = Object.keys(passportCovers) as PassportCoverId[];
 const frames = Object.keys(passportFrames) as PassportFrameId[];
 
-export function PassportDesigner({ value, name, uri, onSave }: {
-  value: PassportStyle; name: string; uri?: string; onSave: (style: PassportStyle) => void;
+/** Pasaportun kapağı ve fotoğraf çerçevesi. Önizlemeyi (`preview`) ve sabit Kaydet düğmesini sayfa verir. */
+export function PassportDesigner({ value, name, preview, onChange }: {
+  value: PassportStyle; name: string; preview: ReactNode; onChange: (style: PassportStyle) => void;
 }) {
-  const [draft, setDraft] = useState(value);
-  const cover = passportCovers[draft.cover];
-
+  const { limited } = usePremium();
+  const { ink } = passportCovers[value.cover];
   return (
     <View style={styles.content}>
-      <View style={[styles.preview, { backgroundColor: cover.paper }]}>
-        <PassportBanner cover={draft.cover} compact />
-        <View style={styles.previewBody}>
-          <PassportPortrait uri={uri} name={name} frame={draft.frame} accent={cover.ink} size={56} />
-          <Text style={[styles.name, { color: cover.ink }]} numberOfLines={2}>{tx(name)}</Text>
-        </View>
-      </View>
-
+      <View style={styles.preview}>{preview}</View>
       <Text accessibilityRole="header" style={styles.heading}>{t('Kapak')}</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.options}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.options} accessibilityRole="radiogroup" accessibilityLabel={t('Kapak')}>
         {covers.map((id) => {
-          const current = passportCovers[id];
-          const selected = draft.cover === id;
-          const art = passportCoverArtwork[id];
+          const { label, dark } = passportCovers[id];
+          const selected = value.cover === id;
           return (
-            <Pressable key={id} accessibilityRole="button" accessibilityLabel={current.label + ' kapağı'} accessibilityState={{ selected }}
-              style={[styles.coverChoice, selected && styles.selected]} onPress={() => { haptics.selection(); setDraft({ ...draft, cover: id }); }}>
-              <View style={[styles.thumbnail, { backgroundColor: current.dark }]}>
-                {art ? <Image source={art} style={styles.thumbnailImage} resizeMode="cover" accessible={false} /> : null}
+            <Choice key={id} label={label} spoken={t('{name} kapağı', { name: t(label) })} selected={selected} locked={limited && plusLooks.passportCover(id)}
+              onPress={() => { if (!plusOnly(plusLooks.passportCover(id))) onChange({ ...value, cover: id }); }}>
+              <View style={[styles.thumbnail, { backgroundColor: dark }]}>
+                <Image source={passportCoverArtwork[id]} style={styles.image} resizeMode="cover" resizeMethod="resize" fadeDuration={0} accessible={false} />
               </View>
-              <OptionLabel title={current.label} selected={selected} />
-            </Pressable>
+            </Choice>
           );
         })}
       </ScrollView>
-
       <Text accessibilityRole="header" style={styles.heading}>{t('Fotoğraf çerçevesi')}</Text>
-      <View style={styles.frames}>
-        {frames.map((id) => {
-          const selected = draft.frame === id;
-          return (
-            <Pressable key={id} accessibilityRole="button" accessibilityLabel={passportFrames[id] + ' çerçeve'} accessibilityState={{ selected }}
-              style={[styles.frameChoice, selected && styles.selected]} onPress={() => { haptics.selection(); setDraft({ ...draft, frame: id }); }}>
-              <View style={styles.frameSample}>
-                <PassportPortrait name={name} frame={id} accent={cover.ink} size={42} />
-              </View>
-              <OptionLabel title={passportFrames[id]} selected={selected} />
-            </Pressable>
-          );
-        })}
-      </View>
-      <TravelButton icon="checkmark" title={t('Tasarımı kaydet')} onPress={() => { haptics.success(); onSave(draft); }} />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.options} accessibilityRole="radiogroup" accessibilityLabel={t('Fotoğraf çerçevesi')}>
+        {frames.map((id) => <Choice key={id} narrow label={passportFrames[id]} spoken={t('{name} çerçeve', { name: t(passportFrames[id]) })} selected={value.frame === id}
+          locked={limited && plusLooks.passportFrame(id)} onPress={() => { if (!plusOnly(plusLooks.passportFrame(id))) onChange({ ...value, frame: id }); }}>
+          <View style={styles.sample}><PassportPortrait name={name} frame={id} accent={ink} size={44} /></View>
+        </Choice>)}
+      </ScrollView>
     </View>
   );
 }
 
-function OptionLabel({ title, selected }: { title: string; selected: boolean }) {
+function Choice({ label, spoken, selected, locked, narrow, onPress, children }: {
+  label: string; spoken: string; selected: boolean; locked: boolean; narrow?: boolean; onPress: () => void; children: ReactNode;
+}) {
   return (
-    <View style={styles.labelRow}>
-      <Text style={styles.label}>{tx(title)}</Text>
-      {selected ? <Ionicons name="checkmark-circle" size={14} color={travel.ink} /> : null}
-    </View>
+    <Pressable accessibilityRole="radio" accessibilityLabel={spoken} accessibilityState={{ checked: selected }}
+      onPress={() => { if (!selected) { haptics.selection(); onPress(); } }} style={({ pressed }) => [narrow ? styles.narrow : styles.choice, pressed && styles.pressed]}>
+      <View style={[styles.ring, selected && styles.ringOn]}>
+        {children}
+        {selected ? <View style={styles.check}><Ionicons name="checkmark" size={13} color="#FFFFFF" /></View> : locked ? <PlusCorner /> : null}
+      </View>
+      <Text style={[styles.label, selected && styles.labelOn]} numberOfLines={1}>{tx(label)}</Text>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { gap: spacing.sm },
-  heading: { color: travel.ink, fontSize: 16, fontWeight: '800' },
-  preview: { borderRadius: 26, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: travel.line },
-  previewBody: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm },
-  name: { fontSize: 19, fontWeight: '800', flex: 1, minWidth: 0 },
-  options: { gap: spacing.xs },
-  coverChoice: { width: 105, borderRadius: radius.md, backgroundColor: travel.surface, borderWidth: 1, borderColor: travel.line, padding: 5, gap: 5 },
-  thumbnail: { height: 53, borderRadius: radius.sm - 3, overflow: 'hidden' },
-  thumbnailImage: { width: '100%', height: '100%' },
-  frames: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
-  frameChoice: { minWidth: 68, flexGrow: 1, alignItems: 'center', gap: 4, borderRadius: radius.md, backgroundColor: travel.surface,
-    borderWidth: 1, borderColor: travel.line, paddingHorizontal: 5, paddingVertical: 6 },
-  frameSample: { height: 55, justifyContent: 'center' },
-  selected: { borderColor: travel.accent, backgroundColor: travel.mint },
-  labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', gap: 3 },
-  label: { ...type.caption, fontSize: 12, fontWeight: '700', color: travel.ink, textAlign: 'center' },
+  content: { gap: 10 },
+  preview: { alignItems: 'center', paddingBottom: 8 },
+  heading: { color: travel.ink, fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: -0.3, marginTop: 4 },
+  strip: { marginHorizontal: -20 },
+  options: { gap: 6, paddingHorizontal: 18 },
+  choice: { width: 116, gap: 5 },
+  narrow: { width: 86, gap: 5 },
+  ring: { borderWidth: 2.5, borderColor: 'transparent', borderRadius: 20, borderCurve: 'continuous', padding: 2.5 },
+  ringOn: { borderColor: travel.accent },
+  thumbnail: { height: 68, borderRadius: 15, borderCurve: 'continuous', overflow: 'hidden' },
+  image: { ...StyleSheet.absoluteFill, width: 'auto', height: 'auto' },
+  sample: { height: 74, borderRadius: 15, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: travel.surface },
+  check: { position: 'absolute', end: 0, top: 0, width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: '#FFFFFF', backgroundColor: travel.accent, alignItems: 'center', justifyContent: 'center' },
+  label: { fontSize: 12.5, lineHeight: 17, fontWeight: '600', color: travel.muted, textAlign: 'center' },
+  labelOn: { color: travel.ink, fontWeight: '800' },
+  pressed: { opacity: 0.7 },
 });

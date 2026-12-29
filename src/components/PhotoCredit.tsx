@@ -2,6 +2,7 @@ import { StyleSheet, Text } from 'react-native';
 import type { PlacePhoto } from '../data/placePhotos';
 import { openWebUrl } from '../services/safeUrl';
 import { colors } from '../theme';
+import { t } from '../i18n';
 
 export function PhotoCredit({ photo, showSubject, onDark }: { photo: PlacePhoto; showSubject?: boolean; onDark?: boolean }) {
   return (
@@ -10,7 +11,7 @@ export function PhotoCredit({ photo, showSubject, onDark }: { photo: PlacePhoto;
       <Text accessibilityRole="link" style={styles.link} onPress={() => { openWebUrl(photo.attributionUrl); }}>{photo.author}</Text>
       {' · '}
       <Text accessibilityRole="link" style={styles.link} onPress={() => { openWebUrl(photo.licenseUrl); }}>{photo.license}</Text>
-      {' · Önizleme kadrajı'}
+      {' · ' + t('Önizleme kadrajı')}
     </Text>
   );
 }

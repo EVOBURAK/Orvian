@@ -7,9 +7,10 @@ import { Shake } from '../motion';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../context/AuthContext';
 import { haptics } from '../../services/haptics';
-import { colors, displayFont, radius, spacing } from '../../theme';
+import { colors, radius, spacing } from '../../theme';
+import { liquid } from '../liquid';
 
-import { t, tx } from '../../i18n';
+import { t, tSplit, tx } from '../../i18n';
 /**
  * GİRİŞ KODU (11 Aralık 2026): e-postayla her girişte, şifreden sonra e-postaya giden 6 haneli kod istenir.
  * Kod doğrulanınca oturum açılır; "Vazgeç" giriş ekranına döner. Kayıttaki kod için `EmailVerifyGate`.
@@ -46,7 +47,7 @@ export function LoginCodeGate() {
       haptics.success();
     } catch (problem) {
       haptics.warning();
-      setError(problem instanceof Error ? problem.message : 'Kod doğrulanamadı.');
+      setError(problem instanceof Error ? problem.message : t('Kod doğrulanamadı.'));
       setCode('');
       input.current?.focus();
     } finally {
@@ -61,24 +62,24 @@ export function LoginCodeGate() {
     setError('');
     try {
       await resendLoginCode();
-      setNotice('Yeni kod gönderildi. Önceki kod artık geçersiz.');
+      setNotice(t('Yeni kod gönderildi. Önceki kod artık geçersiz.'));
       setCooldown(45);
       haptics.selection();
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'Kod gönderilemedi.');
+      setError(problem instanceof Error ? problem.message : t('Kod gönderilemedi.'));
     } finally {
       setBusy(false);
     }
   }
 
+  const lead = tSplit('{email} adresine 6 haneli bir kod gönderdik. Gelmediyse istenmeyen klasörüne bak.', 'email');
   return <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.badge}><Ionicons name="shield-checkmark-outline" size={34} color={colors.green} /></View>
         <Text accessibilityRole="header" style={styles.title}>{t('Giriş kodunu gir')}</Text>
         <Text style={styles.lead}>
-          {loginChallenge ? <Text style={styles.strong}>{tx(loginChallenge.email)}</Text> : 'E-postana'} adresine 6 haneli bir kod gönderdik.
-          {' '}Gelmediyse istenmeyen klasörüne bak.
+          {lead[0]}{loginChallenge ? <Text style={styles.strong}>{loginChallenge.email}</Text> : t('E-posta')}{lead[1]}
         </Text>
         <View style={styles.card}>
           <TextInput ref={input} value={code} autoFocus editable={!busy} maxLength={6}
@@ -96,7 +97,7 @@ export function LoginCodeGate() {
             {busy ? <ActivityIndicator color={colors.onDark} /> : <Text style={styles.buttonText}>{t('Giriş yap')}</Text>}
           </Pressable>
           <Pressable accessibilityRole="button" disabled={busy || cooldown > 0} onPress={() => { void resend(); }} hitSlop={8} style={styles.linkButton}>
-            <Text style={[styles.link, cooldown > 0 && styles.linkDim]}>{cooldown > 0 ? `Kodu tekrar gönder (${cooldown})` : 'Kodu tekrar gönder'}</Text>
+            <Text style={[styles.link, cooldown > 0 && styles.linkDim]}>{cooldown > 0 ? t('Kodu tekrar gönder ({n})', { n: cooldown }) : t('Kodu tekrar gönder')}</Text>
           </Pressable>
           {notice && !error ? <Text accessibilityLiveRegion="polite" style={styles.note}>{tx(notice)}</Text> : null}
           {error ? <Shake trigger={error}><Text accessibilityRole="alert" style={styles.error}>{tx(error)}</Text></Shake> : null}
@@ -115,14 +116,14 @@ const styles = StyleSheet.create({
   content: { flexGrow: 1, justifyContent: 'center', padding: spacing.lg, gap: spacing.md },
   badge: { alignSelf: 'center', width: 72, height: 72, borderRadius: 36, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center',
     borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
-  title: { fontFamily: displayFont, fontSize: 30, color: colors.ink, textAlign: 'center' },
+  title: { fontWeight: '800', fontSize: 28, letterSpacing: -0.6, color: colors.ink, textAlign: 'center' },
   lead: { fontSize: 16, lineHeight: 22, color: colors.muted, textAlign: 'center' },
   strong: { color: colors.ink, fontWeight: '600' },
   card: { backgroundColor: colors.surface, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line,
     padding: spacing.lg, gap: spacing.md },
   code: { minHeight: 64, borderRadius: radius.md, backgroundColor: colors.background, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line,
-    fontFamily: displayFont, fontSize: 30, letterSpacing: 10, textAlign: 'center', color: colors.ink },
-  button: { minHeight: 52, borderRadius: radius.pill, backgroundColor: colors.green, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.lg },
+    fontWeight: '700', fontSize: 28, letterSpacing: 10, fontVariant: ['tabular-nums'], textAlign: 'center', color: colors.ink },
+  button: { minHeight: 52, ...liquid.primary, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.lg },
   buttonDim: { opacity: 0.45 },
   buttonPressed: { opacity: 0.85 },
   buttonText: { color: colors.onDark, fontSize: 17, fontWeight: '600' },

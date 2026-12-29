@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Image, PanResponder, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Pressable } from '../Pressable';
 import type { NavProgress } from '../../routing';
-import { formatDistance, formatDuration, localTimeUnit, localNumber } from '../../i18n/routeUnits';
+import { formatDistance, formatDuration, localDistanceUnit, localTimeUnit, localNumber, speedUnit } from '../../i18n/routeUnits';
 import { haptics } from '../../services/haptics';
 import { serviceMeta, upcoming } from '../../services/roadServices';
 import type { RoadService, ServiceKind } from '../../services/roadServices';
@@ -19,7 +19,7 @@ import { NavGlass } from './NavGlass';
 import { navCard, navDay, navNight, navShadow, useNavigationPalette } from './navTheme';
 import type { NavPalette } from './navTheme';
 
-import { t, tx, currentLanguage } from '../../i18n';
+import { t, tx } from '../../i18n';
 export type VoiceLevel = 'full' | 'alerts' | 'off';
 export type NavStop = { id: string; name: string; point: { latitude: number; longitude: number }; along: number };
 
@@ -54,6 +54,7 @@ type Props = {
   onExpandedChange?: (open: boolean) => void;
   onOpenWalkingAr?: () => void;
   onToggleReport?: () => void;
+  onToggleTheme?: () => void;
 };
 
 const driveKinds: ServiceKind[] = ['fuel', 'food', 'rest', 'ev'];
@@ -74,8 +75,11 @@ export function TripSheet(props: Props) {
   const [bodyHeight, setBodyHeight] = useState(0);
   const maxBody = Math.min(380, Math.round(screenHeight * 0.46));
   const shownBody = Math.min(bodyHeight, maxBody);
-  const live = useRef({ height: 1, start: 0, open: false, reduceMotion });
-  live.current.height = Math.max(1, shownBody);
+  const live = useRef({ height: 1, start: 0, open: false, reduceMotion, compact, onReveal });
+  // Gövde daha ölçülmediyse (sürüşte bağlı değildi) en büyük boy esas alınır: 1 sayılınca küçük bir çekiş paneli uca fırlatıyordu.
+  live.current.height = shownBody || maxBody;
+  live.current.compact = compact;
+  live.current.onReveal = onReveal;
   live.current.reduceMotion = reduceMotion;
 
   useEffect(() => {
@@ -92,9 +96,11 @@ export function TripSheet(props: Props) {
     if (live.current.open !== opening) haptics.selection();
     live.current.open = opening;
     setOpen(opening);
-    props.onExpandedChange?.(opening);
-    if (live.current.reduceMotion) { reveal.setValue(target); return; }
-    Animated.spring(reveal, { toValue: target, velocity, useNativeDriver: false, overshootClamping: false, ...snapSpring }).start();
+    if (opening) props.onExpandedChange?.(true);
+    if (live.current.reduceMotion) { reveal.setValue(target); if (!opening) props.onExpandedChange?.(false); return; }
+    // Kapandığı, hareket bitince bildirilir: sürüşte gövde hemen sökülünce panel kayarak değil bir anda kapanıyordu.
+    Animated.spring(reveal, { toValue: target, velocity, useNativeDriver: false, overshootClamping: false, ...snapSpring })
+      .start(({ finished }) => { if (finished && !live.current.open) props.onExpandedChange?.(false); });
   }
   const snapRef = useRef(snap);
   snapRef.current = snap;
@@ -103,7 +109,7 @@ export function TripSheet(props: Props) {
   const pan = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 6 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2,
     onPanResponderTerminationRequest: () => false,
-    onPanResponderGrant: () => { reveal.stopAnimation((value) => { live.current.start = clamp(value); }); },
+    onPanResponderGrant: () => { if (live.current.compact) live.current.onReveal?.(); reveal.stopAnimation((value) => { live.current.start = clamp(value); }); },
     onPanResponderMove: (_, g) => {
       // Parmağı birebir izler; uçlarda lastik direnci (Apple sayfaları gibi sınırı biraz aşar, geri yaylanır).
       const raw = live.current.start - g.dy / live.current.height;
@@ -112,8 +118,9 @@ export function TripSheet(props: Props) {
     },
     onPanResponderRelease: (_, g) => {
       const value = live.current.start - g.dy / live.current.height;
-      // Hızlı fiske yönü belirler; yavaş bırakınca yarıdan hangi taraftaysa.
-      const target = g.vy < -0.35 ? 1 : g.vy > 0.35 ? 0 : value > 0.5 ? 1 : 0;
+      // Hızlı fiske yönü belirler.
+      // Yavaş bırakınca üçte bir çekmek yeter (açıkken aşağı, kapalıyken yukarı).
+      const target = g.vy < -0.3 ? 1 : g.vy > 0.3 ? 0 : value > (live.current.start > 0.5 ? 0.68 : 0.32) ? 1 : 0;
       snapRef.current(target, Math.max(-8, Math.min(8, (-g.vy * 1000) / live.current.height)));
     },
     onPanResponderTerminate: () => {
@@ -155,12 +162,12 @@ export function TripSheet(props: Props) {
   const travelledStep = Math.round(travelled * 400) / 4;
   const toggleVoice = useRef(props.onToggleVoice);
   toggleVoice.current = props.onToggleVoice;
-  const summary = useMemo(() => <View style={styles.lowerHeader}>
-    <View {...pan.panHandlers} style={styles.flex}>
+  const summary = useMemo(() => <View>
+    <View {...pan.panHandlers}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => snapRef.current(open ? 0 : 1)}
-        style={({ pressed }) => [styles.headHit, compact && styles.headCompact, pressed && styles.headPressed]}
+        style={({ pressed }) => [styles.headHit, pressed && styles.headPressed]}
         accessibilityHint={t('Seçenekler için yukarı sürükle ya da dokun')}
-        accessibilityActions={[{ name: 'increment', label: 'Aç' }, { name: 'decrement', label: 'Kapat' }]}
+        accessibilityActions={[{ name: 'increment', label: t('Aç') }, { name: 'decrement', label: t('Kapat') }]}
         onAccessibilityAction={(event) => {
           if (event.nativeEvent.actionName === 'increment') snapRef.current(1);
           if (event.nativeEvent.actionName === 'decrement') snapRef.current(0);
@@ -168,29 +175,30 @@ export function TripSheet(props: Props) {
         accessibilityLabel={spoken}>
         <View style={styles.grabber} />
         <View style={styles.trio}>
-          <Value value={eta} label={navText('eta')} featured compact={compact} />
-          <Value value={duration.value} unit={known ? localTimeUnit(duration.unit) : undefined} label={navText('duration')} compact={compact} />
-          <Value value={localNumber(distance.value)} unit={known ? distance.unit : undefined} label={navText('remaining')} compact={compact} />
+          <Value value={eta} label={navText('eta')} featured />
+          <Value value={duration.value} unit={known ? localTimeUnit(duration.unit) : undefined} label={navText('duration')} />
+          <Value value={localNumber(distance.value)} unit={known ? localDistanceUnit(distance.unit) : undefined} label={navText('remaining')} />
+          <View style={styles.voiceSpace} />
         </View>
-        <View style={[styles.progress, compact && styles.progressCompact]}>
+        <View style={styles.progress}>
           <View style={[styles.progressFill, { width: `${travelledStep}%` }]} />
         </View>
         <View style={styles.destinationRow}>
           <MotionGlyph name="MapPin" size={18} color={accent} trigger={open?2:1}/>
           <Text style={styles.destination} numberOfLines={1}>{destination}</Text>
-          <Ionicons name={open ? 'chevron-down' : 'chevron-up'} size={16} color={muted} />
+          <View style={styles.chevron}><Ionicons name={open ? 'chevron-down' : 'chevron-up'} size={18} color={muted} /></View>
         </View>
       </Pressable>
     </View>
     <Pressable accessibilityRole="button" accessibilityLabel={voice === 'off' ? t('Sesi aç') : t('Sesi kapat')}
-      accessibilityHint={voice === 'alerts' ? 'Yalnız uyarılar açık' : undefined}
+      accessibilityHint={voice === 'alerts' ? t('Yalnız uyarılar açık') : undefined}
       onPress={() => { haptics.selection(); toggleVoice.current(); }}
       style={({ pressed }) => [styles.voiceButton, pressed && styles.headPressed]}>
       {voice==='off'?<NavSymbol name="mute" size={22} color={muted}/>
         :speaking?<TravelOrb state="listening" size={26} color={accent}/>
         :<MotionGlyph name={voice==='alerts'?'TriangleAlert':'Volume2'} size={22} color={accent}/>}
     </Pressable>
-  </View>, [styles, muted, accent, pan, open, compact, known, eta, duration.value, duration.unit, distance.value, distance.unit,
+  </View>, [styles, muted, accent, pan, open, known, eta, duration.value, duration.unit, distance.value, distance.unit,
     travelledStep, destination, spoken, voice, speaking]);
 
   return <View style={styles.sheet}>
@@ -224,9 +232,10 @@ export function TripSheet(props: Props) {
 
       <View style={styles.actions}>
         <Action icon="route" label={t('Genel bakış')} onPress={() => { snap(0); props.onOverview(); }} />
-        <Action icon={props.northUp ? 'north' : 'compass'} label={props.northUp ? 'Kuzey yukarı' : 'Gidiş yönü'} active={props.northUp} onPress={props.onToggleNorthUp} />
+        <Action icon={props.northUp ? 'north' : 'compass'} label={props.northUp ? t('Kuzey yukarı') : t('Gidiş yönü')} active={props.northUp} onPress={props.onToggleNorthUp} />
         <Action icon="share" label={t('Varışı paylaş')} onPress={props.onShareEta} />
         {props.onOpenWalkingAr ? <Action icon="ar" label={t('Yaya AR')} onPress={props.onOpenWalkingAr} /> : null}
+        {props.onToggleTheme ? <Action icon={nav === navNight ? 'sun' : 'moon'} label={nav === navNight ? t('Açık tema') : t('Koyu tema')} onPress={props.onToggleTheme} /> : null}
         {props.onToggleReport ? <Action icon="alerts" label={t('Yol durumu bildir')} onPress={() => { snap(0); props.onToggleReport?.(); }} /> : null}
       </View>
 
@@ -236,9 +245,9 @@ export function TripSheet(props: Props) {
           <View style={styles.rowIcon}><Text style={styles.stopNumber}>{index + 1}</Text></View>
           <View style={styles.flex}>
             <Text style={[styles.rowTitle, { color: ink }]} numberOfLines={1}>{tx(stop.name)}</Text>
-            <Text style={[styles.rowMeta, { color: muted }]} numberOfLines={1}>{formatDistance(Math.max(0, stop.along - along))} sonra{pace ? ' · ' + clockAfter((stop.along - along) * pace) : ''}</Text>
+            <Text style={[styles.rowMeta, { color: muted }]} numberOfLines={1}>{t('{distance} sonra', { distance: formatDistance(Math.max(0, stop.along - along)) })}{pace ? ' · ' + clockAfter((stop.along - along) * pace) : ''}</Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel={stop.name + ' durağını rotadan çıkar'} hitSlop={8}
+          <Pressable accessibilityRole="button" accessibilityLabel={t('{name} durağını rotadan çıkar', { name: stop.name })} hitSlop={8}
             onPress={() => props.onRemoveStop?.(stop)} style={[styles.add, { backgroundColor: line }]}>
             <Ionicons name="close" size={18} color={ink} />
           </Pressable>
@@ -250,7 +259,7 @@ export function TripSheet(props: Props) {
         {kinds.map((kind) => {
           const count = counts[kind];
           const active = panel === kind;
-          return <Pressable key={kind} accessibilityRole="button" accessibilityState={{ selected: active }} accessibilityLabel={serviceMeta[kind].label + ', ' + count}
+          return <Pressable key={kind} accessibilityRole="button" accessibilityState={{ selected: active }} accessibilityLabel={t(serviceMeta[kind].label) + ', ' + count}
             onPress={() => { haptics.selection(); props.onPanel(active ? null : kind); }}
             style={[styles.chip, active && styles.chipActive]}>
             <Ionicons name={serviceMeta[kind].icon} size={16} color={active ? onAccent : accent} />
@@ -266,7 +275,7 @@ export function TripSheet(props: Props) {
             <Text style={[styles.rowMeta, { color: muted }]} numberOfLines={1}>{formatDistance(Math.max(0, item.alongMeters - along))} · {item.offsetMeters < 120 ? t('Yol kenarında') : t('Rotadan {distance}',{distance:formatDistance(item.offsetMeters)})}{item.local ? ' · '+t('Yöresel') : ''}</Text>
           </View>
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={item.name + ' durağını ekle'} hitSlop={4} onPress={() => { haptics.light(); props.onAddService(item); props.onPanel(null); }}
+        <Pressable accessibilityRole="button" accessibilityLabel={t('{name} durağını ekle', { name: item.name })} hitSlop={4} onPress={() => { haptics.light(); props.onAddService(item); props.onPanel(null); }}
           style={styles.add}><NavSymbol name="plus" size={20} color={nav.blue} /></Pressable>
       </View>) : props.servicesError ? <Pressable accessibilityRole="button" onPress={props.onRetryServices} style={[styles.row, { borderColor: line }]}>
         <Ionicons name="refresh-outline" size={18} color={accent} /><Text style={[styles.rowTitle, { color: ink }]}>{t('Yeniden yükle')}</Text>
@@ -291,7 +300,7 @@ export function TripSheet(props: Props) {
       <View style={[styles.stats, { borderColor: line }]}>
         <Stat label={t('Geçen süre')} value={formatDuration(elapsed)} ink={ink} muted={muted} />
         <Stat label={t('Kat edilen')} value={formatDistance(props.trip.travelledMeters)} ink={ink} muted={muted} />
-        <Stat label={t('Ort. hız')} value={elapsed > 60 ? Math.round((props.trip.travelledMeters / elapsed) * 3.6) + (currentLanguage()==='tr'?' km/sa':' km/h') : '–'} ink={ink} muted={muted} />
+        <Stat label={t('Ort. hız')} value={elapsed > 60 ? Math.round((props.trip.travelledMeters / elapsed) * 3.6) + ' ' + speedUnit() : '–'} ink={ink} muted={muted} />
       </View>
     </ScrollView>
     </View>
@@ -309,7 +318,7 @@ function Action({ icon, label, active, onPress }: {
   const styles = sheetStyles(nav);
   const anim=actionIcons[icon];
   const [tap,setTap]=useState(1);
-  return <SpringPressable onPressIn={()=>setTap(n=>n+1)} accessibilityRole="button" accessibilityLabel={label} accessibilityState={active === undefined ? undefined : { selected: active }} scaleTo={0.95}
+  return <SpringPressable onPressIn={()=>setTap(n=>n+1)} accessibilityRole="button" accessibilityLabel={tx(label)} accessibilityState={active === undefined ? undefined : { selected: active }} scaleTo={0.95}
     onPress={() => { haptics.selection(); onPress(); }} style={[styles.action, active && styles.actionActive]}>
     {anim?<MotionGlyph name={anim} size={21} trigger={tap} color={active ? nav.onBlue : nav.blue}/>
       :<NavSymbol name={icon} size={21} color={active ? nav.onBlue : nav.blue}/>}
@@ -318,14 +327,14 @@ function Action({ icon, label, active, onPress }: {
 }
 
 /** Alt karttaki tek değer: büyük rakam, altında küçük ikincil etiket. */
-function Value({ value, label, unit, featured, compact }: {
-  value: string; label: string; unit?: string; featured?: boolean; compact?: boolean;
+function Value({ value, label, unit, featured }: {
+  value: string; label: string; unit?: string; featured?: boolean;
 }) {
   const palette=useNavigationPalette();
   const styles=sheetStyles(palette);
-  return <View style={[styles.value, featured && styles.primaryMetric]}>
-      <Text style={[styles.valueText, compact && styles.valueCompact, featured && styles.eta]} numberOfLines={1} adjustsFontSizeToFit>
-        {value}{unit ? <Text style={styles.valueUnit}>{' ' + unit}</Text> : null}
+  return <View style={styles.value}>
+      <Text style={[styles.valueText, featured && styles.eta]} numberOfLines={1} adjustsFontSizeToFit>
+        {value}{unit ? <Text style={styles.valueUnit}>{'\u00A0' + unit}</Text> : null}
       </Text>
       <View style={{flexDirection:'row',alignItems:'center',gap:4}}>
         <NavSymbol name={featured?'clock':unit==='km'||unit==='m'?'road':'route'} size={14} color={palette.secondary}/>
@@ -344,26 +353,24 @@ const { label: ink, secondary: muted, blue: accent, hairline: line } = nav;
 return StyleSheet.create({
   sheet: { borderRadius: 32, borderCurve: 'continuous', overflow: 'hidden',
     borderWidth: 1, borderColor: line, ...navCard(nav) },
-  lowerHeader: { flexDirection: 'row', alignItems: 'center', paddingRight: 9 },
-  voiceButton: { width: 48, height: 48, borderRadius: 24, backgroundColor: nav.blueWash, alignItems: 'center', justifyContent: 'center' },
-  headHit: { paddingHorizontal: 10, paddingBottom: 8, alignItems: 'center' },
-  headCompact: { paddingBottom: 6 },
+  // Ses düğmesi üç değerin satırında durur; dokunma alanları iç içe olmasın diye satırda yeri boş bırakılır (voiceSpace).
+  voiceSpace: { width: 48 },
+  voiceButton: { position: 'absolute', top: 20, end: 14, width: 48, height: 48, borderRadius: 24, backgroundColor: nav.blueWash, alignItems: 'center', justifyContent: 'center' },
+  headHit: { paddingHorizontal: 14, paddingBottom: 6, alignItems: 'center' },
+  chevron: { width: 48, alignItems: 'center' },
   headPressed: { backgroundColor: nav.pressed },
-  grabber: { width: 29, height: 4, borderRadius: 2, marginTop: 6, marginBottom: 5, backgroundColor: nav.hairline },
-  primaryMetric: { backgroundColor: nav.blueWash },
-  trio: { gap: 6, flexDirection: 'row', alignSelf: 'stretch', alignItems: 'stretch' },
-  metricDivider: { width: StyleSheet.hairlineWidth, marginVertical: 3, backgroundColor: line },
-  value: { borderRadius: 20, backgroundColor: 'transparent', paddingVertical: 6, flex: 1, alignItems: 'center', minWidth: 0, paddingHorizontal: 4 },
-  valueText: { fontSize: 25, lineHeight: 32, fontWeight: '900', color: ink, letterSpacing: -0.65, fontVariant: ['tabular-nums'], includeFontPadding: false },
-  valueCompact: { fontSize: 22, lineHeight: 27 },
+  grabber: { width: 34, height: 4, borderRadius: 2, marginTop: 7, marginBottom: 5, backgroundColor: nav.hairline },
+  trio: { gap: 6, minHeight: 56, flexDirection: 'row', alignSelf: 'stretch', alignItems: 'center' },
+  value: { flex: 1, alignItems: 'center', minWidth: 0, paddingHorizontal: 4 },
+  // Genişliği kutudan gelir: içeriğe göre ölçülünce Android bazen birimi (dk, km) alt satıra atıp gizliyordu.
+  valueText: { alignSelf: 'stretch', textAlign: 'center', fontSize: 25, lineHeight: 32, fontWeight: '900', color: ink, letterSpacing: -0.65, fontVariant: ['tabular-nums'], includeFontPadding: false },
   valueLabel: { fontSize: 12, lineHeight: 16, fontWeight: '600', color: muted, textAlign: 'center', includeFontPadding: false },
   valueUnit: { fontSize: 13, fontWeight: '700', color: muted, letterSpacing: 0 },
   eta: { color: accent },
-  progress: { alignSelf: 'stretch', height: 3, borderRadius: 2, marginVertical: 6, backgroundColor: nav.raised, overflow: 'hidden' },
-  progressCompact: { marginVertical: 5 },
+  progress: { alignSelf: 'stretch', height: 3, borderRadius: 2, marginTop: 8, marginBottom: 4, backgroundColor: nav.raised, overflow: 'hidden' },
   progressFill: { height: 3, borderRadius: 2, backgroundColor: accent },
-  destinationRow: { paddingTop: 4, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', gap: 7, alignSelf: 'stretch', paddingHorizontal: 2 },
-  destination: { flex: 1, fontSize: 16, lineHeight: 18, fontWeight: '700', color: ink },
+  destinationRow: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 9, alignSelf: 'stretch', paddingStart: 4 },
+  destination: { flex: 1, fontSize: 16, lineHeight: 22, fontWeight: '700', color: ink },
   end: { minHeight: 52, borderRadius: 23, borderCurve: 'continuous', flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center',
     backgroundColor: nav.redWash, borderWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline, marginTop: 4, paddingHorizontal: 8 },
   endText: { flexShrink:1, fontSize: 16, fontWeight: '700', color: nav.red },

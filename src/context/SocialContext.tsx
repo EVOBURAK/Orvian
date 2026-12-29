@@ -1,4 +1,4 @@
-import { currentLanguage } from '../i18n';
+import { currentLanguage, t, tx } from '../i18n';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -19,6 +19,7 @@ import { socialStoreKey, takePendingAppleToken } from '../services/social/sessio
 import type { SocialSession } from '../services/social/session';
 import type { PushPermission, PushPreference } from '../services/pushNotifications';
 import { useAuth } from './AuthContext';
+import { forgetConversations } from '../services/forgetConversations';
 import { useDiscovery } from './DiscoveryContext';
 
 /*
@@ -31,7 +32,8 @@ import { useDiscovery } from './DiscoveryContext';
  */
 type Stored = SocialSession;
 type GoogleAuth = { user: SocialUser; token?: string; restored?: boolean };
-type Status = 'off' | 'connecting' | 'ready' | 'error';
+/** 'guest': üye olmadan kullanım. Topluluk bölümleri giriş kartı gösterir (`components/account/SignInPrompt`). */
+type Status = 'off' | 'guest' | 'connecting' | 'ready' | 'error';
 type FriendLists = { friends: SocialPerson[]; incoming: SocialPerson[]; outgoing: SocialPerson[] };
 
 type Social = FriendLists & {
@@ -40,6 +42,9 @@ type Social = FriendLists & {
   me?: SocialUser;
   error?: string;
   chooseHandle: (handle:string)=>Promise<void>;
+  /** Orvian Plus üyeliği değişti: kendi mavi tikin. */
+  markPlus: (plus: boolean) => void;
+  /** Bağlantıyı yeniden dener; misafirde giriş ekranını açar. */
   connect: () => void;
   refreshFriends: () => Promise<void>;
   search: (query: string, signal?: AbortSignal) => Promise<SocialPerson[]>;
@@ -47,7 +52,8 @@ type Social = FriendLists & {
   /** add: istek gönder / gelen isteği kabul et. remove: arkadaşlıktan çıkar, isteği geri çek ya da reddet. */
   setFriend: (user: SocialPerson, action: 'add' | 'remove') => Promise<Relation>;
   block: (userId: string) => Promise<void>;
-  report: (target: string, reason: string) => Promise<void>;
+  /** `note`: yalnız yapay zekâ yanıtında, incelenecek soru ve yanıt. */
+  report: (target: string, reason: string, note?: string) => Promise<void>;
   /** Sunucudaki profili ve bütün paylaşımları sil (uygulama hesabı silinirken). */
   deleteRemote: () => Promise<void>;
   /** Bildirimler: en yeni önce. `unread`: son açılıştan beri gelenler. `fresh`: az önce gelen (üst afiş için). */
@@ -73,7 +79,7 @@ export type PushState = { available: boolean; preference: PushPreference; permis
 
 const empty: FriendLists = { friends: [], incoming: [], outgoing: [] };
 const SocialContext = createContext<Social>({
-  ...empty, chooseHandle:async()=>{}, enabled: false, status: 'off', connect: () => undefined, refreshFriends: async () => undefined,
+  ...empty, chooseHandle:async()=>{}, markPlus: () => undefined, enabled: false, status: 'off', connect: () => undefined, refreshFriends: async () => undefined,
   search: async () => [], relationOf: () => 'none', setFriend: async () => 'none', block: async () => undefined,
   report: async () => undefined, deleteRemote: async () => undefined,
   notifications: [], unread: 0, dismissFresh: () => undefined, notificationsOpen: false, openNotifications: () => undefined,
@@ -85,10 +91,12 @@ const SocialContext = createContext<Social>({
 const storeKey = socialStoreKey;
 
 export function SocialProvider({ children }: PropsWithChildren) {
-  const { status: authStatus, account, signOut } = useAuth();
+  const { status: authStatus, account, signOut, openSignIn } = useAuth();
   const { profileName, profilePhotoUri, updateProfile } = useDiscovery();
   const foreground = useAppForeground();
-  const [status, setStatus] = useState<Status>(apiEnabled ? 'connecting' : 'off');
+  const [connection, setStatus] = useState<Status>(apiEnabled ? 'connecting' : 'off');
+  const guest = apiEnabled && authStatus === 'guest';
+  const status: Status = guest ? 'guest' : connection;
   const [me, setMe] = useState<SocialUser>();
   const [error, setError] = useState<string>();
   const [lists, setLists] = useState<FriendLists>(empty);
@@ -194,7 +202,7 @@ export function SocialProvider({ children }: PropsWithChildren) {
       } catch (problem) {
         if (!active) return;
         setStatus('error');
-        setError(problem instanceof Error ? problem.message : 'Bağlanılamadı');
+        setError(problem instanceof Error ? problem.message : t('Bağlanılamadı'));
       }
     })();
     return () => { active = false; };
@@ -203,7 +211,8 @@ export function SocialProvider({ children }: PropsWithChildren) {
   }, [accountId, appleSub, attempt, googleSub, save, signOut]);
 
   useEffect(()=>{
-    if(status!=='ready')return;
+    // Hazır ses kayıtları oturum istemez: misafir de sesli yönlendirmeyi kullanır.
+    if(status!=='ready' && status!=='guest')return;
     const timer=setTimeout(()=>{
       const {preloadVoice,warmVoice}=require('../services/modelSpeech') as typeof import('../services/modelSpeech');
       preloadVoice();
@@ -241,7 +250,7 @@ export function SocialProvider({ children }: PropsWithChildren) {
       void (async () => {
         const patch: { name?: string; avatar?: string | null } = {};
         if (name.length >= 2 && name !== me.name) patch.name = name;
-        if (avatarChanged) patch.avatar = profilePhotoUri ? (await uploadPhoto(profilePhotoUri)).id : null;
+        if (avatarChanged) patch.avatar = profilePhotoUri ? (await uploadPhoto(profilePhotoUri, 'avatar')).id : null;
         const result = await api<{ user: SocialUser }>('/v1/me', { method: 'PATCH', body: patch });
         if (!active || !stored.current || stored.current.user.id!==result.user.id || stored.current.user.handle!==result.user.handle) return;
         await save({ ...stored.current, user: result.user, avatarSource: profilePhotoUri });
@@ -285,13 +294,14 @@ export function SocialProvider({ children }: PropsWithChildren) {
     }));
   }, []);
 
-  const report = useCallback(async (target: string, reason: string) => {
-    await api('/v1/flags', { method: 'POST', body: { target, reason } });
+  const report = useCallback(async (target: string, reason: string, note?: string) => {
+    await api('/v1/flags', { method: 'POST', body: { target, reason, note } });
   }, []);
 
   const deleteRemote = useCallback(async () => {
     if (status !== 'ready') return;
     await api('/v1/me', { method: 'DELETE' }).catch(() => undefined);
+    if (me) await forgetConversations(me.id).catch(() => undefined);
     pushRegistration.current = undefined;
     setPushRegistered(false);
     if (accountId) await SecureStore.deleteItemAsync(storeKey(accountId)).catch(() => undefined);
@@ -299,9 +309,9 @@ export function SocialProvider({ children }: PropsWithChildren) {
     setApiToken(undefined);
     setMe(undefined);
     setLists(empty);
-  }, [accountId, status]);
+  }, [accountId, me?.id, status]);
 
-  const connect = useCallback(() => setAttempt((value) => value + 1), []);
+  const connect = useCallback(() => { if (guest) openSignIn(); else setAttempt((value) => value + 1); }, [guest, openSignIn]);
 
   // ---- bildirimler
   const [notifications, setNotifications] = useState<RemoteNotification[]>([]);
@@ -423,11 +433,11 @@ export function SocialProvider({ children }: PropsWithChildren) {
   }, []);
 
   const testPush = useCallback(async () => {
-    if (!(await registerPush())) return 'Bu cihaz için bildirim anahtarı alınamadı. İzni ve internet bağlantını kontrol et.';
+    if (!(await registerPush())) return t('Bu cihaz için bildirim anahtarı alınamadı. İzni ve internet bağlantını kontrol et.');
     try {
       await api('/v1/push-tokens/test', { method: 'POST' });
-      return 'Deneme bildirimi gönderildi. Birkaç saniye içinde gelmeli.';
-    } catch (problem) { return problem instanceof Error ? problem.message : 'Gönderilemedi'; }
+      return t('Deneme bildirimi gönderildi. Birkaç saniye içinde gelmeli.');
+    } catch (problem) { return problem instanceof Error ? tx(problem.message) : t('Gönderilemedi'); }
   }, [registerPush]);
 
   const push = useMemo<PushState>(() => ({ available: pushAvailable(), preference: pushPreference, permission, registered: pushRegistered }),
@@ -435,19 +445,21 @@ export function SocialProvider({ children }: PropsWithChildren) {
 
   const chooseHandle=useCallback(async(handle:string)=>{
     const session=stored.current;
-    if(!session)throw new Error('Oturum yok');
+    if(!session)throw new Error(t('Oturum yok'));
     const {user}=await api<{user:SocialUser}>('/v1/me',{method:'PATCH',body:{handle},bearer:session.token});
-    if(!user.chosen || user.handle!==handle || stored.current?.token!==session.token)throw new Error('Geçersiz kullanıcı adı');
+    if(!user.chosen || user.handle!==handle || stored.current?.token!==session.token)throw new Error(t('Geçersiz kullanıcı adı'));
     await save({...stored.current,user});
-    if(stored.current?.token!==session.token)throw new Error('Oturum değişti');
+    if(stored.current?.token!==session.token)throw new Error(t('Oturum değişti'));
     setMe(user);
   },[save]);
+  /** Üyelik değişince mavi tik hemen yansır (PremiumContext). */
+  const markPlus = useCallback((plus: boolean) => setMe((user) => user && Boolean(user.plus) !== plus ? { ...user, plus } : user), []);
   const value = useMemo<Social>(() => ({
-    chooseHandle,
+    chooseHandle, markPlus,
     ...lists, enabled: apiEnabled, status, me, error, connect, appleLinked, refreshFriends, search, relationOf, setFriend, block, report, deleteRemote,
     notifications, unread, fresh, dismissFresh, notificationsOpen, openNotifications, closeNotifications, refreshNotifications,
     push, enablePush, disablePush, testPush,
-  }), [chooseHandle,appleLinked, block, connect, deleteRemote, error, lists, me, refreshFriends, relationOf, report, search, setFriend, status,
+  }), [chooseHandle, markPlus, appleLinked, block, connect, deleteRemote, error, lists, me, refreshFriends, relationOf, report, search, setFriend, status,
     notifications, unread, fresh, dismissFresh, notificationsOpen, openNotifications, closeNotifications, refreshNotifications,
     push, enablePush, disablePush, testPush]);
   return <SocialContext.Provider value={value}>{children}</SocialContext.Provider>;

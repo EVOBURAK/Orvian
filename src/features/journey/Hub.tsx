@@ -3,22 +3,23 @@ import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { Pressable, View, Text, useWindowDimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useAuth } from '../../context/AuthContext';
-import { usePremium } from '../../context/PremiumContext';
 import { useDiscovery } from '../../context/DiscoveryContext';
-import { PremiumPanel } from '../../components/PremiumPanel';
 import { Scout } from '../../components/AnimatedArtwork';
 import { provinces } from '../../data/provinces';
 import { titles, type Page } from './JourneyLink';
-import { Button, Copy, Panel, CityPicker } from './UI';
-import { Passport, Recap } from './Passport';
+import { Button, CityPicker } from './UI';
+import { Passport } from './Passport';
+import type { JourneyMove } from './Passport';
+import { RecapPage } from './YearRecap';
 import { CityTools } from './CityTools';
 import { Expenses, LocationSharing } from './Group';
 import { Community } from './Community';
 import { Movie } from './Movie';
+import { t } from '../../i18n';
 
 const menus = {
-  trips: ['expenses', 'nearby', 'planner', 'offline', 'movie', 'market', 'passport', 'plus'],
-  passport: ['recap', 'movie', 'planner', 'offline', 'market', 'plus'],
+  trips: ['expenses', 'nearby', 'planner', 'offline', 'movie', 'market', 'passport'],
+  passport: ['recap', 'movie', 'planner', 'offline', 'market'],
   social: ['nearby', 'market', 'movie', 'expenses'],
 } as const;
 const icons = {
@@ -29,7 +30,6 @@ const icons = {
   movie: 'film-outline',
   market: 'storefront-outline',
   passport: 'ribbon-outline',
-  plus: 'diamond-outline',
   recap: 'calendar-outline',
 } as const;
 export function Hub({
@@ -37,18 +37,18 @@ export function Hub({
   go,
   visited,
   openProfile,
+  onMove,
 }: {
   page: Page;
+  onMove: (move: JourneyMove) => void;
   openProfile: (handle: string) => void;
   visited?: { plate: number }[];
   go: (p: Page) => void;
 }) {
   const { account } = useAuth(),
-    { region } = useDiscovery(),
-    { status, active } = usePremium();
+    { region } = useDiscovery();
   const [city, setCity] = useState(provinces.find((p) => region.includes(p.name))?.name ?? 'İstanbul');
   const owner = account?.id ?? 'local';
-  const plus = active || (status === 'preview' && __DEV__);
   const { fontScale, width } = useWindowDimensions();
   const menu = page === 'passport' || page === 'trips' || page === 'social' ? menus[page] : [];
   return (
@@ -61,39 +61,26 @@ export function Hub({
           style={{ borderRadius: 26, padding: 18, flexDirection: 'row', alignItems: 'center' }}
         >
           <Text style={{ fontSize: 25, color: '#FFF', fontWeight: '800', flex: 1 }}>
-            Birlikte planla, anıları sakla.
+            {t('Birlikte planla, anıları sakla.')}
           </Text>
           <Scout scene="luggage" size={104} />
         </LinearGradient>
       )}
-      {page === 'passport' && <Passport visited={visited} owner={owner} city={city} setCity={setCity} />}
-      {page === 'recap' && <Recap />}
+      {page === 'passport' && <Passport visited={visited} owner={owner} onMove={onMove} />}
+      {page === 'recap' && <RecapPage />}
       {page === 'expenses' && <Expenses owner={owner} />}
       {page === 'nearby' && <LocationSharing />}
       {page === 'movie' && <Movie />}
       {page === 'social' && (
-        <Button title="Arkadaşımla konum paylaş" icon="locate-outline" light onPress={() => go('nearby')} />
+        <Button title={t('Arkadaşımla konum paylaş')} icon="locate-outline" light onPress={() => go('nearby')} />
       )}
       {(page === 'market' || page === 'social') && (
         <Community openProfile={openProfile} market={page === 'market'} city={city} setCity={setCity} />
       )}
-      {(page === 'offline' || page === 'planner') &&
-        (plus ? (
-          <>
-            {!active && <Copy>Plus geliştirici önizlemesi · Ücret alınmaz.</Copy>}
-            <CityPicker city={city} onChange={setCity} />
-            <CityTools key={city + owner} city={city} owner={owner} offline={page === 'offline'} />
-          </>
-        ) : (
-          <Panel title="Orvian Plus">
-            <Copy>Şehir paketleri, akıllı planlama ve reklamsız keşif.</Copy>
-            <Button title="Üyeliği incele" onPress={() => go('plus')} />
-          </Panel>
-        ))}
-      {page === 'plus' && (
+      {(page === 'offline' || page === 'planner') && (
         <>
-          <Copy>Şehir paketleri, akıllı planlama ve reklamsız keşif.</Copy>
-          <PremiumPanel />
+          <CityPicker city={city} onChange={setCity} />
+          <CityTools key={city + owner} city={city} owner={owner} offline={page === 'offline'} />
         </>
       )}
       {!!menu.length && (
@@ -128,7 +115,7 @@ export function Hub({
                   <Ionicons color={tint} size={17} name="arrow-forward" />
                 </View>
                 <Text style={{ fontWeight: '700', fontSize: 16, letterSpacing: -0.3, color: '#241B3B' }}>
-                  {titles[p]}
+                  {t(titles[p])}
                 </Text>
               </Pressable>
             );

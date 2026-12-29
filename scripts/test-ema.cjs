@@ -34,10 +34,14 @@ const react = {
     deps[i] = values;
     fn()?.();
   },
+  useLayoutEffect(fn, values) { react.useEffect(fn, values); },
+  useCallback(fn) { index++; return fn; },
+  useMemo(fn) { index++; return fn(); },
 };
 const original = Module._load;
 Module._load = function(id, ...args) {
   if (id === './index' && args[0]?.filename.endsWith('navigation.ts')) return {currentLanguage:()=>language};
+  if (id === '../i18n') return {currentLanguage:()=>language};
   if (id === 'react') return react;
   if (id === '../features/storage') return { useStored: () => ['1', null, true] };
   if (id === './modelSpeech') return { warmVoice(){},renderedSpeech:t=>!!t };
@@ -103,7 +107,7 @@ finish();
 assert.deepEqual(tick(0,900,'left',{routeRevision:5,sponsor}),[]);
 const {navText, turnSentence}=require('../src/i18n/navigation.ts');
 const {navigationPhrases}=require('../src/routing/maneuvers.ts');
-for (language of ['en','tr','de','fr','es','it','az','ru','zh','ko','ja']) {
+for (language of ['en','tr','de','fr','es','it','az','ru','zh','ko','ja','ar']) {
   for (const cue of Object.keys(navigationPhrases).filter(c=>c!=='nearby')) assert(navText(cue), language+cue);
   assert(turnSentence('right', 135, 'Orvian Avenue').includes('135'));
   assert(turnSentence('right', 135, 'Orvian Avenue').includes('Orvian Avenue'));

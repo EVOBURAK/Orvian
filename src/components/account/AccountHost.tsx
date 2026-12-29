@@ -1,13 +1,15 @@
 import { isNavigationRunning } from '../../navigation/chrome';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, Modal, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, StyleSheet, Text, View } from 'react-native';
+import { Modal } from '../Modal';
 import { useAuth } from '../../context/AuthContext';
 import { useSocial } from '../../context/SocialContext';
 import { backupState, prepareBackup, restoreBackup, runBackup } from '../../services/cloudBackup';
 import { haptics } from '../../services/haptics';
 import { apiEnabled } from '../../services/social/api';
-import { colors, displayFont, radius, spacing } from '../../theme';
+import { colors, radius, spacing } from '../../theme';
+import { travel } from '../TravelUI';
 import { EmailVerifySheet } from './EmailVerifySheet';
 
 import { t, tx } from '../../i18n';
@@ -86,7 +88,7 @@ export function AccountHost() {
     <Modal visible={Boolean(restoring)} transparent animationType="fade" statusBarTranslucent>
       <View style={styles.scrim} accessibilityViewIsModal>
         <View style={styles.card} accessibilityLiveRegion="polite">
-          <ActivityIndicator color={colors.green} size="large" />
+          <ActivityIndicator color={travel.pine} size="large" />
           <Text style={styles.title}>{t('Bulut eşitleme')}</Text>
           <Text style={styles.detail}>{tx(restoring)}</Text>
         </View>
@@ -96,8 +98,8 @@ export function AccountHost() {
 }
 
 const styles = StyleSheet.create({
-  scrim: { flex: 1, backgroundColor: '#0F2A5C66', alignItems: 'center', justifyContent: 'center', padding: spacing.xl },
+  scrim: { flex: 1, backgroundColor: '#1C103573', alignItems: 'center', justifyContent: 'center', padding: spacing.xl },
   card: { backgroundColor: colors.background, borderRadius: radius.xl, padding: spacing.xl, alignItems: 'center', gap: spacing.sm, minWidth: 260 },
-  title: { fontFamily: displayFont, fontSize: 22, color: colors.ink, marginTop: spacing.xs },
+  title: { fontWeight: '800', fontSize: 21, letterSpacing: -0.4, color: colors.ink, marginTop: spacing.xs },
   detail: { color: colors.muted, fontSize: 15, textAlign: 'center' },
 });

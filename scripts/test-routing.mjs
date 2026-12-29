@@ -80,7 +80,8 @@ test('oturum: anlık GPS sıçraması yeniden rota hesaplatmaz, kalıcı çıkı
   assert.equal(calls.length, 0, 'sıçramada rota yok');
   for (let i = 0; i < 6; i += 1) { at(east(line[16 + i], 200)); tick(1500); }  // 3+ ölçüm ve 5+ sn dışarıda
   await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.equal(calls.length, 1, 'tek yeniden rota');
+  // Sahte sunucu 200 m uzaktaki eski rotayı veriyor: araç ilerlediği için bir kez daha sorulur, sonra o rota alınır.
+  assert.equal(calls.length, 2, 'yeniden rota ve tek tekrar');
   assert.deepEqual(calls[0].at(-1), destination);
   assert.equal(session.snapshot.revision, 1);
 });
@@ -171,6 +172,41 @@ test('varış: hedefe 120 m içinde 25 sn duran araç vardı; rota sonu hızla g
   fast.at(line[93]); fast.tick(1000);
   fast.at({ latitude: destination.latitude + 80 / 111_000, longitude: destination.longitude }, { speed: 20 });
   assert.equal(fast.session.snapshot.arrived, true);
+});
+
+test('rota önizlemesi: dönüşleri atlamadan sona varır, uzun yol dakikalar içinde biter, sunucuya sorulmaz', () => {
+  // 60 km'lik düz yol: 1 km'de sağa, 59. km'de sola.
+  const far = Array.from({ length: 601 }, (_, i) => ({ latitude: start.latitude + (i * 100) / 111_000, longitude: start.longitude }));
+  const long = { ...route, distanceMeters: 60_000, durationSeconds: 2_700, coordinates: far, steps: [
+    { instruction: 'Yola çık.', distanceMeters: 1_000, durationSeconds: 90, location: far[0] },
+    { instruction: 'Sağa dön.', distanceMeters: 58_000, durationSeconds: 2_500, location: far[10], cue: 'right' },
+    { instruction: 'Sola dön.', distanceMeters: 1_000, durationSeconds: 110, location: far[590], cue: 'left' },
+    { instruction: 'Vardın.', distanceMeters: 0, durationSeconds: 0, location: far[600], cue: 'arrive' },
+  ] };
+  let asked = 0;
+  const session = new R.NavigationSession({ route: long, destination: far.at(-1), mode: 'Araç', avoidTolls: false, planner: async () => { asked += 1; return [long]; } });
+  const model = session.snapshot.model;
+  let along = 0, ticks = 0, nearRight = 0, nearLeft = 0, top = 0;
+  while (!session.snapshot.arrived && ticks < 600) {
+    const next = R.previewStep(model, along, 'Araç');
+    assert.ok(next.along > along, 'ilerliyor');
+    along = next.along; ticks += 1; top = Math.max(top, next.speed);
+    session.preview(along);
+    const { next: turn, toManeuver, offRoute } = session.snapshot.progress;
+    assert.equal(offRoute, false);
+    if (turn?.cue === 'right' && toManeuver < 350) nearRight += 1;
+    if (turn?.cue === 'left' && toManeuver < 350) nearLeft += 1;
+  }
+  assert.ok(session.snapshot.arrived, 'vardı');
+  assert.ok(ticks > 30 && ticks < 120, 'saniye ' + ticks);
+  assert.ok(nearRight >= 6 && nearLeft >= 6, `dönüş yaklaşması ${nearRight}/${nearLeft} sn görünür`);
+  assert.ok(top <= 33, 'gösterilen hız gerçekçi');
+  assert.equal(asked, 0);
+  // Yürüyüşte de biter; gösterilen hız yürüme hızı.
+  const walk = R.buildNav(route);
+  let at = 0, steps = 0;
+  while (at < walk.total && steps < 600) { const next = R.previewStep(walk, at, 'Yaya'); assert.ok(next.speed <= 1.5); at = next.along; steps += 1; }
+  assert.ok(steps < 120, 'yürüyüş ' + steps);
 });
 
 test('varış süresi: gerçek tempo ölçülür, uzun mola sayılmaz, kişisel tempo baştan uygulanır', () => {
@@ -571,10 +607,17 @@ test('rotadan çıkış: kavşakta başka sokağa girince birkaç saniyede yenid
   const { session, calls, go } = ride(straight, () => [plain('yeni', [[500, 40], [500, 600], [4000, 600]])]);
   for (let n = 400; n <= 500; n += 10) await go(n, 0, 2);
   let seconds = 0;
-  while (!calls.length && seconds < 12) { seconds += 1; await go(500, seconds * 10, 90); }
-  assert.ok(seconds <= 5, seconds + ' sn sonra');
+  let left = 0;
+  while (session.snapshot.route.id === 'düz' && seconds < 12) {
+    seconds += 1;
+    await go(500, seconds * 10, 90);
+    if (!left && !session.snapshot.progress.matched) left = seconds;
+  }
+  assert.ok(left <= 1, 'araç çizgiden ' + left + ' sn sonra ayrıldı');
+  assert.ok(seconds <= 3, 'yeni rota ' + seconds + ' sn sonra');
+  assert.equal(calls.length, 1, 'önden istenen rota kullanıldı');
   assert.ok(Math.abs(calls[0].heading - 90) < 10, 'yön ' + calls[0].heading);
-  assert.ok(calls[0].points[0].longitude > at(500, seconds * 10 + 5).longitude, 'istek aracın önünden');
+  assert.ok(calls[0].points[0].longitude > at(500, left * 10 + 5).longitude, 'istek aracın önünden');
   await flush();
   assert.equal(session.snapshot.route.id, 'yeni');
   assert.ok(session.snapshot.progress && !session.snapshot.offRoute, 'yeni rotadaki yer hemen bilinir');
@@ -594,9 +637,11 @@ test('rotadan çıkış: karşı şeritte ters yöne giderken istek iptal olup d
   const { session, calls, go } = ride(straight, () => new Promise((resolve) => { release = () => resolve([back]); }));
   for (let n = 400; n <= 500; n += 10) await go(n, 0, 2);
   for (const [n, e] of [[492, -12], [484, -18], [476, -20], [468, -17], [460, -21], [452, -18]]) await go(n, e, 182);
-  assert.equal(calls.length, 1);
+  const asked = calls.length;
+  assert.ok(asked >= 1 && asked <= 2, asked + ' istek (en çok biri önden)');
   await go(446, -19, 182); await go(441, -14, 182);
-  assert.equal(calls[0].signal.aborted, false, 'bekleyen istek sürüyor');
+  assert.equal(calls.length, asked);
+  assert.equal(calls.at(-1).signal.aborted, false, 'bekleyen istek sürüyor');
   release(); await flush(); await flush();
   assert.equal(session.snapshot.route.id, 'dönüş');
 });
@@ -648,8 +693,9 @@ test('yeniden rota: ağ hatasında 3, sonra 5 sn sonra yeniden denenir', async (
   const { calls, go } = ride(straight, () => { throw new Error('ağ yok'); });
   for (let n = 400; n <= 500; n += 10) await go(n, 0, 2);
   for (let i = 1; i <= 20; i += 1) await go(500, i * 10, 90);
+  // İlk istek sapma şüphesinde önden atılır; 3 sn'lik bekleme kararın kesinleştiği andan sayılır.
   const gaps = calls.slice(1).map((call, i) => (call.at - calls[i].at) / 1000);
-  assert.ok(gaps[0] >= 3 && gaps[0] <= 4, 'ilk ara ' + gaps[0]);
+  assert.ok(gaps[0] >= 3 && gaps[0] <= 6, 'ilk ara ' + gaps[0]);
   assert.ok(gaps[1] >= 5 && gaps[1] <= 6, 'ikinci ara ' + gaps[1]);
 });
 

@@ -1,7 +1,7 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useIsFocused } from '@react-navigation/native';
-import { memo, startTransition, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, startTransition, useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, PropsWithChildren } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { travel } from '../components/TravelUI';
@@ -9,52 +9,27 @@ import { withErrorBoundary } from '../components/ErrorBoundary';
 import { FreezeDiscovery } from '../context/DiscoveryContext';
 import { useAppForeground } from '../services/appForeground';
 import { withPerfProbe } from '../services/perfProbe';
+import { holdWork, whenQuiet } from '../services/quietTime';
 import { colors } from '../theme';
-import { useNavigationRunning } from './chrome';
+import { nativeTabs, useNavigationRunning } from './chrome';
+import { SceneFocus, useSceneFocused } from './sceneFocus';
+import { t } from '../i18n';
 import { TravelTabBar } from './TravelTabBar';
-import type { RootTabParamList } from './types';
+import { travelTabs } from './travelTabs';
+import type { RootTabParamList, TabScenes } from './types';
 
 function TabDiscovery({ children }: PropsWithChildren) {
-  return <FreezeDiscovery active={useIsFocused()}>{children}</FreezeDiscovery>;
+  return <FreezeDiscovery active={useSceneFocused()}>{children}</FreezeDiscovery>;
 }
 
 function MapDiscovery({ children }: PropsWithChildren) {
-  const focused = useIsFocused();
+  const focused = useSceneFocused();
   const navigating = useNavigationRunning();
   return <FreezeDiscovery active={focused || navigating}>{children}</FreezeDiscovery>;
 }
 
-// Module evaluation and WebView mounting used to wake up on independent
-// timers. A focus change defers both without rerendering the five scenes.
-let quietAfter = 0;
-function rememberTabSwitch() { quietAfter = performance.now() + 850; }
-
-function scheduleTabWork(delay: number, run: () => void) {
-  let timer: ReturnType<typeof setTimeout>;
-  let idle: number | undefined;
-  let retries = 0;
-  function check() {
-    const remaining = quietAfter - performance.now();
-    if (remaining > 0) { schedule(Math.ceil(remaining)); return; }
-    run();
-    quietAfter = Math.max(quietAfter, performance.now() + 320);
-  }
-  function schedule(ms: number) {
-    timer = setTimeout(() => {
-      if (typeof requestIdleCallback !== 'function') { check(); return; }
-      idle = requestIdleCallback((deadline) => {
-        idle = undefined;
-        if (!deadline.didTimeout && deadline.timeRemaining() < 6 && retries++ < 3) schedule(240);
-        else check();
-      }, { timeout: 1_000 });
-    }, ms);
-  }
-  schedule(delay);
-  return () => {
-    clearTimeout(timer);
-    if (idle !== undefined) cancelIdleCallback(idle);
-  };
-}
+// Yeni açılan sekme önce kendi çizimini bitirsin; arka plan hazırlıkları bekler (services/quietTime).
+const rememberTabSwitch = () => holdWork(850);
 
 function deferredTab<P extends object>(
   load: () => ComponentType<P>, label: string, DiscoveryBoundary = TabDiscovery, immediate = false, warmAfterMs?: number,
@@ -70,6 +45,7 @@ function deferredTab<P extends object>(
   });
   function DeferredScreen(props: P) {
     const focused = useIsFocused();
+    const settled = useDeferredValue(focused);
     const foreground = useAppForeground();
     const [ready, setReady] = useState(immediate);
     const shown = useRef(immediate);
@@ -82,22 +58,17 @@ function deferredTab<P extends object>(
     // WebView + MapLibre (1,1 MB) sekmeye geçmeden hazır olur. Konum/tarama gibi işler ekran odakta değilken çalışmaz.
     useEffect(() => {
       if (!warmAfterMs || ready || focused || !foreground) return;
-      return scheduleTabWork(warmAfterMs, () => startTransition(() => { setReady(true); setWarmed(true); }));
+      return whenQuiet(warmAfterMs, () => startTransition(() => { setReady(true); setWarmed(true); }));
     }, [ready, focused, foreground]);
     useEffect(() => {
       if (ready || !focused) return;
-      let secondFrame: number | undefined;
-      // Önce sekme seçimini ekrana bas, ağır ekranın ilk çizimini sonraki kareye bırak.
-      const firstFrame = requestAnimationFrame(() => {
-        secondFrame = requestAnimationFrame(() => startTransition(() => setReady(true)));
-      });
-      return () => {
-        cancelAnimationFrame(firstFrame);
-        if (secondFrame !== undefined) cancelAnimationFrame(secondFrame);
-      };
+      // A warm screen can finish mounting immediately after the selection frame.
+      // Cancel pending cold work if the user taps another tab in the meantime.
+      const frame=requestAnimationFrame(()=>startTransition(()=>setReady(true)));
+      return ()=>cancelAnimationFrame(frame);
     }, [ready, focused]);
     if (!showContent) return <TabLoading label={label} focused={focused} />;
-    return <DiscoveryBoundary><ScreenContent {...props} /></DiscoveryBoundary>;
+    return <SceneFocus value={settled}><DiscoveryBoundary><ScreenContent {...props} /></DiscoveryBoundary></SceneFocus>;
   }
   return { component: withErrorBoundary(withPerfProbe(DeferredScreen, label), label), prepare };
 }
@@ -113,7 +84,7 @@ function TabLoading({ label, focused }: { label: string; focused: boolean }) {
     return () => clearTimeout(timer);
   }, [focused]);
   return <View style={styles.loading} accessibilityRole="progressbar" accessibilityState={{ busy: true }}
-    accessibilityLabel={label + ' yükleniyor'}>
+    accessibilityLabel={t('{name} yükleniyor', { name: t(label) })}>
     {focused && showIndicator ? <ActivityIndicator color={travel.pine} /> : null}
   </View>;
 }
@@ -124,16 +95,23 @@ const SafeMap = deferredTab(() => (require('../screens/MapScreen') as typeof imp
 const SafeTrips = deferredTab(() => (require('../screens/TripsScreen') as typeof import('../screens/TripsScreen')).TripsScreen, 'Geziler');
 const SafeFeed = deferredTab(() => (require('../screens/FeedScreen') as typeof import('../screens/FeedScreen')).FeedScreen, 'Akış');
 const SafeProfile = deferredTab(() => (require('../screens/ProfileScreen') as typeof import('../screens/ProfileScreen')).ProfileScreen, 'Profil');
+const scenes: TabScenes = {
+  'Ana Menü': SafeHome.component,
+  Harita: SafeMap.component,
+  Akış: SafeFeed.component,
+  Geziler: SafeTrips.component,
+  Profil: SafeProfile.component,
+};
+const LiquidTabs = nativeTabs ? (require('./LiquidTabs') as typeof import('./LiquidTabs')).LiquidTabs : undefined;
 const Tab = createBottomTabNavigator<RootTabParamList>();
 const deferredModules = [
   SafeMap.prepare,
   () => (require('../components/map/veyoraMapHtml') as typeof import('../components/map/veyoraMapHtml')).prepareMapPage(),
   SafeFeed.prepare, SafeTrips.prepare, SafeProfile.prepare,
+  () => require('../components/TravelAssistantSheet'),
 ];
 
-function renderTabBar(props: BottomTabBarProps) {
-  return <TravelTabBar {...props} />;
-}
+const renderTabBar = (props: BottomTabBarProps) => <TravelTabBar {...props} />;
 
 function usePrepareTabModules() {
   const foreground = useAppForeground();
@@ -141,10 +119,10 @@ function usePrepareTabModules() {
   const next = useRef(0);
   useEffect(() => {
     if (!foreground || navigating || next.current === deferredModules.length) return;
-    let cancel = scheduleTabWork(1_100, prepare);
+    let cancel = whenQuiet(1_100, prepare);
     function prepare() {
       try { deferredModules[next.current++](); } catch { /* The screen boundary handles errors on actual mount. */ }
-      if (next.current < deferredModules.length) cancel = scheduleTabWork(320, prepare);
+      if (next.current < deferredModules.length) cancel = whenQuiet(320, prepare);
     }
     return () => cancel();
   }, [foreground, navigating]);
@@ -152,6 +130,11 @@ function usePrepareTabModules() {
 
 export function TabNavigator() {
   usePrepareTabModules();
+  return LiquidTabs ? <LiquidTabs scenes={scenes} onFocus={rememberTabSwitch} /> : <DrawnTabs />;
+}
+
+/** Eski iOS ve Android: uygulamanın çizdiği yüzen çubuk. */
+function DrawnTabs() {
   // Keep one scene on screen even on a five-tab jump. A spring/shift on the
   // scene keeps both the WebView and glass layers composited during a reversal.
   // FreezeDiscovery already isolates inactive tabs. Suspense freezing also
@@ -166,11 +149,7 @@ export function TabNavigator() {
         lazy: route.name !== 'Harita',
         sceneStyle: { backgroundColor: route.name === 'Harita' ? colors.background : travel.background },
       })}>
-      <Tab.Screen name="Ana Menü" component={SafeHome.component} />
-      <Tab.Screen name="Harita" component={SafeMap.component} />
-      <Tab.Screen name="Akış" component={SafeFeed.component} />
-      <Tab.Screen name="Geziler" component={SafeTrips.component} />
-      <Tab.Screen name="Profil" component={SafeProfile.component} />
+      {travelTabs.map(({ route }) => <Tab.Screen key={route} name={route} component={scenes[route]} />)}
     </Tab.Navigator>
   );
 }

@@ -23,6 +23,7 @@ const copy: Record<Language, { title: string; text: string; go: string }> = {
   az: { title: 'Dilini seç', text: 'Orvian-dan hansı dildə istifadə etmək istəyirsən? Sonra Ayarlardan dəyişə bilərsən.', go: 'Davam et' },
   ja: { title: '言語を選択', text: 'Orvian を使う言語を選んでください。あとで設定から変更できます。', go: '続ける' },
   zh: { title: '选择语言', text: '你想用哪种语言使用 Orvian？之后可以在设置中更改。', go: '继续' },
+  ar: { title: 'اختر لغتك', text: 'بأي لغة تريد استخدام Orvian؟ يمكنك تغييرها لاحقًا من الإعدادات.', go: 'متابعة' },
   ko: { title: '언어 선택', text: 'Orvian을 어떤 언어로 사용하시겠어요? 나중에 설정에서 바꿀 수 있어요.', go: '계속' },
 };
 

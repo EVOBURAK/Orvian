@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert } from '../../services/appAlert';
 import * as Picker from 'expo-image-picker';
 import { File, Paths } from 'expo-file-system';
 import { isAvailableAsync, shareAsync } from 'expo-sharing';
@@ -8,6 +8,7 @@ import { useDiscovery } from '../../context/DiscoveryContext';
 import { getPlaceCoordinates, places } from '../../data/places';
 import { Button, Copy, Panel, Tabs } from './UI';
 import { movieHtml } from './movieHtml';
+import { t, tn, tx } from '../../i18n';
 
 export function Movie() {
   const { trips, visitedPlaceIds, catalogPlaces, userPlaces } = useDiscovery();
@@ -24,7 +25,11 @@ export function Movie() {
         point = p && getPlaceCoordinates(p);
       return p && point ? [{ name: p.name, visited: visitedPlaceIds.includes(id), ...point }] : [];
     });
-    return { html: movieHtml(photos, trip?.title ?? 'Keşiflerim', stops) };
+    return { html: movieHtml(photos, trip?.title ?? t('Keşiflerim'), stops, {
+      summary: tn('{n} durak', stops.length) + ' · ' + tn('{n} ziyaret', stops.filter((stop) => stop.visited).length),
+      memories: t('Anılarımdan'), preparing: t('Hazırlanıyor…'), create: t('Müzikli filmi oluştur'),
+      creating: t('Oluşturuluyor · %{n}'), again: t('Tekrar oluştur'), retry: t('Yeniden dene'),
+    }) };
   }, [photos, trip, visitedPlaceIds, userPlaces, catalogPlaces]);
   useEffect(
     () => () => {
@@ -46,7 +51,7 @@ export function Movie() {
     if (selected.canceled) return;
     const images = selected.assets.map((a) => a.base64 ?? '');
     if (images.some((p) => !p) || images.join('').length > 12500000)
-      throw Error('Daha az veya daha küçük fotoğraf seç.');
+      throw Error(t('Daha az veya daha küçük fotoğraf seç.'));
     save('');
     fail('');
     set(images);
@@ -54,27 +59,26 @@ export function Movie() {
   function receive(message: string) {
     const match = /^data:video\/(mp4|webm)[^,]*;base64,([a-zA-Z0-9+/=]+)$/.exec(message);
     if (!match || match[2].length < 1000) {
-      fail('Bu cihazdaki web motoru sesli video dışa aktaramadı.');
+      fail(t('Bu cihazdaki web motoru sesli video dışa aktaramadı.'));
       return;
     }
     try {
       const clip = new File(Paths.cache, 'Orvian-' + Date.now() + '.' + match[1]);
-      clip.write(match[2], { encoding: 'base64' });
+      clip.writeSync(match[2], { encoding: 'base64' });
       save(clip.uri);
       fail('');
     } catch {
-      fail('Film kaydedilemedi. Depolama alanını kontrol et.');
+      fail(t('Film kaydedilemedi. Depolama alanını kontrol et.'));
     }
   }
   async function share() {
-    if (await isAvailableAsync()) await shareAsync(file, { dialogTitle: 'Anı filmini kaydet veya paylaş' });
-    else Alert.alert('Bu cihazda paylaşım desteklenmiyor.');
+    if (await isAvailableAsync()) await shareAsync(file, { dialogTitle: t('Anı filmini kaydet veya paylaş') });
+    else Alert.alert(t('Bu cihazda paylaşım desteklenmiyor.'));
   }
   return (
-    <Panel title="Yolculuğundan bir film">
+    <Panel title={t('Yolculuğundan bir film')}>
       <Copy>
-        1–6 fotoğraf seç. Durakların, ziyaretlerin ve özgün müzik cihazında bir araya gelir. Film kendiliğinden
-        yayımlanmaz.
+        {t('1–6 fotoğraf seç. Durakların, ziyaretlerin ve özgün müzik cihazında bir araya gelir. Film kendiliğinden yayımlanmaz.')}
       </Copy>
       {trips.length > 0 && (
         <Tabs
@@ -90,8 +94,8 @@ export function Movie() {
       )}
       <Button
         icon="images-outline"
-        title={photos.length ? 'Fotoğrafları değiştir' : 'Fotoğraf seç'}
-        onPress={() => void choose().catch((e) => Alert.alert(e.message))}
+        title={photos.length ? t('Fotoğrafları değiştir') : t('Fotoğraf seç')}
+        onPress={() => void choose().catch((e) => Alert.alert(tx(e.message)))}
       />
       {photos.length > 0 && (
         <WebView
@@ -108,8 +112,8 @@ export function Movie() {
       {!!error && <Copy>{error}</Copy>}
       {!!file && (
         <Button
-          title="Filmi kaydet veya paylaş"
-          onPress={() => void share().catch(() => Alert.alert('Film dışa aktarılamadı.'))}
+          title={t('Filmi kaydet veya paylaş')}
+          onPress={() => void share().catch(() => Alert.alert(t('Film dışa aktarılamadı.')))}
           icon="share-outline"
         />
       )}

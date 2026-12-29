@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
-import { ActivityIndicator, Alert, Image, Modal, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert } from '../../services/appAlert';
+import { Modal } from '../Modal';
 import { Pressable } from '../Pressable';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -14,7 +16,9 @@ import { addComment, deleteComment, likeComment, loadComments, pinComment } from
 import { PersonAvatar } from '../social/PeopleSheet';
 import { useKeyboardLift } from '../social/FriendChatSheet';
 import { TravelBackdrop, TravelButton, TravelIconButton, TravelMaterial, travel } from '../TravelUI';
+import { liquid } from '../liquid';
 import { currentLocale, t, tn, tx } from '../../i18n';
+import { PersonName } from '../PlusBadge';
 
 const quickEmojis = ['😍', '🔥', '👏', '🙌', '📍', '😮', '❤️'];
 const shownReplies = 2;
@@ -104,7 +108,7 @@ export function RemoteCommentsSheet({ post, onClose, onDismiss, onCountChange, o
     setReplyTo(undefined);
     haptics.light();
     setPending({ id: 'pending', text, createdAt: Date.now(), mine: true, parent: parent ?? null,
-      author: { id: social.me?.id ?? 'me', name: social.me?.name ?? t('Sen'), handle: social.me?.handle ?? '', avatar: social.me?.avatar ?? null } });
+      author: { id: social.me?.id ?? 'me', name: social.me?.name ?? t('Sen'), handle: social.me?.handle ?? '', avatar: social.me?.avatar ?? null, plus: social.me?.plus } });
     if (parent) setExpanded((current) => new Set(current).add(parent));
     else requestAnimationFrame(() => scroll.current?.scrollToEnd({ animated: true }));
     try {
@@ -118,7 +122,7 @@ export function RemoteCommentsSheet({ post, onClose, onDismiss, onCountChange, o
       if (open.current) {
         setDraft((current) => current || text);
         setReplyTo(target);
-        Alert.alert(t('Yorum gönderilemedi'), problem instanceof Error ? problem.message : t('Tekrar dene.'));
+        Alert.alert(t('Yorum gönderilemedi'), problem instanceof Error ? tx(problem.message) : t('Tekrar dene.'));
       }
     } finally {
       inFlightSend.current = false;
@@ -172,7 +176,7 @@ export function RemoteCommentsSheet({ post, onClose, onDismiss, onCountChange, o
     } catch (problem) {
       if (open.current) {
         setComments(before);
-        Alert.alert(t('Sabitlenemedi'), problem instanceof Error ? problem.message : t('Tekrar dene.'));
+        Alert.alert(t('Sabitlenemedi'), problem instanceof Error ? tx(problem.message) : t('Tekrar dene.'));
       }
     }
   }
@@ -243,7 +247,7 @@ export function RemoteCommentsSheet({ post, onClose, onDismiss, onCountChange, o
             disabled={!onAuthorPress} onPress={onAuthorPress} style={({ pressed }) => [styles.authorRow, pressed && onAuthorPress && styles.pressed]}>
             <PersonAvatar name={name} avatar={authorAvatar !== undefined ? authorAvatar : post.author.avatar} size={46} />
             <View style={styles.copy}>
-              <Text style={styles.authorName} numberOfLines={1}>{tx(name)}</Text>
+              <PersonName style={styles.authorName} name={name} plus={post.author.plus} />
               <Text style={styles.meta} numberOfLines={1}>@{post.author.handle} · {timeAgo(post.createdAt)}</Text>
             </View>
             {post.visibility === 'friends' ? <View style={styles.badge}>
@@ -277,8 +281,8 @@ export function RemoteCommentsSheet({ post, onClose, onDismiss, onCountChange, o
           </View>
 
           {post.title || post.text ? <View style={styles.textBlock}>
-            {post.title ? <Text accessibilityRole="header" style={styles.title}>{tx(post.title)}</Text> : null}
-            {post.text ? <Text selectable style={styles.body}>{tx(post.text)}</Text> : null}
+            {post.title ? <Text accessibilityRole="header" style={styles.title}>{post.title}</Text> : null}
+            {post.text ? <Text selectable style={styles.body}>{post.text}</Text> : null}
           </View> : null}
 
           {post.tags.length ? <View style={styles.tags}>
@@ -391,7 +395,7 @@ function CommentRow({ comment, reply, postAuthor, onReply, onLike, onOptions }: 
     <View style={styles.bubbleColumn}>
       <View style={[styles.bubble, comment.mine && styles.bubbleMine]}>
         <View style={styles.nameRow}>
-          <Text style={styles.strong} numberOfLines={1}>{tx(comment.author.name)}</Text>
+          <PersonName style={styles.strong} name={comment.author.name} plus={comment.author.plus} size={14} />
           {author ? <View style={styles.authorBadge}><Text style={styles.authorBadgeText}>{t('Yazar')}</Text></View>
             : comment.mine ? <View style={[styles.authorBadge, styles.meBadge]}><Text style={[styles.authorBadgeText, styles.meBadgeText]}>{t('Sen')}</Text></View> : null}
         </View>
@@ -514,6 +518,6 @@ const styles = StyleSheet.create({
     backgroundColor: travel.surface, borderWidth: 1.5, borderColor: travel.line },
   composerFocused: { borderColor: travel.accent },
   input: { flex: 1, minHeight: 36, maxHeight: 120, fontSize: 16, color: travel.ink, paddingTop: 8, paddingBottom: 8, textAlignVertical: 'top' },
-  send: { width: 36, height: 36, borderRadius: 18, backgroundColor: travel.pine, alignItems: 'center', justifyContent: 'center' },
+  send: { width: 36, height: 36, ...liquid.primary, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   sendOff: { opacity: 0.35 },
 });

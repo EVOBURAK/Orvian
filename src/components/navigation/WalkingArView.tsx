@@ -2,21 +2,27 @@ import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { LinearGradient } from 'expo-linear-gradient';
 import { watchHeadingAsync, type LocationSubscription } from 'expo-location';
-import { Accelerometer, Magnetometer } from 'expo-sensors';
+import { Accelerometer, DeviceMotion, Magnetometer } from 'expo-sensors';
 import { StatusBar } from 'expo-status-bar';
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Animated, AppState, Easing, Linking, Modal, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Animated, AppState, Easing, Linking, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { pin } from '../../appearance/darkColors';
+import { PinnedStyles } from '../../appearance/pinned';
+import { Modal } from '../Modal';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { physicalIcon } from '../../i18n/direction';
 import { formatDistance, formatDuration, maneuverDistance } from '../../i18n/routeUnits';
-import { type NavModel, type NavProgress } from '../../routing';
+import { type GeoPoint, type NavModel, type NavProgress } from '../../routing';
 import {
-  arProjector, cameraHeading, cameraTilt, headingDifference, pointAlong, toLocal, walkingRouteBearing,
-  type ArPose, type LocalPoint, type ScreenPoint, type Vector3,
+  arEdge, buildScene, createArTracker, createArWalker, headingDifference, rateFromMotion, upFromAccelerometer, upFromMotion,
+  type ArDot, type ArEdge, type ArMarker, type ArReading, type ArScene, type ArTracker,
 } from '../../services/walkingArGuidance';
 import { TravelButton, TravelIconButton } from '../TravelUI';
-import { ArrowMesh, arrowTriangles, type ArTriangle } from './ArArrow';
+import { NavGlass } from './NavGlass';
+import { ArrowMesh } from './ArArrow';
 import { useReduceMotion } from '../motion';
 import { ManeuverGlyph } from './ManeuverGlyph';
+import { upcomingInstruction } from './ManeuverCard';
 import { glyphFor, type Glyph } from './navFormat';
 
 import { t, tx } from '../../i18n';
@@ -24,146 +30,21 @@ import { t, tx } from '../../i18n';
 //  • önde giden ok: hep ~5 m önünde, yerden yükselmiş kısa bir 3B ok; yürüdükçe seninle ilerler, yolun yönünü gösterir;
 //  • köşedeki dönüş oku: dönüşe 45 m kala kavşakta kıvrık bir ok + üstünde "Sağa dön · 25 m" tabelası; 14 m kala önde
 //    giden ok çekilir, dönüş oku öne çıkar; köşeye gelince ok yeni sokağa geçer;
-//  • yerde akan noktalar yolu gösterir (eski uzun şerit ve rotayı boydan boya izleyen dev ok kaldırıldı);
-//  • son 90 m'de hedefte bayraklı işaret.
-// Telefonun yönü (pusula), eğimi ve yana yatması (ivmeölçer) ile iğne deliği kamera kurulur; rota noktaları yerel metreye
-// çevrilip ekrana izdüşürülür. Yeni native paket yok (expo-camera + expo-sensors kurulu): OTA ile gelir.
+//  • yerde akan noktalar yolu gösterir; son 90 m'de hedefte bayraklı işaret.
+// Hesap (duruş, rotadaki yer, izdüşüm) services/walkingArGuidance.ts'te, sınaması scripts/test-ar.mjs. Bu dosyada iki parça
+// var: `WalkingArView` kamera, izin ve kartlar (saniyede bir yenilenir), `ArLive` sensörler ve çizim (saniyede en çok 30 kare).
+// Canlı parça ayrı durmasa kartlardaki cam da her sensör ölçümünde yeniden çiziliyordu.
 
-type Compass = {
-  status: 'loading' | 'calibrating' | 'tilt' | 'unavailable' | 'ready';
-  angle?: number;
-  elevation?: number;
-  roll?: number;
-};
-
-const waitingCompass: Compass = { status: 'loading' };
-
-function useCameraCompass(enabled: boolean) {
-  const [reading, setReading] = useState<Compass>(waitingCompass);
-  useEffect(() => {
-    setReading(waitingCompass);
-    if (!enabled) return;
-    let closed = false;
-    let motion: ReturnType<typeof Accelerometer.addListener> | undefined;
-    let magnet: ReturnType<typeof Magnetometer.addListener> | undefined;
-    let heading: LocationSubscription | undefined;
-    let up: Vector3 | undefined;
-    let field: Vector3 | undefined;
-    let correction: number | undefined;
-    let calibrated = false;
-    let previous = waitingCompass;
-
-    function show(next: Compass) {
-      if (closed) return;
-      // Yarım dereceden küçük oynamalar yeniden çizdirmez (titreme ve gereksiz iş yok).
-      if (previous.status === next.status && (next.angle === undefined || (previous.angle !== undefined
-        && Math.abs(headingDifference(next.angle, previous.angle)) < 0.5
-        && Math.abs((next.elevation ?? 0) - (previous.elevation ?? 0)) < 0.5
-        && Math.abs((next.roll ?? 0) - (previous.roll ?? 0)) < 0.7))) return;
-      previous = next;
-      setReading(next);
-    }
-
-    function update() {
-      if (!up || !field) return;
-      if (!calibrated || correction === undefined) { show({ status: 'calibrating' }); return; }
-      const angle = cameraHeading(up, field, correction);
-      const tilt = cameraTilt(up);
-      if (angle === undefined || !tilt) { show({ status: 'tilt' }); return; }
-      const smooth = previous.angle === undefined ? angle : previous.angle + headingDifference(angle, previous.angle) * 0.35;
-      show({ status: 'ready', angle: (smooth + 360) % 360, elevation: tilt.elevation, roll: tilt.roll });
-    }
-
-    const timeout = setTimeout(() => {
-      if (previous.status === 'loading') show({ status: 'calibrating' });
-    }, 2_500);
-    void Promise.all([Accelerometer.isAvailableAsync(), Magnetometer.isAvailableAsync()]).then(([hasMotion, hasMagnet]) => {
-      if (closed) return;
-      if (!hasMotion || !hasMagnet) { show({ status: 'unavailable' }); return; }
-      Accelerometer.setUpdateInterval(50);
-      Magnetometer.setUpdateInterval(50);
-      // Core Motion reports gravity with the opposite sign to Android's raw accelerometer.
-      const sign = Platform.OS === 'ios' ? -1 : 1;
-      motion = Accelerometer.addListener(({ x, y, z }) => {
-        const next = { x: sign * x, y: sign * y, z: sign * z };
-        up = up ? { x: up.x + (next.x - up.x) * 0.25, y: up.y + (next.y - up.y) * 0.25, z: up.z + (next.z - up.z) * 0.25 } : next;
-        update();
-      });
-      magnet = Magnetometer.addListener((value) => { field = value; update(); });
-      return watchHeadingAsync((value) => {
-        calibrated = value.accuracy >= 2;
-        if (value.trueHeading >= 0 && value.magHeading >= 0) correction = headingDifference(value.trueHeading, value.magHeading);
-        update();
-      }, () => show({ status: 'unavailable' })).then((subscription) => {
-        if (closed) subscription.remove();
-        else heading = subscription;
-      });
-    }).catch(() => show({ status: 'unavailable' }));
-
-    return () => {
-      closed = true;
-      clearTimeout(timeout);
-      motion?.remove();
-      magnet?.remove();
-      heading?.remove();
-    };
-  }, [enabled]);
-  return reading;
-}
-
-/** GPS saniyede bir gelir; arada yürüme hızıyla tahmin edilir ki şerit her saniye geri sıçramasın. */
-function usePredictedAlong(progress: NavProgress | null) {
-  const last = useRef<{ along: number; at: number; speed: number } | null>(null);
-  if (progress) {
-    const now = Date.now();
-    const previous = last.current;
-    if (!previous || previous.along !== progress.along) {
-      let speed = previous?.speed ?? 0;
-      if (previous) {
-        const seconds = (now - previous.at) / 1000;
-        if (seconds > 0.3 && seconds < 6) speed = speed * 0.5 + Math.max(0, Math.min(2.5, (progress.along - previous.along) / seconds)) * 0.5;
-        else speed = 0;
-      }
-      last.current = { along: progress.along, at: now, speed };
-    }
-  } else last.current = null;
-  const state = last.current;
-  if (!state) return undefined;
-  return state.along + state.speed * Math.min(1.5, (Date.now() - state.at) / 1000);
-}
-
-/** Önde giden okun önünde durduğu mesafe (m). */
-const LEAD_AHEAD = 5;
-/** Dönüş oku bu mesafeden itibaren köşede görünür. */
-const TURN_VISIBLE = 45;
-/** Bu kadar kala önde giden ok çekilir, köşedeki ok öne çıkar. */
-const TURN_TAKEOVER = 14;
-/** Köşeye bu kadar kala ok yeni sokağa geçer. */
-const TURN_PASS = 4;
-/** Varış işareti bu mesafeden itibaren. */
-const ARRIVAL_VISIBLE = 90;
-const DOT_GAP = 2;
-const DOT_RADIUS = 0.16;
+const FRAME_MS = 30;
+/** Kamera bu sürede açılmazsa sonsuz bekleme yerine "Tekrar dene". */
+const CAMERA_WAIT_MS = 12_000;
+/** Rotadan ayrılık bu kadar sürerse (yeni rota gelmediyse) rotaya dönüş gösterilir; kısa GPS sıçraması saymaz. */
+const ASTRAY_MS = 3_000;
 const DOT_SIZE = 40;
-
-type Dot = { key: number; x: number; y: number; w: number; h: number; angle: number; phase: number; fade: number };
-type Marker = { x: number; y: number; size: number; footX: number; footY: number; pole: number; poleAngle: number; shadow: number };
-
-function heading(a: LocalPoint, b: LocalPoint) {
-  return Math.atan2(b.e - a.e, b.n - a.n);
-}
-
-function offset(point: LocalPoint, bearing: number, forward: number, side: number, up = point.u): LocalPoint {
-  return {
-    e: point.e + Math.sin(bearing) * forward + Math.cos(bearing) * side,
-    n: point.n + Math.cos(bearing) * forward - Math.sin(bearing) * side,
-    u: up,
-  };
-}
-
-function span(a: ScreenPoint, b: ScreenPoint) {
-  return { dx: b.x - a.x, dy: b.y - a.y, length: Math.hypot(b.x - a.x, b.y - a.y) };
-}
+/** Kamera görüntüsünün üstü: renkler karanlık temada çevrilmez. */
+const white = pin('#FFFFFF');
+const faint = pin('#FFFFFF66');
+const veil = [pin('#050814A6'), pin('#05081400'), pin('#05081400'), pin('#05081499')] as const;
 
 /** Düz devam ya da hafif kıvrım dönüş sayılmaz: önde giden ok yeter. */
 function isRealTurn(glyph: Glyph) {
@@ -172,176 +53,296 @@ function isRealTurn(glyph: Glyph) {
   return true;
 }
 
-/** Havada süzülen işaret (yerde gölgesi ve direği olan): dönüş tabelası, varış bayrağı. */
-function marker(camera: ReturnType<typeof arProjector>, ground: LocalPoint, lift: number, min: number, max: number): Marker | undefined {
-  const top = camera.project({ ...ground, u: lift });
-  const foot = camera.project(ground);
-  if (!top || !foot) return undefined;
-  const pole = span(top, foot);
-  return {
-    x: top.x, y: top.y, size: Math.max(min, Math.min(max, camera.focal * 0.85 / top.z)),
-    footX: foot.x, footY: foot.y, shadow: Math.max(14, Math.min(120, camera.focal * 0.7 / foot.z)),
-    pole: pole.length, poleAngle: Math.atan2(pole.dy, pole.dx) * 180 / Math.PI - 90,
+/** Sensörleri `tracker`a bağlar. Dönen işlev hepsini kapatır; geç açılan abonelik de hemen kapanır. */
+function listenPose(tracker: ArTracker) {
+  const ios = Platform.OS === 'ios';
+  const open: Array<{ remove: () => void }> = [];
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  let closed = false;
+  let heading: LocationSubscription | undefined;
+  let stamp = 0;
+
+  function later(run: () => void, ms: number) {
+    const timer = setTimeout(() => { timers.delete(timer); if (!closed) run(); }, ms);
+    timers.add(timer);
+  }
+
+  function watchAccelerometer() {
+    Accelerometer.setUpdateInterval(40);
+    open.push(Accelerometer.addListener((sample) => tracker.gravity(upFromAccelerometer(sample, ios), Date.now(), false)));
+  }
+
+  // iOS'ta pusula hatası akışı bitirir; yeniden açılmazsa uyarı ekranda takılı kalıyordu.
+  function watchCompass() {
+    let failed = false;
+    const again = () => {
+      if (failed || closed) return;
+      failed = true;
+      later(() => { heading?.remove(); heading = undefined; watchCompass(); }, 3_000);
+    };
+    watchHeadingAsync((value) => { if (!closed) tracker.compass(value, Date.now()); }, again)
+      .then((subscription) => { if (closed || failed) subscription.remove(); else heading = subscription; }, again);
+  }
+
+  Promise.all([DeviceMotion.isAvailableAsync(), Accelerometer.isAvailableAsync(), Magnetometer.isAvailableAsync()]).then(([motion, accelerometer, magnet]) => {
+    if (closed) return;
+    if (!motion && !accelerometer) { tracker.fail(); return; }
+    if (motion) {
+      DeviceMotion.setUpdateInterval(25);
+      open.push(DeviceMotion.addListener(({ acceleration, accelerationIncludingGravity, rotationRate }) => {
+        const now = Date.now();
+        const rate = rateFromMotion(rotationRate, ios);
+        if (rate) {
+          // iOS her ölçümü bir kez, kendi saatiyle yollar: JS takılınca biriken ölçümler de doğru süreyle işlenir.
+          const at = ios ? rotationRate?.timestamp ?? 0 : 0;
+          tracker.rotate(rate, now, stamp && at > stamp ? at - stamp : undefined);
+          stamp = at;
+        }
+        const up = upFromMotion(accelerationIncludingGravity, acceleration);
+        // Android iki ivmeyi ayrı sensörlerden toplar; aynı ana ait değillerse farkta adım sarsıntısı kalır.
+        if (up) tracker.gravity(up, now, Math.abs((acceleration?.timestamp ?? 0) - accelerationIncludingGravity.timestamp) < 0.012);
+      }));
+      if (accelerometer) later(() => { if (!tracker.moving) watchAccelerometer(); }, 1_200);
+    } else watchAccelerometer();
+    if (magnet) {
+      Magnetometer.setUpdateInterval(50);
+      open.push(Magnetometer.addListener((field) => tracker.magnetic(field, Date.now())));
+    }
+    watchCompass();
+  }).catch(() => { if (!closed) tracker.fail(); });
+
+  return () => {
+    closed = true;
+    timers.forEach(clearTimeout);
+    open.forEach((subscription) => subscription.remove());
+    heading?.remove();
   };
 }
 
-/**
- * Ok yere yatık dururken telefon dik tutulunca neredeyse yandan görünür (ince bir çizgi). Uzaktaki kısımlar biraz
- * kaldırılır: ok kameraya doğru eğilmiş bir rampa gibi yüzünü gösterir. Yerdeki gölge (u = 0) yerinde kalır.
- */
-function tilted(project: (point: LocalPoint) => ScreenPoint | undefined, from: LocalPoint, slope: number, cap: number) {
-  const ref = Math.hypot(from.e, from.n);
-  return (point: LocalPoint) => project(point.u > 0.01
-    ? { ...point, u: point.u + Math.min(cap, slope * Math.max(0, Math.hypot(point.e, point.n) - ref)) }
-    : point);
-}
+const Pulse = memo(function Pulse({ opacity }: { opacity?: Animated.AnimatedInterpolation<number> }) {
+  return <Animated.View style={[styles.dot, opacity ? { opacity } : null]} />;
+});
 
-type SceneInput = {
-  model: NavModel; along: number; turnAlong?: number; finalLeg: boolean; routeBearing?: number;
-  pose: ArPose; width: number; height: number;
-};
-
-/** Sahne hesabı (React'siz; önizleme betiği de kullanır). */
-export function buildScene({ model, along, turnAlong, finalLeg, routeBearing, pose, width, height }: SceneInput) {
-  const camera = arProjector(pose, width, height);
-  const origin = pointAlong(model, along);
-  const clamp = (distance: number) => Math.max(0, Math.min(model.total, distance));
-  const local = (distance: number) => toLocal(origin, pointAlong(model, clamp(distance)));
-  // Yolun o noktadaki yönü: köşe noktasında ok birden dönmesin diye biraz geriden biraz ileriye bakılır.
-  const bearingAt = (distance: number) => heading(local(distance - 1.5), local(distance + 2));
-  const toTurn = turnAlong !== undefined ? turnAlong - along : undefined;
-  const toEnd = model.total - along;
-
-  // 1) Önde giden ok.
-  let leadAt: number | undefined = along + LEAD_AHEAD;
-  if (toTurn !== undefined && toTurn <= TURN_TAKEOVER) leadAt = toTurn <= TURN_PASS ? turnAlong! + TURN_PASS : undefined;
-  if (leadAt !== undefined && leadAt > model.total - 1.5) leadAt = toEnd > 7 ? model.total - 2 : undefined;
-  let lead: ArTriangle[] = [];
-  if (leadAt !== undefined) {
-    const bearing = bearingAt(leadAt);
-    const base = local(leadAt);
-    const tail = offset(base, bearing, -0.9, 0);
-    lead = arrowTriangles(tilted(camera.project, tail, 0.5, 1.1), [tail, base], bearing, 'l', 0.3, 0.85);
-  }
-
-  // 2) Köşedeki dönüş oku: kavşaktan 3 m önce başlar, köşeyi kıvrılarak döner, yeni sokakta ucu ileri bakar.
-  const turnShown = toTurn !== undefined && toTurn > TURN_PASS && toTurn < TURN_VISIBLE;
-  let turn: ArTriangle[] = [];
-  let turnSign: Marker | undefined;
-  if (turnShown) {
-    const center = [-3, -1.5, 0, 1.3, 2.4].map((k) => local(turnAlong! + k));
-    turn = arrowTriangles(tilted(camera.project, center[0], 0.3, 1), center, heading(local(turnAlong! + 1.2), local(turnAlong! + 2.8)), 't', 0.3, 1);
-    turnSign = marker(camera, local(turnAlong!), 2.6, 58, 112);
-  }
-
-  // 3) Varış bayrağı.
-  const arrival = finalLeg && toEnd < ARRIVAL_VISIBLE && toEnd > 1.5 ? marker(camera, local(model.total), 2.4, 60, 120) : undefined;
-
-  // 4) Yerde noktalar: rotanın 2 m'lik katlarında (yere sabit), okların altında kalanlar çizilmez, uzaklaştıkça solar.
-  const dots: Dot[] = [];
-  const dotEnd = Math.min(model.total - 0.5, along + 36, turnAlong !== undefined ? turnAlong + 10 : Infinity);
-  for (let d = Math.ceil((along + 3) / DOT_GAP) * DOT_GAP; d < dotEnd; d += DOT_GAP) {
-    if (leadAt !== undefined && d > leadAt - 1.5 && d < leadAt + 2.1) continue;
-    if (turnShown && d > turnAlong! - 3.6 && d < turnAlong! + 4.6) continue;
-    const center = local(d);
-    const bearing = bearingAt(d);
-    const middle = camera.project(center);
-    const front = camera.project(offset(center, bearing, DOT_RADIUS, 0));
-    const back = camera.project(offset(center, bearing, -DOT_RADIUS, 0));
-    const left = camera.project(offset(center, bearing, 0, -DOT_RADIUS));
-    const right = camera.project(offset(center, bearing, 0, DOT_RADIUS));
-    if (!middle || !front || !back || !left || !right) continue;
-    const across = span(left, right);
-    const depth = span(back, front);
-    if (across.length < 2 || across.length > width) continue;
-    // Elipsin kısa ekseni: derinlik vektörünün, genişlik vektörüne dik bileşeni.
-    const ux = across.dx / across.length;
-    const uy = across.dy / across.length;
-    const h = Math.max(1.5, Math.abs(depth.dx * -uy + depth.dy * ux));
-    dots.push({ key: Math.round(d), x: middle.x, y: middle.y, w: across.length, h, angle: Math.atan2(across.dy, across.dx) * 180 / Math.PI,
-      phase: Math.round(d / DOT_GAP) % 4, fade: Math.max(0.25, Math.min(1, 1.15 - (d - along) / 36)) });
-  }
-
-  // Yol kadrajda mı (yaklaşık 8 m ilerisi)?
-  const probe = camera.project(local(along + 8));
-  const inView = Boolean(probe && probe.x > -20 && probe.x < width + 20 && probe.y > -20 && probe.y < height + 20);
-  // Yol kadrajda değilse: telefonun baktığı yönde 4 m önde havada duran ok rotanın yönünü gösterir.
-  let compass: ArTriangle[] = [];
-  if (!inView && routeBearing !== undefined) {
-    const look = pose.heading * Math.PI / 180;
-    const toward = routeBearing * Math.PI / 180;
-    const anchor = { e: Math.sin(look) * 4, n: Math.cos(look) * 4, u: 0 };
-    const at = (forward: number) => ({ e: anchor.e + Math.sin(toward) * forward, n: anchor.n + Math.cos(toward) * forward, u: 0 });
-    compass = arrowTriangles(camera.project, [at(-0.9), at(0.05)], toward, 'c', 0.55, 0.62);
-  }
-  return { dots, lead: inView ? lead : [], turn, turnSign, arrival, compass, inView };
-}
-
-const DotLayer = memo(function DotLayer({ dots, flow, reduceMotion }: { dots: Dot[]; flow: Animated.Value; reduceMotion: boolean }) {
+/** Yerdeki noktalar. Konum her karede değişir, parıltı yerel sürücüde akar; ikisi ayrı katmanda ki akış her karede baştan kurulmasın. */
+const DotLayer = memo(function DotLayer({ dots, glow }: { dots: ArDot[]; glow?: Animated.AnimatedInterpolation<number>[] }) {
   return <>
-    {dots.map((item) => {
-      // Yürüme yönünde akan parıltı: dört noktada bir yanar, ileri kayar.
-      const glow = [0.45, 0.45, 0.45, 0.45, 0.45];
-      glow[item.phase] = 1;
-      if (item.phase === 0) glow[4] = 1;
-      return <Animated.View key={item.key} style={[styles.dot, {
-        left: item.x - DOT_SIZE / 2, top: item.y - DOT_SIZE / 2,
-        opacity: reduceMotion ? item.fade : Animated.multiply(flow.interpolate({ inputRange: [0, 0.25, 0.5, 0.75, 1], outputRange: glow }), item.fade),
-        transform: [{ rotate: item.angle + 'deg' }, { scaleX: item.w / DOT_SIZE }, { scaleY: item.h / DOT_SIZE }],
-      }]} />;
-    })}
+    {dots.map((item) => <View key={item.key} style={[styles.origin, { opacity: item.fade,
+      transform: [{ translateX: item.x }, { translateY: item.y }, { rotate: item.angle + 'deg' }, { scaleX: item.w / DOT_SIZE }, { scaleY: item.h / DOT_SIZE }] }]}>
+      <Pulse opacity={glow?.[item.phase]} />
+    </View>)}
   </>;
 });
 
 /** Havada süzülen işaret: yerde gölge, ince direk, üstte yuvarlak levha ve altında küçük yazı. */
 function FloatingSign({ sign, bob, finish, children, caption }: {
-  sign: Marker; bob: Animated.AnimatedInterpolation<number>; finish?: boolean; children: ReactNode; caption?: string;
+  sign: ArMarker; bob?: Animated.AnimatedInterpolation<number>; finish?: boolean; children: ReactNode; caption?: string;
 }) {
   return <>
-    <View style={[styles.shadow, { left: sign.footX - sign.shadow / 2, top: sign.footY - sign.shadow / 6,
-      width: sign.shadow, height: sign.shadow / 3, borderRadius: sign.shadow / 2 }]} />
-    <View style={[styles.pole, { left: (sign.x + sign.footX) / 2 - 1.5, top: (sign.y + sign.footY) / 2 - sign.pole / 2,
-      height: sign.pole, transform: [{ rotate: sign.poleAngle + 'deg' }] }]} />
-    <Animated.View style={[styles.signWrap, { left: sign.x - 90, top: sign.y - sign.size / 2, transform: [{ translateY: bob }] }]}>
-      <View style={[styles.sign, finish && styles.finish, {
-        width: sign.size, height: sign.size, borderRadius: sign.size / 2, borderWidth: Math.max(2, sign.size / 24),
-      }]}>{children}</View>
-      {caption ? <View style={[styles.caption, finish && styles.finish]}>
-        <Text style={styles.captionText} numberOfLines={1}>{caption}</Text>
-      </View> : null}
-    </Animated.View>
+    <View style={[styles.origin, { transform: [{ translateX: sign.footX }, { translateY: sign.footY }, { scaleX: sign.shadow / 100 }, { scaleY: sign.shadow / 300 }] }]}>
+      <View style={styles.shadow} />
+    </View>
+    <View style={[styles.origin, { transform: [{ translateX: (sign.x + sign.footX) / 2 }, { translateY: (sign.y + sign.footY) / 2 },
+      { rotate: sign.poleAngle + 'deg' }, { scaleY: sign.pole / 100 }] }]}>
+      <View style={styles.pole} />
+    </View>
+    <View style={[styles.origin, { transform: [{ translateX: sign.x }, { translateY: sign.y }] }]}>
+      <Animated.View style={[styles.signWrap, { top: -sign.size / 2 }, bob ? { transform: [{ translateY: bob }] } : null]}>
+        <View style={[styles.sign, finish && styles.finish, {
+          width: sign.size, height: sign.size, borderRadius: sign.size / 2, borderWidth: Math.max(2, Math.round(sign.size / 24)),
+        }]}>{children}</View>
+        {caption ? <View style={[styles.caption, finish && styles.finish]}>
+          <Text style={styles.captionText} numberOfLines={1} maxFontSizeMultiplier={1.3}>{caption}</Text>
+        </View> : null}
+      </Animated.View>
+    </View>
   </>;
+}
+
+/** Yol kadrajda değilse ekranın kenarında, dönülecek tarafta büyük ok ve kısa yazı. */
+const EdgeHint = memo(function EdgeHint({ edge, nudge }: { edge: ArEdge; nudge?: Animated.AnimatedInterpolation<number> }) {
+  const left = edge.side === 'left';
+  return <Animated.View style={[styles.edgeWrap, left ? styles.edgeLeft : styles.edgeRight, nudge ? { transform: [{ translateX: nudge }] } : null]}>
+    <View style={styles.edge}>
+      <Ionicons name={physicalIcon(edge.behind ? 'return-down-back' : left ? 'chevron-back' : 'chevron-forward')} size={40} color={white} />
+    </View>
+    <View style={styles.edgeLabel}>
+      <NavGlass radius={15} />
+      <Text style={styles.edgeText} maxFontSizeMultiplier={1.5} accessibilityLiveRegion="polite">
+        {t(edge.behind ? 'Arkanı dön' : left ? 'Sola çevir' : 'Sağa çevir')}</Text>
+    </View>
+  </Animated.View>;
+});
+
+/** Noktalar ileri akar, ok ve tabelalar hafifçe süzülür, kenar oku dürter (yerel sürücüde; Hareketi azalt'ta durur). */
+function useArMotion(still: boolean) {
+  const [motion] = useState(() => {
+    const flow = new Animated.Value(0);
+    const bob = new Animated.Value(0);
+    const nudge = new Animated.Value(0);
+    const to = (value: Animated.Value, distance: number) => value.interpolate({ inputRange: [0, 1], outputRange: [0, distance] });
+    return {
+      flow, bob, nudge, sign: to(bob, -7), arrow: to(bob, -4), left: to(nudge, -10), right: to(nudge, 10),
+      // Yürüme yönünde akan parıltı: dört noktada bir yanar, ileri kayar.
+      glow: [0, 1, 2, 3].map((phase) => flow.interpolate({ inputRange: [0, 0.25, 0.5, 0.75, 1],
+        outputRange: [0, 1, 2, 3, 4].map((step) => step % 4 === phase ? 1 : 0.45) })),
+    };
+  });
+  useEffect(() => {
+    if (still) return;
+    const { flow, bob, nudge } = motion;
+    const step = (value: Animated.Value, toValue: number, duration: number, easing: (value: number) => number) =>
+      Animated.timing(value, { toValue, duration, easing, useNativeDriver: true });
+    const loops = [
+      Animated.loop(step(flow, 1, 1_100, Easing.linear)),
+      Animated.loop(Animated.sequence([step(bob, 1, 1_300, Easing.inOut(Easing.sin)), step(bob, 0, 1_300, Easing.inOut(Easing.sin))])),
+      Animated.loop(Animated.sequence([step(nudge, 1, 520, Easing.out(Easing.quad)), step(nudge, 0, 520, Easing.in(Easing.quad))])),
+    ];
+    loops.forEach((loop) => loop.start());
+    return () => loops.forEach((loop) => loop.stop());
+  }, [motion, still]);
+  return still ? undefined : motion;
+}
+
+type LiveProps = {
+  model: NavModel | null;
+  progress: NavProgress | null;
+  /** Rota ya da konum güncel değil: yanlış yeri göstermemek için ok çizilmez. */
+  hidden: boolean;
+  back?: { from: GeoPoint; to: GeoPoint };
+  glyph: Glyph;
+  caption?: string;
+  destination: string;
+  width: number;
+  height: number;
+  reduceMotion: boolean;
+  onCompass: (status: ArReading['status']) => void;
+};
+
+/** Sensörler ve sahne. Yalnız kamera görüntüsü varken kurulur; kapanınca sensör, döngü ve animasyon kalmaz. */
+const ArLive = memo(function ArLive({ model, progress, hidden, back, glyph, caption, destination, width, height, reduceMotion, onCompass }: LiveProps) {
+  const [frame, setFrame] = useState<{ scene: ArScene; roll: number; edge?: ArEdge }>();
+  const motion = useArMotion(reduceMotion);
+  const input = useMemo(() => {
+    const finalLeg = !progress?.next;
+    const end = progress && model ? (finalLeg ? model.total : progress.along + progress.toManeuver) : 0;
+    return { model, progress, hidden, back, width, height, finalLeg, end, turnAlong: !finalLeg && isRealTurn(glyph) ? end : undefined };
+  }, [back, glyph, height, hidden, model, progress, width]);
+  const latest = useRef(input);
+  useLayoutEffect(() => { latest.current = input; }, [input]);
+
+  useEffect(() => {
+    const tracker = createArTracker(Date.now());
+    const walker = createArWalker();
+    const stop = listenPose(tracker);
+    let request = 0;
+    let drawnAt = 0;
+    let drawn: { input: typeof input; heading: number; elevation: number; roll: number; along: number; scene: ArScene; edge?: ArEdge } | undefined;
+    let told: ArReading['status'] | undefined;
+    let hintUntil = 0;
+    let nextHintAt = 0;
+
+    function draw(time: number) {
+      request = requestAnimationFrame(draw);
+      if (time - drawnAt < FRAME_MS) return;
+      drawnAt = time;
+      const now = Date.now();
+      const next = latest.current;
+      const reading = tracker.read(now);
+      if (next.model && next.progress) walker.update(next.model, next.progress, now);
+
+      // Ok görünürken kalibrasyon önerisi dakikada en çok bir kez, 10 saniye durur.
+      if (reading.weak && now >= nextHintAt) { hintUntil = now + 10_000; nextHintAt = now + 60_000; }
+      const status = reading.status === 'ready' && reading.weak && now < hintUntil ? 'calibrating' : reading.status;
+      if (status !== told) { told = status; onCompass(status); }
+
+      if (reading.status !== 'ready' || next.hidden || !next.model || !next.progress || next.height <= 0) {
+        if (drawn) { drawn = undefined; setFrame(undefined); }
+        return;
+      }
+      const along = Math.min(walker.at(now), next.end - 0.5);
+      if (drawn && drawn.input === next && Math.abs(drawn.along - along) < 0.02 && Math.abs(headingDifference(reading.heading, drawn.heading)) < 0.1
+        && Math.abs(reading.elevation - drawn.elevation) < 0.1 && Math.abs(headingDifference(reading.roll, drawn.roll)) < 0.15) return;
+      const scene = buildScene({ model: next.model, along, turnAlong: next.turnAlong, finalLeg: next.finalLeg, pose: reading,
+        width: next.width, height: next.height, wasInView: drawn?.scene.inView, back: next.back });
+      const edge = arEdge(scene, drawn?.edge);
+      drawn = { input: next, heading: reading.heading, elevation: reading.elevation, roll: reading.roll, along, scene, edge };
+      setFrame({ scene, roll: reading.roll, edge });
+    }
+    request = requestAnimationFrame(draw);
+    return () => { cancelAnimationFrame(request); stop(); };
+  }, [onCompass]);
+
+  if (!frame) return null;
+  const { scene, roll, edge } = frame;
+  const limit = Math.max(width, height) * 2.5;
+  const arrows = scene.inView ? [...scene.turn, ...scene.lead] : scene.compass;
+  const near = (sign?: ArMarker) => sign && Math.abs(sign.x) < limit && Math.abs(sign.y) < limit && Math.abs(sign.footY) < limit ? sign : undefined;
+  const turnSign = near(scene.turnSign);
+  const arrival = near(scene.arrival);
+  return <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.live]}>
+    <View style={[styles.middle, { transform: [{ rotate: roll + 'deg' }] }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <DotLayer dots={scene.dots} glow={motion?.glow} />
+      {arrows.length ? <Animated.View style={[styles.origin, motion ? { transform: [{ translateY: motion.arrow }] } : null]}>
+        <ArrowMesh triangles={arrows} limit={limit} />
+      </Animated.View> : null}
+      {turnSign ? <FloatingSign sign={turnSign} bob={motion?.sign} caption={caption}>
+        <ManeuverGlyph glyph={glyph} size={turnSign.size * 0.56} color={white} ghostColor={faint} />
+      </FloatingSign> : null}
+      {arrival ? <FloatingSign sign={arrival} bob={motion?.sign} finish caption={destination}>
+        <Ionicons name="flag" size={arrival.size * 0.48} color={white} />
+      </FloatingSign> : null}
+    </View>
+    {edge ? <EdgeHint edge={edge} nudge={edge.side === 'left' ? motion?.left : motion?.right} /> : null}
+  </View>;
+});
+
+/** `value` kesintisiz `ms` sürünce doğru olur, bitince hemen yanlış. */
+function useLasting(value: boolean, ms: number) {
+  const [lasting, setLasting] = useState(false);
+  useEffect(() => {
+    if (!value) { setLasting(false); return; }
+    const timer = setTimeout(() => setLasting(true), ms);
+    return () => clearTimeout(timer);
+  }, [ms, value]);
+  return value && lasting;
 }
 
 type Props = {
   destination: string;
   progress: NavProgress | null;
   model: NavModel | null;
+  /** Gerçek konum (rotaya oturtulmamış): rotadan çıkınca rotaya dönüş buradan gösterilir. */
+  position?: GeoPoint | null;
   fixAt?: number;
   accuracy?: number;
   rerouting: boolean;
   onClose: () => void;
 };
 
-export function WalkingArView({ destination, progress, model, fixAt, accuracy, rerouting, onClose }: Props) {
+export function WalkingArView({ destination, progress, model, position, fixAt, accuracy, rerouting, onClose }: Props) {
   const insets = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
-  const { width, height } = useWindowDimensions();
+  const window = useWindowDimensions();
+  // Android'de pencere ölçüsü sistem çubuklarını saymayabilir; ufuk çizgisi ekranın gerçek ortasında olmalı.
+  const [screen, setScreen] = useState<{ width: number; height: number }>();
+  const { width, height } = screen ?? window;
   const [permission, requestPermission, getPermission] = useCameraPermissions();
-  const [foreground, setForeground] = useState(AppState.currentState === 'active');
+  const [foreground, setForeground] = useState(AppState.currentState !== 'background');
   const [requesting, setRequesting] = useState(false);
   const [cameraError, setCameraError] = useState(false);
+  // Geç açılan kamera sökülmez: uyarı görünür, görüntü gelince ekran kendiliğinden düzelir.
+  const [cameraSlow, setCameraSlow] = useState(false);
+  const [cameraTry, setCameraTry] = useState(0);
   const [previewReady, setPreviewReady] = useState(false);
   const [fixExpired, setFixExpired] = useState(true);
-  const flow = useRef(new Animated.Value(0)).current;
-  const bob = useRef(new Animated.Value(0)).current;
-  const nudge = useRef(new Animated.Value(0)).current;
+  const [poorFix, setPoorFix] = useState(false);
+  const [compass, setCompass] = useState<ArReading['status']>('loading');
 
   useEffect(() => {
     const listener = AppState.addEventListener('change', (state) => {
-      setForeground(state === 'active');
-      if (state !== 'active') setPreviewReady(false);
-      else void getPermission().catch(() => undefined);
+      // 'inactive' (bildirim merkezi, denetim merkezi, izin penceresi) kamerayı kapatmaz: her seferinde siyah ekran geliyordu.
+      if (state === 'background') { setForeground(false); setPreviewReady(false); }
+      else if (state === 'active') { setForeground(true); setCameraError(false); setCameraSlow(false); void getPermission().catch(() => undefined); }
     });
     return () => listener.remove();
   }, [getPermission]);
@@ -355,57 +356,38 @@ export function WalkingArView({ destination, progress, model, fixAt, accuracy, r
     }
   }, [fixAt]);
 
-  // Noktalar ileri akar, ok ve tabelalar hafifçe süzülür, kenar oku dürter (yerel sürücüde; Hareketi azalt'ta durur).
-  useEffect(() => {
-    if (reduceMotion) return;
-    const loops = [
-      Animated.loop(Animated.timing(flow, { toValue: 1, duration: 1_100, easing: Easing.linear, useNativeDriver: true })),
-      Animated.loop(Animated.sequence([
-        Animated.timing(bob, { toValue: 1, duration: 1_300, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-        Animated.timing(bob, { toValue: 0, duration: 1_300, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-      ])),
-      Animated.loop(Animated.sequence([
-        Animated.timing(nudge, { toValue: 1, duration: 520, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-        Animated.timing(nudge, { toValue: 0, duration: 520, easing: Easing.in(Easing.quad), useNativeDriver: true }),
-      ])),
-    ];
-    loops.forEach((loop) => loop.start());
-    return () => loops.forEach((loop) => loop.stop());
-  }, [bob, flow, nudge, reduceMotion]);
-
   const activeCamera = foreground && Boolean(permission?.granted) && !cameraError;
-  const compass = useCameraCompass(activeCamera && previewReady);
-  const along = usePredictedAlong(progress);
-  const routeBearing = useMemo(() => progress ? walkingRouteBearing(model, progress) : undefined, [model, progress]);
-  const routeStatus = rerouting || progress?.offRoute ? 'Rota güncelleniyor'
-    : !progress || fixExpired || (accuracy ?? 0) > 45 ? 'GPS konumu bekleniyor'
-    : undefined;
-  const ready = !routeStatus && compass.status === 'ready' && compass.angle !== undefined && compass.elevation !== undefined;
-  const turnAngle = ready && routeBearing !== undefined ? headingDifference(routeBearing, compass.angle!) : undefined;
+  const live = activeCamera && previewReady;
+  useEffect(() => {
+    if (!activeCamera || previewReady || cameraSlow) return;
+    const timer = setTimeout(() => setCameraSlow(true), CAMERA_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [activeCamera, previewReady, cameraSlow]);
+  useEffect(() => { if (!live) setCompass('loading'); }, [live]);
 
-  const finalLeg = !progress?.next;
-  const glyph = glyphFor(progress?.next);
-  const maneuverAlong = progress && model ? (finalLeg ? model.total : progress.along + progress.toManeuver) : undefined;
-  const turnAlong = !finalLeg && maneuverAlong !== undefined && isRealTurn(glyph) ? maneuverAlong : undefined;
-  const scene = ready && model && progress && along !== undefined
-    ? buildScene({
-      model, along: Math.min(along, (maneuverAlong ?? model.total) - 0.5), turnAlong, finalLeg, routeBearing,
-      pose: { heading: compass.angle!, elevation: compass.elevation! }, width, height,
-    })
-    : undefined;
-  const roll = Math.max(-50, Math.min(50, compass.roll ?? 0));
+  // Doğruluk sınırda gidip gelince ok yanıp sönmesin.
+  const poor = (accuracy ?? 0) > (poorFix ? 35 : 45);
+  if (poor !== poorFix) setPoorFix(poor);
+  const astray = useLasting(Boolean(progress && (progress.offRoute || progress.matched === false)), ASTRAY_MS);
+  const goBack = astray && !rerouting && Boolean(position);
+  const updating = rerouting || !goBack && Boolean(progress?.offRoute || astray);
+  const waiting = !progress || fixExpired || poor;
+  const routeStatus = updating ? t('Rota güncelleniyor') : waiting ? t('GPS konumu bekleniyor') : undefined;
+  const from = goBack ? position : undefined;
+  const to = goBack ? progress?.snapped : undefined;
+  const back = useMemo(() => from && to ? { from, to } : undefined, [from, to]);
 
-  // Yol kadrajda değilse ekranın kenarında, dönülecek tarafta büyük ok ve kısa yazı.
-  const side = scene && !scene.inView && turnAngle !== undefined && Math.abs(turnAngle) > 50 ? (turnAngle < 0 ? 'left' : 'right') : undefined;
-  const behind = turnAngle !== undefined && Math.abs(turnAngle) > 140;
-  const status = routeStatus ?? (compass.status === 'tilt' ? 'Telefonu karşıya tut'
-    : compass.status === 'unavailable' ? 'Pusula kullanılamıyor'
-      : compass.status === 'calibrating' ? 'Telefonu 8 çizerek salla' : undefined);
+  const next = progress?.next;
+  const finalLeg = !next;
+  const glyph = useMemo(() => glyphFor(next), [next]);
+  const compassStatus = compass === 'tilt' ? t('Telefonu karşıya tut')
+    : compass === 'unavailable' ? t('Pusula kullanılamıyor')
+      : compass === 'calibrating' ? t('Telefonu 8 çizerek salla') : undefined;
+  const status = routeStatus ?? compassStatus ?? (goBack && progress ? t('Rotaya dön') + ' · ' + formatDistance(progress.offset) : undefined);
 
-  const toManeuver = progress ? (progress.next ? progress.toManeuver : progress.remainingMeters) : undefined;
+  const toManeuver = progress ? (next ? progress.toManeuver : progress.remainingMeters) : undefined;
   const remaining = toManeuver !== undefined ? maneuverDistance(toManeuver) : undefined;
-  const instruction = progress?.next?.instruction ?? t('Varışa kadar devam et');
-  const road = progress?.next?.road;
+  const instruction = next ? tx(upcomingInstruction(next)) : destination;
 
   function allowCamera() {
     if (permission?.canAskAgain === false) { void Linking.openSettings().catch(() => undefined); return; }
@@ -413,78 +395,57 @@ export function WalkingArView({ destination, progress, model, fixAt, accuracy, r
     void requestPermission().catch(() => setCameraError(true)).finally(() => setRequesting(false));
   }
 
-  const signBob = bob.interpolate({ inputRange: [0, 1], outputRange: [0, -7] });
-  // Ok havada durduğu hissedilsin diye hafifçe süzülür.
-  const arrowBob = bob.interpolate({ inputRange: [0, 1], outputRange: [0, -4] });
-  const nudgeX = nudge.interpolate({ inputRange: [0, 1], outputRange: [0, side === 'left' ? -10 : 10] });
-  const meshLimit = Math.max(width, height) * 2.5;
-  const arrows = scene ? (scene.inView ? [...scene.turn, ...scene.lead] : scene.compass) : [];
-
-  return <Modal animationType={reduceMotion ? 'none' : 'fade'} presentationStyle="fullScreen" onRequestClose={onClose}>
-    <View style={styles.screen} accessibilityViewIsModal onAccessibilityEscape={onClose}>
+  // iOS camı saydam başlayan (fade) pencerede hiç görünmeyebiliyor: pencere kayarak açılır.
+  return <Modal animationType={reduceMotion ? 'none' : 'slide'} presentationStyle="fullScreen" onRequestClose={onClose}>
+    <View style={styles.screen} accessibilityViewIsModal onAccessibilityEscape={onClose} onLayout={({ nativeEvent: { layout } }) => {
+      if (layout.width > 0 && layout.height > 0 && (screen?.width !== layout.width || screen.height !== layout.height)) setScreen({ width: layout.width, height: layout.height });
+    }}>
       <StatusBar style="light" />
-      {activeCamera ? <CameraView style={StyleSheet.absoluteFill} facing="back" mode="picture" animateShutter={false}
-        onCameraReady={() => setPreviewReady(true)} onMountError={() => { setPreviewReady(false); setCameraError(true); }} /> : null}
-      <LinearGradient pointerEvents="none" colors={['#050814A6', '#05081400', '#05081400', '#05081499']}
+      {activeCamera ? <CameraView key={cameraTry} style={StyleSheet.absoluteFill} facing="back" mode="picture" animateShutter={false}
+        onCameraReady={() => { setPreviewReady(true); setCameraSlow(false); }} onMountError={() => { setPreviewReady(false); setCameraError(true); }} /> : null}
+      <LinearGradient pointerEvents="none" colors={veil}
         locations={[0, 0.24, 0.74, 1]} style={StyleSheet.absoluteFill} />
 
-      {scene ? <View pointerEvents="none" accessible accessibilityLabel={tx(instruction) + (remaining ? ', ' + remaining : '')}
-        style={[StyleSheet.absoluteFill, { transform: [{ rotate: roll + 'deg' }] }]}>
-        {scene.inView ? <DotLayer dots={scene.dots} flow={flow} reduceMotion={reduceMotion} /> : null}
-        {arrows.length ? <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateY: arrowBob }] }]}>
-          <ArrowMesh triangles={arrows} limit={meshLimit} />
-        </Animated.View> : null}
-        {scene.inView && scene.turnSign ? <FloatingSign sign={scene.turnSign} bob={signBob} caption={remaining}>
-          <ManeuverGlyph glyph={glyph} size={scene.turnSign.size * 0.56} color="#FFFFFF" ghostColor="#FFFFFF66" />
-        </FloatingSign> : null}
-        {scene.arrival ? <FloatingSign sign={scene.arrival} bob={signBob} finish caption={destination}>
-          <Ionicons name="flag" size={scene.arrival.size * 0.48} color="#FFFFFF" />
-        </FloatingSign> : null}
-      </View> : null}
+      {live ? <ArLive model={model} progress={progress} hidden={Boolean(routeStatus)} back={back} glyph={glyph} caption={remaining}
+        destination={destination} width={width} height={height} reduceMotion={reduceMotion} onCompass={setCompass} /> : null}
 
-      {side ? <Animated.View pointerEvents="none" style={[styles.edgeWrap, side === 'left' ? { left: 14 } : { right: 14, alignItems: 'flex-end' },
-        { transform: [{ translateX: nudgeX }] }]}>
-        <View style={styles.edge}>
-          <Ionicons name={behind ? 'return-down-back' : side === 'left' ? 'chevron-back' : 'chevron-forward'} size={40} color="#FFFFFF" />
-        </View>
-        <View style={styles.edgeLabel}>
-          <Text style={styles.edgeText}>{t(behind ? 'Arkanı dön' : side === 'left' ? 'Sola çevir' : 'Sağa çevir')}</Text>
-        </View>
-      </Animated.View> : null}
-
-      <View style={[styles.top, { paddingTop: insets.top + 8 }]}>
-        {activeCamera && previewReady ? <View style={[styles.card, finalLeg && styles.finish]}>
-          <View style={styles.cardGlyph}>
-            {finalLeg ? <Ionicons name="flag" size={26} color="#FFFFFF" /> : <ManeuverGlyph glyph={glyph} size={34} color="#FFFFFF" ghostColor="#FFFFFF66" />}
+      <View pointerEvents="none" style={[styles.top, { paddingTop: insets.top + 8 }]}>
+        {live ? <View style={styles.card} accessible accessibilityLabel={(remaining ? remaining + ', ' : '') + instruction + (next?.road ? ', ' + next.road : '')}>
+          <NavGlass radius={24} />
+          <View style={[styles.cardGlyph, finalLeg && styles.finish]}>
+            {finalLeg ? <Ionicons name="flag" size={26} color={white} /> : <ManeuverGlyph glyph={glyph} size={34} color={white} ghostColor={faint} />}
           </View>
           <View style={styles.flex}>
-            <Text style={styles.distance} numberOfLines={1}>{remaining ?? '—'}</Text>
-            <Text style={styles.instruction} numberOfLines={2}>{finalLeg ? destination : tx(instruction)}</Text>
-            {!finalLeg && road ? <Text style={styles.road} numberOfLines={1}>{road}</Text> : null}
+            <Text style={styles.distance} numberOfLines={1} maxFontSizeMultiplier={1.4}>{remaining ?? '…'}</Text>
+            <Text style={styles.instruction} numberOfLines={2} maxFontSizeMultiplier={1.5}>{instruction}</Text>
+            {next?.road ? <Text style={styles.road} numberOfLines={1} maxFontSizeMultiplier={1.5}>{next.road}</Text> : null}
           </View>
         </View> : null}
-        {status && previewReady ? <View style={styles.status}>
-          {routeStatus ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Ionicons name="phone-portrait-outline" size={16} color="#FFFFFF" />}
-          <Text style={styles.statusText} numberOfLines={1}>{tx(status)}</Text>
+        {status && live ? <View style={styles.status} accessibilityLiveRegion="polite">
+          <NavGlass radius={18} />
+          {routeStatus ? <ActivityIndicator size="small" color={white} />
+            : <Ionicons name={compassStatus ? 'phone-portrait-outline' : 'navigate-outline'} size={16} color={white} />}
+          <Text style={styles.statusText} numberOfLines={2} maxFontSizeMultiplier={1.5}>{status}</Text>
         </View> : null}
       </View>
 
-      {!activeCamera || !previewReady ? <View style={styles.center}>
-        {cameraError ? <>
-          <Text style={styles.waitTitle}>{t('Kamera açılamadı')}</Text>
-          <TravelButton title={t('Tekrar dene')} onPress={() => { setCameraError(false); if (!permission?.granted) allowCamera(); }} />
+      {!live ? <View style={[styles.center, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 82 }]}>
+        {cameraError || cameraSlow ? <>
+          <Text style={styles.waitTitle} maxFontSizeMultiplier={1.4}>{t('Kamera açılamadı')}</Text>
+          <TravelButton title={t('Tekrar dene')} onPress={() => { setCameraError(false); setCameraSlow(false); setCameraTry((n) => n + 1); if (!permission?.granted) allowCamera(); }} />
         </> : permission && !permission.granted ? <>
-          <Ionicons name="camera-outline" size={42} color="#FFFFFF" />
-          <Text style={styles.waitTitle}>{t('Yolu kamerada gör')}</Text>
-          <Text style={styles.waitText}>{t('Önünde giden ok ve köşelerdeki dönüş tabelaları kameranın görüntüsünde gösterilir. Kamera erişimine izin ver.')}</Text>
+          <Ionicons name="camera-outline" size={42} color={white} />
+          <Text style={styles.waitTitle} maxFontSizeMultiplier={1.4}>{t('Yolu kamerada gör')}</Text>
+          <Text style={styles.waitText} maxFontSizeMultiplier={1.4}>{t('Önünde giden ok ve köşelerdeki dönüş tabelaları kameranın görüntüsünde gösterilir. Kamera erişimine izin ver.')}</Text>
           <TravelButton title={t(permission.canAskAgain ? 'Kamera izni ver' : 'Ayarları aç')} busy={requesting} onPress={allowCamera} />
-        </> : <ActivityIndicator size="large" color="#FFFFFF" />}
+        </> : <ActivityIndicator size="large" color={white} />}
       </View> : null}
 
-      <View style={[styles.footer, { paddingBottom: insets.bottom + 14 }]}>
+      <View pointerEvents="box-none" style={[styles.footer, { paddingBottom: insets.bottom + 14 }]}>
         <TravelIconButton icon="map-outline" label={t('Haritaya dön')} onPress={onClose} dark />
-        {progress && activeCamera && previewReady ? <View style={styles.trip}>
-          <Text style={styles.tripText} numberOfLines={1}>
+        {progress && live ? <View style={styles.trip}>
+          <NavGlass radius={22} />
+          <Text style={styles.tripText} numberOfLines={1} maxFontSizeMultiplier={1.5}>
             {formatDistance(progress.remainingMeters)} · {formatDuration(progress.remainingSeconds)}
           </Text>
         </View> : null}
@@ -493,38 +454,43 @@ export function WalkingArView({ destination, progress, model, fixAt, accuracy, r
   </Modal>;
 }
 
-const styles = StyleSheet.create({
+const styles = PinnedStyles.create({
   screen: { flex: 1, backgroundColor: '#070A14' },
   flex: { flex: 1, minWidth: 0 },
-  top: { position: 'absolute', top: 0, left: 14, right: 14, zIndex: 1, gap: 8, alignItems: 'flex-start' },
-  card: { alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#1F4FB8F2', borderRadius: 22,
-    paddingVertical: 12, paddingHorizontal: 14, shadowColor: '#000000', shadowOpacity: 0.3, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 8 },
-  cardGlyph: { width: 52, height: 52, borderRadius: 16, backgroundColor: '#FFFFFF26', alignItems: 'center', justifyContent: 'center' },
+  // Sahne gerçek dünyayı gösterir: sağdan sola dillerde ayna görüntüsü olmamalı.
+  live: { direction: 'ltr' },
+  middle: { position: 'absolute', left: '50%', top: '50%', width: 0, height: 0 },
+  origin: { position: 'absolute', left: 0, top: 0, width: 0, height: 0 },
+  top: { position: 'absolute', top: 0, start: 14, end: 14, zIndex: 1, gap: 8, alignItems: 'flex-start' },
+  card: { alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 24, borderCurve: 'continuous',
+    paddingVertical: 12, paddingHorizontal: 14, boxShadow: '0px 6px 20px #00000040' },
+  cardGlyph: { width: 52, height: 52, borderRadius: 16, backgroundColor: '#1F4FB8', alignItems: 'center', justifyContent: 'center', direction: 'ltr' },
   distance: { color: '#FFFFFF', fontSize: 26, fontWeight: '800', fontVariant: ['tabular-nums'] },
   instruction: { color: '#FFFFFF', fontSize: 15, fontWeight: '600', marginTop: 1 },
   road: { color: '#D9E4FF', fontSize: 13, fontWeight: '600', marginTop: 2 },
-  status: { flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: '#0B1224D9', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 18, maxWidth: 260 },
+  status: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 18, maxWidth: '100%' },
   statusText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700', flexShrink: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 28, gap: 12 },
   waitTitle: { color: '#FFFFFF', fontSize: 22, fontWeight: '800', textAlign: 'center' },
   waitText: { color: '#E3E9F7', fontSize: 15, lineHeight: 21, textAlign: 'center', marginBottom: 5 },
-  dot: { position: 'absolute', width: DOT_SIZE, height: DOT_SIZE, borderRadius: DOT_SIZE / 2, backgroundColor: '#FFFFFF',
-    borderWidth: 6, borderColor: '#2F6BFF' },
-  shadow: { position: 'absolute', backgroundColor: '#00000047' },
-  pole: { position: 'absolute', width: 3, backgroundColor: '#FFFFFFB3', borderRadius: 2 },
-  signWrap: { position: 'absolute', width: 180, alignItems: 'center', gap: 6 },
-  sign: { backgroundColor: '#1F4FB8', borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center',
-    shadowColor: '#000000', shadowOpacity: 0.35, shadowRadius: 10, shadowOffset: { width: 0, height: 6 }, elevation: 8 },
+  dot: { position: 'absolute', left: -DOT_SIZE / 2, top: -DOT_SIZE / 2, width: DOT_SIZE, height: DOT_SIZE, borderRadius: DOT_SIZE / 2,
+    backgroundColor: '#FFFFFF', borderWidth: 6, borderColor: '#2F6BFF' },
+  shadow: { position: 'absolute', left: -50, top: -50, width: 100, height: 100, borderRadius: 50, backgroundColor: '#00000047' },
+  pole: { position: 'absolute', left: -1.5, top: -50, width: 3, height: 100, backgroundColor: '#FFFFFFB3' },
+  signWrap: { position: 'absolute', left: -90, width: 180, alignItems: 'center', gap: 6 },
+  sign: { backgroundColor: '#1F4FB8', borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', boxShadow: '0px 6px 10px #00000059' },
   caption: { backgroundColor: '#1F4FB8', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4, maxWidth: 180,
     borderWidth: 1.5, borderColor: '#FFFFFF' },
   captionText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800', fontVariant: ['tabular-nums'] },
   finish: { backgroundColor: '#EE7623' },
-  edgeWrap: { position: 'absolute', top: '42%', alignItems: 'flex-start', gap: 8 },
+  edgeWrap: { position: 'absolute', top: '42%', gap: 8 },
+  edgeLeft: { left: 14, alignItems: 'flex-start' },
+  edgeRight: { right: 14, alignItems: 'flex-end' },
   edge: { width: 64, height: 64, borderRadius: 32, backgroundColor: '#1F4FB8E6', borderWidth: 3, borderColor: '#FFFFFF',
     alignItems: 'center', justifyContent: 'center' },
-  edgeLabel: { backgroundColor: '#0B1224D9', borderRadius: 14, paddingHorizontal: 10, paddingVertical: 6 },
+  edgeLabel: { borderRadius: 15, paddingHorizontal: 11, paddingVertical: 6 },
   edgeText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
-  footer: { position: 'absolute', bottom: 0, left: 16, right: 16, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  trip: { backgroundColor: '#0B1224D9', borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10 },
+  footer: { position: 'absolute', bottom: 0, start: 16, end: 16, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  trip: { minHeight: 44, justifyContent: 'center', borderRadius: 22, paddingHorizontal: 16, flexShrink: 1 },
   tripText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'] },
 });

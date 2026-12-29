@@ -4,10 +4,11 @@ import type { PropsWithChildren } from 'react';
 import { AccessibilityInfo, Animated, Platform, StyleSheet, Text, View } from 'react-native';
 import { Pressable } from '../components/Pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Glass } from '../components/Glass';
+import { ButtonMaterial } from '../components/Glass';
 import { useReduceMotion } from '../components/motion';
+import { TravelMaterial, travel } from '../components/TravelUI';
 import { haptics } from '../services/haptics';
-import { colors, radius, spacing, springs } from '../theme';
+import { spacing, springs } from '../theme';
 
 import { t, tx } from '../i18n';
 type UndoEntry = { id: number; message: string; undo: () => void };
@@ -40,7 +41,7 @@ export function UndoProvider({ children }: PropsWithChildren) {
   const showUndo = useCallback((message: string, undo: () => void) => {
     counter.current += 1;
     setEntry({ id: counter.current, message, undo });
-    AccessibilityInfo.announceForAccessibility(message + '. Geri almak için düğmeye dokun.');
+    AccessibilityInfo.announceForAccessibility(t('{message}. Geri almak için düğmeye dokun.', { message: tx(message) }));
     const animation = reduce
       ? Animated.timing(progress, { toValue: 1, duration: 160, useNativeDriver: true })
       : Animated.spring(progress, { toValue: 1, useNativeDriver: true, ...springs.enter });
@@ -62,17 +63,19 @@ export function UndoProvider({ children }: PropsWithChildren) {
       {entry ? <Animated.View pointerEvents="box-none" style={[styles.anchor, { bottom: Math.max(bottom, 8) + 84,
         // iOS'ta cam, saydam bir ebeveynde çizilmez: solma yerine alttan kayarak gelir.
         ...(Platform.OS === 'ios' ? {} : { opacity: progress }), transform: [{ translateY: Platform.OS === 'ios' && !reduce ? progress.interpolate({ inputRange: [0, 1], outputRange: [140, 0] }) : translateY }] }]}>
-        <Glass dark interactive style={styles.toast}>
+        <View style={styles.toast}>
+          <TravelMaterial radius={29} floating />
           <View style={styles.row} accessibilityLiveRegion="polite">
-            <Ionicons name="trash-outline" size={17} color={colors.onDarkMuted} />
+            <View style={styles.badge}><Ionicons name="checkmark" size={18} color={travel.pine} /></View>
             <Text style={styles.message} numberOfLines={2}>{tx(entry.message)}</Text>
             <Pressable accessibilityRole="button" accessibilityLabel={t('Geri al')} hitSlop={10}
               onPress={() => { haptics.success(); entry.undo(); hide(); }} style={({ pressed }) => [styles.undo, pressed && styles.pressed]}>
-              <Ionicons name="arrow-undo" size={15} color={colors.sand} />
+              <ButtonMaterial radius={21} live={false} />
+              <Ionicons name="arrow-undo" size={15} color="#FFFFFF" />
               <Text style={styles.undoText}>{t('Geri al')}</Text>
             </Pressable>
           </View>
-        </Glass>
+        </View>
       </Animated.View> : null}
     </UndoContext.Provider>
   );
@@ -84,10 +87,11 @@ export function useUndo() {
 
 const styles = StyleSheet.create({
   anchor: { position: 'absolute', left: spacing.md, right: spacing.md, alignItems: 'center' },
-  toast: { width: '100%', maxWidth: 500, borderRadius: radius.pill },
-  row: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingLeft: spacing.md + 2, paddingRight: 6 },
-  message: { flex: 1, color: colors.onDark, fontSize: 15, fontWeight: '600' },
-  undo: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 40, paddingHorizontal: 14, borderRadius: radius.pill, backgroundColor: '#FFFFFF1F' },
-  undoText: { color: colors.sand, fontSize: 15, fontWeight: '700' },
+  toast: { width: '100%', maxWidth: 500, borderRadius: 29, borderCurve: 'continuous' },
+  badge: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: travel.mint },
+  row: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 11, paddingLeft: 12, paddingRight: 8 },
+  message: { flex: 1, color: travel.ink, fontSize: 15, lineHeight: 20, fontWeight: '600' },
+  undo: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 42, paddingHorizontal: 16, borderRadius: 21 },
+  undoText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
   pressed: { opacity: 0.7 },
 });

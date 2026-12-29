@@ -1,4 +1,7 @@
 import { File, UploadTask } from 'expo-file-system';
+import { discardLabFile } from '../media/lab';
+import { shrinkPhoto, type PhotoUse } from '../media/photos';
+import { currentLanguage, t } from '../../i18n';
 
 /*
  * ORVIAN ORTAK SUNUCUSU İSTEMCİSİ (server/api, Cloudflare Worker + D1).
@@ -8,24 +11,28 @@ import { File, UploadTask } from 'expo-file-system';
 export const apiBase = (process.env.EXPO_PUBLIC_ORVIAN_API_URL ?? '').replace(/\/+$/, '');
 export const apiEnabled = Boolean(apiBase);
 
-export type SocialUser = { chosen?:boolean; id: string; name: string; handle: string; avatar: string | null; bio: string | null };
+export type SocialUser = { chosen?:boolean; id: string; name: string; handle: string; avatar: string | null; bio: string | null;
+  /** Orvian Plus üyesi: mavi tik (29 Aralık 2026). */
+  plus?: boolean };
 export type Relation = 'none' | 'friend' | 'outgoing' | 'incoming' | 'self';
 export type SocialPerson = SocialUser & { relation?: Relation; since?: number; posts?: number; friends?: number };
 export type RemotePost = {
   id: string;
-  author: { id: string; name: string; handle: string; avatar: string | null };
+  author: { id: string; name: string; handle: string; avatar: string | null; plus?: boolean };
   title: string | null; text: string; location: string | null; kind: string | null; tags: string[];
   point: { latitude: number; longitude: number } | null;
   photo: string | null; aspect: number | null;
   visibility: 'public' | 'friends'; story: boolean; createdAt: number;
   likes: number; comments: number; liked: boolean;
 };
-export type RemoteComment = { id: string; text: string; createdAt: number; mine: boolean; author: { id: string; name: string; handle: string; avatar: string | null };
+export type RemoteComment = { id: string; text: string; createdAt: number; mine: boolean; author: { id: string; name: string; handle: string; avatar: string | null; plus?: boolean };
   /** 12 Aralık 2026: yanıtın bağlı olduğu üst yorum (tek seviye), sabitli mi (gönderi sahibi), beğeni. Eski sunucuda yok. */
   parent?: string | null; pinned?: boolean; likes?: number; liked?: boolean };
 
+/** Sunucunun Türkçe hata metni burada seçilen dile çevrilir (sözlükte yoksa olduğu gibi kalır). */
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) { super(message); }
+  /** `plus`: ücretsiz hak doldu, Orvian Plus kartı açılmalı (services/plusGate.ts plusRefusal). */
+  constructor(message: string, readonly status: number, readonly plus = false) { super(t(message)); }
 }
 
 const suspensionListeners = new Set<() => void>();
@@ -37,6 +44,12 @@ let token: string | undefined;
 export function setApiToken(value: string | undefined) { token = value; }
 export function hasApiToken() { return Boolean(token); }
 export function apiToken() { return token; }
+
+/** Sunucunun Türkçe hata metni gösterildiği yerde çevrilir; içinde sayı olan sınır metni kalıbıyla burada. */
+export function serverText(error: string) {
+  const limit = /^Bir geziye en çok (\d+)( .+)$/.exec(error);
+  return limit ? t('Bir geziye en çok {n}' + limit[2], { n: limit[1] }) : error;
+}
 
 /** Zaman aşımlı JSON isteği. Sunucunun Türkçe hata metni ApiError olarak döner. */
 export async function api<T>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal; auth?: boolean; timeoutMs?: number; bearer?: string } = {}): Promise<T> {
@@ -52,17 +65,19 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
       method: init.method ?? 'GET',
       headers: {
         Accept: 'application/json',
+        // Sunucunun göndereceği e-postanın dili (doğrulama, giriş ve sıfırlama kodları).
+        'X-Orvian-Lang': currentLanguage(),
         ...(init.body === undefined ? {} : { 'Content-Type': 'application/json' }),
         ...(init.auth !== false && (init.bearer ?? token) ? { Authorization: 'Bearer ' + (init.bearer ?? token) } : {}),
       },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       signal: controller.signal,
     });
-    const data = await response.json().catch(() => ({})) as T & { error?: string; code?: string };
+    const data = await response.json().catch(() => ({})) as T & { error?: string; code?: string; plus?: boolean };
     if (response.status === 403 && data.code === 'ACCOUNT_SUSPENDED' && sentToken && sentToken === token) {
       suspensionListeners.forEach(listener => listener());
     }
-    if (!response.ok) throw new ApiError(data.error ?? 'Sunucu yanıtı: ' + response.status, response.status);
+    if (!response.ok) throw new ApiError(data.error ? serverText(data.error) : t('Sunucu yanıtı: {n}', { n: response.status }), response.status, data.plus === true);
     return data;
   } catch (error) {
     if (error instanceof ApiError) throw error;
@@ -74,22 +89,33 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   }
 }
 
-/** Cihazdaki fotoğrafı sunucuya yükle (ham gövde). Dönen `id` gönderiye/profile eklenir. */
-export async function uploadPhoto(uri: string): Promise<{ id: string; url: string }> {
-  const data = await sendFile(uri, '/v1/media', 'POST') as { id?: string; url?: string };
+/** Cihazdaki fotoğrafı sunucuya yükle (telefonda küçültülür, ham gövdeyle gider). Dönen `id` gönderiye/profile eklenir. */
+export async function uploadPhoto(uri: string, use: PhotoUse = 'post'): Promise<{ id: string; url: string }> {
+  const data = await sendPhoto(uri, use, '/v1/media', 'POST') as { id?: string; url?: string };
   if (!data.id || !data.url) throw new ApiError('Fotoğraf yüklenemedi', 500);
   return { id: data.id, url: data.url };
 }
 
+/** Fotoğrafı amacına göre küçültüp gönderir (bkz. media/photos.ts). */
+export async function sendPhoto(uri: string, use: PhotoUse, path: string, method: 'POST' | 'PUT') {
+  const small = await shrinkPhoto(uri, use);
+  try {
+    return await sendFile(small.uri, path, method);
+  } finally {
+    discardLabFile(small.uri);
+  }
+}
+
 /** Dosyayı ham gövdeyle gönderir; sunucunun JSON yanıtını döndürür. Yerel yükleyici düşerse fetch + Blob yedeği. */
-export async function sendFile(uri: string, path: string, method: 'POST' | 'PUT'): Promise<Record<string, unknown>> {
-  if (!apiBase || !token) throw new ApiError('Oturum yok', 401);
+export async function sendFile(uri: string, path: string, method: 'POST' | 'PUT',
+  { type: given, bearer = token, failed = 'Fotoğraf yüklenemedi' }: { type?: string; bearer?: string; failed?: string } = {}): Promise<Record<string, unknown>> {
+  if (!apiBase || !bearer) throw new ApiError('Oturum yok', 401);
   const file = new File(uri);
   const lower = uri.toLowerCase();
-  const type = lower.endsWith('.png') ? 'image/png' : lower.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
+  const type = given ?? (lower.endsWith('.png') ? 'image/png' : lower.endsWith('.webp') ? 'image/webp' : 'image/jpeg');
   if ((file.size ?? 0) > 6_000_000) throw new ApiError('Fotoğraf çok büyük (en çok 6 MB).', 413);
   // Yerel yükleme görevi (ham gövde): React Native fetch'i ikili gövdeyi her sürümde güvenle göndermiyor.
-  const headers = { 'Content-Type': type, Authorization: 'Bearer ' + token };
+  const headers = { 'Content-Type': type, Authorization: 'Bearer ' + bearer };
   let status = 0;
   let body = '';
   try {
@@ -112,6 +138,6 @@ export async function sendFile(uri: string, path: string, method: 'POST' | 'PUT'
   }
   let data: Record<string, unknown> & { error?: string } = {};
   try { data = JSON.parse(body) as typeof data; } catch { /* boş */ }
-  if (status < 200 || status >= 300) throw new ApiError(typeof data.error === 'string' ? data.error : 'Fotoğraf yüklenemedi', status);
+  if (status < 200 || status >= 300) throw new ApiError(typeof data.error === 'string' ? data.error : failed, status);
   return data;
 }

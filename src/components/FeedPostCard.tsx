@@ -1,7 +1,8 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import * as Sharing from 'expo-sharing';
 import { useState } from 'react';
-import { ActionSheetIOS, Alert, Image, Platform, Share, StyleSheet, Text, View } from 'react-native';
+import { Image, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert } from '../services/appAlert';
 import { Pressable } from './Pressable';
 import type { ImageSourcePropType } from 'react-native';
 import { profileInitials } from '../context/DiscoveryContext';
@@ -69,15 +70,10 @@ export function FeedPostCard({ post, place, mine, featured, author, avatarUri, a
 
   function options() {
     const actions = [
-      ...(onRoute && onMap ? [{ text: 'Haritada gör', onPress: onMap }] : []),
-      ...(onDelete ? [{ text: 'Notu sil', onPress: onDelete, style: 'destructive' as const }] : []),
+      ...(onRoute && onMap ? [{ text: t('Haritada gör'), onPress: onMap }] : []),
+      ...(onDelete ? [{ text: t('Notu sil'), onPress: onDelete, style: 'destructive' as const }] : []),
     ];
-    if (Platform.OS === 'ios') {
-      ActionSheetIOS.showActionSheetWithOptions({ title: photoTitle, options: [...actions.map((item) => item.text), 'Vazgeç'],
-        cancelButtonIndex: actions.length, destructiveButtonIndex: onDelete ? actions.length - 1 : undefined }, (index) => actions[index]?.onPress());
-    } else {
-      Alert.alert(photoTitle, undefined, [...actions, { text: 'Vazgeç', style: 'cancel' }], { cancelable: true });
-    }
+    Alert.alert(photoTitle, undefined, [...actions, { text: t('Vazgeç'), style: 'cancel' }], { icon: 'ellipsis-horizontal' });
   }
 
   return (
@@ -85,7 +81,7 @@ export function FeedPostCard({ post, place, mine, featured, author, avatarUri, a
       <View style={styles.byline}>
         <AuthorAvatar uri={avatarUri} initials={mine ? profileInitials(author) : post.initials} tint={post.color} accent={accent} />
         <View style={ui.flex}>
-          <Text style={styles.author} numberOfLines={1}>{tx(author)}</Text>
+          <Text style={styles.author} numberOfLines={1}>{author}</Text>
           <Text style={styles.meta}>{tx(byline)}</Text>
         </View>
         {post.routeId ? <View style={styles.routeLabel}>

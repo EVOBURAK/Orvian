@@ -1,7 +1,8 @@
 import { cleanDisplayName } from '../../services/social/identity';
 import { MotionGlyph } from '../../components/OrvianMotion';
 import { IntroTour } from '../IntroTour';
-import { BeamFill, TravelOrb } from '../../components/OrvianMotion';
+import { TravelOrb } from '../../components/OrvianMotion';
+import { ButtonMaterial } from '../../components/Glass';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -9,7 +10,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, ComponentRef, ReactNode, Ref } from 'react';
 import {
-  AccessibilityInfo, ActivityIndicator, Alert, Animated, AppState, Easing, Image, KeyboardAvoidingView, Linking, PanResponder, Platform,
+  AccessibilityInfo, ActivityIndicator, Alert, Animated, AppState, BackHandler, Easing, Image, KeyboardAvoidingView, Linking, PanResponder, Platform,
   ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions,
 } from 'react-native';
 import { Pressable } from '../../components/Pressable';
@@ -25,7 +26,8 @@ import { TravelMaterial, travel } from '../../components/TravelUI';
 import { Orvian } from '../../components/Orvian';
 import { openLegal } from '../../components/LegalSheet';
 
-import { t, tx } from '../../i18n';
+import { t, tSplit, tx } from '../../i18n';
+import { flow } from '../../i18n/direction';
 type Mode = 'signUp' | 'signIn';
 type Busy = Mode | 'apple' | 'google' | 'reset';
 
@@ -36,7 +38,7 @@ export function AuthFlow() {
   const [busy, setBusy] = useState<Busy>();
   const [error, setError] = useState('');
   const pending = useRef(false);
-  const { appleAvailable, googleAvailable, signInWithApple, signInWithGoogle, signUpWithEmail, signInWithEmail, requestPasswordReset, resetPassword } = useAuth();
+  const { signInOpen, continueAsGuest, closeSignIn, appleAvailable, googleAvailable, signInWithApple, signInWithGoogle, signUpWithEmail, signInWithEmail, requestPasswordReset, resetPassword } = useAuth();
   const { updateProfile, profilePhotoUri } = useDiscovery();
 
   async function run(operation: Busy, task: () => Promise<void>): Promise<boolean> {
@@ -48,7 +50,7 @@ export function AuthFlow() {
       await task();
       return true;
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'İşlem tamamlanamadı. Tekrar dene.');
+      setError(failure instanceof Error ? failure.message : t('İşlem tamamlanamadı. Tekrar dene.'));
       haptics.error();
       return false;
     } finally {
@@ -69,6 +71,18 @@ export function AuthFlow() {
   });
   const onApple = appleAvailable ? () => { void social('apple'); } : undefined;
   const onGoogle = googleAvailable ? () => { void social('google'); } : undefined;
+  // Üye olmadan devam: girişi uygulamanın içinden açan misafir kaldığı yere döner (App Store 5.1.1(v)).
+  const onGuest = useCallback(() => {
+    if (pending.current) return;
+    haptics.selection();
+    if (signInOpen) closeSignIn(); else void continueAsGuest();
+  }, [closeSignIn, continueAsGuest, signInOpen]);
+  const atWelcome = !mode && resetEmail === undefined;
+  useEffect(() => {
+    if (!signInOpen || !atWelcome) return undefined;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => { onGuest(); return true; });
+    return () => back.remove();
+  }, [atWelcome, onGuest, signInOpen]);
 
   const submit = (current: Mode, fields: { name: string; email: string; password: string }) => run(current, async () => {
     const account = current === 'signUp'
@@ -98,7 +112,7 @@ export function AuthFlow() {
       onApple={onApple} onGoogle={onGoogle}
       onSubmit={(fields) => { void submit(mode, fields); }} />;
   }
-  return <Welcome busy={busy} error={error} onApple={onApple} onGoogle={onGoogle}
+  return <Welcome busy={busy} error={error} onApple={onApple} onGoogle={onGoogle} onGuest={onGuest}
     onEmail={(next) => { if (!pending.current) { haptics.selection(); setError(''); setMode(next); } }} />;
 }
 
@@ -111,19 +125,32 @@ const welcomeScenes = [
 ];
 const sceneDuration = 2_800;
 
-function Welcome({ busy, error, onApple, onGoogle, onEmail }: {
-  busy?: Busy; error: string; onApple?: () => void; onGoogle?: () => void; onEmail: (mode: Mode) => void;
+function Welcome({ busy, error, onApple, onGoogle, onEmail, onGuest }: {
+  busy?: Busy; error: string; onApple?: () => void; onGoogle?: () => void; onEmail: (mode: Mode) => void; onGuest: () => void;
 }) {
   const { width, height, fontScale } = useWindowDimensions();
   const { top, right, bottom, left } = useSafeAreaInsets();
   const availableHeight = height - top - bottom;
-  const compact = availableHeight < 735 || width - left - right < 365 || fontScale > 1.5;
+  const social = Boolean(onApple || onGoogle);
+  // Hızlı giriş satırı yaklaşık 100 nokta yer ister; o varken sıkı düzene daha erken geçilir.
+  const compact = availableHeight < (social ? 830 : 735) || width - left - right < 365 || fontScale > 1.5;
   const shortScreen = availableHeight < 570 || (availableHeight < 660 && fontScale > 1.25);
   const usable = width - left - right;
   const splitWelcome = usable >= 744 && fontScale <= 1.35;
   const artworkWidth = splitWelcome ? Math.floor(Math.min(usable, 1080) * 0.48) - 28 : Math.min(usable - (compact ? 18 : 26), 500);
-  const artworkHeight = Math.round(Math.max(132, Math.min(artworkWidth * 0.66, availableHeight * (compact ? 0.31 : 0.34), 314)));
-  const headerTop = shortScreen ? 5 : compact ? 9 : Math.round(Math.max(13, Math.min(height * 0.083, 78) - top));
+  const fullArtwork = Math.round(Math.max(132, Math.min(artworkWidth * 0.66, availableHeight * (compact ? 0.31 : 0.34), 314)));
+  const fullTop = shortScreen ? 5 : compact ? 9 : Math.round(Math.max(13, Math.min(height * 0.083, 78) - top));
+  // Sözleşme satırı kaydırmadan görünsün: yer yetmezse önce üst boşluk, sonra görsel kısalır.
+  // 74 = logo satırı ile görselin altındaki noktalar. Alttaki metin ve düğmelerin boyu dile göre değiştiği için
+  // ölçülür; ilk kare tahminle çizilir. Görselin kendisi ölçüme girmez, yoksa ikisi birbirini oynatırdı.
+  const [below, setBelow] = useState({ end: 0, footer: 0 });
+  const measure = (part: Partial<typeof below>) => setBelow((old) =>
+    (part.end ?? old.end) === old.end && (part.footer ?? old.footer) === old.footer ? old : { ...old, ...part });
+  const estimate = (compact ? 347 : 415) + (social ? compact ? 83 : 103 : 0);
+  const rest = 74 + (below.end && below.footer ? below.end + below.footer + (compact ? 10 : 20) : estimate);
+  const leastTop = Math.min(fullTop, 13);
+  const artworkHeight = splitWelcome ? fullArtwork : Math.max(132, Math.min(fullArtwork, Math.floor(availableHeight - rest) - leastTop));
+  const headerTop = splitWelcome ? fullTop : Math.max(leastTop, Math.min(fullTop, Math.floor(availableHeight - rest) - artworkHeight));
   const disabled = Boolean(busy);
   const [showTour,setShowTour]=useState(false);
   if (showTour) return <IntroTour replay onDone={()=>setShowTour(false)}/>;
@@ -138,9 +165,8 @@ function Welcome({ busy, error, onApple, onGoogle, onEmail }: {
       <Rise style={styles.welcomeHeader}>
         <Orvian width={shortScreen ? 116 : compact ? 130 : 154} />
         <SpringPressable accessibilityRole="button" accessibilityLabel={t('Tanıtımı yeniden göster')} onPress={()=>setShowTour(true)} disabled={disabled}
-          style={{minHeight:42,paddingHorizontal:13,gap:6,alignItems:'center',flexDirection:'row',borderRadius:23,backgroundColor:'#e6efff',flexShrink:1}}>
-          <MotionGlyph name="Compass" repeatMs={5000} size={18} color="#123da9" />
-          <Text style={{fontSize:14,color:'#123da9',fontWeight:'600',flexShrink:1}}>{t('Tanıtım')}</Text>
+          style={{height:46,width:46,alignItems:'center',justifyContent:'center',borderRadius:23,backgroundColor:'#EFE9FF'}}>
+          <MotionGlyph name="Compass" size={23} color="#5835AE" />
         </SpringPressable>
       </Rise>
 
@@ -177,7 +203,14 @@ function Welcome({ busy, error, onApple, onGoogle, onEmail }: {
       </Rise> : null}
       {error ? <ErrorBanner error={error} /> : null}
 
-      <View style={[styles.welcomeFooter, compact && styles.welcomeFooterCompact]}>
+      <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onGuest}
+        onLayout={({ nativeEvent: { layout } }) => measure({ end: Math.ceil(layout.y + layout.height) })}
+        style={({ pressed }) => [styles.guestButton, pressed && { opacity: 0.6 }, disabled && styles.dimmed]}>
+        <Text maxFontSizeMultiplier={compact ? 1.4 : 1.65} style={styles.guestText}>{t('Üye olmadan devam et')}</Text>
+      </Pressable>
+
+      <View onLayout={({ nativeEvent: { layout } }) => measure({ footer: Math.ceil(layout.height) })}
+        style={[styles.welcomeFooter, compact && styles.welcomeFooterCompact]}>
         {shortScreen ? <Text maxFontSizeMultiplier={1.4} style={styles.welcomeLegal}>
           <LegalLink kind="terms" label={t('Kullanım Koşulları')} /> · <LegalLink kind="privacy" label={t('Gizlilik')} /> · <LegalLink kind="kvkk" label={t('KVKK Aydınlatma')} />
         </Text> : <Text maxFontSizeMultiplier={compact ? 1.4 : 1.65} style={styles.welcomeLegal}>
@@ -222,7 +255,7 @@ function WelcomeCarousel({ width, height, busy }: { width: number; height: numbe
       setDragging(false);
       if (Math.abs(dx) < 34) return;
       haptics.selection();
-      advance(dx < 0 ? 1 : -1);
+      advance(dx * flow < 0 ? 1 : -1);
     },
   }), [advance]);
 
@@ -272,19 +305,20 @@ function WelcomeCarousel({ width, height, busy }: { width: number; height: numbe
       return;
     }
 
-    layers[scene.index].translation.setValue(scene.direction * 32);
+    layers[scene.index].translation.setValue(scene.direction * 32 * flow);
     const timing = { duration: 320, easing: Easing.inOut(Easing.cubic), useNativeDriver: true, isInteraction: false };
     const transition = Animated.parallel(layers.flatMap(({ opacity, translation }, index) => [
       Animated.timing(opacity, { ...timing, delay: index === outgoing ? 24 : 0, toValue: index === scene.index ? 1 : 0 }),
-      Animated.timing(translation, { ...timing, toValue: index === outgoing ? -scene.direction * 22 : 0 }),
+      Animated.timing(translation, { ...timing, toValue: index === outgoing ? -scene.direction * 22 * flow : 0 }),
     ]));
     transition.start();
     return () => transition.stop();
   }, [layers, motionAllowed, scene]);
 
   const current = welcomeScenes[scene.index];
+  const place = t(current.place);
   return <>
-    <View style={[styles.blobArea, { height: height + 7 }]} {...swipe.panHandlers} accessible accessibilityRole="image" accessibilityLabel={current.place}>
+    <View style={[styles.blobArea, { height: height + 7 }]} {...swipe.panHandlers} accessible accessibilityRole="image" accessibilityLabel={place}>
       {welcomeScenes.map((item, index) => {
         const { opacity, translation } = layers[index];
         return <Animated.View pointerEvents="none" key={item.place} style={[styles.blobLayer, {
@@ -299,10 +333,10 @@ function WelcomeCarousel({ width, height, busy }: { width: number; height: numbe
       })}
     </View>
     <Pressable style={styles.dots} accessibilityRole="adjustable" accessibilityLabel={t('Karşılama görselleri')}
-      accessibilityValue={{ now: scene.index + 1, min: 1, max: welcomeScenes.length, text: current.place }}
+      accessibilityValue={{ now: scene.index + 1, min: 1, max: welcomeScenes.length, text: place }}
       accessibilityActions={[
-        { name: 'increment', label: 'Sonraki görsel' }, { name: 'decrement', label: 'Önceki görsel' },
-        ...(motionAllowed ? [{ name: 'togglePlayback', label: playing ? 'Otomatik geçişi duraklat' : 'Otomatik geçişi başlat' }] : []),
+        { name: 'increment', label: t('Sonraki görsel') }, { name: 'decrement', label: t('Önceki görsel') },
+        ...(motionAllowed ? [{ name: 'togglePlayback', label: playing ? t('Otomatik geçişi duraklat') : t('Otomatik geçişi başlat') }] : []),
       ]}
       onAccessibilityAction={({ nativeEvent: { actionName } }) => {
         if (actionName === 'togglePlayback') { togglePlayback(); return; }
@@ -413,10 +447,10 @@ function ResetScreen({ initialEmail, busy, error, onBack, onClearError, onReques
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'} showsVerticalScrollIndicator={false}>
         <Rise key={sent ? 'code' : 'email'}>
           <View style={styles.formPanel}>
-            <Text accessibilityRole="header" style={styles.formTitle}>{sent ? 'Kodu yaz' : 'Şifreni sıfırla'}</Text>
+            <Text accessibilityRole="header" style={styles.formTitle}>{sent ? t('Kodu yaz') : t('Şifreni sıfırla')}</Text>
             <Text style={styles.formLead}>{sent
-              ? email.trim() + ' adresine 6 haneli bir kod gönderdik. Gelmediyse istenmeyen klasörüne bak.'
-              : 'Hesabının e-postasını yaz, sana bir kod gönderelim.'}</Text>
+              ? t('{email} adresine 6 haneli bir kod gönderdik. Gelmediyse istenmeyen klasörüne bak.', { email: email.trim() })
+              : t('Hesabının e-postasını yaz, sana bir kod gönderelim.')}</Text>
             <View style={styles.fields}>
               {sent ? <>
                 <Field label={t('Kod')} icon="keypad-outline" value={code} editable={!busy}
@@ -426,13 +460,13 @@ function ResetScreen({ initialEmail, busy, error, onBack, onClearError, onReques
                 <Field inputRef={passwordRef} label={t('Yeni şifre')} icon="lock-closed-outline" value={password} editable={!busy}
                   onChangeText={change(setPassword)} secureTextEntry={!show} autoCapitalize="none" autoCorrect={false}
                   textContentType="newPassword" autoComplete="new-password" returnKeyType="go" onSubmitEditing={send}
-                  hint={password && password.length < 8 ? 'En az 8 karakter.' : undefined}
-                  trailing={<Pressable accessibilityRole="button" accessibilityLabel={show ? 'Şifreyi gizle' : 'Şifreyi göster'}
+                  hint={password && password.length < 8 ? t('En az 8 karakter.') : undefined}
+                  trailing={<Pressable accessibilityRole="button" accessibilityLabel={show ? t('Şifreyi gizle') : t('Şifreyi göster')}
                     disabled={busy} onPress={() => setShow((value) => !value)} style={styles.eyeButton}>
                     <Ionicons name={show ? 'eye-off-outline' : 'eye-outline'} size={20} color={travel.muted} />
                   </Pressable>} />
                 <Pressable accessibilityRole="button" disabled={busy || cooldown > 0} onPress={() => { void request(); }} style={styles.forgot} hitSlop={6}>
-                  <Text style={[styles.link, cooldown > 0 && { color: travel.muted }]}>{cooldown > 0 ? `Kodu tekrar gönder (${cooldown})` : 'Kodu tekrar gönder'}</Text>
+                  <Text style={[styles.link, cooldown > 0 && { color: travel.muted }]}>{cooldown > 0 ? t('Kodu tekrar gönder ({n})', { n: cooldown }) : t('Kodu tekrar gönder')}</Text>
                 </Pressable>
               </> : <Field label={t('E-posta')} icon="mail-outline" value={email} editable={!busy} onChangeText={change(setEmail)}
                 keyboardType="email-address" autoCapitalize="none" autoCorrect={false} textContentType="emailAddress"
@@ -444,7 +478,7 @@ function ResetScreen({ initialEmail, busy, error, onBack, onClearError, onReques
       <View style={styles.formFooter}>
         <TravelMaterial radius={29} floating />
         {error ? <ErrorBanner error={error} /> : null}
-        <PrimaryButton title={sent ? 'Şifreyi değiştir ve giriş yap' : 'Kod gönder'} busy={busy} disabled={busy} dim={!ready} onPress={send} />
+        <PrimaryButton title={sent ? t('Şifreyi değiştir ve giriş yap') : t('Kod gönder')} busy={busy} disabled={busy} dim={!ready} onPress={send} />
       </View>
     </KeyboardAvoidingView>
   </SafeAreaView>;
@@ -466,6 +500,7 @@ function EmailScreen({ mode, busy, error, onMode, onBack, onClearError, onApple,
   const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
   const disabled = Boolean(busy);
   const reduceMotion = useReduceMotion();
+  const consent = tSplit('{link}’nı okudum ve kabul ediyorum.', 'link');
 
   const rules = useMemo(() => [
     { label: 'En az 8 karakter', ok: password.length >= 8 },
@@ -521,27 +556,27 @@ function EmailScreen({ mode, busy, error, onMode, onBack, onClearError, onApple,
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'} showsVerticalScrollIndicator={false}>
         <View accessibilityRole="tablist" style={styles.segment} onLayout={(event) => setSegmentWidth((event.nativeEvent.layout.width - 8) / 2)}>
           {segmentWidth ? <Animated.View pointerEvents="none" style={[styles.segmentThumb, { width: segmentWidth,
-            transform: [{ translateX: slide.interpolate({ inputRange: [0, 1], outputRange: [0, segmentWidth] }) }] }]} /> : null}
+            transform: [{ translateX: slide.interpolate({ inputRange: [0, 1], outputRange: [0, segmentWidth * flow] }) }] }]} /> : null}
           {(['signUp', 'signIn'] as const).map((item) => <Pressable key={item} accessibilityRole="tab" accessibilityState={{ selected: mode === item }}
             disabled={disabled} onPress={() => { if (mode !== item) { setTouched({}); onMode(item); } }} style={styles.segmentItem}>
-            <Text style={[styles.segmentText, mode === item && styles.segmentTextActive]}>{item === 'signUp' ? 'Kayıt ol' : 'Giriş yap'}</Text>
+            <Text style={[styles.segmentText, mode === item && styles.segmentTextActive]}>{item === 'signUp' ? t('Kayıt ol') : t('Giriş yap')}</Text>
           </Pressable>)}
         </View>
 
         <Rise key={mode}>
           <View style={styles.formPanel}>
-            <Text accessibilityRole="header" style={styles.formTitle}>{creating ? 'Yolculuğun burada başlıyor' : 'Tekrar hoş geldin'}</Text>
-            <Text style={styles.formLead}>{creating ? 'Kaydettiğin yerler, rotaların ve pasaportun hep seninle.' : 'Kayıtlı yerlerine ve rotalarına kaldığın yerden dön.'}</Text>
+            <Text accessibilityRole="header" style={styles.formTitle}>{creating ? t('Yolculuğun burada başlıyor') : t('Tekrar hoş geldin')}</Text>
+            <Text style={styles.formLead}>{creating ? t('Kaydettiğin yerler, rotaların ve pasaportun hep seninle.') : t('Kayıtlı yerlerine ve rotalarına kaldığın yerden dön.')}</Text>
 
             <View style={styles.fields}>
               {creating ? <Field label={t('Adın')} icon="person-outline" value={name} editable={!disabled} onChangeText={change(setName)}
                 onBlur={() => setTouched((value) => ({ ...value, name: true }))}
-                hint={touched.name && !nameOk ? 'Adın 2–40 karakter olmalı.' : undefined} valid={nameOk}
+                hint={touched.name && !nameOk ? t('Adın 2–40 karakter olmalı.') : undefined} valid={nameOk}
                 autoCapitalize="words" textContentType="name" autoComplete="name" returnKeyType="next" submitBehavior="submit"
                 onSubmitEditing={() => emailRef.current?.focus()} /> : null}
               <Field inputRef={emailRef} label={t('E-posta')} icon="mail-outline" value={email} editable={!disabled} onChangeText={change(setEmail)}
                 onBlur={() => setTouched((value) => ({ ...value, email: true }))}
-                hint={touched.email && !emailOk ? 'E-posta adresi eksik ya da hatalı görünüyor.' : undefined} valid={emailOk}
+                hint={touched.email && !emailOk ? t('E-posta adresi eksik ya da hatalı görünüyor.') : undefined} valid={emailOk}
                 keyboardType="email-address" autoCapitalize="none" autoCorrect={false} textContentType={creating ? 'username' : 'emailAddress'}
                 autoComplete="email" returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => passwordRef.current?.focus()} />
               <Field inputRef={passwordRef} label={t('Şifre')} icon="lock-closed-outline" value={password} editable={!disabled} onChangeText={change(setPassword)}
@@ -549,7 +584,7 @@ function EmailScreen({ mode, busy, error, onMode, onBack, onClearError, onApple,
                 secureTextEntry={!show} autoCapitalize="none" autoCorrect={false}
                 textContentType={creating ? 'newPassword' : 'password'} autoComplete={creating ? 'new-password' : 'current-password'}
                 returnKeyType="go" onSubmitEditing={send}
-                trailing={<Pressable accessibilityRole="button" accessibilityLabel={show ? 'Şifreyi gizle' : 'Şifreyi göster'}
+                trailing={<Pressable accessibilityRole="button" accessibilityLabel={show ? t('Şifreyi gizle') : t('Şifreyi göster')}
                   disabled={disabled} onPress={() => setShow((value) => !value)} style={styles.eyeButton}>
                   <Ionicons name={show ? 'eye-off-outline' : 'eye-outline'} size={20} color={travel.muted} />
                 </Pressable>} />
@@ -576,7 +611,8 @@ function EmailScreen({ mode, busy, error, onMode, onBack, onClearError, onApple,
               <View style={[styles.checkbox, agreed && styles.checkboxOn, touched.name && !agreed && styles.checkboxMissing]}>
                 {agreed ? <Ionicons name="checkmark" size={15} color="#FFFFFF" /> : null}
               </View>
-              <Text style={styles.consentText}><LegalLink kind="terms" label={t('Kullanım Koşulları')} />{t('’nı okudum ve kabul ediyorum.')}</Text>
+              {/* Bağlantının cümledeki yeri dile göre değişir: "{link}" sözlükte uygun yere konur. */}
+              <Text style={styles.consentText}>{consent[0]}<LegalLink kind="terms" label={t('Kullanım Koşulları')} />{consent[1]}</Text>
             </Pressable> : null}
             {/* KVKK: aydınlatma bilgilendirmedir, onay kutusuna bağlanmaz (açık rızayla karıştırılmamalı). */}
             {creating ? <View style={styles.notice} accessibilityRole="text">
@@ -602,7 +638,7 @@ function EmailScreen({ mode, busy, error, onMode, onBack, onClearError, onApple,
       <View style={styles.formFooter}>
         <TravelMaterial radius={29} floating />
         {error ? <ErrorBanner error={error} /> : null}
-        <PrimaryButton title={creating ? 'Hesabımı oluştur' : 'Giriş yap'} busy={busy === mode}
+        <PrimaryButton title={creating ? t('Hesabımı oluştur') : t('Giriş yap')} busy={busy === mode}
           disabled={disabled} dim={!ready} onPress={send} />
       </View>
     </KeyboardAvoidingView>
@@ -661,7 +697,7 @@ function GoogleButton({ disabled, busy, onPress }: { disabled: boolean; busy: bo
 
 /** Metin içi koşul / gizlilik bağlantısı: uygulama içindeki tam metni açar. */
 function LegalLink({ kind, label: custom }: { kind: 'terms' | 'privacy' | 'kvkk'; label?: string }) {
-  const label = custom ?? (kind === 'terms' ? 'kullanım koşullarını' : 'gizlilik ilkelerini');
+  const label = custom ?? (kind === 'terms' ? 'Kullanım Koşulları' : 'Gizlilik Politikası');
   // Tam metin uygulama içinde (src/data/legal.ts, LegalSheet).
   const open = () => openLegal(kind);
   return <Text accessibilityRole="link" onPress={open} style={styles.legalLink}>{tx(label)}</Text>;
@@ -672,7 +708,7 @@ function PrimaryButton({ title, onPress, busy, disabled, dim, compact }: {
 }) {
   return <SpringPressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled, busy }} disabled={disabled}
     onPress={onPress} scaleTo={0.98} style={[styles.primary, compact && styles.buttonCompact, (disabled || dim) && !busy && styles.dimmed]}>
-    <BeamFill radius={compact ? 23 : 26} colors={['#12338c','#145dcf']} />
+    <ButtonMaterial radius={compact ? 23 : 26} live={!disabled && !dim} />
     {busy ? <TravelOrb color="#FFFFFF" /> : <>
       <Text maxFontSizeMultiplier={compact ? 1.4 : 1.65} style={styles.primaryText}>{tx(title)}</Text>
       <View style={styles.primaryArrow}><MotionGlyph name="ArrowRight" size={20} color="#FFFFFF" repeatMs={4600} /></View>
@@ -696,18 +732,20 @@ const styles = StyleSheet.create({
   dots: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', minHeight: 44, minWidth: 66, gap: 7, marginLeft: 5, marginTop: -6 },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#DCD5E7' },
   dotActive: { width: 27, backgroundColor: '#E1D4EF', overflow: 'hidden' },
-  dotStatic: { backgroundColor: '#132991' },
-  dotFill: { ...StyleSheet.absoluteFill, borderRadius: 4, backgroundColor: '#132991', transformOrigin: 'left center' },
+  dotStatic: { backgroundColor: travel.pine },
+  dotFill: { ...StyleSheet.absoluteFill, borderRadius: 4, backgroundColor: travel.pine, transformOrigin: 'left center' },
   welcomeTitle: { fontSize: 40, lineHeight: 44, fontWeight: '800', color: travel.ink, letterSpacing: -0.95 },
   welcomeTitleCompact: { fontSize: 35, lineHeight: 39, letterSpacing: -1.1 },
   welcomeTitleShort: { fontSize: 28, lineHeight: 32, letterSpacing: -0.7 },
-  welcomeTitleAccent: { color: '#0968cb' },
+  welcomeTitleAccent: { color: travel.accent },
   welcomeLead: { color: travel.muted, fontSize: 16, lineHeight: 23, marginTop: 10, maxWidth: 374 },
   welcomeLeadCompact: { fontSize: 15, lineHeight: 20, marginTop: 7 },
   welcomeActions: { gap: 9, marginTop: 24 },
   welcomeActionsCompact: { marginTop: 13, gap: 7 },
   signInButton: { minHeight: 52, borderRadius: 26, borderCurve: 'continuous', backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center',
     borderWidth: 1, borderColor: '#E0D6ED', padding: 9, boxShadow: '0px 4px 14px #48306A0A' },
+  guestButton: { alignSelf: 'center', minHeight: 46, paddingHorizontal: 18, marginTop: 6, justifyContent: 'center' },
+  guestText: { color: travel.pine, fontSize: 15, fontWeight: '700', textAlign: 'center' },
   signInText: { color: travel.ink, fontSize: 16, fontWeight: '800', textAlign: 'center' },
   buttonCompact: { minHeight: 46, borderRadius: 23, paddingVertical: 7 },
   welcomeSocial: { paddingHorizontal: 11 },
@@ -746,8 +784,8 @@ const styles = StyleSheet.create({
   rule: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: travel.line },
   dividerText: { color: travel.muted, fontSize: 14, fontWeight: '500' },
   // Butonlar
-  primary: { minHeight: 52, paddingHorizontal: 43, paddingVertical: 10, borderRadius: 26, borderCurve: 'continuous', backgroundColor: '#132991',
-    alignItems: 'center', justifyContent: 'center', boxShadow: '0px 7px 17px #532BA02E' },
+  primary: { minHeight: 52, paddingHorizontal: 43, paddingVertical: 10, borderRadius: 26, borderCurve: 'continuous',
+    alignItems: 'center', justifyContent: 'center' },
   primaryText: { color: '#FFFFFF', fontSize: 16, flexShrink: 1, textAlign: 'center', fontWeight: '700' },
   primaryArrow: { position: 'absolute', right: 17 },
   apple: { width: '100%', height: 50 },

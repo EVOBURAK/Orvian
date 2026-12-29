@@ -1,3 +1,4 @@
+import { PinnedStyles } from '../../appearance/pinned';
 import { memo } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -11,6 +12,6 @@ export const TrafficLight = memo(function TrafficLight({ size = 18, lit = 'all' 
   </View>;
 });
 
-const styles = StyleSheet.create({
+const styles = PinnedStyles.create({
   body: { alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#1B1F27', borderWidth: 1, borderColor: '#FFFFFFCC' },
 });

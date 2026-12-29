@@ -13,16 +13,16 @@ import { nearestProvince } from '../services/currentLocation';
 import { haptics } from '../services/haptics';
 import { distanceMeters } from '../services/mapGeometry';
 import { getPlaceSummary } from '../services/placeInsights';
-import { formatDistance } from '../services/routing';
+import { formatDistance } from '../i18n/routeUnits';
 import { radius, spacing } from '../theme';
 import { useHerePoint } from './daylight';
 import { toolStyles, ToolChoice } from './ui';
 
-import { t, tx } from '../i18n';
+import { t, tType, tx } from '../i18n';
 // The device reader is intentionally absent. Only editorial stories and English
 // phrases use the same packaged model audio as navigation.
 export function AudioGuideTool() {
-  const here = useHerePoint();
+  const here = useHerePoint(true);
   const { catalogPlaces } = useDiscovery();
   const [selected, setSelected] = useState<Place | null>(null);
   const [text, setText] = useState('');
@@ -50,7 +50,7 @@ export function AudioGuideTool() {
     {lang==='tr'||lang==='en'?<>
       <Text style={toolStyles.eyebrow}>{t('Sesli keşifler')}</Text>
       <View style={toolStyles.chips}>{stories.map(([title,tr,en])=>
-        <ToolChoice key={title} label={(story===title?'Ⅱ  ':'▶  ')+title} selected={story===title} onPress={()=>{
+        <ToolChoice key={title} label={(story===title?'Ⅱ  ':'▶  ')+tx(title)} selected={story===title} onPress={()=>{
           if(story===title){stop();return;}
           if(listen([lang==='tr'?tr:en]))setStory(title);
         }}/>)}</View>
@@ -63,7 +63,7 @@ export function AudioGuideTool() {
     {candidates.length ? null : <Text style={toolStyles.muted}>{t('Yakında Wikipedia kaydı olan yer bulunamadı. Ana menüde bir bölgeyi tarayınca liste dolar.')}</Text>}
     {candidates.map(({ place, distance }) => <Pressable key={place.id} accessibilityRole="button" onPress={() => { void play(place); }} style={styles.row}>
       <Ionicons name="book-outline" size={24} color={travel.ink} />
-      <View style={toolStyles.flex}><Text style={toolStyles.itemTitle} numberOfLines={1}>{tx(place.name)}</Text><Text style={toolStyles.muted}>{place.typeLabel ?? place.category} · {formatDistance(distance)}</Text></View>
+      <View style={toolStyles.flex}><Text style={toolStyles.itemTitle} numberOfLines={1}>{tx(place.name)}</Text><Text style={toolStyles.muted}>{tType(place.typeLabel ?? place.category)} · {formatDistance(distance)}</Text></View>
       {selected?.id === place.id && state === 'loading' ? <ActivityIndicator color={travel.ink} /> : null}
     </Pressable>)}
     <Text style={toolStyles.muted}>{t('Yer özetleri Wikipedia’dan (CC BY-SA).')}</Text>
@@ -72,12 +72,13 @@ export function AudioGuideTool() {
 
 /* 13 ─ Cep sözlüğü (yurt dışı gezileri için) */
 const languages = [
+  { id: 'tr', label: 'Türkçe', voice: 'tr-TR' },
   { id: 'en', label: 'İngilizce', voice: 'en-US' }, { id: 'de', label: 'Almanca', voice: 'de-DE' },
   { id: 'fr', label: 'Fransızca', voice: 'fr-FR' }, { id: 'es', label: 'İspanyolca', voice: 'es-ES' },
   { id: 'it', label: 'İtalyanca', voice: 'it-IT' },
 ] as const;
 type Lang = typeof languages[number]['id'];
-const phrases: Array<{ group: string; tr: string } & Record<Lang, string>> = [
+const phrases: Array<{ group: string } & Record<Lang, string>> = [
   { group: 'Temel', tr: 'Merhaba', en: 'Hello', de: 'Hallo', fr: 'Bonjour', es: 'Hola', it: 'Ciao' },
   { group: 'Temel', tr: 'Teşekkür ederim', en: 'Thank you', de: 'Danke', fr: 'Merci', es: 'Gracias', it: 'Grazie' },
   { group: 'Temel', tr: 'Lütfen', en: 'Please', de: 'Bitte', fr: 'S’il vous plaît', es: 'Por favor', it: 'Per favore' },
@@ -101,21 +102,23 @@ const phrases: Array<{ group: string; tr: string } & Record<Lang, string>> = [
 ];
 
 export function PhrasebookTool() {
-  const [lang, setLang] = useState<Lang>('en');
+  // Arayüz dili listede yer almaz: Türkçe kullanan yabancı dilleri, yurt dışından gelen önce Türkçeyi görür.
+  const own = currentLanguage();
+  const [lang, setLang] = useState<Lang>(own === 'tr' ? 'en' : 'tr');
   const [group, setGroup] = useState('Temel');
   const [speaking, setSpeaking] = useState<string | null>(null);
   const {play:pronounce,stop}=useNavigationAudio('1',{enabled:lang==='en',locale:'en',preview:true,onPlaying:active=>{if(!active)setSpeaking(null);}});
   useEffect(()=>{stop();},[lang,group,stop]);
   return <View style={toolStyles.stack}>
-    <View style={toolStyles.chips}>{languages.map((item) => <ToolChoice key={item.id} label={item.label} selected={lang === item.id} onPress={() => setLang(item.id)} />)}</View>
+    <View style={toolStyles.chips}>{languages.filter((item) => item.id !== own).map((item) => <ToolChoice key={item.id} label={item.label} selected={lang === item.id} onPress={() => setLang(item.id)} />)}</View>
     <View style={toolStyles.chips}>{[...new Set(phrases.map((item) => item.group))].map((item) => <ToolChoice key={item} label={item} selected={group === item} onPress={() => setGroup(item)} />)}</View>
-    {phrases.filter((item) => item.group === group).map((item) => <Pressable key={item.tr} disabled={lang!=='en'} accessibilityRole={lang==='en'?'button':'text'} accessibilityLabel={item.tr + ' · ' + item[lang]}
+    {phrases.filter((item) => item.group === group).map((item) => <Pressable key={item.tr} disabled={lang!=='en'} accessibilityRole={lang==='en'?'button':'text'} accessibilityLabel={t(item.tr) + ' · ' + item[lang]}
       onPress={() => { haptics.selection(); if(speaking===item.tr)stop();else if(pronounce([item.en]))setSpeaking(item.tr); }}
       style={styles.phrase}>
-      <View style={toolStyles.flex}><Text style={styles.foreign}>{tx(item[lang])}</Text><Text style={toolStyles.muted}>{tx(item.tr)}</Text></View>
+      <View style={toolStyles.flex}><Text style={styles.foreign}>{item[lang]}</Text><Text style={toolStyles.muted}>{tx(item.tr)}</Text></View>
       {lang==='en'?<Ionicons name={speaking === item.tr ? 'volume-high' : 'volume-medium-outline'} size={22} color={travel.ink} />:null}
     </Pressable>)}
-    <Text style={toolStyles.muted}>{t('İngilizce ifadeleri çevrimdışı dinleyebilirsin.')}</Text>
+    {own==='en'?null:<Text style={toolStyles.muted}>{t('İngilizce ifadeleri çevrimdışı dinleyebilirsin.')}</Text>}
   </View>;
 }
 
@@ -154,7 +157,7 @@ export function RegionalFoodTool() {
     <TravelPanel style={toolStyles.card}>
       <View style={toolStyles.row}>
         <Ionicons name="restaurant-outline" size={26} color={travel.ink} />
-        <View style={toolStyles.flex}><Text style={toolStyles.eyebrow}>{query === local ? 'BULUNDUĞUN İL' : 'SEÇİLEN İL'}</Text><Text style={styles.province}>{tx(query)}</Text></View>
+        <View style={toolStyles.flex}><Text style={toolStyles.eyebrow}>{query === local ? t('BULUNDUĞUN İL') : t('SEÇİLEN İL')}</Text><Text style={styles.province}>{tx(query)}</Text></View>
       </View>
       {dishes.map((dish) => <View key={dish} style={styles.dish}><Ionicons name="restaurant-outline" size={16} color={travel.ink} /><Text style={styles.dishText}>{tx(dish)}</Text></View>)}
       <Text style={toolStyles.muted}>{t('Yol üstündeki yöresel lokantaları rota ekranındaki “Lezzet” sekmesinde bulabilirsin.')}</Text>

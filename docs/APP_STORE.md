@@ -1,176 +1,447 @@
-# Orvian · App Store'a gönderme kontrol listesi
+# Orvian · App Store'a gönderme dosyası
 
-Son güncelleme: 17 Aralık 2026. Kaynak: App Review Guidelines (16 Ekim 2026 sürümü) ve Apple geliştirici duyuruları.
-Kodda yapılanlar en altta. Aşağıdaki adımları sırayla yap; ☐ olanlar senin (Apple/Cloudflare hesabı gerektirir).
+Son güncelleme: 29 Aralık 2026. Kaynak: App Review Guidelines (16 Ekim 2026 sürümü) ve App Store Connect sürüm notları.
+Metinler doğrudan yapıştırılmak üzere yazıldı ve Apple'ın karakter sınırlarına göre ölçüldü. ☐ = Apple, Cloudflare ya da hukuk tarafında **senin** yapman gereken adım.
 
----
+## 0. Sıra
 
-## 1. Sunucu (Cloudflare)
+App Store Connect'te taslak hazır (28 Aralık): 11 dilde mağaza sayfası, sayfa başı görseli, kategori, yaş, fiyat, 104 ülke, içerik hakları, Çin beyanları, gizlilik yanıtları ve inceleme notu. Hiçbir şey Apple'a gönderilmedi.
 
-☐ **Sunucuyu yayınla** (`server/api` içinde `npx wrangler deploy`). Yeni gelenler:
-`/gizlilik`, `/kosullar`, `/kvkk`, `/destek` sayfaları, Apple izni geri alma ucu, inceleme hesabı.
+**Taslağa işlenecekler (29 Aralık; App Store Connect oturumu kapalıydı):**
+- 11 dildeki açıklama ve inceleme notu aşağıdaki yeni hâlleriyle değiştirilecek: “kısa videolar” çıktı, sesli mesaj ve sesli soru girdi.
+- Arapça mağaza sayfası eklenecek (§3.1; metnin tamamı en altta, §8).
+- Arapçanın resmî dil olduğu 16 ülke açılacak: Bahreyn, BAE, Cezayir, Fas, Irak, Katar, Kuveyt, Libya, Lübnan, Mısır, Moritanya, Suudi Arabistan, Tunus, Umman, Ürdün, Yemen.
+- Gizlilik yanıtlarına **Ses verisi** eklenecek (§3.7).
 
-☐ **İnceleme hesabı sırları.** Apple'ın inceleme ekibi e-posta kutuna giremez, bu yüzden bu tek hesapta kod e-postayla gitmez,
-sabit kod geçer:
+Sen App Store Connect'e giriş yapınca bunları Claude doldurur.
+
+| # | İş | Kim |
+|---|---|---|
+| 1 | Sunucuyu yayınla: İngilizce yasal sayfalar, şikâyet uçları, 12 dilde e-posta ve bildirim | Claude, senin onayınla |
+| 2 | ☐ İnceleme hesabı ve Apple anahtarı sırları (§1) | Sen |
+| 3 | ☐ `EXPO_TOKEN` sırrı (§2) | Sen; sonra derlemeyi Claude başlatır |
+| 4 | ☐ iPhone'dan 6 ekran görüntüsü (§3.6) | Sen; başlıklı hâllerini Claude hazırlar ve yükler |
+| 5 | ☐ Sözleşme ve AB tüccar beyanı (§3.5) | Sen |
+| 6 | ☐ Gizlilik yanıtlarını yayınla: App Privacy › **Publish** (§3.7) | Claude, senin onayınla |
+| 7 | ☐ İletişim bilgisi, inceleme hesabının e-postası, şifresi ve kodu (§3.8) | Sen |
+| 8 | Son kontrol ve “Submit for Review” | Birlikte: gönderme anında senin onayın |
+
+İlk sürümde **abonelik (Orvian Plus) ve AdMob yok**: mağaza ürünü ve gerçek reklam kimliği tanımlı olmadığı için uygulama ikisini de gizliyor. Sonraki sürüm için §7.
+
+## 1. Sunucu sırları (Cloudflare)
+
+`server/api` klasöründe, her satır ayrı ayrı:
+
+☐ **İnceleme hesabı.** Apple e-posta kutuna giremez; bu tek hesapta sabit kod geçer.
 ```
 npx wrangler secret put REVIEW_EMAIL     # ör. appreview@evocorp.dev
 npx wrangler secret put REVIEW_CODE      # 6 haneli, tahmin edilmesi zor bir sayı
 ```
-Sonra uygulamadan bu e-postayla **Kayıt ol**, kod ekranında REVIEW_CODE'u gir, kullanıcı adını seç, 1–2 örnek gönderi paylaş.
-İnceleme bitince sırları silebilirsin (`npx wrangler secret delete REVIEW_CODE`).
+Sonra uygulamadan bu e-postayla kayıt ol, kod ekranına REVIEW_CODE'u yaz, kullanıcı adı seç, 1–2 örnek gönderi paylaş. İnceleme bitince ikisini de silebilirsin (`npx wrangler secret delete REVIEW_CODE`).
 
-☐ **Apple izni geri alma sırları** (hesap silinirken "Apple ile giriş" izni Apple'da da kaldırılır; Apple TN3194):
-1. developer.apple.com › Certificates, IDs & Profiles › **Keys** › “+” › *Sign in with Apple* işaretle › Configure › Primary App ID: `dev.evocorp.orvian` › kaydet.
-2. `.p8` dosyasını indir (yalnızca bir kez inebilir), Key ID'yi not et. Team ID sağ üstte.
-3. ```
-   npx wrangler secret put APPLE_TEAM_ID
-   npx wrangler secret put APPLE_KEY_ID
-   npx wrangler secret put APPLE_PRIVATE_KEY   # .p8 dosyasının tüm içeriğini yapıştır
-   ```
-Sırlar yoksa hesap yine silinir (uç 501 döner); ama Apple 5.1.1(v) için geri almayı bekler.
+☐ **Apple ile giriş iznini geri alma** (hesap silinince izin Apple'da da kalksın; 5.1.1(v)):
+1. developer.apple.com › Certificates, IDs & Profiles › Keys › “+” › *Sign in with Apple* › Configure › `dev.evocorp.orvian` › kaydet.
+2. `.p8` dosyasını indir (yalnız bir kez iner), Key ID ve Team ID'yi not et.
+```
+npx wrangler secret put APPLE_TEAM_ID
+npx wrangler secret put APPLE_KEY_ID
+npx wrangler secret put APPLE_PRIVATE_KEY   # .p8 dosyasının tüm içeriği
+```
+Sırlar yoksa hesap yine silinir, yalnız Apple'daki izin kalır. Apple bunu bekliyor, göndermeden önce tamamla.
 
 ## 2. Yeni iOS derlemesi
 
-Bu değişiklikler **native** (izin metinleri, gizlilik bildirimi, iPad kapalı): OTA ile gitmez.
-```
-npx eas-cli@latest build -p ios --profile production --auto-submit
-```
-- Nisan 2026'dan beri Xcode 26 / iOS 26 SDK zorunlu: EAS'in SDK 58 imajı bunu sağlıyor.
-- `ITSAppUsesNonExemptEncryption = false` ayarlı: şifreleme (ihracat) sorusu çıkmaz.
+TestFlight'taki son derleme **28** (18 Aralık). Onda bugünkü izin metinleri, 12 dildeki izin pencereleri, mikrofon izni (sesli mesaj ve sesli soru), telefonun karanlık temasını izleme ve gizlilik bildirimi yok; bunlar uygulama içi güncellemeyle gitmez, **yeni derleme şart**. Sıradaki numara 29.
+
+28'i ChatGPT/Codex, GitHub'ın Mac'inde derledi (`codex/orvian-ios-island-1218` dalı). Bu bilgisayarda iOS derlenemiyor: Apple'ın araçları yalnız Mac'te çalışıyor. **Karar (29 Aralık): GitHub'ın Mac'i.**
+
+| Yol | Ne zaman | Not |
+|---|---|---|
+| **GitHub'ın Mac'i** (seçilen) | ☐ `EXPO_TOKEN` sırrı eklenince | `.github/workflows/ios-testflight.yml`; mesajında `[ios]` geçen gönderim derler ve TestFlight'a yollar. Numara en az 29 olur |
+| Expo'nun Mac'i (yedek) | 1 Ocak'ta ücretsiz hak yenilenince | `npx eas-cli@latest build -p ios --profile production --auto-submit` |
+
+☐ **EXPO_TOKEN (sen):** https://expo.dev/settings/access-tokens adresinde **evoburak** hesabıyla oluştur, https://github.com/EVOBURAK/Orvian/settings/secrets/actions adresine `EXPO_TOKEN` adıyla ekle. Eski anahtar başka bir Expo hesabınındı, derleme bu yüzden düşmüştü.
+
+- Xcode 26 / iOS 26 SDK zorunlu (28 Nisan 2026'dan beri); iki yol da bunu karşılıyor.
+- Derlemenin içindeki JS en yeni sürüm olmalı: inceleyen kişi zorunlu güncelleme ekranıyla karşılaşmasın.
+- `usesNonExemptEncryption: false` ayarlı, şifreleme sorusu çıkmaz.
 
 ## 3. App Store Connect
 
-### Uygulama bilgileri
+Uygulama kaydı: https://appstoreconnect.apple.com/apps/6843623811 (bundle `dev.evocorp.orvian`). Aşağıdakiler 28 Aralık'ta girildi ve sayfa yenilenip geri okundu.
+
+Hesapta “Orvian” adlı eski, boş bir kayıt daha var (6843621688, derlemesi yok). “Orvian” adını o tuttuğu için bu uygulamanın adı ekli yazıldı. Ona dokunulmadı.
+
+### 3.1 Uygulama bilgileri
 | Alan | Değer |
 |---|---|
-| Ad | Orvian |
-| Alt başlık (≤30) | Explore, Navigate & Discover · TR: Keşfet, yol bul, paylaş |
-| Birincil kategori | Navigasyon · İkincil: Seyahat |
-| Gizlilik Politikası URL | https://orvian-api.burakhusta.workers.dev/gizlilik |
-| Destek URL | https://orvian-api.burakhusta.workers.dev/destek |
-| Telif | © 2026 Evo Corp |
-| İçerik hakları | Evet, üçüncü taraf içerik var ve kullanma hakkımız var (OpenStreetMap ODbL, Wikidata CC0, Wikipedia CC BY-SA). |
+| Ad · Türkçe | Orvian: Keşfet ve Yolculuk Et |
+| Alt başlık · Türkçe | Ufkun ötesini keşfet |
+| Ad · İngilizce | Orvian: Explore & Travel |
+| Alt başlık · İngilizce | Türkiye map, routes & trips |
+| Birincil dil | İngilizce (ABD): mağaza sayfası olmayan ülkelerde bu görünür |
+| Kategori | Seyahat · ikincil Navigasyon |
+| İçerik hakları | Evet, üçüncü taraf içerik var ve hakkımız var (OpenStreetMap ODbL, Wikidata CC0, Wikipedia CC BY-SA, Wikimedia Commons lisansları). **Senin adına verilen bir beyan** |
+| Lisans sözleşmesi | Apple'ın standart EULA'sı |
+| Gizlilik Politikası | Türkçe sayfada `/gizlilik`, öbür dillerde `/privacy` (https://orvian-api.burakhusta.workers.dev) |
+| Destek URL | Türkçe sayfada `/destek`, öbür dillerde `/support` |
+| Telif | 2026 Evo Corp |
+| Sürüm | 1.0.0 |
 
-Açıklamanın sonuna ekle (abonelik olduğu için Apple ister):
+Öbür mağaza sayfaları (açıklamaların tamamı App Store Connect'te):
+
+| Dil | Ad | Alt başlık | Tanıtım | Anahtar kelime | Açıklama |
+|---|---|---|---|---|---|
+| Almanca | Orvian: Entdecken & Reisen | Karte & Routen für die Türkei | 161/170 | 93/100 | 1995/4000 |
+| Fransızca | Orvian : Explorer et voyager | Turquie : carte et itinéraires | 163/170 | 99/100 | 2026/4000 |
+| İspanyolca (İspanya) | Orvian: Explora y viaja | Turquía: mapa, rutas y planes | 156/170 | 99/100 | 1958/4000 |
+| İspanyolca (Meksika) | Orvian: Explora y viaja | Turquía: mapa, rutas y planes | 156/170 | 99/100 | 1957/4000 |
+| İtalyanca | Orvian: Esplora e viaggia | Turchia: mappa e itinerari | 170/170 | 93/100 | 1926/4000 |
+| Rusça | Orvian: Открытия и поездки | Карта и маршруты по Турции | 162/170 | 97/100 | 1909/4000 |
+| Japonca | Orvian: 旅と発見 | トルコの地図・ルート・旅行計画 | 75/170 | 71/100 | 890/4000 |
+| Çince (Basitleştirilmiş) | Orvian：探索与旅行 | 土耳其地图、路线与行程 | 60/170 | 61/100 | 713/4000 |
+| Korece | Orvian: 탐험과 여행 | 튀르키예 지도·길찾기·여행 계획 | 91/170 | 64/100 | 999/4000 |
+| Arapça | Orvian: اكتشف وسافر | خريطة تركيا ومساراتها وخططها | 120/170 | 89/100 | 1568/4000 |
+
+Apple, Azerbaycan Türkçesi için mağaza sayfası sunmuyor; Azerbaycan'da İngilizce sayfa görünür, uygulamanın içi Azerbaycancadır.
+
+### 3.2 Sürüm sayfası · Türkçe
+
+**Tanıtım metni** (156/170)
 ```
-Kullanım Koşulları (EULA): https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
-Gizlilik Politikası: https://orvian-api.burakhusta.workers.dev/gizlilik
+16 bin yer, kendi haritamız ve sesli navigasyon tek uygulamada. Rotanı yola çıkmadan izle, gezini gün gün planla; takıldığında telefonu salla, Orvian’a sor.
+```
+**Anahtar kelimeler** (98/100)
+```
+gezi,harita,navigasyon,rota,yol tarifi,müze,tarihi yerler,antik kent,seyahat,tatil,gps,plaj,şelale
+```
+**Açıklama** (1780/4000)
+```
+Türkiye’yi keşfet, yolunu bul, gezini planla. Orvian; tarihî yerleri, doğayı ve yol tarifini kendi haritasında bir araya getirir.
+
+KEŞFET
+• 16 binden fazla yer: antik kentler, kaleler, müzeler, camiler, şelaleler, plajlar, seyir noktaları
+• Yakınındakilere bak ya da şehir seç; en bilinen yerler önce gelir
+• İl il yöresel lezzetler, hava durumu ve fotoğraflar
+
+HARİTA
+• 3B dağlar, aydınlık ve karanlık tema
+• Oteller, yürüyüş yolları, tarihî ve yöresel lezzet katmanları
+• Bölgeyi indir, yerlere internetsiz bak
+
+NAVİGASYON
+• Araç, yürüyüş, bisiklet ve patika rotaları; alternatif yollar ve ara duraklar
+• Toprak ve ücretli yoldan kaçınma
+• Türkçe ve İngilizce sesli yönlendirme; hız sınırı, hız kamerası ve trafik ışığı uyarıları
+• Yola çıkmadan navigasyonu baştan sona izle
+• Yürürken yönü kamerada gör
+
+GEZİLERİN
+• Gün gün plan ve tek dokunuşla günlük program
+• Arkadaşlarınla ortak gezi ve masraf defteri
+• 81 il pasaportu: gittiğin şehirlerin damgaları
+• Kaç saatlik yol, ortada buluşalım, altın saat, cep sözlüğü ve başka araçlar
+
+ORVIAN’A SOR
+Telefonunu salla, yaz ya da konuş: “Manisa’da bir gün ne yapsam?” Yazılı yanıtlar yapay zekâdan gelir ve hatalı olabilir; izin vermeden hiçbir soru gönderilmez.
+
+TOPLULUK
+Gönderiler, arkadaşlar, yazılı ve sesli mesajlar için hesap açarsın (18 yaş ve üzeri). Her içeriği şikâyet edebilir, kişileri engelleyebilirsin.
+
+Keşif, harita, navigasyon ve gezi planı üye olmadan açıktır. Harita ve navigasyon Türkiye’yi kapsar. Navigasyon ekran kilitliyken de konum kullanır; uzun kullanım pili hızlı tüketebilir. Yol bilgisi yardımcıdır, her zaman tabelalara uy.
+
+Harita verisi © OpenStreetMap katkıcıları.
+Gizlilik: https://orvian-api.burakhusta.workers.dev/gizlilik
+Kullanım Koşulları: https://orvian-api.burakhusta.workers.dev/kosullar
 ```
 
-### Yaş derecelendirmesi (yeni anket)
-- Kullanıcı içeriği: **Evet** · Mesajlaşma/sohbet: **Evet** · Sosyal medya özellikleri: **Evet**
-- Konum paylaşımı: **Evet** (gönderiye konum eklenebiliyor) · Flört: Hayır · Reklam: **Evet** (gerçek AdMob birimi girildiyse; Keşfet'te banner, Plus'ta kapalı)
-- Şiddet, cinsellik, kumar, alkol vb.: **Hiç**
-- Beklenen sonuç **13+** (Kullanım Koşulları da 13 yaş diyor).
+### 3.3 Sürüm sayfası · İngilizce
 
-### App Privacy (gizlilik etiketleri)
-Takip (tracking): **Hayır** (reklamlar kişiselleştirilmemiş istenir, IDFA/ATT yok). Aşağıdakiler "Kullanıcıya bağlı", amaç **Uygulama işlevi**.
-Gerçek AdMob açıldıysa ayrıca, "Kullanıcıya bağlı değil", amaç **Üçüncü taraf reklam**: Tanımlayıcılar › Cihaz kimliği, Kullanım verisi › Ürün etkileşimi ve Reklam verisi, Tanılama › Performans verisi, Konum › Yaklaşık konum (IP'den).
-
-| Apple türü | Orvian'da ne |
-|---|---|
-| İletişim bilgisi › Ad | profil adı |
-| İletişim bilgisi › E-posta | e-posta hesabı, kodlar |
-| Konum › Kesin konum | gönderi/yol bildirimi konumu, bulut yedeğindeki geziler |
-| Kullanıcı içeriği › Fotoğraflar | gönderi, mesaj, profil fotoğrafı |
-| Kullanıcı içeriği › E-posta veya kısa mesajlar | uygulama içi mesajlar |
-| Kullanıcı içeriği › Diğer kullanıcı içeriği | gönderi, yorum, gezi, notlar |
-| Tanımlayıcılar › Kullanıcı kimliği | hesap kimliği |
-| Satın almalar › Satın alma geçmişi | Orvian Plus (RevenueCat) |
-
-Uygulamadaki `privacyManifests` (app.json) bu tabloyla aynı; birini değiştirirsen diğerini de değiştir.
-
-### Fiyat ve bulunabilirlik
-- AB ülkelerinde yayınlanacaksa **DSA tüccar (trader) durumu** gerekir (tüccarsan adres/telefon mağazada herkese görünür).
-  İstemiyorsan ilk sürümde AB ülkelerini kapat.
-
-### Orvian Plus aboneliği
-- Abonelik grubu, Türkçe görünen ad/açıklama, fiyat, **inceleme ekran görüntüsü** (uygulamadaki Plus sayfası).
-- Aboneliği ilk sürümle **birlikte** incelemeye gönder (“In-App Purchases and Subscriptions” bölümünden sürüme ekle).
-- Plus sayfasında fiyat, dönem, otomatik yenileme metni, Kullanım Koşulları/Gizlilik bağlantıları ve “Satın alımları geri yükle” var.
-
-### Ekran görüntüleri
-- Yalnız iPhone (iPad desteği kapatıldı): **6,9"** set zorunlu (1320×2868 veya 1290×2796), 3–10 adet.
-- Uygulamada olmayan bir şey gösterme, fiyat/indirim yazma (yeni 2.3.14).
-
-### App Review Information › Notlar (İngilizce yapıştır)
+**Promotional text** (153/170)
 ```
-Demo account (email sign-in):
-  Email: <REVIEW_EMAIL>   Password: <şifre>
-  When the app asks for a 6-digit email code, enter: <REVIEW_CODE>
-  (This review account does not receive email; the fixed code works only for it.)
+16,000 places, our own map and voice navigation across Türkiye. Preview your route before you leave, plan day by day, and shake your phone to ask Orvian.
+```
+**Keywords** (93/100)
+```
+turkey,istanbul,antalya,cappadocia,planner,museum,ancient,guide,gps,hiking,sights,voice,beach
+```
+**Description** (1790/4000)
+```
+Explore Türkiye, find your way and plan your trip. Orvian brings historic places, nature and directions together on its own map.
+
+EXPLORE
+• More than 16,000 places: ancient cities, castles, museums, mosques, waterfalls, beaches and viewpoints
+• See what is near you or pick a city; the best-known places come first
+• Regional food by province, weather and photos
+
+MAP
+• 3D mountains, light and dark themes
+• Layers for hotels, hiking trails and historic, regional food
+• Download an area and browse its places offline
+
+NAVIGATION
+• Car, walking, cycling and trail routes with alternatives and stops
+• Avoid dirt roads and tolls
+• Voice guidance in English and Turkish; speed limit, speed camera and traffic light alerts
+• Watch the whole navigation before you leave
+• See your direction through the camera while walking
+
+YOUR TRIPS
+• Day-by-day plans and a one-tap daily schedule
+• Shared trips and expenses with friends
+• A passport for all 81 provinces: collect a stamp for every city you visit
+• How far can I go, meet in the middle, golden hour, phrasebook and more tools
+
+ASK ORVIAN
+Shake your phone, type or speak: “What can I do in Manisa in one day?” Written answers come from AI and can be wrong; no question is sent without your permission.
+
+COMMUNITY
+Create an account (18 or over) for posts, friends, text and voice messages. You can report any content and block people.
+
+Explore, map, navigation and trip plans work without an account. The map and navigation cover Türkiye. Navigation uses your location while the screen is locked; long use can drain the battery faster. Road information is an aid: always follow the signs.
+
+Map data © OpenStreetMap contributors.
+Privacy: https://orvian-api.burakhusta.workers.dev/privacy
+Terms: https://orvian-api.burakhusta.workers.dev/terms
+```
+
+### 3.4 Yaş derecelendirmesi
+
+| Soru | Yanıt | Neden |
+|---|---|---|
+| Parental Controls | Hayır | Ebeveyn paneli yok |
+| Age Assurance | Hayır | Doğum tarihi yalnız beyan; e-Devlet belirteci gelince **Evet** |
+| Unrestricted Web Access | Hayır | Tarayıcı yok, linkler telefonun tarayıcısında açılır |
+| User-Generated Content | **Evet** | Gönderi, yorum, mesaj |
+| Social Media | **Evet** | Akış, arkadaşlık |
+| Social Media Disabled for Users Under 13 | Hayır | Yaş sınırı beyana dayanıyor |
+| Messaging and Chat | **Evet** | Özel mesaj |
+| Shared Location | **Evet** | Arkadaşa 15 dakikalık canlı konum, gönderi konumu |
+| Advertising | **Evet** | “Reklam” etiketli kendi tanıtım kutularımız |
+| Alcohol, Tobacco, Drug Use or References | **Seyrek** | Yer listelerinde meyhane, bağ ve şarap evi var |
+| Küfür, korku, şiddet, cinsellik, tıbbi bilgi | Hiç | |
+| Kumar, yarışma, ganimet kutusu | Hiç / Hayır | |
+
+Apple'ın verdiği sonuç: **13+** (171 ülke), Avustralya ve Vietnam **16+**, Kore **15+**, Brezilya A16. Uygulamanın kendisi üyesiz herkese açık olduğu için yaş yükseltilmedi; topluluk hesabı 18 yaşla sınırlı ve bu, inceleme notunda yazıyor.
+
+### 3.5 Fiyat, ülkeler, sözleşmeler
+- Fiyat: **Ücretsiz**. Mac ve Vision Pro'da gösterilmez (iPhone için tasarlandı, denenmedi).
+- **104 ülke** seçili: uygulamanın 12 dilinden birinin resmî dil olduğu ülkeler. Yeni ülkeler kendiliğinden eklenmez.
+  - Kuzey Amerika ve Avrupa: ABD, Kanada, Türkiye, Almanya, Avusturya, Belarus, Belçika, Birleşik Krallık, Fransa, İrlanda, İspanya, İsviçre, İtalya, Kıbrıs, Lüksemburg, Malta, Rusya
+  - Asya ve Okyanusya: Azerbaycan, Hindistan, Hong Kong, Japonya, Kazakistan, Kırgızistan, Kore, Makao, Pakistan, Filipinler, Singapur, Tayvan, Avustralya, Yeni Zelanda, Fiji, Mikronezya, Nauru, Palau, Papua Yeni Gine, Solomon Adaları, Tonga, Vanuatu
+  - Afrika: İngilizce ya da Fransızca konuşulan 30 ülke (Benin'den Zimbabve'ye)
+  - Latin Amerika ve Karayipler: Brezilya ve Surinam dışında 35 ülke
+- **Çin ana karası kapalı:** Apple orada ICP kaydı istiyor, harita uygulaması için ayrıca Çin'den izin gerekiyor. App Compliance sayfasındaki iki Çin sorusuna bu yüzden “Hayır” dendi (orada yapay zekâ hizmeti sunulmuyor, güvenlik değerlendirmesi gerekmiyor).
+- ☐ **AB tüccar (trader) beyanı:** App Compliance › Digital Services Act › Set Up. Yapmazsan uygulama AB ülkelerinde görünmez. Tüccarsan adres, telefon ve e-postan orada mağazada görünür.
+- ☐ **Business › Agreements:** ücretsiz uygulama sözleşmesini kabul et (yalnız hesap sahibi yapabilir).
+
+### 3.6 Görseller
+- **Sayfa başı görseli (Header) yüklendi:** `docs/magaza/header.png`, 3840×1646, yazısız olduğu için bütün dillerde aynı. iOS 27'de mağaza sayfasının en üstünde görünür. “Search Results” alanı bilerek boş: boşken aramada ekran görüntüleri çıkar.
+- Yalnız iPhone. Zorunlu boy artık orta boy Dynamic Island: **1206×2622**, 3–10 adet, saydamlık (alpha) yok. Araç bunu `magaza/hazir/<dil>` içine, büyük boyu (1320×2868) `buyuk` alt klasörüne yazar; büyük boy isteğe bağlı, “View All Sizes in Media Manager” bağlantısından yüklenir.
+- Görüntüler gerçek iPhone'dan olmalı; Android görüntüsü kullanma (2.3.10).
+- iPhone'unda son güncellemeyle şu 6 kareyi al ve `magaza/ham/tr/1.png … 6.png` olarak koy. Uygulamayı İngilizceye alıp aynı 6 kareyi `magaza/ham/en` içine de koyarsan öbür dillerde o kareler kullanılır. `node scripts/store-screens.mjs` 12 mağaza dili için başlıklı ve doğru boyutlu hâllerini yazar. Hangi iPhone'dan çekildiği önemli değil:
+
+| # | Ekran | Başlık (TR) | Başlık (EN) |
+|---|---|---|---|
+| 1 | Keşfet, şehir İzmir seçili | Türkiye’nin 16 bin yeri cebinde | 16,000 places across Türkiye |
+| 2 | Navigasyon, sıradaki dönüş görünürken | Yolu gör, duy, dönüşü kaçırma | See it, hear it, make every turn |
+| 3 | Harita, Kapadokya’da 3B | Kendi haritamız, 3B dağlar | Our own map, in 3D |
+| 4 | Gezi planı, dolu bir gün | Gezini gün gün planla | Plan your trip day by day |
+| 5 | Orvian’a sor, bir yanıtla | Salla, Orvian’a sor | Shake to ask Orvian |
+| 6 | Profil, pasaport damgaları | Gittiğin her şehre bir damga | A stamp for every city |
+
+### 3.7 App Privacy (gizlilik etiketleri)
+11 veri türü girildi, **henüz yayınlanmadı** (sayfadaki Publish düğmesi senin onayını bekliyor). Takip (tracking): **Hayır**. Hepsinin amacı **Uygulama işlevi**. `app.json › privacyManifests` ile aynı; birini değiştirirsen diğerini de değiştir.
+
+| Apple türü | Orvian'da ne | Kimliğe bağlı |
+|---|---|---|
+| Ad | profil adı | Evet |
+| E-posta adresi | hesap, doğrulama kodu | Evet |
+| Kesin konum | gönderi konumu, canlı konum, yedekteki geziler | Evet |
+| Yaklaşık konum | izin verilirse trafik için 220 m'lik bölge ve hız | **Hayır** |
+| Kişiler (Contacts) | arkadaş listesi ve istekler; telefon rehberine erişilmez, Apple sosyal çevreyi bu türde sayıyor | Evet |
+| Fotoğraflar veya videolar | gönderi, mesaj, profil fotoğrafı | Evet |
+| Ses verisi (Audio Data) | arkadaşa sesli mesaj. Orvian'a sesli soru yazıya çevrilir, saklanmaz | Evet |
+| E-posta veya kısa mesajlar | uygulama içi mesajlar | Evet |
+| Diğer kullanıcı içeriği | gönderi, yorum, gezi, not, masraf | Evet |
+| Kullanıcı kimliği | hesap kimliği | Evet |
+| Cihaz kimliği | bildirim anahtarı | Evet |
+| Ürün etkileşimi (Product Interaction) | uygulamanın en son kullanıldığı saat (kişi araması sırası), mesajda okundu ve yazıyor bilgisi | Evet |
+
+(Satın alma geçmişi yalnız Orvian Plus açılınca eklenir; `app.json` bildiriminde şimdiden var, sorun olmaz.)
+
+### 3.8 İnceleme bilgisi
+- ☐ İletişim: ad, soyad, telefon **uluslararası biçimde** (+90…), e-posta.
+- ☐ Sign-In Information: “Sign-in required” işaretli; inceleme hesabının e-postasını ve şifresini yaz. Notun en altındaki `EMAIL CODE FOR THE DEMO ACCOUNT:` satırının yanına REVIEW_CODE'u ekle.
+- Sürüm yayını: **onaylanınca kendiliğinden yayınlanır**. Günü sen seçmek istersen aynı sayfada “Manually release this version”.
+
+**Notes** (2692/4000)
+```
+WHAT IT IS
+Orvian is a discovery, trip planning and turn-by-turn navigation app for Türkiye. The map and routing cover Türkiye only. Everything except the community features works without an account.
+
+NO ACCOUNT NEEDED
+First launch: short intro > "Continue without an account". Explore, Map, navigation and Trips are open.
+
+IF YOU ARE OUTSIDE TÜRKİYE
+The app notices this, shows Istanbul as a sample city and says why. To see navigation without driving: Map tab > search "Galata" > open the place > Get directions > Get route > Preview route. It plays the real turn-by-turn screen with voice.
+
+DEMO ACCOUNT (community features only)
+Use the user name (email) and password from Sign-In Information.
+If a 6-digit email code is requested, enter the code written at the end of these notes. This account receives no email; the fixed code works only for it.
+If a date of birth is requested (accounts are 18+), enter any adult date, e.g. 01.01.1990.
 Sign in with Apple also works.
 
-What the app does: Orvian is a Turkey-focused discovery and turn-by-turn navigation app
-(map data © OpenStreetMap contributors). Community features: feed, friends, direct messages.
+PERMISSIONS (asked only when the feature is used; the rest keeps working if denied)
+- Location, When In Use: position on the map, nearby places, routes. Background location runs only during active navigation, so directions continue with the screen locked.
+- Camera: walking AR arrows and photos the user takes for a post or message. Microphone: voice messages to friends and spoken questions to Ask Orvian, only while the user records.
+- Photos: system picker; add-only access when the user saves a share image.
+- Motion: walking AR direction and shake to open Ask Orvian. Processed on the device.
+- Notifications: only if the user turns them on.
 
-Permissions:
-- Location (When In Use): map, nearby places, routes. Background location (UIBackgroundModes=location)
-  is used ONLY while turn-by-turn navigation is active, so directions keep updating with the screen
-  locked; the blue location indicator is shown. Try: Map tab > search a place > Route > Start.
-- Camera + Motion: only in the walking AR view (start a walking route, then tap the AR button on the navigation screen). Nothing is recorded or uploaded.
-- Photos: only when the user picks a photo for a post, message or profile.
-- Notifications: asked in context (first friend request), optional.
+USER-GENERATED CONTENT (1.2)
+Terms with zero tolerance at sign-up, text filter before posting, Report and Block on posts, comments, profiles and messages, automatic hiding after several reports, review within 24 hours, contact iletisim@evocorp.dev.
 
-User-generated content (Guideline 1.2): profanity filter before posting, report and block on every
-post/comment/profile/message, reported content is auto-hidden after multiple reports and reviewed
-within 24 hours, Terms of Use with zero tolerance accepted at sign-up, contact: iletisim@evocorp.dev.
+ASK ORVIAN (AI, 5.1.2(i))
+Shake the phone, or Explore > Ask Orvian. Before the first written answer the app says what is sent and to whom (Cloudflare Workers AI) and asks for consent; it can be withdrawn in Settings > My data and privacy. Name, email and location are not sent. A spoken question is sent as audio only to be turned into text and is not stored. Every answer can be reported.
 
-Account deletion: Profile > Settings > Account and profile > Delete account (deletes the server profile,
-posts, messages and backup; for Sign in with Apple accounts the Apple token is revoked).
+ROAD REPORTS (1.4.4)
+Hazards and speed checks only. There is no category for alcohol (DUI) checkpoints.
 
-Subscription: Orvian Plus (auto-renewable): Profile tab > "Gezgin araçları" > Orvian Plus; Restore Purchases on the same screen.
+ACCOUNT DELETION
+Profile > Settings > Account and profile > Delete account. Removes the profile, posts, messages and backup from the server.
 
-No hidden or remotely enabled features. JS updates are delivered with expo-updates and only contain bug fixes
-and changes within the reviewed functionality.
+PAYMENTS AND ADS
+No purchases or subscriptions in this version. No third-party ads, no tracking. Boxes labelled "Ad" are our own promotional cards.
+
+EMAIL CODE FOR THE DEMO ACCOUNT:
 ```
+`.p8` sırları girildiyse “ACCOUNT DELETION” sonuna ekle: `For Sign in with Apple accounts the Apple token is revoked.`
 
-## 3a. Reklam (AdMob)
-☐ admob.google.com › hesap (sözleşmeleri sen kabul edersin, ödeme bilgisi de sende) › Uygulamalar › Uygulama ekle (iOS ve Android ayrı) › Reklam birimi › **Banner**.
-☐ Kimlikleri EAS `production` ortamına gir (gizli değil, ama `.env`'e değil EAS'e):
+## 4. Hukuk (avukata teyit ettir)
+
+Bu bölüm hukuki görüş değil, sorulacak konuların listesi.
+
+**Türkiye**
+- ☐ **Sosyal ağ yönetmeliği** (Resmî Gazete 10 Ekim 2026, 33396; 1 Kasım'dan beri yürürlükte): Akış ve mesajlaşma “sosyal ağ sağlayıcı” tanımına giriyor görünüyor. 15 yaş altına hizmet yok; 15–18 için ayrı, ebeveyn araçlı hizmet; yeni hesaplarda **e-Devlet yaş doğrulama belirteci**; eski hesaplar 31 Mart 2027'ye kadar doğrulanmalı. Belirteç için başvuruyu sen yaparsın (Siber Güvenlik Başkanlığı teknik rehberi).
+  Bu yüzden hesap açma yaşı **18** yapıldı (`src/data/legal.ts › accountMinAge`); keşif, harita ve navigasyon üyesiz herkese açık.
+- ☐ **Ticaret unvanı ve açık adres:** `src/data/legal.ts › legalEntity, legalAddress`. Aydınlatma metninde zorunlu.
+- ☐ **Yurt dışı aktarım (KVKK md. 9):** Cloudflare, Expo, Apple/Google ve Resend yurt dışında. Standart sözleşme imzalanıp 5 iş günü içinde bildirilmeli.
+- ☐ **VERBİS** muafiyetini teyit ettir.
+
+**Öbür ülkeler** (topluluk özelliği ve kişisel veri yüzünden)
+- ☐ AB: DSA tüccar beyanı (§3.5); AB dışından hizmet veren için GDPR md. 27 ve DSA md. 13 temsilcisi.
+- ☐ Birleşik Krallık: Online Safety Act kapsamında risk değerlendirmesi.
+- ☐ Avustralya: 16 yaş altına sosyal medya hesabı yasağı; doğum tarihi beyanı tek başına yetmeyebilir.
+- ☐ Rusya: Rus vatandaşlarının verisini Rusya'da tutma şartı. Kore: konum hizmeti bildirimi. Japonya ve Kore: gizlilik metninin yerel dilde istenmesi.
+- Bunlardan birini üstlenmek istemezsen o ülkeyi Pricing and Availability'den tek tıkla kapatabilirsin; uygulamanın geri kalanı etkilenmez.
+
+## 5. Kural kontrolü
+
+| Kural | Durum |
+|---|---|
+| 1.2 Kullanıcı içeriği | 12 dilde küfür süzgeci (gönderi, yorum, mesaj), şikâyet, engelleme, 24 saat içinde inceleme, iletişim adresi. ☐ Şikâyetleri **her gün** Evo Console'dan kontrol et, itiraz e-postalarını yanıtla |
+| 1.4.4 Alkol denetim noktası | Yok; tür adı “Hız kontrolü” |
+| 1.5 İletişim | Destek sayfası ve uygulama içi e-posta |
+| 2.1 Eksiksiz uygulama | Satışı olmayan Plus ve boş reklam alanı gizli; Türkiye dışından inceleyen rota önizlemesiyle navigasyonu görür |
+| 2.3 Doğru bilgi | Yabancı adlı, çift ve yanlış konumlu yerler düzeltildi; ekran görüntüleri gerçek iPhone'dan |
+| 2.5.4 Arka plan konumu | Yalnız navigasyon sürerken |
+| 4.8 Giriş seçenekleri | Apple ile giriş var |
+| 5.1.1(ii) Veri izni | Anonim trafik örneği yalnız kullanıcı kabul ederse; ilk araçlı yolculuğun sonunda sorulur |
+| 5.1.1(iv) İzinler | Açılışta toplu izin yok; her izin kullanıldığı anda ve telefonun dilinde (12 dil, yeni derlemeyle) |
+| 5.1.1(v) Üyesiz kullanım, hesap silme | Üye olmadan devam et; hesap uygulamadan silinir |
+| 5.1.2(i) Yapay zekâ | İlk yazılı yanıttan önce ne, kime gidiyor söylenir ve onay alınır |
+| 5.2 Üçüncü taraf hizmetler | Kaynak gösterimi var; ortak harita sunucuları yayındaki uygulama için uygun değil → `docs/BULUT_SUNUCU.md` |
+
+## 6. Yayından sonra
+- Uygulama içi güncelleme (OTA) yalnız **düzeltme** ve incelenmiş özelliklerde küçük değişiklik taşır. Yeni özellik yeni sürümle, incelemeden geçer.
+- Yeni bir şikâyet gelince 24 saat içinde karar ver; Kullanım Koşulları bunu söz veriyor.
+- `wrangler.toml › APP_URL` satırını uygulama yayına girince aç: paylaşım linkleri mağazaya götürür.
+
+## 7. Sonraki sürüm
+
+**Orvian Plus.** Karar (29 Aralık): ilk sürüm **ücretsiz** çıkar, Plus gizli kalır; satış sonra açılır. Uygulama ve sunucu hazır: üyelik sayfası, mavi tik, ücretsiz sınırlar, sunucuda doğrulama. Mağaza bağlanana kadar Plus görünmez ve hiçbir şey sınırlanmaz. Bağlamak için sırayla:
+1. ☐ App Store Connect › Business: **Paid Apps** sözleşmesi, banka ve vergi bilgisi (sen).
+2. ☐ Subscriptions: “Orvian Plus” grubu; aylık ve yıllık ürün, fiyat, adlar ve inceleme görüntüsü. Fiyat (29 Aralık'ta karar verildi): **aylık 79,99 ₺, yıllık 599,99 ₺**. Alanları Claude doldurur.
+3. ☐ RevenueCat hesabı (sen): iki ürünü ekle, yetki (entitlement) adı **`veyora_plus`**, ürünler geçerli “offering” içinde.
+4. ☐ Uygulama anahtarı (derlemeye girer):
+```
+npx eas-cli@latest env:create production --name EXPO_PUBLIC_REVENUECAT_IOS_KEY --value appl_XXXX --visibility plaintext
+```
+5. ☐ Sunucu sırları (`server/api`): `REVENUECAT_V1_SECRET` (RevenueCat gizli anahtarı) ve `REVENUECAT_WEBHOOK` (en az 16 karakter, kendin uydur). Sonra `wrangler.toml › [vars]` içinde `JOURNEY_STORE = "1"` ve yeniden yayın.
+6. ☐ RevenueCat › Webhooks: `https://orvian-api.burakhusta.workers.dev/v1/plus/webhook`, Authorization başlığı 5'teki `REVENUECAT_WEBHOOK` değeri.
+7. Aboneliği o sürümle birlikte gönder. Açıklamaya EULA bağlantısı (https://www.apple.com/legal/internet-services/itunes/dev/stdeula/), gizliliğe “Satın alma geçmişi”, inceleme notuna satın alma yolu eklenir (Profil › Ayarlar › Orvian Plus).
+
+| | Ücretsiz | Orvian Plus |
+|---|---|---|
+| Harita, arama, rota, navigasyon, yol uyarıları, mesajlar, acil durum | Sınırsız | Sınırsız |
+| Orvian'a sor | Günde 5 | Sınırsız (kötüye kullanıma karşı günlük üst sınır var) |
+| Otomatik gün planı | Günde 2 | Sınırsız |
+| Kaç Saatlik Yol?, Ortada Buluşalım | Günde 3 | Sınırsız |
+| Planlanan gezi | 3 | Sınırsız |
+| Çevrimdışı bölge | 1 | Sınırsız |
+| Sesli mesaj | 1 dk | 3 dk |
+| Gezi dosyası, GPX, bütün kapak ve renkler, mavi tik, reklamsız | – | Var |
+
+**AdMob.** admob.google.com › uygulama ve Banner birimi (sözleşme ve ödeme sende). Uygulama kimliği yeni derleme ister:
 ```
 npx eas-cli@latest env:create production --name ADMOB_IOS_APP_ID --value ca-app-pub-XXXX~YYYY --visibility plaintext
 npx eas-cli@latest env:create production --name EXPO_PUBLIC_ADMOB_BANNER_IOS --value ca-app-pub-XXXX/ZZZZ --visibility plaintext
 ```
-(Android için `ADMOB_ANDROID_APP_ID`, `EXPO_PUBLIC_ADMOB_BANNER_ANDROID`; ayrıca `android/app/src/main/AndroidManifest.xml` › `APPLICATION_ID`.)
-☐ `app-ads.txt`: AdMob'un verdiği satırı geliştirici web sitesinin köküne koy (App Store'daki "Geliştirici web sitesi" ile aynı alan adı).
-- Uygulama kimliği yeni derleme ister; reklam birimi kimliği OTA ile de değişir. Kimlik girilmezse yayında reklam alanı hiç açılmaz.
+(Android: `ADMOB_ANDROID_APP_ID`, `EXPO_PUBLIC_ADMOB_BANNER_ANDROID`, `AndroidManifest.xml › APPLICATION_ID`.) `app-ads.txt` satırını geliştirici sitesinin köküne koy. Gizlilik etiketlerine “Üçüncü taraf reklam” satırları eklenir.
 
-## 3b. CarPlay yetkisi (Apple onayı gerekir)
-☐ https://developer.apple.com/contact/carplay/ formunu **sen** gönder (Apple hesabınla, adın/şirketinle). Önerilen metin:
-- Kategori: **Navigation (turn-by-turn)**
-- Açıklama (İngilizce):
-  "Orvian is a Turkey-focused turn-by-turn navigation and discovery app built on OpenStreetMap data.
-  It provides voice guidance, lane and exit hints, speed limits, speed camera and traffic light alerts,
-  road reports and rerouting. We would like to show the active route, upcoming maneuver and ETA on
-  CarPlay using the CarPlay navigation templates (CPMapTemplate) with our own map rendering."
-- Bundle ID: `dev.evocorp.orvian`
-☐ Onay gelince: developer.apple.com › Identifiers › `dev.evocorp.orvian` › **CarPlay Navigation** yetkisini aç, profili yenile;
-EAS'te `ORVIAN_CARPLAY_ENABLED=1` ile yeni derleme. Onay gelmeden bu değişkeni açma: derleme imzalanamaz.
+**CarPlay.** Formu sen gönderirsin: https://developer.apple.com/contact/carplay/ · kategori *Navigation (turn-by-turn)* · Bundle ID `dev.evocorp.orvian`. Açıklama:
+```
+Orvian is a Türkiye-focused turn-by-turn navigation and discovery app built on OpenStreetMap data.
+It provides voice guidance, lane and exit hints, speed limits, speed camera and traffic light alerts,
+road reports and rerouting. We would like to show the active route, upcoming maneuver and ETA on
+CarPlay using the CarPlay navigation templates (CPMapTemplate) with our own map rendering.
+```
+Onay gelince Identifiers › CarPlay Navigation yetkisini aç, `ORVIAN_CARPLAY_ENABLED=1` ile derle. Onaydan önce açma: derleme imzalanamaz.
 
-## 4. KVKK (hukuki; avukata/muhasebeciye teyit ettir)
-- ☐ **Ticaret unvanı ve açık adres:** `src/data/legal.ts` › `legalEntity`, `legalAddress`. Aydınlatma metninde veri sorumlusunun kimliği zorunlu.
-- ☐ **Yurt dışı aktarım (KVKK md. 9, 2024 değişikliği):** Cloudflare, Expo, Apple/Google, RevenueCat, Resend yurt dışında.
-  Yeterlilik kararı yoksa Kurul'un **standart sözleşmesi** imzalanıp 5 iş günü içinde Kurum'a bildirilmeli.
-  Açık rıza yalnız arızi (ara sıra) aktarımlar için geçerli, düzenli aktarıma dayanak olmaz.
-- ☐ **VERBİS:** küçük işletmeler çoğunlukla muaf; durumunu teyit ettir.
-- Aydınlatma metni bilerek onay kutusuna bağlanmadı: aydınlatma bilgilendirmedir, açık rıza değildir (Kurul ikisinin karıştırılmasını istemiyor).
+## 8. Arapça mağaza sayfası
 
-## 5. Bilinen ret riskleri
-- **Hesap zorunlu (5.1.1(v)):** “Hesap gerektirmeyen özellikleri girişsiz kullandır.” Harita ve rota hesapsız da çalışabilir.
-  İnceleme notunda topluluk/yedek/paylaşım özelliklerinin hesaba bağlı olduğu yazıyor; reddedilirse **misafir modu** gerekir.
-- **2.5.19 gizli özellik:** uzaktan açılan özellik yok. İncelemeden sonra OTA ile yeni özellik ekleme (yalnız düzeltme).
-- **Arka plan konumu (2.5.4):** yalnız navigasyonda; inceleme notunda nasıl deneneceği yazıyor.
+```
+Orvian: اكتشف وسافر
+خريطة تركيا ومساراتها وخططها
+16 ألف مكان وخريطة خاصة بنا وملاحة صوتية في كل تركيا. شاهد مسارك قبل الانطلاق، وخطط يومًا بيوم، وهزّ هاتفك لتسأل Orvian.
+إسطنبول,أنطاليا,كابادوكيا,طرابزون,سياحة,ملاحة,متحف,آثار,دليل,شاطئ,شلال,مسجد,طريق,عطلة,gps
+```
+```
+اكتشف تركيا واعرف طريقك وخطط لرحلتك. يجمع Orvian الأماكن التاريخية والطبيعة والاتجاهات على خريطته الخاصة.
 
----
+استكشف
+• أكثر من 16 ألف مكان: مدن أثرية وقلاع ومتاحف ومساجد وشلالات وشواطئ وإطلالات
+• شاهد ما حولك أو اختر مدينة؛ الأماكن الأشهر تظهر أولًا
+• أطباق كل ولاية والطقس والصور
 
-## Kodda yapılanlar (17 Aralık 2026)
-- Kayıt formunda **KVKK Aydınlatma Metni** (onay kutusundan ayrı bilgilendirme satırı); giriş ekranı ve Ayarlar › Hakkında'da bağlantı.
-  Onay kutusu artık yalnız Kullanım Koşulları için.
-- `src/data/legal.ts`: yeni `kvkk` belgesi; koşullarda sıfır tolerans + 24 saatte inceleme (1.2).
-- Herkese açık sayfalar: `/gizlilik`, `/kosullar`, `/kvkk`, `/destek` (+ `/privacy`, `/terms`, `/support`), `scripts/build-legal-pages.mjs` ile `legal.ts`'den üretilir.
-- Hesap silinirken Apple izni geri alınır (`/v1/auth/apple/revoke`, `AuthContext.revokeAppleAccess`).
-- İnceleme hesabı (`REVIEW_EMAIL`/`REVIEW_CODE`).
-- `app.json`: İngilizce/genel izin metinleri Türkçeleşti (her zaman konum, tam doğruluk, Face ID), fotoğraf kaydetme izni
-  (paylaş › “Görseli kaydet” çökmesin), gizlilik bildirimi (`privacyManifests`), iPad desteği kapalı (uygulama dikey tasarımlı; iPad'de yataya dönüyordu).
-- Test: `node server/api/appstore.test.mjs`.
+الخريطة
+• جبال ثلاثية الأبعاد ومظهر فاتح وداكن
+• طبقات للفنادق ومسارات المشي والمأكولات التاريخية والمحلية
+• نزّل منطقة وتصفح أماكنها من دون إنترنت
+
+الملاحة
+• مسارات بالسيارة وسيرًا وبالدراجة وعلى الدروب، مع بدائل ومحطات
+• تجنّب الطرق الترابية وطرق الرسوم
+• إرشاد صوتي بالإنجليزية والتركية؛ تنبيهات حدود السرعة وكاميرات السرعة وإشارات المرور
+• شاهد الملاحة كاملة قبل الانطلاق
+• اعرف اتجاهك عبر الكاميرا أثناء المشي
+
+رحلاتك
+• خطة يومًا بيوم وبرنامج لليوم بلمسة واحدة
+• رحلات ومصاريف مشتركة مع الأصدقاء
+• جواز سفر لكل الولايات الـ81: ختم لكل مدينة تزورها
+• إلى أين أصل، ولنلتقِ في المنتصف، والساعة الذهبية، وكتيّب العبارات وأدوات أخرى
+
+اسأل Orvian
+هزّ هاتفك أو اكتب أو تحدث: «ماذا أفعل في مانيسا في يوم واحد؟» الإجابات المكتوبة من الذكاء الاصطناعي وقد تخطئ؛ ولا يُرسل أي سؤال من دون إذنك.
+
+المجتمع
+أنشئ حسابًا (18 عامًا فأكثر) للمنشورات والأصدقاء والرسائل النصية والصوتية. يمكنك الإبلاغ عن أي محتوى وحظر الأشخاص.
+
+الاستكشاف والخريطة والملاحة وخطط الرحلات تعمل من دون حساب. تغطي الخريطة والملاحة تركيا. تستخدم الملاحة موقعك حتى والشاشة مقفلة، وقد يستهلك الاستخدام الطويل البطارية أسرع. معلومات الطريق للمساعدة فقط: اتبع اللافتات دائمًا.
+
+بيانات الخريطة © مساهمو OpenStreetMap.
+الخصوصية: https://orvian-api.burakhusta.workers.dev/privacy
+الشروط: https://orvian-api.burakhusta.workers.dev/terms
+```

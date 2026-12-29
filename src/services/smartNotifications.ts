@@ -4,6 +4,8 @@ import type { Trip } from '../context/DiscoveryContext';
 import { offlinePlacesIn } from '../data/turkeyPlaces';
 import { getPlaceCoordinates, type Place } from '../data/places';
 import { distanceMeters, type GeoPoint } from '../routing/geo';
+import { t, tn, tType, tx } from '../i18n';
+import { localNumber } from '../i18n/routeUnits';
 import { loadPushPreference, notificationsModule, pushPermission } from './pushNotifications';
 
 /*
@@ -73,7 +75,7 @@ export type SmartInput = {
 type Scheduled = { id: string; date: Date; title: string; body: string; data: Record<string, unknown> };
 
 const km = (meters: number) => meters < 1_000 ? Math.round(meters / 10) * 10 + ' m' : meters < 10_000
-  ? (meters / 1000).toFixed(1).replace('.', ',') + ' km' : Math.round(meters / 1000) + ' km';
+  ? localNumber((meters / 1000).toFixed(1).replace('.', ',')) + ' km' : Math.round(meters / 1000) + ' km';
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || '';
 
 function at(base: Date, dayOffset: number, hours: number, minutes = 0) {
@@ -112,7 +114,7 @@ function candidates(input: SmartInput, delta: number, limit: number) {
 }
 
 function placeLine(place: Place) {
-  return [place.typeLabel, place.district || place.region].filter(Boolean).join(' · ');
+  return [place.typeLabel && tType(place.typeLabel), place.district || place.region].filter(Boolean).join(' · ');
 }
 
 export function planSmartNotifications(input: SmartInput, state: TopicState, now = new Date()): Scheduled[] {
@@ -130,8 +132,9 @@ export function planSmartNotifications(input: SmartInput, state: TopicState, now
       const chosen = pick(options, (day + offset) * 7919);
       if (!chosen) break;
       used.add(chosen.place.id);
-      plan.push({ id: 'daily-' + offset, date, title: 'Günün keşfi: ' + chosen.place.name,
-        body: (name ? name + ', ' : '') + km(chosen.distance) + ' ötende. ' + placeLine(chosen.place) + (chosen.place.duration ? ' · ' + chosen.place.duration : ''),
+      plan.push({ id: 'daily-' + offset, date, title: t('Günün keşfi: {place}', { place: chosen.place.name }),
+        body: (name ? name + ', ' : '') + t('{distance} ötende. {place}', { distance: km(chosen.distance), place: placeLine(chosen.place) })
+          + (chosen.place.duration ? ' · ' + tx(chosen.place.duration) : ''),
         data: { type: 'place', placeId: chosen.place.id, lat: chosen.point.latitude, lon: chosen.point.longitude } });
     }
   }
@@ -144,8 +147,9 @@ export function planSmartNotifications(input: SmartInput, state: TopicState, now
       .filter((item, index, all): item is NonNullable<typeof item> => Boolean(item) && all.findIndex((other) => other?.place.id === item?.place.id) === index);
     if (picks.length >= 2) {
       const names = picks.map((item) => item.place.name);
-      plan.push({ id: 'weekend', date: nextWeekday(now, 5, 17, 30), title: 'Hafta sonu ne yapsak?',
-        body: names.slice(0, -1).join(', ') + ' ve ' + names[names.length - 1] + ' ' + (input.regionName || 'yakınında') + ' çevresinde seni bekliyor.',
+      plan.push({ id: 'weekend', date: nextWeekday(now, 5, 17, 30), title: t('Hafta sonu ne yapsak?'),
+        body: t(input.regionName ? '{list} ve {last} {region} çevresinde seni bekliyor.' : '{list} ve {last} yakınında çevresinde seni bekliyor.',
+          { list: names.slice(0, -1).join(', '), last: names[names.length - 1], region: input.regionName }),
         data: { type: 'nearby' } });
     }
   }
@@ -158,13 +162,13 @@ export function planSmartNotifications(input: SmartInput, state: TopicState, now
       const stops = trip.days.reduce((sum, item) => sum + item.placeIds.length, 0);
       const unpacked = trip.packing.filter((item) => !item.done).length;
       const eve = at(start, -1, 19);
-      if (eve.getTime() > now.getTime() + 60_000) plan.push({ id: 'trip-eve-' + trip.id, date: eve, title: 'Yarın başlıyor: ' + trip.title,
-        body: [trip.destination, trip.days.length + ' gün', stops ? stops + ' durak planlı' : 'henüz durak yok'].filter(Boolean).join(' · ')
-          + (unpacked ? '. Çantada ' + unpacked + ' eksik var.' : '. İyi yolculuklar!'),
+      if (eve.getTime() > now.getTime() + 60_000) plan.push({ id: 'trip-eve-' + trip.id, date: eve, title: t('Yarın başlıyor: {title}', { title: trip.title }),
+        body: [trip.destination, tn('{n} gün', trip.days.length), stops ? tn('{n} durak planlı', stops) : t('henüz durak yok')].filter(Boolean).join(' · ')
+          + '. ' + (unpacked ? tn('Çantada {n} eksik var.', unpacked) : t('İyi yolculuklar!')),
         data: { type: 'trip', tripId: trip.id } });
       const morning = at(start, 0, 8, 30);
-      if (morning.getTime() > now.getTime() + 60_000) plan.push({ id: 'trip-day-' + trip.id, date: morning, title: trip.title + ' bugün 🎒',
-        body: stops ? 'İlk gün ' + trip.days[0]?.placeIds.length + ' durak var. Rotayı açmak için dokun.' : 'Bugün ' + trip.destination + ' yolundasın. Planı açmak için dokun.',
+      if (morning.getTime() > now.getTime() + 60_000) plan.push({ id: 'trip-day-' + trip.id, date: morning, title: t('{title} bugün 🎒', { title: trip.title }),
+        body: stops ? tn('İlk gün {n} durak var. Rotayı açmak için dokun.', trip.days[0]?.placeIds.length ?? 0) : t('Bugün {place} yolundasın. Planı açmak için dokun.', { place: trip.destination }),
         data: { type: 'trip', tripId: trip.id } });
     }
   }
@@ -172,16 +176,16 @@ export function planSmartNotifications(input: SmartInput, state: TopicState, now
   if (topicEnabled(state, 'planned')) {
     const waiting = input.planned.filter((place) => !input.visited.has(place.id));
     const first = pick(waiting, day);
-    if (first) plan.push({ id: 'planned', date: nextWeekday(now, 0, 11), title: 'Planladığın yerler bekliyor',
-      body: first.name + (waiting.length > 1 ? ' ve ' + (waiting.length - 1) + ' yer daha listende.' : ' listende. Bugün gidelim mi?'),
+    if (first) plan.push({ id: 'planned', date: nextWeekday(now, 0, 11), title: t('Planladığın yerler bekliyor'),
+      body: waiting.length > 1 ? tn('{name} ve {n} yer daha listende.', waiting.length - 1, { name: first.name }) : t('{name} listende. Bugün gidelim mi?', { name: first.name }),
       data: { type: 'planned' } });
   }
 
   if (topicEnabled(state, 'comeback')) {
     const pool = candidates(input, 0.5, 60);
     const nearest = [...pool].sort((a, b) => a.distance - b.distance)[0];
-    if (nearest) plan.push({ id: 'comeback', date: at(now, 4, 19), title: (input.regionName || 'Yakınında') + ' çevresinde ' + pool.length + '+ yer var',
-      body: 'En yakını ' + nearest.place.name + ', ' + km(nearest.distance) + ' ötende. Bir tur atmaya ne dersin?',
+    if (nearest) plan.push({ id: 'comeback', date: at(now, 4, 19), title: t(input.regionName ? '{region} çevresinde {n}+ yer var' : 'Yakınında çevresinde {n}+ yer var', { region: input.regionName, n: pool.length }),
+      body: t('En yakını {place}, {distance} ötende. Bir tur atmaya ne dersin?', { place: nearest.place.name, distance: km(nearest.distance) }),
       data: { type: 'place', placeId: nearest.place.id, lat: nearest.point.latitude, lon: nearest.point.longitude } });
   }
   return plan;

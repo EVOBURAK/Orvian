@@ -1,19 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Text } from 'react-native';
+import { Text } from 'react-native';
+import { Alert } from '../../services/appAlert';
 import { WebView } from 'react-native-webview';
 import { useDiscovery } from '../../context/DiscoveryContext';
 import { provinces } from '../../data/provinces';
 import { places, type Place } from '../../data/places';
 import { cityForPlace } from '../../data/cityBadges';
 import { offlinePlacesForMap } from '../../data/turkeyPlaces';
+import { placeDescription } from '../../i18n/places';
+import { localRouteText } from '../../i18n/routeUnits';
 import { overpassQuery } from '../../services/osmPlaces';
 import { planDay, type PlanMode, type PlanInterest } from '../../services/dayPlanner';
+import { countPlus, newTripNeedsPlus, plusNeeded } from '../../services/plusGate';
 import { calculateRoutes } from '../../services/routing';
-import { api } from '../../services/social/api';
+import { PlusQuota } from '../../components/PlusBanner';
 import { useStored } from '../storage';
 import { regionalFoods } from '../guide';
 import { Button, Copy, Field, Panel, Tabs, styles } from './UI';
 import type { GeoPoint } from '../../services/geocoding';
+import { currentLocale, t, tn, tType, tx } from '../../i18n';
 
 type Pack = {
   at: number;
@@ -85,7 +90,7 @@ function draw(points: GeoPoint[], line: GeoPoint[], roads: GeoPoint[][]) {
   );
 }
 export function CityTools({ city, owner, offline }: { city: string; owner: string; offline: boolean }) {
-  const { createTrip, updateTrip, registerPlaces } = useDiscovery();
+  const { trips, createTrip, updateTrip, registerPlaces } = useDiscovery();
   const province = provinces.find((p) => p.name === city)!;
   const [saved, save, loaded] = useStored<Pack | null>('journey.pack.' + owner + '.' + province.plate, null);
   const [draft, set] = useState<Pack>();
@@ -93,17 +98,16 @@ export function CityTools({ city, owner, offline }: { city: string; owner: strin
     [interest, pick] = useState<PlanInterest>('Karışık');
   const [msg, status] = useState(''),
     [search, query] = useState(''),
-    [prompt, ask] = useState(''),
     [busy, waiting] = useState(false);
   const running = useRef<AbortController | null>(null);
   useEffect(() => () => running.current?.abort(), []);
   async function generate() {
-    if (running.current) return;
+    if (running.current || plusNeeded('dayPlan')) return;
     const c = new AbortController(),
       { signal } = c;
     running.current = c;
     waiting(true);
-    status('Şehir rehberi hazırlanıyor…');
+    status(t('Şehir rehberi hazırlanıyor…'));
     const point = province.point;
     try {
       const list = await offlinePlacesForMap(
@@ -121,10 +125,10 @@ export function CityTools({ city, owner, offline }: { city: string; owner: strin
         ).values(),
       );
       const plan = planDay(point, pool, { mode, interest, hours: 6, maxStops: 6 });
-      if (!plan.stops.length) throw Error('Bu tercihlerle durak bulunamadı. Araç veya Karışık seçeneğini dene.');
+      if (!plan.stops.length) throw Error(t('Bu tercihlerle durak bulunamadı. Araç veya Karışık seçeneğini dene.'));
       const stops = plan.stops.map((s) => s.place);
       const points = [point, ...plan.stops.map((s) => s.point)];
-      status('Yol ve harita verileri alınıyor…');
+      status(t('Yol ve harita verileri alınıyor…'));
       const [routes, ways] = await Promise.all([
         calculateRoutes(points, mode, false, signal, { alternatives: false }).catch(() => []),
         overpassQuery(
@@ -143,23 +147,10 @@ export function CityTools({ city, owner, offline }: { city: string; owner: strin
         .filter((r) => r.length > 1);
       const route = routes[0];
       if (offline && !route)
-        throw Error('Yol verisi eksik. Bağlantını kontrol edip tekrar dene. Varsa eski paket korundu.');
+        throw Error(t('Yol verisi eksik. Bağlantını kontrol edip tekrar dene. Varsa eski paket korundu.'));
       const guide: string[] = [];
       if (!roads.length) guide.push('Cadde katmanı alınamadı. Duraklar ve güzergâh şeması gösteriliyor.');
       if (!route) guide.push('Yol servisine ulaşılamadı. Mesafe ve süre tahminidir.');
-      if (!offline && prompt.trim()) {
-        try {
-          const response = await api<{ text: string }>('/v1/journey/planner', {
-            method: 'POST',
-            signal,
-            body: { city, request: prompt, stops: stops.map((s) => s.name) },
-            timeoutMs: 22000,
-          });
-          guide.push(response.text);
-        } catch {
-          guide.push('Yapay zekâ servisi kullanılamadı. Aşağıdaki plan cihazda hesaplandı.');
-        }
-      }
       if (signal.aborted) return;
       const data = {
         at: Date.now(),
@@ -171,11 +162,12 @@ export function CityTools({ city, owner, offline }: { city: string; owner: strin
         km: route ? route.distanceMeters / 1000 : plan.totalKm,
         minutes: route ? Math.round(route.durationSeconds / 60) + plan.stops.reduce((sum, stop) => sum + stop.visitMin, 0) : plan.totalMin,
       };
+      countPlus('dayPlan');
       if (offline) save(data);
       else set(data);
-      status(offline ? 'Paket bu cihazda kullanılabilir.' : '');
+      status(offline ? t('Paket bu cihazda kullanılabilir.') : '');
     } catch (e) {
-      if (!signal.aborted) status(e instanceof Error ? e.message : 'Paket oluşturulamadı.');
+      if (!signal.aborted) status(e instanceof Error ? tx(e.message) : t('Paket oluşturulamadı.'));
     } finally {
       if (running.current === c) {
         running.current = null;
@@ -185,46 +177,41 @@ export function CityTools({ city, owner, offline }: { city: string; owner: strin
   }
   const data = offline ? saved : draft;
   function planTrip() {
-    if (!data) return;
+    if (!data || newTripNeedsPlus(trips)) return;
     registerPlaces(data.stops);
     const today = new Date();
     const id = createTrip({
-      title: city + ' keşfi',
+      title: t('{city} keşfi', { city }),
       destination: city,
       destinationPoint: province.point,
       startDate: new Date(+today - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10),
       color: '#6544B7',
       dayCount: 1,
     });
-    updateTrip(id, (t) => ({ ...t, days: [{ note: data.guide.join('\n'), placeIds: data.stops.map((s) => s.id) }] }));
-    Alert.alert('Geziler’e eklendi', city + ' keşfi');
+    updateTrip(id, (trip) => ({ ...trip, days: [{ note: data.guide.map((s) => t(s)).join('\n'), placeIds: data.stops.map((s) => s.id) }] }));
+    Alert.alert(t('Geziler’e eklendi'), t('{city} keşfi', { city }));
   }
   return (
     <>
-      <Panel title={city + (offline ? ' · Çevrimdışı rehber' : ' · 6 saatlik keşif')}>
+      <Panel title={city + ' · ' + (offline ? t('Çevrimdışı rehber') : t('6 saatlik keşif'))}>
         <Tabs items={['Yaya', 'Araç']} value={mode} onChange={(v) => choose(v as PlanMode)} />
         <Tabs items={['Karışık', 'Tarih', 'Doğa']} value={interest} onChange={(v) => pick(v as PlanInterest)} />
-        {offline ? (
-          <Copy>
-            Merkezdeki ana yollar, yer rehberi ve bir hazır rota cihazında saklanır. Yeni güzergâhlar için internet
-            gerekir.
-          </Copy>
-        ) : (
-          <>
-            <Field value={prompt} onChangeText={ask} placeholder="Yapay zekâya sor · isteğe bağlı" maxLength={260} />
-            <Copy>Soru yazarsan şehir ve durak adlarıyla birlikte planlama servisine gönderilir.</Copy>
-          </>
-        )}
+        <Copy>
+          {offline
+            ? t('Merkezdeki ana yollar, yer rehberi ve bir hazır rota cihazında saklanır. Yeni güzergâhlar için internet gerekir.')
+            : t('Duraklar ziyaret süresine ve yola göre sıralanır; plan telefonunda hesaplanır.')}
+        </Copy>
         <Button
           disabled={busy || !loaded}
           icon={offline ? 'download-outline' : 'sparkles-outline'}
-          title={offline ? (saved ? 'Paketi yenile' : 'Şehir paketini indir') : 'Günü planla'}
+          title={offline ? (saved ? t('Paketi yenile') : t('Şehir paketini indir')) : t('Günü planla')}
           onPress={() => void generate()}
         />
+        <PlusQuota feature="dayPlan" />
         {busy && (
           <Button
             light
-            title="Vazgeç"
+            title={t('Vazgeç')}
             onPress={() => {
               running.current?.abort();
               status('');
@@ -234,9 +221,9 @@ export function CityTools({ city, owner, offline }: { city: string; owner: strin
         {!!msg && <Copy>{msg}</Copy>}
       </Panel>
       {data && (
-        <Panel title={data.mode + ' · ≈ ' + data.km.toLocaleString('tr-TR', {maximumFractionDigits:1}) + ' km · ' + Math.floor(data.minutes/60) + ' sa ' + data.minutes%60 + ' dk'}>
+        <Panel title={t(data.mode) + ' · ≈ ' + localRouteText(data.km.toLocaleString('tr-TR', {maximumFractionDigits:1}) + ' km · ' + Math.floor(data.minutes/60) + ' sa ' + data.minutes%60 + ' dk')}>
           {data.guide.map((s) => (
-            <Copy key={s}>{s}</Copy>
+            <Copy key={s}>{tx(s)}</Copy>
           ))}
           <WebView
             source={{ html: data.map }}
@@ -244,32 +231,32 @@ export function CityTools({ city, owner, offline }: { city: string; owner: strin
             originWhitelist={['*']}
             style={{ height: 235 }}
           />
-          <Copy>1 · Şehir merkezi · © OpenStreetMap contributors</Copy>
+          <Copy>1 · {t('Şehir merkezi')} · © OpenStreetMap contributors</Copy>
           {data.stops.map((s, i) => (
             <Text key={s.id} style={styles.text}>
               {i + 2} · {s.name}
             </Text>
           ))}
-          <Button title="Gezilerime ekle" icon="add-circle-outline" onPress={planTrip} />
+          <Button title={t('Gezilerime ekle')} icon="add-circle-outline" onPress={planTrip} />
           {offline && (
             <>
               <Copy>
-                {data.places.length} yer · {new Date(data.at).toLocaleDateString('tr-TR')}
+                {tn('{n} yer', data.places.length)} · {new Date(data.at).toLocaleDateString(currentLocale())}
               </Copy>
               <Copy>{(regionalFoods[city] ?? []).join(' · ')}</Copy>
-              <Field value={search} onChangeText={query} placeholder="İndirilen yerlerde ara" />
+              <Field value={search} onChangeText={query} placeholder={t('İndirilen yerlerde ara')} />
               {data.places
                 .filter((p) => p.name.toLocaleLowerCase('tr').includes(search.toLocaleLowerCase('tr')))
                 .slice(0, 12)
                 .map((p) => (
                   <Copy key={p.id}>
-                    {p.name} · {p.description || p.typeLabel || p.category}
+                    {p.name} · {p.description ? placeDescription(p.description) : tType(p.typeLabel || p.category)}
                   </Copy>
                 ))}
               <Button
                 light
                 disabled={busy}
-                title="Paketi cihazdan kaldır"
+                title={t('Paketi cihazdan kaldır')}
                 onPress={() => {
                   save(null);
                   status('');

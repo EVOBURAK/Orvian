@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
-import { cents, lira } from './logic';
+import { cents } from './logic';
+import { t } from '../../i18n';
+import { localLira, localNumber } from '../../i18n/routeUnits';
 export function Costs({ fuel, tone }: { fuel?: number; tone: string }) {
   const [show, set] = useState(false);
   const [fees, change] = useState(['', '']);
@@ -14,16 +16,16 @@ export function Costs({ fuel, tone }: { fuel?: number; tone: string }) {
         style={{ minHeight: 44, justifyContent: 'center' }}
         onPress={() => set(!show)}
       >
-        <Text style={{ color: tone, fontWeight: '700' }}>{show ? '−' : '+'} Otoyol ve köprü ücretleri</Text>
+        <Text style={{ color: tone, fontWeight: '700' }}>{show ? '−' : '+'} {t('Otoyol ve köprü ücretleri')}</Text>
       </Pressable>
       {show && (
         <View style={{ flexDirection: 'row', gap: 10 }}>
-          {['Otoyol (₺)', 'Köprü (₺)'].map((name, i) => (
+          {[t('Otoyol (₺)'), t('Köprü (₺)')].map((name, i) => (
             <View key={name} style={{ flex: 1 }}>
               <Text style={{ color: tone }}>{name}</Text>
               <TextInput
                 accessibilityLabel={name}
-                placeholder="0,00"
+                placeholder={localNumber('0,00')}
                 placeholderTextColor="#717184"
                 value={fees[i]}
                 keyboardType="decimal-pad"
@@ -44,8 +46,8 @@ export function Costs({ fuel, tone }: { fuel?: number; tone: string }) {
       {(show || fees.some(Boolean)) && (
         <Text style={{ fontWeight: '600', color: tone, marginTop: 6 }}>
           {values.includes(null)
-            ? 'Ücretleri 12,50 biçiminde gir.'
-            : (fuel ? 'Yakıt dahil tahmin' : 'Yakıt hariç geçişler') + ' · ' + lira(total)}
+            ? t('Ücretleri 12,50 biçiminde gir.')
+            : (fuel ? t('Yakıt dahil tahmin') : t('Yakıt hariç geçişler')) + ' · ' + localLira(total)}
         </Text>
       )}
     </View>

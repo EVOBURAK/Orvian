@@ -13,7 +13,7 @@ import { PhotoCredit } from './PhotoCredit';
 import { travel } from './TravelUI';
 import { usePlacePhoto } from './usePlacePhoto';
 
-import { tx } from '../i18n';
+import { t, tArea, tType, tx } from '../i18n';
 const kindTone: Record<Place['kind'], { wash: string; ink: string; label: string }> = {
   'Bilinen tarihî yer': { wash: colors.paleAmber, ink: colors.amber, label: 'Tarihî' },
   'Gizli seyir noktası': { wash: colors.paleCoral, ink: colors.coral, label: 'Seyir' },
@@ -28,12 +28,12 @@ export function DiscoveryRow({ place, onOpen, saved, onSave, last, visited, dist
   const { source, credit } = usePlacePhoto(place, autoPhoto);
   const sourceKey = (typeof source === 'number' ? String(source) : source && 'uri' in source ? source.uri : undefined) ?? '';
   const image = sourceKey === failedSource ? undefined : source;
-  const category = place.typeLabel ?? tone.label;
-  const subtitle = [category, place.district, distance].filter(Boolean).join(' · ');
+  const category = tType(place.typeLabel ?? tone.label);
+  const subtitle = [category, tArea(place.district), distance].filter(Boolean).join(' · ');
   const muted = minimal ? travel.muted : colors.muted;
   return (
     <View style={[styles.row, !last && styles.divider, minimal && styles.neutralDivider]}>
-      <SpringPressable accessibilityRole="button" accessibilityLabel={[place.name, subtitle, visited ? 'Gidildi' : ''].filter(Boolean).join(', ')}
+      <SpringPressable accessibilityRole="button" accessibilityLabel={[place.name, subtitle, visited ? t('Gidildi') : ''].filter(Boolean).join(', ')}
         scaleTo={0.98} onPress={onOpen} style={styles.link}>
         <View>
           {image ? <Image source={image} style={styles.thumb} accessible={false} onError={() => setFailedSource(sourceKey)} />
@@ -50,7 +50,7 @@ export function DiscoveryRow({ place, onOpen, saved, onSave, last, visited, dist
         </View>
         {!onSave ? <Ionicons name="chevron-forward" size={15} color={muted} /> : null}
       </SpringPressable>
-      {onSave ? <Pressable accessibilityRole="button" accessibilityLabel={saved ? place.name + ' kaydını kaldır' : place.name + ' yerini kaydet'}
+      {onSave ? <Pressable accessibilityRole="button" accessibilityLabel={saved ? t('{name} kaydını kaldır', { name: place.name }) : t('{name} yerini kaydet', { name: place.name })}
         accessibilityState={{ selected: saved }} onPress={() => { haptics.light(); onSave(); }}
         style={({ pressed }) => [styles.save, saved && (minimal ? styles.neutralSaved : styles.saved), pressed && styles.pressed]}>
         <Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={19} color={saved ? (minimal ? travel.ink : colors.greenDark) : muted} />

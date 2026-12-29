@@ -2,25 +2,26 @@ import { turkeyBorder } from '../../data/turkeyBorder';
 
 /*
  * VEYORA HARİTA STİLİ (1 Aralık 2026) — Apple Haritalar yerine uygulamanın kendi haritası.
- * 9 Aralık 2026: gündüz paleti "Orvian Açık" olarak sıfırdan yazıldı (sade, nötr; aşağıda) ve kalabalık azaltıldı.
+ * 28 Aralık 2026: keşif haritası uygulamanın lavanta ailesinde; navigasyon nötr kalır, açık ve koyu iki teması var.
  *
  * Veri: OpenFreeMap (OpenMapTiles şeması, OSM; anahtarsız, ücretsiz). Karo en çok z14'tür, MapLibre z22'ye kadar
  * ölçekleyerek çizer: cadde, sokak, patika, bina, kapı numarası (z17+) dahil. Stil burada sıfırdan yazıldı:
- *  - Orvian gündüz paleti: lavanta alt tonlu açık kara, yumuşak mavi su, adaçayı yeşili park; otoyol kehribar, devlet
- *    yolu açık sarı, caddeler beyaz + ince gri kenar, patika kesikli toprak rengi, demiryolu çizgili.
+ *  - Orvian gündüz paleti: lavanta beyazı kara, yumuşak çivit mavisi su, nane yeşili park; otoyol bal rengi, devlet
+ *    yolu açık sarı, caddeler beyaz + ince leylak kenar, patika kesikli, demiryolu çizgili.
  *  - TÜRKİYE ÖNE ÇIKAR: uzaktan mor parlamalı sınır ve büyük mor ad; il sınırları kesikli açık mor (yakında söner).
  *  - DÜNYA GÖRÜNÜR, YERLER YALNIZ TÜRKİYE'DE: kamera dünyaya kadar uzaklaşır (MAP_LIMITS). Dış ülkeler sade gri kara;
  *    yalnız ülke sınırları ve ülke adları görünür (yol, şehir, mekân adı yok). Keşif işaretleri yalnız Türkiye içinde.
  *  - Adlar Türkçe (name:tr → name), yol numaraları levha içinde (O- yeşil, D-/E- mavi; Türkiye levha renkleri).
  *  - z14'ten sonra binalar 3B yükselir (render_height); harita eğilince "perspektif" görünüm.
- *  - Gece teması aynı katman kimlikleriyle: tema değişimi yalnız boya özelliklerini günceller (rota çizgileri kalır).
+ *  - Temalar aynı katman kimlikleriyle: tema değişimi yalnız boya özelliklerini günceller (rota çizgileri kalır).
  */
-export type MapTheme = 'day' | 'night';
+/** day: keşif ve planlama · drive / night: navigasyonun açık ve koyu teması. */
+export type MapTheme = 'day' | 'drive' | 'night';
 
 type Palette = {
   background: string; residential: string; commercial: string; industrial: string; park: string; wood: string; grass: string;
   farmland: string; sand: string; wetland: string; cemetery: string; hospital: string; school: string; ice: string;
-  water: string; waterLine: string; waterLabel: string; building: string; buildingTop: string; buildingLine: string;
+  water: string; waterLine: string; waterLabel: string; building: string; /** 3B binalar. */ tower: string; buildingLine: string;
   motorway: string; motorwayCase: string; trunk: string; trunkCase: string; primary: string; primaryCase: string;
   secondary: string; secondaryCase: string; minor: string; minorCase: string; service: string; path: string; track: string;
   rail: string; tunnelOpacity: number; label: string; labelMuted: string; halo: string; city: string; boundary: string;
@@ -32,13 +33,26 @@ type Palette = {
 };
 
 export const palettes: Record<MapTheme, Palette> = {
-  // Gündüz — "Orvian Açık" (9 Aralık 2026, sıfırdan): sade, ferah, nötr. Lavanta alt ton kaldırıldı; kara sıcak kâğıt
-  // beyazı, su temiz gökyüzü mavisi, park açık yeşil, binalar kara ile neredeyse aynı (kalabalık etmesin). Renk yalnız
-  // anlam taşıyan yerde: otoyol sarı, devlet yolu açık sarı, su mavi, yeşil alan yeşil. Türkiye vurgusu Orvian moru.
+  // Gündüz (28 Aralık 2026): uygulamanın lavanta zeminiyle aynı aile. Kara lavanta beyazı, su yumuşak çivit mavisi, yeşil
+  // alanlar nane, yollar beyaz + leylak kenar, otoyol bal rengi, yazılar mor mürekkep. Eski palet (sıcak kâğıt beyazı, canlı
+  // mavi, çimen yeşili) arayüzden kopuk duruyordu. Renk yine yalnız anlam taşıyan yerde; anlamları değişmedi.
   day: {
+    background: '#F6F3FB', residential: '#EEEAF5', commercial: '#F4EEF7', industrial: '#EDEAF2', park: '#D6EDDF', wood: '#CBE6D7',
+    grass: '#E0F1E7', farmland: '#F2F3F4', sand: '#F8F0E2', wetland: '#D3EBE9', cemetery: '#DBEBE2', hospital: '#FBE6EC', school: '#F6EEE9',
+    ice: '#FFFFFF', water: '#B7D0F7', waterLine: '#9CBCEF', waterLabel: '#3F5FA8', building: '#E7E2F0', tower: '#EBE7F3',
+    buildingLine: '#D6CFE4', motorway: '#FFD795', motorwayCase: '#E6B565', trunk: '#FFEBC4', trunkCase: '#E2C893', primary: '#FFFFFF',
+    primaryCase: '#C6BEDA', secondary: '#FFFFFF', secondaryCase: '#CFC8E0', minor: '#FFFFFF', minorCase: '#DAD4E8', service: '#FFFFFF',
+    path: '#B7A6BD', track: '#C8BACB', rail: '#B7B1C6', tunnelOpacity: 0.5, label: '#463E5C', labelMuted: '#766E8C', halo: '#FFFFFF',
+    city: '#1C1035', boundary: '#BAB1D0', poi: '#5C5475', poiDot: '#7A58D6', aeroway: '#EAE6F2', pitch: '#D0EADB',
+    mask: '#E6E2EE', maskLabel: '#857D9A', border: '#C8C1D8',
+    turkey: '#5B3CC4', turkeyGlow: '#A08CF5', province: '#B0A1DE',
+  },
+  // Navigasyonun iki teması arayüzün moruna çalmaz; ekranda tek canlı renk rota çizgisidir (kullanıcı isteği, 28 Aralık 2026).
+  // Açık: sade, nötr, sıcak kâğıt beyazı kara; gökyüzü mavisi su, açık yeşil park, sarı otoyol.
+  drive: {
     background: '#F5F4F0', residential: '#EDEBE6', commercial: '#F4F0EB', industrial: '#EFEEEB', park: '#DCEDD3', wood: '#D2E6C6',
     grass: '#E3F0DA', farmland: '#F4F3EC', sand: '#F6EEDB', wetland: '#D6EBE4', cemetery: '#E0ECD8', hospital: '#FBE6E5', school: '#F7EFE1',
-    ice: '#FFFFFF', water: '#AAD3F2', waterLine: '#8FC1E8', waterLabel: '#3E78A8', building: '#ECEAE5', buildingTop: '#F7F5F1',
+    ice: '#FFFFFF', water: '#AAD3F2', waterLine: '#8FC1E8', waterLabel: '#3E78A8', building: '#ECEAE5', tower: '#EFEDE9',
     buildingLine: '#DEDAD3', motorway: '#FFD27F', motorwayCase: '#E2A94B', trunk: '#FFE8AE', trunkCase: '#E3C27C', primary: '#FFFFFF',
     primaryCase: '#C9C4BA', secondary: '#FFFFFF', secondaryCase: '#D0CBC2', minor: '#FFFFFF', minorCase: '#DAD6CE', service: '#FFFFFF',
     path: '#B9A58C', track: '#CBB89E', rail: '#B6B5B1', tunnelOpacity: 0.5, label: '#45474D', labelMuted: '#7A7C82', halo: '#FFFFFF',
@@ -46,13 +60,11 @@ export const palettes: Record<MapTheme, Palette> = {
     mask: '#E6E5E2', maskLabel: '#8C8B88', border: '#C8C6C2',
     turkey: '#5B3CC4', turkeyGlow: '#A08CF5', province: '#AFA2D8',
   },
-  // Gece: Apple'ın koyu teması gibi — mavimsi koyu gri kara, gece mavisi su, sönük turuncu otoyol.
-  // Gece (navigasyon): Yandex Navigator'ın lacivert gece haritası gibi — koyu çivit kara, mavi-gri yollar ve binalar,
-  // koyu yeşil parklar; rota parlak yeşil (MapScreen) en iyi bu zeminde seçilir.
+  // Koyu (standart): çivit kara, mavi-gri yollar ve binalar, koyu yeşil parklar. Parlak rota en iyi bu zeminde seçilir.
   night: {
     background: '#283050', residential: '#2B3354', commercial: '#2D3556', industrial: '#29304F', park: '#24473F', wood: '#22423B',
     grass: '#26443E', farmland: '#2A3152', sand: '#34364A', wetland: '#243F47', cemetery: '#25433D', hospital: '#3A3150', school: '#32345A',
-    ice: '#33395A', water: '#16244A', waterLine: '#1C2D58', waterLabel: '#7F9BD6', building: '#363F63', buildingTop: '#434D76',
+    ice: '#33395A', water: '#16244A', waterLine: '#1C2D58', waterLabel: '#7F9BD6', building: '#363F63', tower: '#3A4369',
     buildingLine: '#222944', motorway: '#C8913E', motorwayCase: '#6E4C1E', trunk: '#8F7748', trunkCase: '#4F4128', primary: '#56608A',
     primaryCase: '#262D4A', secondary: '#4D5781', secondaryCase: '#262D4A', minor: '#454F78', minorCase: '#252C48', service: '#3E4770',
     path: '#6E6C78', track: '#5F5D6C', rail: '#555D80', tunnelOpacity: 0.45, label: '#D6DBEC', labelMuted: '#97A0C2', halo: '#283050',
@@ -209,7 +221,8 @@ export function veyoraStyle(theme: MapTheme, placeholders = false) {
     // 3B binalar örtünün ÜSTÜNDE: eğik görünümde kıyıdaki yüksek binaların Boğaz'a taşan kısmı kesilmesin.
     { id: 'building-3d', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 14.5,
       paint: {
-        'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 6], 0, p.building, 40, p.buildingTop],
+        // Tek renk: yüksekliğe göre renk veren ifade, tema her değiştiğinde ekrandaki bütün karoları baştan hazırlatıyordu.
+        'fill-extrusion-color': p.tower,
         'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.2, ['coalesce', ['get', 'render_height'], 6]],
         'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
         'fill-extrusion-opacity': 0.85,
@@ -305,3 +318,15 @@ export const MAP_LIMITS = { bounds: null as [[number, number], [number, number]]
 
 /** Rota çizgileri bu katmandan hemen önce eklenir: Türkiye örtüsünün ve köprülerin üstünde, yer adlarının altında. */
 export const FIRST_LABEL_LAYER = 'water-label';
+
+/** `theme` temasının `base` temasından farklı boyaları: { katman: { özellik: değer } } (sayfaya ikinci bir stil gömmemek için). */
+export function themePaint(theme: MapTheme, base: MapTheme) {
+  const from = new Map(veyoraStyle(base, true).layers.map((layer) => [layer.id, layer.paint as Record<string, unknown> | undefined]));
+  const changed: Record<string, Record<string, unknown>> = {};
+  for (const layer of veyoraStyle(theme, true).layers) {
+    for (const [name, value] of Object.entries((layer.paint ?? {}) as Record<string, unknown>)) {
+      if (JSON.stringify(value) !== JSON.stringify(from.get(layer.id)?.[name])) (changed[layer.id] ??= {})[name] = value;
+    }
+  }
+  return changed;
+}

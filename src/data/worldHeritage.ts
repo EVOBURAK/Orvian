@@ -12,9 +12,29 @@ const names: Record<number, string> = {
   252: 'Tac Mahal',
   600: 'Paris · Seine Nehri Kıyıları',
   688: 'Antik Kyoto’nun Tarihî Anıtları',
+  356: 'İstanbul’un Tarihî Alanları',
+  357: 'Göreme Millî Parkı ve Kapadokya',
+  358: 'Divriği Ulu Camii ve Darüşşifası',
+  377: 'Hattuşa',
+  448: 'Nemrut Dağı',
+  485: 'Hierapolis-Pamukkale',
+  614: 'Safranbolu',
+  849: 'Troya',
+  1018: 'Efes',
+  1366: 'Selimiye Camii ve Külliyesi',
+  1405: 'Çatalhöyük',
+  1452: 'Bursa ve Cumalıkızık',
+  1457: 'Bergama',
+  1488: 'Diyarbakır Kalesi ve Hevsel Bahçeleri',
+  1518: 'Ani',
+  1519: 'Afrodisias',
+  1572: 'Göbeklitepe',
+  1622: 'Arslantepe',
+  1694: 'Anadolu’nun Ortaçağ Ahşap Direkli Camileri',
+  1731: 'Sardes ve Bin Tepe Tümülüsleri',
 };
 
-export const worldHeritagePlaces: Place[] = sites.flatMap(([id, englishName, category, codes, countries, coordinates]) => {
+function placesOf([id, englishName, category, codes, countries, coordinates]: Site): Place[] {
   const country = codes.map((code, index) => countryNames.get(code) ?? countries[index] ?? code).join(' · ');
   const name = names[id] || englishName;
   return coordinates.map(([latitude, longitude], index) => ({
@@ -39,7 +59,19 @@ export const worldHeritagePlaces: Place[] = sites.flatMap(([id, englishName, cat
     details: { unesco: true },
     mapX: 0.5, mapY: 0.5, worldX: 0.5, worldY: 0.5,
   }));
-});
+}
+
+/*
+ * Türkiye'deki alanların UNESCO kaydı listelerde yok (28 Aralık 2026): adı İngilizceydi ("Historic Areas of Istanbul"),
+ * noktası çoğunda 1–3 km yandaydı (Efes 2,2 km) ve aynı yerler gömülü veri setinde doğru konumuyla zaten var.
+ */
+export const worldHeritagePlaces: Place[] = sites.filter((site) => !site[3].includes('TR')).flatMap(placesOf);
+
+/** Eskiden kaydedilmiş ya da geziye eklenmiş Türkiye alanı: kimliğiyle, Türkçe adıyla bulunur (data/retiredPlaces.ts). */
+export function heritagePlaceById(id: string): Place | undefined {
+  const site = sites.find(([number]) => heritageGroupId(id) === 'unesco-' + number);
+  return site && placesOf(site).find((place) => place.id === id);
+}
 
 export function heritageGroupId(id: string) {
   return id.startsWith('unesco-') ? id.split(':')[0] : id;

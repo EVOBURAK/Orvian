@@ -9,13 +9,14 @@ import type { GeoPoint } from '../../services/geocoding';
 import { haptics } from '../../services/haptics';
 import { useVehicle } from '../../services/navPreferences';
 import type { RouteTown } from '../../services/routeTowns';
-import { arrivalTime, formatDistance, formatDuration } from '../../services/routing';
+import { arrivalTime, formatDistance, formatDuration } from '../../i18n/routeUnits';
 import {
   BREAK_LENGTH_S, estimateFuel, fuelUnits, hazardMeta, overnightStop, planBreaks, routeElevation, routeWeather, timeProfile, weatherLook,
 } from '../../services/tripInsights';
 import type { ElevationProfile, FuelKind, HazardKind, RouteWeatherPoint, Vehicle } from '../../services/tripInsights';
 import { colors, spacing } from '../../theme';
 import { ui } from '../ScreenKit';
+import { t, tn, tLower, tType, currentLocale, currentLanguage } from '../../i18n';
 
 /*
  * YOLCULUK PLANI (15 Aralık 2026): rota panelinde, yol üstü şehirlerin üstünde.
@@ -65,7 +66,7 @@ function locative(name: string) {
 }
 
 function number(value: number, digits = 0) {
-  return value.toLocaleString('tr-TR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return value.toLocaleString(currentLocale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
 export function TripPlanCard({ route, mode, towns, tone, onShowPoint }: Props) {
@@ -126,17 +127,17 @@ export function TripPlanCard({ route, mode, towns, tone, onShowPoint }: Props) {
 
   return <View style={styles.wrap}>
     <View style={styles.head}>
-      <Text style={[ui.eyebrow, styles.flex]}>YOLCULUK PLANI</Text>
+      <Text style={[ui.eyebrow, styles.flex]}>{t('YOLCULUK PLANI')}</Text>
       {weather.status === 'loading' ? <ActivityIndicator size="small" color={tone} /> : null}
     </View>
 
     {long ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
       {departures.map((item) => {
         const active = item.key === depart;
-        return <Pressable key={item.key} accessibilityRole="button" accessibilityState={{ selected: active }} accessibilityLabel={'Kalkış ' + item.label}
+        return <Pressable key={item.key} accessibilityRole="button" accessibilityState={{ selected: active }} accessibilityLabel={t('Kalkış {label}', { label: t(item.label) })}
           onPress={() => { haptics.selection(); setDepart(item.key); }}
           style={[styles.chip, active && { backgroundColor: tone, borderColor: tone }]}>
-          <Text style={[styles.chipText, active && styles.chipTextOn]}>{item.label}</Text>
+          <Text style={[styles.chipText, active && styles.chipTextOn]}>{t(item.label)}</Text>
         </Pressable>;
       })}
     </ScrollView> : null}
@@ -144,8 +145,8 @@ export function TripPlanCard({ route, mode, towns, tone, onShowPoint }: Props) {
     <View style={styles.summary}>
       <Ionicons name="time" size={18} color={tone} />
       <Text style={styles.summaryText}>
-        {'Kalkış ' + clock(departAt) + ' → varış ' + arrivalTime((arrive - departAt) / 1000, new Date(departAt))}
-        {breaks.length ? ' (' + breaks.length + ' mola dahil)' : ''}
+        {t('Kalkış {from} → varış {to}', { from: clock(departAt), to: arrivalTime((arrive - departAt) / 1000, new Date(departAt)) })}
+        {breaks.length ? ' ' + tn('({n} mola dahil)', breaks.length) : ''}
       </Text>
     </View>
 
@@ -153,7 +154,7 @@ export function TripPlanCard({ route, mode, towns, tone, onShowPoint }: Props) {
       {hazards.map(([kind, point]) => <Pressable key={kind} accessibilityRole="button" onPress={() => onShowPoint(point.point)} style={styles.hazard}>
         <Ionicons name={hazardMeta[kind].icon as never} size={16} color={kind === 'rain' || kind === 'wind' ? colors.amber : '#B3261E'} />
         <Text style={styles.hazardText} numberOfLines={2}>
-          {hazardMeta[kind].label + ' · ' + [placeAt(point), Math.round(point.along / 1000) + '. km', clock(departAt + point.atSeconds * 1000), Math.round(point.temperature) + '°'].filter(Boolean).join(' · ')}
+          {t(hazardMeta[kind].label) + ' · ' + [placeAt(point), t('{n}. km', { n: Math.round(point.along / 1000) }), clock(departAt + point.atSeconds * 1000), Math.round(point.temperature) + '°'].filter(Boolean).join(' · ')}
         </Text>
       </Pressable>)}
     </View> : null}
@@ -164,39 +165,39 @@ export function TripPlanCard({ route, mode, towns, tone, onShowPoint }: Props) {
         const hour = new Date(at).getHours();
         const look = weatherLook(point.code, hour < 6 || hour >= 19);
         const warn = point.hazards.some((kind) => kind !== 'rain');
-        return <Pressable key={index} accessibilityRole="button" accessibilityLabel={placeAt(point) + ', ' + clock(at) + ', ' + look.label + ', ' + Math.round(point.temperature) + ' derece'}
+        return <Pressable key={index} accessibilityRole="button" accessibilityLabel={[placeAt(point), clock(at), tType(look.label), t('{n} derece', { n: Math.round(point.temperature) })].join(', ')}
           onPress={() => onShowPoint(point.point)} style={[styles.cell, warn && styles.cellWarn]}>
           <Text style={styles.cellTime}>{clock(at)}</Text>
           <Ionicons name={look.icon as never} size={22} color={warn ? '#B3261E' : tone} />
           <Text style={styles.cellTemp}>{Math.round(point.temperature)}°</Text>
-          <Text style={styles.cellPlace} numberOfLines={1}>{index === 0 ? 'Kalkış' : index === weather.points.length - 1 ? 'Varış' : placeAt(point) || Math.round(point.along / 1000) + ' km'}</Text>
+          <Text style={styles.cellPlace} numberOfLines={1}>{index === 0 ? t('Kalkış') : index === weather.points.length - 1 ? t('Varış') : placeAt(point) || Math.round(point.along / 1000) + ' km'}</Text>
         </Pressable>;
       })}
-    </ScrollView> : weather.status === 'error' && long ? <Text style={ui.muted}>Yol boyu hava alınamadı.</Text> : null}
+    </ScrollView> : weather.status === 'error' && long ? <Text style={ui.muted}>{t('Yol boyu hava alınamadı.')}</Text> : null}
 
     {elevation && elevation.climb >= 40 ? <View style={styles.block}>
       <View style={styles.rowLine}>
         <Ionicons name="trending-up" size={18} color={tone} />
         <Text style={styles.summaryText}>{'↑ ' + number(elevation.climb) + ' m · ↓ ' + number(elevation.descent) + ' m'}</Text>
-        <Text style={[ui.muted, styles.right]}>{'en yüksek ' + number(elevation.highest) + ' m'}</Text>
+        <Text style={[ui.muted, styles.right]}>{t('en yüksek {n} m', { n: number(elevation.highest) })}</Text>
       </View>
       <Sparkline samples={elevation.samples} tone={tone} />
-      {elevation.highest >= 1_200 && driving ? <Text style={ui.muted}>{'Rotanın ' + formatDistance(elevation.highestAlong) + ' noktası ' + number(elevation.highest) + ' m: kışın zincir/kar lastiği düşün.'}</Text> : null}
+      {elevation.highest >= 1_200 && driving ? <Text style={ui.muted}>{t('Rotanın {distance} noktası {n} m: kışın zincir/kar lastiği düşün.', { distance: formatDistance(elevation.highestAlong), n: number(elevation.highest) })}</Text> : null}
     </View> : null}
 
     {fuel ? <View style={styles.block}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Yakıt tahmini, aracını düzenle" onPress={() => { haptics.selection(); setEditing((value) => !value); }} style={styles.rowLine}>
+      <Pressable accessibilityRole="button" accessibilityLabel={t('Yakıt tahmini, aracını düzenle')} onPress={() => { haptics.selection(); setEditing((value) => !value); }} style={styles.rowLine}>
         <Ionicons name={vehicle.fuel === 'elektrik' ? 'flash' : 'water'} size={18} color={tone} />
         <Text style={styles.summaryText}>
-          {'≈ ' + number(fuel.amount, fuel.amount < 10 ? 1 : 0) + ' ' + fuel.unit + ' ' + fuelLabels[vehicle.fuel].toLocaleLowerCase('tr-TR')}
+          {'≈ ' + number(fuel.amount, fuel.amount < 10 ? 1 : 0) + ' ' + fuel.unit + ' ' + tLower(fuelLabels[vehicle.fuel])}
           {fuel.cost ? ' · ≈ ' + number(fuel.cost) + ' ₺' : ''}
         </Text>
-        <Text style={[styles.edit, { color: tone }]}>{editing ? 'Tamam' : 'Aracım'}</Text>
+        <Text style={[styles.edit, { color: tone }]}>{editing ? t('Tamam') : t('Aracım')}</Text>
       </Pressable>
       <Text style={ui.muted}>
-        {number(fuel.perHundred, 1) + ' ' + fuel.unit + '/100 km bu rotada (aracın ' + number(vehicle.consumption, 1) + ')'}
-        {fuel.climbShare >= 0.05 ? ' · %' + Math.round(fuel.climbShare * 100) + "'i yokuştan" : ''}
-        {!fuel.cost ? ' · fiyat girersen tutarı da hesaplarım' : ''}
+        {t('{rate} {unit}/100 km bu rotada (aracın {own})', { rate: number(fuel.perHundred, 1), unit: fuel.unit, own: number(vehicle.consumption, 1) })}
+        {fuel.climbShare >= 0.05 ? ' ' + t('· %{n}\'i yokuştan', { n: Math.round(fuel.climbShare * 100) }) : ''}
+        {!fuel.cost ? ' ' + t('· fiyat girersen tutarı da hesaplarım') : ''}
       </Text>
       {editing ? <VehicleEditor vehicle={vehicle} onChange={setVehicle} tone={tone} /> : null}
       <Costs key={route.distanceMeters} fuel={fuel.cost} tone={tone} />
@@ -205,25 +206,25 @@ export function TripPlanCard({ route, mode, towns, tone, onShowPoint }: Props) {
     {breaks.length ? <View style={styles.block}>
       <View style={styles.rowLine}>
         <Ionicons name="cafe" size={18} color={tone} />
-        <Text style={styles.summaryText}>{'Mola önerisi · her ~2 saatte 15 dk'}</Text>
+        <Text style={styles.summaryText}>{t('Mola önerisi · her ~2 saatte 15 dk')}</Text>
       </View>
       {(allBreaks ? breaks : breaks.slice(0, 4)).map((item, index) => <Pressable key={index} accessibilityRole="button" disabled={!item.town}
         onPress={() => { if (item.town) onShowPoint(item.town.routePoint ?? item.town.point); }}
         style={styles.breakRow}>
         <Text style={styles.breakTime}>{clock(departAt + (item.atSeconds + index * BREAK_LENGTH_S) * 1000)}</Text>
-        <Text style={styles.breakName} numberOfLines={1}>{item.name ? item.name + (item.province && item.province !== item.name ? ', ' + item.province : '') : 'Yol üstünde uygun bir dinlenme tesisi'}</Text>
+        <Text style={styles.breakName} numberOfLines={1}>{item.name ? item.name + (item.province && item.province !== item.name ? ', ' + item.province : '') : t('Yol üstünde uygun bir dinlenme tesisi')}</Text>
         {item.town ? <Ionicons name="map-outline" size={14} color={tone} /> : null}
       </Pressable>)}
       {breaks.length > 4 ? <Pressable accessibilityRole="button" onPress={() => { haptics.selection(); setAllBreaks((value) => !value); }} style={styles.breakRow}>
-        <Text style={[styles.edit, styles.left, { color: tone }]}>{allBreaks ? 'Daha az göster' : '+' + (breaks.length - 4) + ' mola daha'}</Text>
+        <Text style={[styles.edit, styles.left, { color: tone }]}>{allBreaks ? t('Daha az göster') : t('+{n} mola daha', { n: breaks.length - 4 })}</Text>
       </Pressable> : null}
     </View> : null}
 
     {overnight ? <Pressable accessibilityRole="button" onPress={() => onShowPoint(overnight.town.routePoint ?? overnight.town.point)} style={styles.night}>
       <Ionicons name="bed" size={18} color={tone} />
       <View style={styles.flex}>
-        <Text style={styles.summaryText} numberOfLines={1}>{'Yolu ikiye böl: ' + overnight.town.name + locative(overnight.town.name) + ' konakla'}</Text>
-        <Text style={ui.muted}>{formatDuration(overnight.atSeconds) + ' sürüş sonra · kalan ' + formatDuration(route.durationSeconds - overnight.atSeconds) + ' · şehre dokun, otelleri aşağıda'}</Text>
+        <Text style={styles.summaryText} numberOfLines={1}>{t('Yolu ikiye böl: {place} konakla', { place: overnight.town.name + (currentLanguage() === 'tr' ? locative(overnight.town.name) : '') })}</Text>
+        <Text style={ui.muted}>{t('{driven} sürüş sonra · kalan {left} · şehre dokun, otelleri aşağıda', { driven: formatDuration(overnight.atSeconds), left: formatDuration(route.durationSeconds - overnight.atSeconds) })}</Text>
       </View>
     </Pressable> : null}
   </View>;
@@ -245,26 +246,26 @@ export function VehicleEditor({ vehicle, onChange, tone }: { vehicle: Vehicle; o
         return <Pressable key={kind} accessibilityRole="radio" accessibilityState={{ checked: active }}
           onPress={() => { if (active) return; haptics.selection(); onChange({ fuel: kind, consumption: defaults[kind] }); }}
           style={[styles.fuelChip, active && { backgroundColor: tone, borderColor: tone }]}>
-          <Text style={[styles.chipText, active && styles.chipTextOn]}>{fuelLabels[kind]}</Text>
+          <Text style={[styles.chipText, active && styles.chipTextOn]}>{t(fuelLabels[kind])}</Text>
         </Pressable>;
       })}
     </View>
     <View style={styles.rowLine}>
-      <Text style={[styles.flex, styles.editorLabel]}>{'Tüketim (' + unit + '/100 km)'}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="Tüketimi azalt" hitSlop={6} style={styles.stepper}
+      <Text style={[styles.flex, styles.editorLabel]}>{t('Tüketim ({unit}/100 km)', { unit })}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={t('Tüketimi azalt')} hitSlop={6} style={styles.stepper}
         onPress={() => { haptics.selection(); onChange({ ...vehicle, consumption: Math.max(step * 2, Math.round((vehicle.consumption - step) * 10) / 10) }); }}>
         <Ionicons name="remove" size={18} color={tone} />
       </Pressable>
       <Text style={styles.value}>{number(vehicle.consumption, 1)}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="Tüketimi artır" hitSlop={6} style={styles.stepper}
+      <Pressable accessibilityRole="button" accessibilityLabel={t('Tüketimi artır')} hitSlop={6} style={styles.stepper}
         onPress={() => { haptics.selection(); onChange({ ...vehicle, consumption: Math.min(60, Math.round((vehicle.consumption + step) * 10) / 10) }); }}>
         <Ionicons name="add" size={18} color={tone} />
       </Pressable>
     </View>
     <View style={styles.rowLine}>
-      <Text style={[styles.flex, styles.editorLabel]}>{'Fiyat (₺/' + unit + ')'}</Text>
-      <TextInput value={price} keyboardType="decimal-pad" placeholder="ör. 47,5" placeholderTextColor={colors.muted} maxLength={6}
-        accessibilityLabel={'Birim fiyat, Türk lirası / ' + unit}
+      <Text style={[styles.flex, styles.editorLabel]}>{t('Fiyat (₺/{unit})', { unit })}</Text>
+      <TextInput value={price} keyboardType="decimal-pad" placeholder={t('ör. 47,5')} placeholderTextColor={colors.muted} maxLength={6}
+        accessibilityLabel={t('Birim fiyat, Türk lirası / {unit}', { unit })}
         onChangeText={(text) => {
           const clean = text.replace(/[^0-9.,]/g, '');
           setPrice(clean);

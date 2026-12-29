@@ -88,13 +88,24 @@ Canlıya alma: yalnız `npx wrangler deploy` (yeni tablo yok). İsteğe bağlı 
 modeli), `AI_DAILY_LIMIT` (bütün hesaplar için günlük soru üst sınırı; ücretsiz kotayı aşmamak için).
 Yerel deneme: `npx wrangler dev` (`--local` DEĞİL: AI bağlaması uzakta çalışır, kota harcar). Test: `node server/api/ai.test.mjs`.
 
+## Orvian Plus ve sesli soru (29 Aralık 2026)
+
+- `plus.js`: üyelik yalnız RevenueCat'in sunucu cevabından yazılır (`plus_members.until`); `gift` elle verilen süre (ms). Mağaza bağlı değilken
+  (`JOURNEY_STORE = "1"` ve `REVENUECAT_V1_SECRET` yoksa) hiçbir sınır uygulanmaz. Bildirim ucu `POST /v1/plus/webhook`, sırrı `REVENUECAT_WEBHOOK`.
+  Kurulum sırası `docs/APP_STORE.md` §7, test `node server/api/plus.test.mjs`.
+- `POST /v1/ai/voice`: ses kaydı Workers AI'da (`@cf/openai/whisper-large-v3-turbo`) yazıya çevrilir, saklanmaz.
+- `messages.js`: çevrimiçi/son görülme ve okundu bilgisi karşılıklıdır (`chat_presence`): kapatan başkasınınkini de göremez.
+- Canlıya almadan önce `schema.sql` yeniden uygulanır (yalnız `IF NOT EXISTS`), sonra `npx wrangler deploy`.
+
 ## Gizlilik
 
 - Sunucuya giden: profil adı, kullanıcı adı, isteğe bağlı profil fotoğrafı ve biyografi; paylaşımlar (metin, fotoğraf,
   konum); özel arkadaş mesajları (metin ve isteğe bağlı fotoğraf); beğeni, yorum, arkadaşlık; yol bildirimleri (tür,
   konum, gidiş yönü, zaman).
+- Son kullanım saati (`users.seen_at`, saatte en çok bir yazılır; kişi araması sırası), arkadaşlara görünen çevrimiçi/son görülme (`chat_presence`), mesajda okundu ve yazıyor bilgisi (`chat_state`).
 - Bildirimler açıksa: cihazın Expo push anahtarı (yalnız bildirim göndermek için; kapatınca silinir).
 - Google ile girildiyse: Google hesap kimliği (`sub`). Google ID token yalnız doğrulama için gelir, saklanmaz.
-- Gitmeyen: e-posta, şifre, Apple kimliği, cihaz kimliği. Hesap uygulamadan silinince sunucudaki her şey silinir.
+- E-posta hesabında: e-posta adresi ve şifrenin tuzlu özeti. Apple ile girildiyse Apple hesap kimliği.
+- Gitmeyen: düz metin şifre, doğum tarihi, reklam kimliği. Hesap uygulamadan silinince sunucudaki her şey silinir.
 - IP adresi yalnız kötüye kullanım sınırı için tuzlu SHA-256 özeti olarak kısa süre tutulur.
-- Gizlilik politikası (`legal/privacy.html`) bu paylaşılan verileri anlatacak şekilde güncellendi.
+- Gizlilik politikasının kaynağı `src/data/legal.ts` ve `src/data/legalEn.ts`; web sayfaları (`legalPages.js`) `scripts/build-legal-pages.mjs` ile üretilir. `legal/privacy.html` eski sürüm, kullanılmıyor.

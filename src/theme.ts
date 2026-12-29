@@ -144,6 +144,80 @@ export const cardShadow = {
   elevation: 4,
 };
 
+/*
+ * ─────────────── Liquid Glass tasarım dili (21 Aralık 2026) — TEK KAYNAK ───────────────
+ * Apple HIG (Materials, Liquid Glass) iki katman tanır; Orvian'da her yüzey bunlardan birine aittir:
+ *  1. İÇERİK katmanı: kartlar, liste satırları, paneller, fotoğraflar. Cam DEĞİL; opak `content` yüzey (ince çizgi +
+ *     yumuşak gölge). İçindeki küçük düğmeler `fill` (yarı saydam dolgu). Bileşen: <Surface> (Glass.tsx), TravelPanel.
+ *  2. İŞLEV katmanı: içeriğin ÜSTÜNDE yüzen denetimler (harita düğmeleri, sekme çubuğu, yüzen başlık, arama çubuğu,
+ *     fotoğraf üstü düğmeler, navigasyon kartları). Gerçek Liquid Glass. Bileşen: <Glass>, TravelMaterial floating.
+ * Kurallar:
+ *  - Cam içinde cam yok: <Glass> içindeki cam kendiliğinden `fill` dolguya döner (performans + netlik).
+ *  - `clear` cam yalnız fotoğraf/medya üstünde; parlak medyada %35 karartma (`material.dim`).
+ *  - Renkli (prominent) cam ekranda bir, en çok iki ana eylemde.
+ *  - "Saydamlığı azalt": cam opak yüzeye döner. "Kontrastı artır" (Android: yüksek kontrastlı metin): opak + koyu kenar.
+ *  - iOS'ta camın atası saydamlıkla solmaz (cam görünmez kalır): kaydırma/ölçek kullan (`canFadeGlass`).
+ */
+
+/** Köşe yarıçapları (iç içe yüzeylerde iç yarıçap = dış − boşluk). */
+export const shape = {
+  /** Küçük satır, alan, iç kutu. */
+  inset: 16,
+  /** Liste satırı, küçük kart. */
+  row: 20,
+  /** İçerik kartı. */
+  card: 24,
+  /** Haritada/ekranda yüzen büyük kart, panel. */
+  panel: 30,
+  /** Alttan açılan sayfa üst köşesi. */
+  sheet: 34,
+  pill: 999,
+} as const;
+
+/** Yüzey malzemeleri: açık (uygulamanın geneli) ve koyu (navigasyon, fotoğraf üstü). */
+export const material = {
+  light: {
+    /** İçerik kartı zemini ve çizgisi. */
+    content: '#FFFFFF',
+    contentLine: '#E4DCF2',
+    /** Kart içi ikincil düğme/alan dolgusu (iOS tertiarySystemFill karşılığı, mor tonlu). */
+    fill: '#6B5E8A1A',
+    fillStrong: '#6B5E8A2B',
+    /** Camın üst kenarındaki ışık çizgisi (Liquid Glass olmayan cam taklitlerinde). */
+    rim: '#FFFFFF85',
+    rimTop: '#FFFFFFEB',
+    /** Cam üstünde metin: ana, ikincil, üçüncül (açık camda ölçülen en kötü durum ≥ 4,5:1). */
+    label: '#1C1035',
+    secondary: '#5E5473',
+    tertiary: '#6B6280',
+  },
+  dark: {
+    content: '#1C1035',
+    contentLine: '#FFFFFF26',
+    /** Koyu dolgu: beyaz simgeli düğme camın içinde düzleşince altı açık da olsa koyu da olsa okunur kalsın diye koyu ve yarı saydam. */
+    fill: '#1C1035A6',
+    fillStrong: '#1C1035CC',
+    rim: '#FFFFFF29',
+    rimTop: '#FFFFFF55',
+    label: '#FFFFFF',
+    secondary: '#FFFFFFD9',
+    tertiary: '#FFFFFFB3',
+  },
+  /** "Kontrastı artır": kenarlar belirginleşir. */
+  contrast: { line: '#1C10358C', lineDark: '#FFFFFFB3', width: 1.5 },
+  /** Parlak medya üstündeki clear cam için karartma (Apple: %35). */
+  dim: '#00000059',
+} as const;
+
+/** Yüzen cam yüzeyin gölgesi: haritada/fotoğrafta kenarı ayırır. İçerik kartı `cardShadow` kullanır. */
+export const floatShadow = {
+  shadowColor: '#1C1035',
+  shadowOffset: { width: 0, height: 10 },
+  shadowOpacity: 0.16,
+  shadowRadius: 24,
+  elevation: 6,
+};
+
 /** Parlama gölgesi (yeşil): öne çıkan düğme ve rozetlerin altında. */
 export const glowShadow = {
   shadowColor: '#7B4DE0',

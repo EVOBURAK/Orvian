@@ -1,19 +1,21 @@
+import { SlidingSelection } from './SlidingSelection';
 import { TravelOrb, MotionGlyph, type GlyphName } from './OrvianMotion';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { memo, useState } from 'react';
-import type { ComponentRef, PropsWithChildren, ReactNode, Ref } from 'react';
-import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { memo, useEffect, useRef, useState } from 'react';
+import type { ComponentRef, MutableRefObject, PropsWithChildren, ReactNode, Ref } from 'react';
+import { Animated, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Pressable } from './Pressable';
-import type { GestureResponderEvent, ScrollViewProps, StyleProp, ViewStyle } from 'react-native';
+import type { GestureResponderEvent, NativeScrollEvent, NativeSyntheticEvent, ScrollViewProps, StyleProp, ViewStyle } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { IconName } from '../icons';
 import { haptics } from '../services/haptics';
-import { Glass, useGlassMode } from './Glass';
+import { ButtonMaterial, Glass, GlassScope, Surface, SurfaceBackdrop, canFadeGlass, liquidGlass, useInsideSurface } from './Glass';
+import { material, shape, springs } from '../theme';
+import { useReduceMotion } from './motion';
+import { reportTabScroll } from '../navigation/chrome';
 
 import { tx } from '../i18n';
-/** Liquid Glass içerik kartlarının tonu: yazılar okunur kalsın diye hafif beyaz. */
-export const glassTint = '#FFFFFF59';
 
 export const travel = {
   // Evo moru (2 Aralık 2026, kullanıcının seçimi; theme.ts ile aynı). Beyaz üstünde (ölçülen): ink 17,9:1 · muted 7,0:1 · faint 5,7:1.
@@ -38,68 +40,43 @@ export function TravelBackdrop({ topColor = travel.mint }: { topColor?: string }
 }
 
 /**
- * Yüzey zemini (2 Aralık 2026, Apple HIG'ye göre düzeltildi).
- * Apple: "Don't use Liquid Glass in the content layer" (liquid-glass.md › Where the material belongs). Bu yüzden
- * VARSAYILAN içerik yüzeyidir: opak beyaz (ya da koyu) + ince çizgi; kartlar, satır grupları, paneller bunu kullanır.
- * Cam yalnız `floating` ile: içeriğin üstünde yüzen kontroller (kaydırınca beliren başlık çubuğu, üst araç çubuğu,
- * fotoğraf üstündeki düğmeler). "Saydamlığı azalt" açıkken cam da opak olur (Glass/useGlassMode).
+ * Bir yüzeyin arka plan malzemesi (kardeş içeriklerin arkasında mutlak katman). Tasarım dili theme.ts'de:
+ *  - `floating` YOK: içerik kartı (opak, ince çizgi). Her platformda aynı; iOS 26'da da cam değil (Apple: içerik
+ *    katmanında cam yok, listelerde onlarca cam görünümü de kaydırmayı ağırlaştırıyordu).
+ *  - `floating`: içeriğin üstünde yüzen denetim → Liquid Glass. Bir camın içindeyse dolgu, içerik kartının ya da
+ *    sayfa gövdesinin içindeyse (clear değilse) opak alan olur: cam içinde cam yok.
+ * Android'de canlı bulanıklık yalnız `target` verilen yüzen çubuklarda (sekme çubuğu, harita alt çubuğu).
  */
-// memo: haritada başlık, düğmeler, çipler onlarca cam katmanı; ebeveyn her çizildiğinde baştan çiziliyorlardı (9 Aralık).
-export const TravelMaterial = memo(function TravelMaterial({ style, radius = 24, dark = false, clear = false, floating = false }: {
+export const TravelMaterial = memo(function TravelMaterial({ style, radius = shape.card, dark = false, clear = false, floating = false }: {
   style?: StyleProp<ViewStyle>; radius?: number; dark?: boolean; clear?: boolean; floating?: boolean;
 }) {
-  const mode = useGlassMode();
-  const shape = { borderRadius: radius, borderCurve: 'continuous' as const };
-  // 11 Aralık 2026 (kullanıcı kararı: "bütün uygulama Liquid Glass"): iOS 26'da içerik kartları da gerçek cam.
-  // Hafif beyaz ton okunabilirliği korur. Eski iOS / Android / "Saydamlığı azalt" açıkken eskisi gibi opak yüzey.
-  if (!floating && mode === 'liquid') {
-    return <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, styles.clip, shape, style]}>
-      <Glass pointerEvents="none" radius={radius} dark={dark} tint={dark ? undefined : glassTint} style={[StyleSheet.absoluteFill, shape]} />
-    </View>;
-  }
-  if (!floating) {
-    return <View pointerEvents="none" importantForAccessibility="no-hide-descendants"
-      style={[StyleSheet.absoluteFill, shape, dark ? styles.solidDark : styles.solid, style]} />;
-  }
-  return <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, styles.clip, shape, style]}>
-    {mode !== 'solid' ? <Glass pointerEvents="none" radius={radius} dark={dark} clear={clear} style={[StyleSheet.absoluteFill, shape]} />
-      : Platform.OS === 'ios' ? <View style={[StyleSheet.absoluteFill, { backgroundColor: dark ? travel.night : travel.surface }]} />
-        : <LinearGradient pointerEvents="none" colors={dark ? ['#42345BF5', '#1B112DFA'] : ['#FFFFFFF7', '#F3EEFEDB']}
-          start={{ x: 0, y: 0 }} end={{ x: 0.8, y: 1 }} style={StyleSheet.absoluteFill} />}
-    {mode !== 'liquid' ? <View style={[StyleSheet.absoluteFill, shape, styles.materialRim, dark && styles.darkRim]} /> : null}
-  </View>;
+  const layer = useInsideSurface();
+  if (!floating) return <SurfaceBackdrop radius={radius} dark={dark} style={style} />;
+  if (layer === 'glass') return <SurfaceBackdrop tone="fill" radius={radius} dark={dark} style={style} />;
+  if (layer === 'content' && !clear) return <SurfaceBackdrop tone="fill" radius={radius} dark={dark} style={style} />;
+  return <Glass pointerEvents="none" radius={radius} dark={dark} clear={clear} dim={clear && !dark}
+    style={[StyleSheet.absoluteFill, style]}/>;
 });
 
+/** İçerik paneli: opak, ince çizgili, yumuşak gölgeli kart. İçindeki cam denetimler kendiliğinden dolguya döner. */
 export function TravelPanel({ style, dark = false, children }: PropsWithChildren<{ style?: StyleProp<ViewStyle>; dark?: boolean }>) {
-  const { borderRadius = 30 } = StyleSheet.flatten(style) ?? {};
-  const liquid = useGlassMode() === 'liquid';
-  if (liquid) {
-    return <View style={[styles.panel, styles.glassSurface, style, styles.glassSurface]}>
-      <TravelMaterial radius={typeof borderRadius === 'number' ? borderRadius : 30} dark={dark} />
-      {children}
-    </View>;
-  }
-  return <View style={[styles.panel, dark && styles.panelDark, style]}>
-    <LinearGradient pointerEvents="none" colors={dark ? ['#3E2F58', travel.night] : ['#FFFFFFF0', '#F2F8F5CC']}
-      start={{ x: 0.12, y: 0 }} end={{ x: 0.85, y: 1 }} style={[StyleSheet.absoluteFill, { borderRadius, borderCurve: 'continuous' }]} />
-    {children}
-  </View>;
+  return <Surface dark={dark} style={[styles.panel, dark && styles.panelDark, style]}>{children}</Surface>;
 }
 
 export function TravelTabs<T extends string>({ values, value, onChange, icons, labels, disabled = false }: {
   values: readonly T[]; value: T; onChange: (next: T) => void;
   icons?: Partial<Record<T, IconName>>; labels?: Partial<Record<T, string>>; disabled?: boolean;
 }) {
-  const liquid = useGlassMode() === 'liquid';
-  return <View style={[styles.tabs, liquid && styles.glassSurface]} accessibilityRole="tablist">
-    {liquid ? <TravelMaterial radius={27} /> : null}
+  // Bölümlü seçici içerik katmanındadır (Apple): cam değil, yarı saydam iz + kayan beyaz kapsül.
+  return <View style={styles.tabs} accessibilityRole="tablist">
+    <SlidingSelection count={values.length} index={values.indexOf(value)} />
     {values.map((option) => {
       const selected = value === option;
       const icon = icons?.[option];
       const label = labels?.[option] ?? option;
-      return <Pressable key={option} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected, disabled }} disabled={disabled}
+      return <Pressable key={option} accessibilityRole="tab" accessibilityLabel={tx(label)} accessibilityState={{ selected, disabled }} disabled={disabled}
         onPress={() => { haptics.selection(); onChange(option); }}
-        style={({ pressed }) => [styles.tab, icon && styles.tabWithIcon, selected && styles.activeTab, pressed && styles.tabPressed]}>
+        style={({ pressed }) => [styles.tab, icon && styles.tabWithIcon, pressed && styles.tabPressed]}>
         {icon ? <Ionicons name={icon} size={20} color={selected ? '#5F43D7' : '#6A617B'} /> : null}
         <Text style={[styles.tabText, selected && styles.activeTabText]}>{tx(label)}</Text>
       </Pressable>;
@@ -115,21 +92,19 @@ type TravelScreenProps = ScrollViewProps & {
   titleAfter?: number;
   titleAction?: ReactNode;
   topColor?: string;
+  /** Zemini ayrı katman yerine kök görünümde çiz (screenGlow.ts). */
+  glow?: ViewStyle;
 };
 
-export function TravelScreen({ children, ref, contentWidth, hero, title, titleAction, titleAfter = 160, topColor, onScroll, ...props }: TravelScreenProps) {
-  const { bottom, top } = useSafeAreaInsets();
-  const [compact, setCompact] = useState(false);
+export function TravelScreen({ children, ref, contentWidth, hero, title, titleAction, titleAfter = 160, topColor, glow, onScroll, ...props }: TravelScreenProps) {
+  const { bottom } = useSafeAreaInsets();
+  const track = useRef<ScrollTracker>(undefined);
 
   return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
-      <TravelBackdrop topColor={topColor} />
+    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, glow]}>
+      {glow ? null : <TravelBackdrop topColor={topColor} />}
       <ScrollView {...props} ref={ref} style={[styles.scroll, props.style]}
-        onScroll={title ? (event) => {
-          const next = event.nativeEvent.contentOffset.y > titleAfter;
-          if (compact !== next) setCompact(next);
-          onScroll?.(event);
-        } : onScroll}
+        onScroll={(event) => { track.current?.(event); onScroll?.(event); }}
         scrollEventThrottle={16}
         contentContainerStyle={[{ paddingBottom: Math.max(bottom, 8) + 96 }, props.contentContainerStyle]}
         keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
@@ -137,26 +112,81 @@ export function TravelScreen({ children, ref, contentWidth, hero, title, titleAc
         {hero}
         <View style={[styles.column, contentWidth !== undefined && { maxWidth: contentWidth }]}>{children}</View>
       </ScrollView>
-      {compact && title ? <View style={[styles.bar, { top }]}>
-        <View style={[styles.barContent, contentWidth !== undefined && { maxWidth: contentWidth - 36 }]}>
-          <TravelMaterial radius={27} floating />
-          <Text accessibilityRole="header" style={styles.barTitle} numberOfLines={1}>{tx(title)}</Text>
-          {titleAction}
-        </View>
-      </View> : null}
+      <TravelScrollChrome trackRef={track} title={title} action={titleAction} threshold={titleAfter}
+        topColor={topColor} maxWidth={contentWidth !== undefined ? contentWidth - 36 : undefined} />
     </SafeAreaView>
   );
+}
+
+export type ScrollTracker = (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
+
+/**
+ * Kaydırma başlığı (iOS 26 gezinme çubuğu gibi). Sayfa en üstteyken büyük başlık içerikte durur; kaydırınca üst kenar
+ * yumuşakça solar, büyük başlık geçilince küçük başlık + eylem yüzen cam şeride geçer. Aşağı kaydırınca alt sekme
+ * çubuğu küçülür, yukarı kaydırınca açılır. Durum yalnız bu küçük bileşende: ekran kaydırırken yeniden çizilmez.
+ * Ekran kaydırma olayında `trackRef.current?.(event)` çağırır.
+ */
+export function TravelScrollChrome({ trackRef, title, action, threshold = 120, topColor, maxWidth, tabBar = true }: {
+  trackRef: MutableRefObject<ScrollTracker | undefined>; title?: string; action?: ReactNode; threshold?: number;
+  topColor?: string; maxWidth?: number; tabBar?: boolean;
+}) {
+  const { top } = useSafeAreaInsets();
+  const [edge, setEdge] = useState(false);
+  const [compact, setCompact] = useState(false);
+  const live = useRef({ edge: false, compact: false });
+  trackRef.current = (event) => {
+    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    const y = contentOffset.y;
+    const nextEdge = y > 4;
+    if (nextEdge !== live.current.edge) { live.current.edge = nextEdge; setEdge(nextEdge); }
+    // Eşikte titremesin: belirmek için eşiği geç, kaybolmak için 24 pt geri gel.
+    const nextCompact = Boolean(title) && (live.current.compact ? y > threshold - 24 : y > threshold);
+    if (nextCompact !== live.current.compact) { live.current.compact = nextCompact; setCompact(nextCompact); }
+    if (tabBar) reportTabScroll(y, contentSize.height - layoutMeasurement.height);
+  };
+  const tone = topColor ?? travel.mint;
+  return <>
+    {/* Kaydırma kenarı (Apple): içerik üst kenarda sert kesilmez, yumuşakça solar. Cam taşımadığı için solabilir. */}
+    {edge ? <LinearGradient pointerEvents="none" colors={[tone, tone + '00']} style={[styles.scrollEdge, { top }]} /> : null}
+    {title ? <TitleStrip visible={compact} title={title} action={action} top={top} maxWidth={maxWidth} /> : null}
+  </>;
+}
+
+/** Yüzen cam başlık şeridi. İlk gerektiğinde kurulur, sonra yerinde kalır; cam solmaz, ekranın üstünden kayar. */
+function TitleStrip({ visible, title, action, top, maxWidth }: { visible: boolean; title: string; action?: ReactNode; top: number; maxWidth?: number }) {
+  const reduceMotion = useReduceMotion();
+  const [mounted, setMounted] = useState(visible);
+  const [enter] = useState(() => new Animated.Value(visible ? 1 : 0));
+  useEffect(() => { if (visible) setMounted(true); }, [visible]);
+  useEffect(() => {
+    if (!mounted) return;
+    if (reduceMotion) { enter.setValue(visible ? 1 : 0); return; }
+    const animation = Animated.spring(enter, { toValue: visible ? 1 : 0, useNativeDriver: true, ...springs.slide });
+    animation.start();
+    return () => animation.stop();
+  }, [visible, mounted, reduceMotion, enter]);
+  if (!mounted) return null;
+  return <Animated.View pointerEvents={visible ? 'box-none' : 'none'} accessibilityElementsHidden={!visible}
+    importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
+    style={[styles.bar, { top: top + 2, opacity: canFadeGlass ? enter : 1,
+      transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [-(top + 80), 0] }) }] }]}>
+    <View style={[styles.barContent, maxWidth !== undefined && { maxWidth }]}>
+      <TravelMaterial radius={27} floating />
+      <Text accessibilityRole="header" style={styles.barTitle} numberOfLines={1}>{tx(title)}</Text>
+      <GlassScope>{action}</GlassScope>
+    </View>
+  </Animated.View>;
 }
 
 export function TravelButton({ title, icon, onPress, secondary, busy, disabled, style }: {
   title: string; icon?: IconName; onPress: () => void; secondary?: boolean; busy?: boolean; disabled?: boolean; style?: StyleProp<ViewStyle>;
 }) {
   const color = secondary ? travel.ink : travel.inverse;
-  return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled: Boolean(disabled || busy), busy }}
+  return <Pressable accessibilityRole="button" accessibilityLabel={tx(title)} accessibilityState={{ disabled: Boolean(disabled || busy), busy }}
     disabled={disabled || busy} onPress={onPress}
-    style={({ pressed }) => [styles.button, secondary && styles.secondary, style, (pressed || disabled) && styles.pressed]}>
-    {/* Ana düğme dolu mor zemin (Apple: ana eylemi zemini renklendirerek vurgula), ikincil opak beyaz + çizgi. */}
-    <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.buttonFill, secondary ? styles.solid : styles.buttonPrimary]} />
+    style={({ pressed }) => [styles.button, style, (disabled || (pressed && !liquidGlass)) && styles.pressed]}>
+    {/* Ana düğme marka moru cam, ikincil açık cam: beyaz kartta da lavanta zeminde de seçilir, ana düğmeyle yarışmaz. */}
+    <ButtonMaterial radius={25} tone={secondary ? 'quiet' : 'primary'} live={!disabled} />
     {busy ? <TravelOrb state={icon==="navigate"?"searching":"working"} color={color} /> : icon ? <Ionicons name={icon} size={18} color={color} /> : null}
     <Text style={[styles.buttonText, { color }]}>{tx(title)}</Text>
   </Pressable>;
@@ -170,56 +200,49 @@ export function TravelIconButton({ icon, label, onPress, selected, size = 44, co
   animate?:boolean;
   bellCount?:number;
   icon: IconName; label: string; onPress: (event: GestureResponderEvent) => void; selected?: boolean; size?: number; color?: string; style?: StyleProp<ViewStyle>;
+  /** Koyu düğme: fotoğraf, video ya da koyu harita üstünde; açık simge. Kendiliğinden yüzen (clear) camdır. */
   dark?: boolean; clear?: boolean;
-  /** İçeriğin üstünde yüzüyorsa (fotoğraf üstü, yüzen çubuk) cam; değilse opak. */
+  /** İçeriğin üstünde yüzüyorsa (harita, fotoğraf, yüzen çubuk) cam; değilse kart içi yarı saydam dolgu. */
   floating?: boolean;
 }) {
   const glyph=motionButtons[icon];
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={selected === undefined ? undefined : { selected }}
-    onPress={onPress} style={({ pressed }) => [styles.iconButton, { width: size, minHeight: size, borderRadius: size / 2 }, (selected || dark) && styles.iconSelected, style,
-      pressed && styles.pressed]}>
-    <TravelMaterial radius={size / 2} dark={selected || dark} clear={clear} floating={floating} />
+  const inverse = selected || dark;
+  return <Pressable accessibilityRole="button" accessibilityLabel={tx(label)} accessibilityState={selected === undefined ? undefined : { selected }}
+    onPress={onPress} style={({ pressed }) => [styles.iconButton, { width: size, minHeight: size, borderRadius: size / 2 }, style,
+      // Cam düğme iOS'ta basınca solmaz (saydam ebeveynde cam bozulur); yaylı çökme zaten geri bildirim veriyor.
+      pressed && canFadeGlass && styles.pressed]}>
+    {/* Seçili: marka moru cam. Koyu/yüzen: arkasını gösteren cam. Diğerleri: açık cam düğme. */}
+    {floating && !selected || dark && !selected ? <TravelMaterial radius={size / 2} dark={dark} clear={clear || dark} floating />
+      : <ButtonMaterial radius={size / 2} tone={selected ? 'primary' : 'quiet'} />}
     {bellCount!==undefined?<MotionGlyph name="Bell" trigger={bellCount+1} size={21} color={color}/>
-      :glyph?<MotionGlyph name={glyph} trigger={animate} repeatMs={glyph==='Settings'?6400:0} size={21} color={selected || dark ? travel.inverse : color}/>
-      :<Ionicons name={icon} size={21} color={selected || dark ? travel.inverse : color} />}
+      :glyph?<MotionGlyph name={glyph} trigger={animate} repeatMs={glyph==='Settings'?6400:0} size={21} color={inverse ? travel.inverse : color}/>
+      :<Ionicons name={icon} size={21} color={inverse ? travel.inverse : color} />}
   </Pressable>;
 }
 
 const styles = StyleSheet.create({
   tabs: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: 27, borderCurve: 'continuous',
-    borderWidth: 1, borderColor: '#FFFFFF', backgroundColor: '#FFFFFFCF' },
+    borderWidth: StyleSheet.hairlineWidth, borderColor: material.light.contentLine, backgroundColor: '#FFFFFFCF' },
   tab: { flex: 1, minWidth: 0, minHeight: 44, paddingVertical: 8, paddingHorizontal: 6,
     alignItems: 'center', justifyContent: 'center', borderRadius: 23, borderCurve: 'continuous' },
   tabWithIcon: { flexDirection: 'row', gap: 7 },
-  activeTab: { backgroundColor: '#ECE3FF' },
   tabText: { color: '#6A617B', fontSize: 14, lineHeight: 19, fontWeight: '600', textAlign: 'center', flexShrink: 1 },
   activeTabText: { color: '#4D32C2', fontWeight: '800' },
   tabPressed: { opacity: 0.78 },
   screen: { flex: 1, backgroundColor: travel.background },
   scroll: { flex: 1 },
-  clip: { overflow: 'hidden' },
-  // İçerik yüzeyi: opak + ince çizgi (cam değil).
-  solid: { backgroundColor: travel.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: travel.line },
-  solidDark: { backgroundColor: travel.night },
-  buttonFill: { borderRadius: 25, borderCurve: 'continuous' },
-  buttonPrimary: { backgroundColor: travel.pine },
-  materialRim: { borderWidth: 1, borderColor: '#FFFFFFBF' },
-  darkRim: { borderColor: '#EDE3FF4A' },
-  panel: { borderRadius: 30, borderCurve: 'continuous', backgroundColor: '#F6FAF7', borderWidth: 1, borderColor: '#FFFFFFC4',
-    boxShadow: '0px 8px 24px #2E234012' },
-  panelDark: { borderColor: '#FFFFFF30', backgroundColor: travel.night },
-  // Cam yüzeyli kap: kendi zemini ve çizgisi yok (camın arkasını görsün).
-  glassSurface: { backgroundColor: 'transparent', borderWidth: 0 },
+  // Zemin ve çizgi Surface'ten (theme.ts material); burada yalnız biçim ve yumuşak gölge.
+  panel: { borderRadius: shape.panel, borderCurve: 'continuous', boxShadow: '0px 8px 24px #2E234012' },
+  panelDark: { boxShadow: '0px 10px 28px #1C10353D' },
+  scrollEdge: { position: 'absolute', left: 0, right: 0, height: 22 },
   column: { width: '100%', maxWidth: 740, alignSelf: 'center', paddingHorizontal: 18, paddingTop: 16 },
   bar: { position: 'absolute', left: 16, right: 16 },
   barContent: { width: '100%', maxWidth: 704, minHeight: 54, alignSelf: 'center', flexDirection: 'row', alignItems: 'center',
     justifyContent: 'space-between', paddingLeft: 18, paddingRight: 5, borderRadius: 27, borderCurve: 'continuous', boxShadow: '0px 6px 20px #23183622' },
   barTitle: { flex: 1, color: travel.ink, fontSize: 17, fontWeight: '700' },
   button: { minHeight: 50, paddingVertical: 10, paddingHorizontal: 16, borderRadius: 25, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center',
-    backgroundColor: travel.pine, flexDirection: 'row', gap: 8 },
-  secondary: { backgroundColor: '#FFFFFF40' },
+    flexDirection: 'row', gap: 8 },
   buttonText: { flexShrink: 1, textAlign: 'center', fontSize: 14, fontWeight: '700' },
   iconButton: { borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
-  iconSelected: { backgroundColor: '#1A142644' },
   pressed: { opacity: 0.68 },
 });

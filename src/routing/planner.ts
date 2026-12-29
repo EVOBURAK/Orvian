@@ -12,6 +12,8 @@ const primarySingleTimeout = 7_000;
 const fallbackSingleTimeout = 12_000;
 /** OSRM cevap verdikten sonra Valhalla en çok bu kadar beklenir (ortanca cevabı 0,11 sn); gelmezse sonradan katılır. */
 const SECOND_OPINION_MS = 900;
+/** Yeniden rotada (`all`) sürücü bekliyor: ikinci motor daha kısa beklenir. */
+const REROUTE_OPINION_MS = 450;
 const OSRM_PATIENCE_MS = 2_500;
 /** Önizlemede arka planda en çok bu kadar beklenir (çok uzun yolculukta Valhalla 1–4 sn). */
 const LATE_OPINION_MS = 7_000;
@@ -63,7 +65,7 @@ async function routeWith(points: GeoPoint[], mode: RouteMode, avoidTolls: boolea
       if (!fallback.routes.length) throw primary.error ?? fallback.error;
       return dropDetours(rankRoutes(fallback.routes, target));
     }
-    const extra = await within(second, SECOND_OPINION_MS);
+    const extra = await within(second, all ? REROUTE_OPINION_MS : SECOND_OPINION_MS);
     if (signal?.aborted) throw new Error('İptal edildi');
     const ranked = rankRoutes(distinctRoutes([...primary.routes, ...(extra?.routes ?? [])]), target);
     return all ? dropDetours(ranked) : choices(ranked);

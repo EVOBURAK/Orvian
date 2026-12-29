@@ -39,6 +39,15 @@ V2 satırları, harita açılışında kademeli okunabilmesi için en çok 192 s
 - bayraklar: 1 Türkçe Vikipedi · 2 UNESCO · 4 konum yaklaşık · 8 belgeli tarihî ibadet yeri · 16 tarihî (çıkarım) ·
   32 modern ibadet yeri · 64 konum OSM'den düzeltildi · 128 kaynak OSM.
 
+## Listelenmeyen ve önerilmeyen kayıtlar (28 Aralık 2026)
+
+- **`notDestinations` (38 kayıt, `turkeyPlaces.ts`):** dosyada durur, hiçbir listede görünmez: bugünkü şehrin eski adı
+  (Konstantinopolis, Nikomedia), yeri bilinmeyen kentler, baraj altında kalan höyükler, girilemeyen İmralı, yanlış yerdeki ikiz.
+  Kimliğiyle aranınca (eski kayıtlar) bulunur. Veri seti yeniden üretilince liste geçerliliğini korur (kimlik üzerinden).
+- **`isPaperCity` / `onlyInBooks`:** yalnız eski kaynaklarda geçen antik kent ve manastırlar haritada durur, rota ve gün
+  planına girmez. Ölçüt: fotoğraf yok, konum doğrulanmamış, ≤ 3 dilde yazı (açıklaması da yoksa ≤ 6 dil).
+  `scripts/test-place-lists.mjs` iki kuralın bütün kayıtlarda aynı kararı verdiğini denetler.
+
 ## Yenileme
 
 `node scripts/build-turkey-places.mjs` (önbellek `scripts/.cache/`, git dışı; `--refresh` baştan indirir). Wikidata

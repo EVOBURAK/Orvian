@@ -19,13 +19,6 @@ export async function subscriber(env, id) {
   if (!response.ok) return;
   return (await response.json()).subscriber;
 }
-export function plusExpiry(info, now) {
-  const entitlement = info?.entitlements?.veyora_plus;
-  const proof = info?.subscriptions?.[entitlement?.product_identifier];
-  if (!entitlement || !proof || proof.is_sandbox !== false || proof.refunded_at) return 0;
-  const expires = Math.min(Date.parse(entitlement.expires_date), Date.parse(proof.expires_date));
-  return expires > now ? Math.min(expires, now + 300000) : 0;
-}
 export function hasRoute(info, cardId) {
   return (
     info?.non_subscriptions?.['orvian_route_' + cardId]?.some(

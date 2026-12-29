@@ -1,19 +1,24 @@
-import { requireOptionalNativeModule } from 'expo';
-import { WebView } from 'react-native-webview';
-import { useEffect, useState, useMemo } from 'react';
-import { Alert, Linking, Text, View } from 'react-native';
-import * as Picker from 'expo-image-picker';
-import { File, Paths } from 'expo-file-system';
+import { t, tx, tn, currentLocale } from '../../i18n';
+import { Ionicons } from '@react-native-vector-icons/ionicons';
+import { ScrollView, StyleSheet } from 'react-native';
+import { Pressable } from '../../components/Pressable';
+import { CartoonIcon } from '../../components/CartoonIcon';
+import { journal } from '../../components/TravelCanvas';
+import type { IconName } from '../../icons';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Linking, Text, View } from 'react-native';
+import { Alert } from '../../services/appAlert';
 import { useDiscovery, type Trip } from '../../context/DiscoveryContext';
+import { SignInPrompt } from '../../components/account/SignInPrompt';
 import { useSocial } from '../../context/SocialContext';
 import { usePremium } from '../../context/PremiumContext';
 import { api } from '../../services/social/api';
 import { places, getPlaceCoordinates, type Place } from '../../data/places';
 import { Button, CityPicker, Copy, Field, Panel, Tabs, styles } from './UI';
-import { cents, lira } from './logic';
+import { localLira } from '../../i18n/routeUnits';
+import { cents } from './logic';
 const labels = {
   route: 'Rotalar',
-  video: 'Kısa videolar',
   event: 'Etkinlikler',
   club: 'Topluluklar',
   guide: 'Rehberler',
@@ -23,7 +28,7 @@ const labels = {
 };
 type Kind = keyof typeof labels;
 type Stop = { name: string; lat: number; lon: number };
-type Card = {
+export type Card = {
   id: string;
   kind: Kind;
   title: string;
@@ -38,83 +43,11 @@ type Card = {
   mine: number;
   locked: boolean;
   price: number;
-  payload: { days?: Stop[][]; mime?: string; code?: string; starts?: number };
+  payload: { days?: Stop[][]; code?: string; starts?: number };
+  created?: number;
 };
 type Result = { rows: Card[]; sandbox: boolean; store: boolean };
 const url = '/v1/journey/';
-function Video({ uri }: { uri: string }) {
-  const { VideoView, useVideoPlayer } = require('expo-video') as typeof import('expo-video');
-  const player = useVideoPlayer(uri);
-  return (
-    <VideoView
-      player={player}
-      nativeControls
-      contentFit="contain"
-      style={{ height: 280, backgroundColor: '#151320', borderRadius: 18 }}
-    />
-  );
-}
-// The production runtime before ExpoVideo already includes WebView. Avoid loading the
-// native player there and never interpolate arbitrary server markup into the player.
-function InlineMovie({ src }: { src: string }) {
-  const source = useMemo(() => ({
-    html: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">' +
-      '<meta http-equiv="Content-Security-Policy" content="default-src &apos;none&apos;; media-src data:; style-src &apos;unsafe-inline&apos;">' +
-      '<style>body{background:#151320;margin:0}video{height:100vh;width:100%;object-fit:contain}</style>' +
-      '<video controls playsinline preload="metadata" src="' + src + '"></video>',
-  }), [src]);
-  return <WebView source={source} originWhitelist={['*']} javaScriptEnabled={false} allowFileAccess={false}
-    scrollEnabled={false} allowsInlineMediaPlayback allowsFullscreenVideo style={{height:280,backgroundColor:'#151320'}} />;
-}
-function Clip({ card }: { card: Card }) {
-  const [path, set] = useState(''),
-    [busy, load] = useState(false);
-  const task = useMemo(() => new AbortController(), []);
-  useEffect(() => () => task.abort(), [task]);
-  useEffect(
-    () => () => {
-      if (path && !path.startsWith('data:')) {
-        try {
-          new File(path).delete();
-        } catch {}
-      }
-    },
-    [path],
-  );
-  async function open() {
-    load(true);
-    try {
-      const { data } = await api<{ data: string }>(url + 'clip/' + card.id, { timeoutMs: 30000, signal: task.signal });
-      if (task.signal.aborted) return;
-      const ext = card.payload.mime === 'video/mp4' ? '.mp4' : card.payload.mime === 'video/webm' ? '.webm' : '.mov';
-      if (!requireOptionalNativeModule('ExpoVideo')) {
-        if (!data || data.length > 5600000 || /[^A-Za-z0-9+/=]/.test(data)) throw new Error('Geçersiz video');
-        const mime = ext === '.mov' ? 'video/quicktime' : ext === '.webm' ? 'video/webm' : 'video/mp4';
-        set('data:' + mime + ';base64,' + data);
-        return;
-      }
-      const file = new File(Paths.cache, 'journey-' + card.id + '-' + Date.now() + ext);
-      file.write(data, { encoding: 'base64' });
-      set(file.uri);
-    } catch {
-      if (!task.signal.aborted) Alert.alert('Video yüklenemedi.');
-    } finally {
-      load(false);
-    }
-  }
-  if (path.startsWith('data:')) return <InlineMovie src={path} />;
-  return path ? (
-    <Video uri={path} />
-  ) : (
-    <Button
-      light
-      disabled={busy}
-      title={busy ? 'Yükleniyor…' : 'Videoyu aç'}
-      icon="play-circle-outline"
-      onPress={() => void open()}
-    />
-  );
-}
 function toDays(trip: Trip, catalog: Place[]) {
   const all = new Map(catalog.map((p) => [p.id, p]));
   return trip.days.map((day) =>
@@ -125,6 +58,7 @@ function toDays(trip: Trip, catalog: Place[]) {
     }),
   );
 }
+/** Gezi araçlarındaki pano: seçilen ildeki rotalar, etkinlikler, rehberler ve pazar. */
 export function Community({
   city,
   setCity,
@@ -137,9 +71,10 @@ export function Community({
   market: boolean;
 }) {
   const { me, status } = useSocial();
-  const { active, status: storeStatus } = usePremium();
+  const { active, sold, status: storeStatus } = usePremium();
   const { trips, catalogPlaces, userPlaces, registerPlaces, createTrip, updateTrip } = useDiscovery();
-  const kinds: Kind[] = market ? ['route', 'shop', 'coupon', 'booking'] : ['video', 'route', 'club', 'event', 'guide'];
+  const kinds: Kind[] = market ? ['route', 'shop', 'coupon', 'booking'] : ['route', 'club', 'event', 'guide'];
+  const [editingCity, editCity] = useState(false);
   const [kind, change] = useState<Kind>(kinds[0]);
   const [result, set] = useState<Result>(),
     [msg, report] = useState(''),
@@ -149,19 +84,18 @@ export function Community({
     [detail, describe] = useState(''),
     [extra, value] = useState('');
   const [idx, pick] = useState(0),
-    [busy, wait] = useState(false),
-    [asset, select] = useState<Picker.ImagePickerAsset>();
+    [busy, wait] = useState(false);
   useEffect(() => {
     const c = new AbortController();
     set(undefined);
     report('');
-    if (status === 'ready')
+    if (status === 'ready' && city)
       void api<Result>(url + 'cards?kind=' + kind + '&city=' + encodeURIComponent(city), { signal: c.signal })
         .then((r) => {
           if (!c.signal.aborted) set(r);
         })
         .catch(() => {
-          if (!c.signal.aborted) report('Meydan yüklenemedi. Sunucu bağlantısını kontrol et.');
+          if (!c.signal.aborted) report(t('Paylaşımlar yüklenemedi. Sunucu bağlantısını kontrol et.'));
         });
     return () => c.abort();
   }, [city, kind, revision, status]);
@@ -170,7 +104,6 @@ export function Community({
     name('');
     describe('');
     value('');
-    select(undefined);
   }
   async function run(action: () => Promise<void>) {
     if (busy) return;
@@ -179,65 +112,47 @@ export function Community({
       await action();
       refresh((v) => v + 1);
     } catch (e) {
-      Alert.alert('İşlem tamamlanamadı', e instanceof Error ? e.message : 'Tekrar dene.');
+      Alert.alert(t('İşlem tamamlanamadı'), e instanceof Error ? tx(e.message) : t('Tekrar dene.'));
     } finally {
       wait(false);
     }
   }
-  async function video() {
-    const result = await Picker.launchImageLibraryAsync({
-      mediaTypes: ['videos'],
-      videoMaxDuration: 30,
-      videoQuality: Picker.UIImagePickerControllerQualityType.Medium,
-    });
-    if (result.canceled) return;
-    const a = result.assets[0];
-    if (!a.duration || a.duration > 30000 || new File(a.uri).size > 4200000) {
-      Alert.alert('En fazla 30 saniye ve 4,2 MB video seç.');
-      return;
-    }
-    select(a);
-  }
   async function publish() {
-    if (!title.trim()) throw Error('Başlık gerekli.');
+    if (!title.trim()) throw Error(t('Başlık gerekli.'));
     const body: Record<string, unknown> = { kind, city, title, detail };
     if (kind === 'route') {
       const trip = trips[idx];
-      if (!trip) throw Error('Bir gezi seç.');
+      if (!trip) throw Error(t('Bir gezi seç.'));
       const days = toDays(trip, [...places, ...catalogPlaces, ...userPlaces]);
       if (!days.flat().length || days.some((d, i) => d.length !== trip.days[i].placeIds.length || d.length > 24))
-        throw Error('Her durak için konum gerekli. Gün başına en fazla 24 durak ekle.');
+        throw Error(t('Her durak için konum gerekli. Gün başına en fazla 24 durak ekle.'));
       body.days = days;
       body.price = cents(extra || '0');
-      if (body.price == null) throw Error('Fiyatı kontrol et.');
-    } else if (kind === 'video') {
-      if (!asset) throw Error('Bir video seç.');
-      body.mime = asset.mimeType || (asset.uri.toLowerCase().endsWith('.mov') ? 'video/quicktime' : 'video/mp4');
-      body.data = await new File(asset.uri).base64();
+      if (body.price == null) throw Error(t('Fiyatı kontrol et.'));
     } else if (kind === 'event') {
       const starts = Date.parse(extra.trim().replace(' ', 'T') + ':00+03:00');
-      if (!Number.isFinite(starts) || starts < Date.now()) throw Error('Gelecekteki bir tarih ve saat yaz.');
+      if (!Number.isFinite(starts) || starts < Date.now()) throw Error(t('Gelecekteki bir tarih ve saat yaz.'));
       body.starts = starts;
     } else if (kind === 'booking') body.url = extra;
     else if (kind === 'coupon') body.code = extra;
-    await api(url + (kind === 'video' ? 'upload' : 'cards'), { method: 'POST', body, timeoutMs: 45000 });
+    await api(url + 'cards', { method: 'POST', body, timeoutMs: 45000 });
     clear();
   }
   async function purchase(card: Card) {
-    if (!result?.store || storeStatus !== 'ready') throw Error('Mağaza bağlantısı hazır değil.');
+    if (!result?.store || storeStatus !== 'ready') throw Error(t('Mağaza bağlantısı hazır değil.'));
     const Purchases = (require('react-native-purchases') as typeof import('react-native-purchases')).default;
     const sku = 'orvian_route_' + card.id;
     const [product] = await Purchases.getProducts([sku], Purchases.PRODUCT_CATEGORY.NON_SUBSCRIPTION);
-    if (!product || product.identifier !== sku) throw Error('Bu rota henüz mağazada yayınlanmadı.');
+    if (!product || product.identifier !== sku) throw Error(t('Bu rota henüz mağazada yayınlanmadı.'));
     const info = await Purchases.getCustomerInfo();
     if (!info.allPurchasedProductIdentifiers.includes(sku)) {
       const confirm = await new Promise<boolean>((resolve) =>
         Alert.alert(
           card.title,
-          product.priceString + ' · tek seferlik rota satın alımı.',
+          t('{price} · tek seferlik rota satın alımı.', { price: product.priceString }),
           [
-            { text: 'Vazgeç', style: 'cancel', onPress: () => resolve(false) },
-            { text: 'Mağazada devam et', onPress: () => resolve(true) },
+            { text: t('Vazgeç'), style: 'cancel', onPress: () => resolve(false) },
+            { text: t('Mağazada devam et'), onPress: () => resolve(true) },
           ],
           { cancelable: false },
         ),
@@ -267,7 +182,7 @@ export function Community({
           category: 'Manzara',
           kind: 'Keşif adayı',
           duration: '',
-          description: '@' + card.handle + ' rotası',
+          description: t('@{handle} rotası', { handle: card.handle }),
           verificationLabel: 'Gezgin paylaşımı',
           coordinateLabel: s.lat.toFixed(6) + ', ' + s.lon.toFixed(6),
           icon: 'location-outline',
@@ -288,18 +203,18 @@ export function Community({
       startDate: new Date(+today - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10),
       color: '#6747B1',
     });
-    updateTrip(id, (t) => ({ ...t, days: list.map((day) => ({ placeIds: day.map((p) => p.id), note: '' })) }));
-    Alert.alert('Gezilerime eklendi', card.title);
+    updateTrip(id, (trip) => ({ ...trip, days: list.map((day) => ({ placeIds: day.map((p) => p.id), note: '' })) }));
+    Alert.alert(t('Gezilerime eklendi'), card.title);
   }
   const extraLabel =
     kind === 'event'
-      ? 'Türkiye saati · YYYY-AA-GG SS:DD'
+      ? t('Türkiye saati · YYYY-AA-GG SS:DD')
       : kind === 'coupon'
-        ? 'Kupon kodu'
+        ? t('Kupon kodu')
         : kind === 'booking'
-          ? 'https:// rezervasyon bağlantısı'
-          : kind === 'route'
-            ? 'Fiyat (₺) · ücretsizse boş bırak'
+          ? t('https:// rezervasyon bağlantısı')
+          : kind === 'route' && sold
+            ? t('Fiyat (₺) · ücretsizse boş bırak')
             : '';
   function act(c: Card, action: string) {
     void run(async () => {
@@ -309,24 +224,32 @@ export function Community({
       });
       if (action === 'visit' && response.url) {
         const link = new URL(response.url);
-        if (link.protocol !== 'https:') throw Error('Geçersiz bağlantı');
+        if (link.protocol !== 'https:') throw Error(t('Geçersiz bağlantı'));
         Alert.alert(
-          'Orvian’dan ayrılıyorsun',
-          link.hostname + ' açılacak. Rezervasyon yapılırsa Orvian komisyon kazanabilir.',
-          [{ text: 'Vazgeç' }, { text: 'Devam et', onPress: () => void Linking.openURL(link.href) }],
+          t('Orvian’dan ayrılıyorsun'),
+          t('{site} açılacak. Rezervasyon yapılırsa Orvian komisyon kazanabilir.', { site: link.hostname }),
+          [{ text: t('Vazgeç') }, { text: t('Devam et'), onPress: () => void Linking.openURL(link.href) }],
         );
       }
     });
   }
+  if (status === 'guest')
+    return <SignInPrompt icon="people-outline" title={t('Gezgin ağına katıl')} detail={t('Gezginlerin paylaşımlarını görmek ve katılmak için hesabınla giriş yap.')} />;
   if (status !== 'ready')
     return (
-      <Panel title="Gezgin ağı">
-        <Copy>Paylaşımları görmek için hesabına bağlan.</Copy>
+      <Panel title={t('Gezgin ağı')}>
+        <Copy>{t('Paylaşımları görmek için hesabına bağlan.')}</Copy>
       </Panel>
     );
-  const rows = result?.rows.filter((c) => !(active && c.sponsored));
+  if (!city) return <Panel title={t('Şehir seç')}>
+    <Copy>{t('Paylaşımları görmek için bir şehir seç.')}</Copy>
+    <CityPicker city="" onChange={setCity} />
+  </Panel>;
+  // Satış yoksa ücretli rotalar da listelenmez: açılamayan bir satın alma gösterilmez.
+  const rows = result?.rows.filter((c) => !(active && c.sponsored) && (sold || !c.locked));
   return (
     <>
+      {market ? <>
       <CityPicker
         city={city}
         onChange={(v) => {
@@ -343,38 +266,62 @@ export function Community({
         }}
       />
       {!!msg && <Copy>{msg}</Copy>}
-      {!result && !msg && <Copy>Yükleniyor…</Copy>}
+      {!result && !msg && <Copy>{t('Yükleniyor…')}</Copy>}
       <View style={styles.row}>
-        <Button light title="Yenile" icon="refresh-outline" disabled={busy} onPress={() => refresh((r) => r + 1)} />
+        <Button light title={t('Yenile')} icon="refresh-outline" disabled={busy} onPress={() => refresh((r) => r + 1)} />
         <Button
-          title={composing ? 'Vazgeç' : 'Yeni paylaşım'}
+          title={composing ? t('Vazgeç') : t('Yeni paylaşım')}
           disabled={!result || busy}
           icon={composing ? 'close-outline' : 'add-outline'}
           onPress={() => (composing ? clear() : compose(true))}
         />
       </View>
+      </> : <>
+        <View style={board.toolbar}>
+          <Pressable accessibilityRole="button" accessibilityState={{expanded:editingCity}} accessibilityLabel={t('Şehir seç')+', '+city}
+            onPress={()=>editCity(v=>!v)} disabled={busy} style={board.location}>
+            <Ionicons name="location-outline" size={21} color={journal.accent}/>
+            <Text numberOfLines={1} style={board.name}>{city}</Text>
+            <Ionicons name={editingCity?'chevron-up':'chevron-down'} size={16} color={journal.ink}/>
+          </Pressable>
+          <View style={{flex:1}}/>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('Yenile')} style={board.reload}
+            disabled={busy} onPress={()=>refresh(v=>v+1)}>
+            <Ionicons name="refresh-outline" size={19} color={journal.ink}/>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={t(composing?'Vazgeç':'Yeni paylaşım')}
+            style={[board.add,(!result||busy)&&!composing && {opacity:.55}]}
+            disabled={busy || (!result&&!composing)} onPress={()=>composing?clear():compose(true)}>
+            <Ionicons name={composing?'close':'add'} size={19} color="white"/>
+            <Text style={board.addText}>{t(composing?'Vazgeç':'Paylaş')}</Text>
+          </Pressable>
+        </View>
+        {editingCity && <CityPicker city={city} onChange={v=>{setCity(v);editCity(false);}}/>}
+        <ScrollView horizontal accessibilityRole="tablist" showsHorizontalScrollIndicator={false}
+          contentContainerStyle={board.chips} keyboardShouldPersistTaps="handled">
+          {kinds.map(k=><Pressable key={k} accessibilityRole="tab" accessibilityState={{selected:kind===k}} disabled={busy}
+            onPress={()=>{if (k!==kind){change(k);clear();}}} style={[board.chip,k===kind && board.active]}>
+            <Ionicons name={topicIcons[k] ?? 'albums-outline'} size={17} color={k===kind?journal.accent:journal.muted}/>
+            <Text style={[board.chipText,k===kind&&{color:journal.accent}]}>{t(labels[k])}</Text>
+          </Pressable>)}
+        </ScrollView>
+        {!!msg && <Text style={board.notice}>{t(msg)}</Text>}
+        {!result&&!msg&&<ActivityIndicator color={journal.accent}/>}
+      </>}
       {composing && (
-        <Panel title={city + ' · ' + labels[kind]}>
-          <Field value={title} onChangeText={name} placeholder={kind === 'guide' ? 'Uzmanlık alanın' : 'Başlık'} />
-          <Field multiline placeholder="Kısa açıklama" value={detail} maxLength={400} onChangeText={describe} />
+        <Panel title={city + ' · ' + t(labels[kind])}>
+          <Field value={title} onChangeText={name} placeholder={kind === 'guide' ? t('Uzmanlık alanın') : t('Başlık')} />
+          <Field multiline placeholder={t('Kısa açıklama')} value={detail} maxLength={400} onChangeText={describe} />
           {kind === 'route' && (
             <>
-              <Copy>Durak adları ve koordinatları paylaşılır. Özel notlar ve gezi tarihleri gizli kalır.</Copy>
+              <Copy>{t('Durak adları ve koordinatları paylaşılır. Özel notlar ve gezi tarihleri gizli kalır.')}</Copy>
               <Tabs
                 items={trips.map((t, i) => String(i + 1) + ' · ' + t.title)}
                 value={idx + 1 + ' · ' + trips[idx]?.title}
                 onChange={(v) => pick(parseInt(v) - 1)}
               />
-              {!trips.length && <Copy>Önce Geziler’den bir plan oluştur.</Copy>}
+              {!trips.length && <Copy>{t('Önce Geziler’den bir plan oluştur.')}</Copy>}
             </>
-          )}
-          {kind === 'video' && (
-            <Button
-              light
-              title={asset ? 'Videoyu değiştir' : 'Video seç · en fazla 30 sn / 4,2 MB'}
-              icon="videocam-outline"
-              onPress={() => void video().catch(() => Alert.alert('Video açılamadı.'))}
-            />
           )}
           {!!extraLabel && (
             <Field
@@ -386,49 +333,55 @@ export function Community({
             />
           )}
           <Copy>
-            Yayınlanan içerikler topluluğa açıktır. İşletme, fırsat ve ücretli rota başvuruları incelemeden geçer.
+            {t(sold ? 'Yayınlanan içerikler topluluğa açıktır. İşletme, fırsat ve ücretli rota başvuruları incelemeden geçer.'
+              : 'Yayınlanan içerikler topluluğa açıktır. İşletme ve fırsat başvuruları incelemeden geçer.')}
           </Copy>
-          <Button disabled={busy} title={busy ? 'Gönderiliyor…' : 'Gönder'} onPress={() => void run(publish)} />
+          <Button disabled={busy} title={busy ? t('Gönderiliyor…') : t('Gönder')} onPress={() => void run(publish)} />
         </Panel>
       )}
-      {rows?.length === 0 && <Copy>Bu şehirde henüz paylaşım yok.</Copy>}
+      {rows?.length===0 && !composing && <View style={board.empty}>
+        <CartoonIcon name={kind==='route'?'route':kind==='guide'?'compass':'globe'} size={66}/>
+        <Text style={board.emptyTitle}>{city} · {t(labels[kind])}</Text>
+        <Text style={board.notice}>{t('Bu şehirde henüz paylaşım yok.')}</Text>
+      </View>}
       {rows?.map((c) => (
         <Panel key={c.id} title={c.title}>
-          <Copy>
-            {c.name} · @{c.handle}
-            {c.approved ? (c.kind === 'shop' ? ' · Doğrulanmış işletme' : '') : ' · İncelemede'}
-            {c.sponsored ? ' · Sponsorlu' : ''}
-          </Copy>
+          <Pressable accessibilityRole="button" disabled={!c.handle || me?.id===c.owner}
+            onPress={()=>openProfile(c.handle)} style={board.person}>
+            <View style={board.avatar}><Text style={board.initial}>{c.name?.slice(0,1).toLocaleUpperCase('tr')}</Text></View>
+            <View style={{flex:1}}>
+              <Text style={board.byline}>{c.name}{c.handle?' · @'+c.handle:''}</Text>
+              <Text style={board.caption}>{[c.city,c.approved?(c.kind==='shop'?t('Doğrulanmış işletme'):''):t('İncelemede'),
+                c.sponsored?t('Sponsorlu'):''].filter(Boolean).join(' · ')}</Text>
+            </View>
+            {!!c.handle && me?.id!==c.owner && <Ionicons name="chevron-forward" size={18} color={journal.accent}/>}
+          </Pressable>
           {!!c.detail && <Copy>{c.detail}</Copy>}
-          {c.owner !== me?.id && ['guide', 'club', 'event', 'shop'].includes(c.kind) && (
-            <Button title="Profili incele" icon="person-circle-outline" light onPress={() => openProfile(c.handle)} />
-          )}
           {c.kind === 'event' && (
-            <Text style={styles.title}>{new Date(c.payload.starts!).toLocaleString('tr-TR')}</Text>
+            <Text style={styles.title}>{new Date(c.payload.starts!).toLocaleString(currentLocale())}</Text>
           )}
-          {c.kind === 'video' && <Clip card={c} />}
           {c.kind === 'route' &&
             (c.locked ? (
               <>
-                <Copy>{lira(c.price)} · Özel rota</Copy>
+                <Copy>{localLira(c.price)} · {t('Özel rota')}</Copy>
                 {result?.sandbox ? (
-                  <Button title="Test erişimi al · ücret alınmaz" disabled={busy} onPress={() => act(c, 'trial')} />
+                  <Button title={t('Test erişimi al · ücret alınmaz')} disabled={busy} onPress={() => act(c, 'trial')} />
                 ) : result?.store ? (
                   <Button
                     disabled={busy || storeStatus !== 'ready'}
-                    title="Mağaza fiyatını gör"
+                    title={t('Mağaza fiyatını gör')}
                     onPress={() => void run(() => purchase(c))}
                   />
                 ) : (
-                  <Copy>Satışlar henüz açılmadı.</Copy>
+                  <Copy>{t('Satışlar henüz açılmadı.')}</Copy>
                 )}
               </>
             ) : (
-              <Button icon="duplicate-outline" title="Gezilerime kopyala" onPress={() => importPlan(c)} />
+              <Button icon="duplicate-outline" title={t('Gezilerime kopyala')} onPress={() => importPlan(c)} />
             ))}
           {['event', 'club'].includes(c.kind) && (
             <Button
-              title={(c.mine ? 'Ayrıl' : 'Katıl') + ' · ' + c.participants + ' kişi'}
+              title={(c.mine ? t('Ayrıl') : t('Katıl')) + ' · ' + tn('{n} kişi', c.participants)}
               disabled={busy}
               onPress={() => act(c, 'join')}
             />
@@ -440,21 +393,21 @@ export function Community({
                 {c.payload.code}
               </Text>
             ) : (
-              <Button title="Kuponu al" disabled={busy} onPress={() => act(c, 'redeem')} />
+              <Button title={t('Kuponu al')} disabled={busy} onPress={() => act(c, 'redeem')} />
             ))}
           {c.kind === 'booking' && !!c.approved && (
-            <Button title="Rezervasyon sitesini gör" disabled={busy} onPress={() => act(c, 'visit')} />
+            <Button title={t('Rezervasyon sitesini gör')} disabled={busy} onPress={() => act(c, 'visit')} />
           )}
           {c.owner === me?.id ? (
             <Button
               light
               disabled={busy}
-              title="Paylaşımı kaldır"
+              title={t('Paylaşımı kaldır')}
               onPress={() =>
-                Alert.alert('Paylaşım silinsin mi?', c.title, [
-                  { text: 'Vazgeç' },
+                Alert.alert(t('Paylaşım silinsin mi?'), c.title, [
+                  { text: t('Vazgeç') },
                   {
-                    text: 'Sil',
+                    text: t('Sil'),
                     style: 'destructive',
                     onPress: () =>
                       void run(async () => {
@@ -467,12 +420,12 @@ export function Community({
           ) : (
             <Button
               light
-              title="Şikâyet et"
+              title={t('Şikâyet et')}
               disabled={busy}
               onPress={() =>
-                Alert.alert('İçeriği bildir?', c.title, [
-                  { text: 'Vazgeç' },
-                  { text: 'Bildir', onPress: () => act(c, 'report') },
+                Alert.alert(t('İçeriği bildir?'), c.title, [
+                  { text: t('Vazgeç') },
+                  { text: t('Bildir'), onPress: () => act(c, 'report') },
                 ])
               }
             />
@@ -482,3 +435,27 @@ export function Community({
     </>
   );
 }
+
+const topicIcons:Partial<Record<Kind,IconName>>={
+  route:'git-network-outline',club:'people-outline',event:'calendar-outline',guide:'compass-outline',
+};
+const board = StyleSheet.create({
+  toolbar:{flexDirection:'row',alignItems:'center',gap:7,flexWrap:'wrap'},
+  location:{flexDirection:'row',gap:5,alignItems:'center',paddingHorizontal:12,minHeight:46,borderRadius:23,backgroundColor:'white',maxWidth:'52%'},
+  name:{color:journal.ink,fontSize:17,fontWeight:'800',flexShrink:1},
+  add:{flexDirection:'row',alignItems:'center',justifyContent:'center',minHeight:44,gap:4,paddingHorizontal:14,borderRadius:23,backgroundColor:journal.accent},
+  addText:{color:'white',fontWeight:'800',fontSize:15},
+  reload:{width:44,height:44,borderRadius:22,alignItems:'center',justifyContent:'center',backgroundColor:'white'},
+  chips:{gap:7},
+  chip:{flexDirection:'row',gap:6,alignItems:'center',minHeight:44,paddingHorizontal:13,borderRadius:18,backgroundColor:'white'},
+  active:{backgroundColor:journal.mist},
+  chipText:{fontSize:14,fontWeight:'700',color:journal.muted},
+  empty:{alignItems:'center',justifyContent:'center',padding:26,gap:10,borderRadius:26,backgroundColor:'#FFFFFFBC'},
+  emptyTitle:{color:journal.ink,fontSize:19,fontWeight:'800',textAlign:'center'},
+  notice:{color:journal.muted,textAlign:'center',fontSize:15},
+  person:{gap:10,flexDirection:'row',alignItems:'center',minHeight:46},
+  avatar:{backgroundColor:journal.mist,borderRadius:21,width:42,height:42,alignItems:'center',justifyContent:'center'},
+  initial:{color:journal.accent,fontWeight:'800',fontSize:18},
+  byline:{color:journal.ink,fontWeight:'700',fontSize:15},
+  caption:{color:journal.muted,fontSize:13,marginTop:3},
+});

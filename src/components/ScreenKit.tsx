@@ -13,9 +13,10 @@ import { cardShadow, colors, radius, spacing, springs, type } from '../theme';
 import { SpringPressable, useReduceMotion } from './motion';
 import { AmbientBackdrop } from './Ambient';
 import type { AmbientTone } from './Ambient';
-import { Glass } from './Glass';
+import { ButtonMaterial, Glass, Surface } from './Glass';
 
-import { tx } from '../i18n';
+import { currentLocale, tx, upper } from '../i18n';
+import { flow } from '../i18n/direction';
 type ScreenProps = PropsWithChildren<ScrollViewProps & {
   ref?: Ref<ComponentRef<typeof ScrollView>>;
   /** Ekranın tepesinde, kenardan kenara uzanan kapak alanı. Verilirse üst güvenli alan kapağa bırakılır. */
@@ -182,9 +183,9 @@ function FloatingTitle({ title, top, action }: { title: string; top: number; act
   );
 }
 
-/** Liquid Glass kart: iOS 26'da gerçek cam, eski iOS'ta bulanık cam, Android/erişilebilirlikte opak yüzey. */
-export function GlassCard({ style, tint, interactive, children }: PropsWithChildren<{ style?: StyleProp<ViewStyle>; tint?: string; interactive?: boolean }>) {
-  return <Glass tint={tint} interactive={interactive} style={[ui.glassCard, style]}>{children}</Glass>;
+/** İçerik kartı (adı tarihsel): cam değil, her platformda aynı opak yüzey. Cam yalnız yüzen denetimlerdedir. */
+export function GlassCard({ style, tint, children }: PropsWithChildren<{ style?: StyleProp<ViewStyle>; tint?: string; interactive?: boolean }>) {
+  return <Surface style={[ui.glassCard, tint ? { backgroundColor: tint } : null, style]}>{children}</Surface>;
 }
 
 /** Büyük, tırnaklı sayfa başlığı. İsteğe bağlı küçük üst etiket. */
@@ -192,8 +193,8 @@ export function PageTitle({ title, eyebrow, action }: { title: string; eyebrow?:
   return (
     <View style={ui.pageTitle}>
       <View style={ui.flex}>
-        {eyebrow ? <Text style={ui.eyebrow}>{eyebrow.toLocaleUpperCase('tr-TR')}</Text> : null}
-        <Text accessibilityRole="header" accessibilityLanguage="tr-TR" style={ui.display}>{tx(title)}</Text>
+        {eyebrow ? <Text style={ui.eyebrow}>{upper(tx(eyebrow))}</Text> : null}
+        <Text accessibilityRole="header" accessibilityLanguage={currentLocale()} style={ui.display}>{tx(title)}</Text>
       </View>
       {action}
     </View>
@@ -209,10 +210,10 @@ export function IconButton({ icon, label, onPress, selected, tone = 'light' }: {
 }) {
   const color = tone === 'dark' ? colors.onDark : selected ? colors.green : colors.ink;
   return (
-    <SpringPressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={selected === undefined ? undefined : { selected }}
+    <SpringPressable accessibilityRole="button" accessibilityLabel={tx(label)} accessibilityState={selected === undefined ? undefined : { selected }}
       hitSlop={4} scaleTo={0.9} onPress={() => { if (selected !== undefined) haptics.light(); onPress(); }}
-      style={[ui.iconButton, tone === 'dark' && ui.darkIcon, selected && ui.selectedIcon]}>
-      {tone !== 'dark' && !selected ? <Glass interactive pointerEvents="none" style={StyleSheet.absoluteFill} /> : null}
+      style={ui.iconButton}>
+      <ButtonMaterial radius={22} tone={tone === 'dark' ? 'dark' : selected ? 'selected' : 'quiet'} />
       <Ionicons name={icon} size={20} color={color} />
     </SpringPressable>
   );
@@ -223,10 +224,9 @@ export function ActionButton({ title, icon, onPress, secondary, busy, disabled }
 }) {
   const tint = secondary ? colors.greenDark : colors.onDark;
   return (
-    <SpringPressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled: Boolean(busy || disabled), busy: Boolean(busy) }}
-      onPress={onPress} disabled={busy || disabled} style={[ui.action, ui.glassAction, secondary && ui.secondaryAction, (busy || disabled) && ui.busy]}>
-      {/* iOS 26 "belirgin cam" (glassProminent): ana düğme renkli Liquid Glass, ikincil düğme açık renkli cam. */}
-      <Glass interactive prominent={!secondary} tint={secondary ? colors.mint : colors.greenDark} pointerEvents="none" style={StyleSheet.absoluteFill} />
+    <SpringPressable accessibilityRole="button" accessibilityLabel={tx(title)} accessibilityState={{ disabled: Boolean(busy || disabled), busy: Boolean(busy) }}
+      onPress={onPress} disabled={busy || disabled} style={[ui.action, (busy || disabled) && ui.busy]}>
+      <ButtonMaterial radius={25} tone={secondary ? 'quiet' : 'primary'} live={!busy && !disabled} />
       {busy ? <ActivityIndicator color={tint} /> : <Ionicons name={icon} size={18} color={tint} />}
       <Text style={[ui.actionText, secondary && ui.secondaryText]}>{tx(title)}</Text>
     </SpringPressable>
@@ -235,9 +235,9 @@ export function ActionButton({ title, icon, onPress, secondary, busy, disabled }
 
 export function Choice({ label, selected, onPress, icon }: { label: string; selected: boolean; onPress: () => void; icon?: IconName }) {
   return (
-    <SpringPressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected }} scaleTo={0.94}
-      onPress={() => { haptics.selection(); onPress(); }} style={[ui.choice, selected && ui.choiceSelected]}>
-      <Glass interactive prominent={selected} tint={selected ? colors.greenDark : undefined} pointerEvents="none" style={StyleSheet.absoluteFill} />
+    <SpringPressable accessibilityRole="button" accessibilityLabel={tx(label)} accessibilityState={{ selected }} scaleTo={0.94}
+      onPress={() => { haptics.selection(); onPress(); }} style={ui.choice}>
+      <ButtonMaterial radius={19} tone={selected ? 'primary' : 'quiet'} />
       {icon ? <Ionicons name={icon} size={16} color={selected ? colors.onDark : colors.muted} /> : null}
       <Text style={[ui.choiceLabel, selected && ui.choiceLabelSelected]}>{tx(label)}</Text>
     </SpringPressable>
@@ -273,15 +273,11 @@ export const ui = StyleSheet.create({
   // Fildişi kart: hafif saydam, ince beyaz kenar, kobalt tonlu yumuşak derinlik.
   card: { backgroundColor: '#FFFFFFE0', borderRadius: radius.lg, borderWidth: 1, borderColor: '#FFFFFF', ...cardShadow },
   // Figma "List": 30 köşe yarıçapı, beyaz %60 kenar (cam iOS 26'da gerçek Liquid Glass, eski iOS'ta bulanık cam).
-  glassCard: { borderRadius: 30, borderWidth: 1, borderColor: '#FFFFFF99' },
-  iconButton: { width: 44, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  darkIcon: { backgroundColor: colors.greenDark, borderColor: colors.greenDark },
+  glassCard: { borderRadius: 30 },
+  iconButton: { width: 44, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   glassIcon: { backgroundColor: '#FFFCF6E6', borderColor: '#FFFFFF80' },
-  selectedIcon: { backgroundColor: colors.mint, borderColor: colors.mint },
-  action: { minHeight: 50, borderRadius: radius.pill, paddingHorizontal: spacing.lg - 4, paddingVertical: spacing.sm, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, backgroundColor: colors.greenDark },
+  action: { minHeight: 50, borderRadius: radius.pill, paddingHorizontal: spacing.lg - 4, paddingVertical: spacing.sm, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
   actionText: { flexShrink: 1, color: colors.onDark, fontSize: 15, fontWeight: '600' },
-  secondaryAction: { backgroundColor: 'transparent', overflow: 'hidden' },
-  glassAction: Platform.OS === 'ios' ? { backgroundColor: 'transparent', overflow: 'hidden' } : {},
   scrollEdge: { position: 'absolute', top: 0, left: 0, right: 0 },
   floatingBar: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', alignItems: 'center' },
   floatingTitle: { minHeight: 38, maxWidth: 260, paddingHorizontal: 18, borderRadius: radius.pill, justifyContent: 'center' },
@@ -289,9 +285,7 @@ export const ui = StyleSheet.create({
   floatingAction: { position: 'absolute', right: spacing.md },
   secondaryText: { color: colors.greenDark },
   busy: { opacity: 0.85 },
-  choice: { minHeight: 38, paddingHorizontal: 14, paddingVertical: spacing.xs, borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', gap: 6, overflow: 'hidden' },
-  // Seçili çip renkli camdır; Android / "Saydamlığı azalt" açıkken cam opak yüzeye döner, bu zemin de onun yedeği.
-  choiceSelected: Platform.OS === 'ios' ? {} : { backgroundColor: colors.greenDark },
+  choice: { minHeight: 38, paddingHorizontal: 14, paddingVertical: spacing.xs, borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', gap: 6 },
   choiceLabel: { color: colors.ink, fontSize: 14, fontWeight: '600' },
   choiceLabelSelected: { color: colors.onDark },
   status: { alignItems: 'center', paddingVertical: spacing.xl, paddingHorizontal: spacing.lg, gap: spacing.xs },
@@ -316,14 +310,14 @@ export function Segmented<T extends string>({ options, value, onChange, transpar
     Animated.spring(position, { toValue: index, useNativeDriver: true, ...springs.slide }).start();
   }, [index, reduce, position]);
   const segment = width ? (width - 8) / options.length : 0;
-  const translateX = options.length > 1 ? position.interpolate({ inputRange: options.map((_, i) => i), outputRange: options.map((_, i) => i * segment) }) : 0;
+  const translateX = options.length > 1 ? position.interpolate({ inputRange: options.map((_, i) => i), outputRange: options.map((_, i) => i * segment * flow) }) : 0;
   return (
     <View accessibilityRole="tablist" style={[segmentedStyles.track, transparent && segmentedStyles.transparent]} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
       {transparent ? null : <Glass pointerEvents="none" style={StyleSheet.absoluteFill} />}
       {segment ? <Animated.View pointerEvents="none" style={[segmentedStyles.thumb, { width: segment, transform: [{ translateX }] }]} /> : null}
       {options.map((option) => {
         const selected = option.value === value;
-        return <Pressable key={option.value} accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLabel={option.label}
+        return <Pressable key={option.value} accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLabel={tx(option.label)}
           onPress={() => { if (!selected) { haptics.selection(); onChange(option.value); } }} style={segmentedStyles.segment}>
           {option.icon ? <Ionicons name={option.icon} size={16} color={selected ? colors.ink : colors.muted} /> : null}
           <Text style={[segmentedStyles.label, selected && segmentedStyles.labelSelected]} numberOfLines={1}>{tx(option.label)}</Text>

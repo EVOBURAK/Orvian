@@ -1,11 +1,15 @@
 import { MotionGlyph } from './OrvianMotion';
 import {createContext, useContext, useRef, useState} from 'react';
 import type {PropsWithChildren} from 'react';
-import {Alert, Linking, Modal, ScrollView, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
+import { Linking, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Alert } from '../services/appAlert';
+import { Modal } from './Modal';
 import { Pressable } from './Pressable';
 import {Ionicons} from '@react-native-vector-icons/ionicons';
 import {t} from '../i18n';
 import {useReduceMotion} from './motion';
+import {travel} from './TravelUI';
+import { liquid } from './liquid';
 
 const RequestLink = createContext<((url:string)=>void) | null>(null);
 
@@ -48,15 +52,15 @@ export function ExternalLinkProvider({children}:PropsWithChildren){
       <View style={styles.overlay}>
         <View accessibilityViewIsModal style={styles.card}>
           <ScrollView bounces={false} contentContainerStyle={styles.body}>
-            <View style={styles.icon}>{url.startsWith('mailto:')?<MotionGlyph name="Mail" size={24} color="#1555c1"/>:<MotionGlyph name="ExternalLink" size={24}/>}</View>
+            <View style={styles.icon}>{url.startsWith('mailto:')?<MotionGlyph name="Mail" size={24} color={travel.pine}/>:<MotionGlyph name="ExternalLink" size={24}/>}</View>
             <Text accessibilityRole="header" style={styles.title}>{t('Orvian’dan ayrılıyorsun')}</Text>
             <Text style={styles.copy}>{t('Devam edersen {site} uygulama dışında açılacak.',{site:host})}</Text>
-            <View style={styles.domain}><Ionicons name="link-outline" size={18} color="#27508b"/><Text style={styles.host}>{host}</Text></View>
+            <View style={styles.domain}><Ionicons name="link-outline" size={18} color={travel.pine}/><Text style={styles.host}>{host}</Text></View>
             <View style={{flexDirection:fontScale>1.15||width<360?'column':'row',gap:10,marginTop:8}}>
               <Pressable accessibilityRole="button" onPress={cancel} style={({pressed})=>[styles.button,pressed&&styles.pressed]}>
                 <Text style={styles.label}>{t('Vazgeç')}</Text>
               </Pressable>
-              <Pressable accessibilityRole="button" onPress={confirm} style={({pressed})=>[styles.button,{backgroundColor:'#163daa'},pressed&&styles.pressed]}>
+              <Pressable accessibilityRole="button" onPress={confirm} style={({pressed})=>[styles.button,liquid.primary,pressed&&styles.pressed]}>
                 <Text style={[styles.label,{color:'white'}]}>{t('Devam et')}</Text>
               </Pressable>
             </View>
@@ -68,15 +72,15 @@ export function ExternalLinkProvider({children}:PropsWithChildren){
 }
 
 const styles=StyleSheet.create({
-  overlay:{flex:1,paddingHorizontal:20,paddingVertical:32,justifyContent:'center',alignItems:'center',backgroundColor:'#08163780'},
+  overlay:{flex:1,paddingHorizontal:20,paddingVertical:32,justifyContent:'center',alignItems:'center',backgroundColor:'#1C103580'},
   card:{maxWidth:422,width:'100%',maxHeight:'95%',backgroundColor:'#fff',overflow:'hidden',borderRadius:28,borderCurve:'continuous'},
   body:{gap:12,padding:22},
-  icon:{width:46,height:46,backgroundColor:'#ecf6ff',alignItems:'center',justifyContent:'center',borderRadius:16},
-  title:{fontSize:22,fontWeight:'700',letterSpacing:-.6,color:'#0b1845'},
-  copy:{fontSize:15,lineHeight:22,color:'#506280'},
-  domain:{padding:13,gap:8,borderWidth:1,borderColor:'#deebfb',borderRadius:15,backgroundColor:'#f7fbff',flexDirection:'row',alignItems:'center'},
-  host:{fontSize:15,color:'#183b70',fontWeight:'600',flexShrink:1,writingDirection:'ltr'},
-  button:{minHeight:48,flexGrow:1,flexShrink:1,padding:12,borderRadius:17,alignItems:'center',justifyContent:'center',backgroundColor:'#eff3fa'},
-  label:{fontWeight:'600',color:'#152955',textAlign:'center',fontSize:16},
+  icon:{width:46,height:46,backgroundColor:travel.mint,alignItems:'center',justifyContent:'center',borderRadius:16},
+  title:{fontSize:22,fontWeight:'700',letterSpacing:-.6,color:travel.ink},
+  copy:{fontSize:15,lineHeight:22,color:travel.muted},
+  domain:{padding:13,gap:8,borderWidth:1,borderColor:travel.line,borderRadius:15,backgroundColor:travel.subtle,flexDirection:'row',alignItems:'center'},
+  host:{fontSize:15,color:travel.ink,fontWeight:'600',flexShrink:1,writingDirection:'ltr'},
+  button:{minHeight:48,flexGrow:1,flexShrink:1,padding:12,borderRadius:24,alignItems:'center',justifyContent:'center',backgroundColor:travel.mint},
+  label:{fontWeight:'600',color:travel.ink,textAlign:'center',fontSize:16},
   pressed:{opacity:.75},
 });

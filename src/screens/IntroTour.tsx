@@ -1,235 +1,258 @@
-import { FlightTrail } from '../components/FlightTrail';
-import { Scout } from '../components/WelcomeMotion';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { AccessibilityInfo, Animated, Easing, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { Pressable } from '../components/Pressable';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { AccessibilityInfo, Animated, BackHandler, Easing, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Glass } from '../components/Glass';
+import { AskScene, DriveScene, ExploreScene, FriendsScene, HeroScene, NearbyScene, PassportScene, PlanScene, ToolsScene, introBackground, introNight,
+  type SceneProps } from '../components/intro/scenes';
 import { Orvian } from '../components/Orvian';
-import { BeamFill, MotionGlyph } from '../components/OrvianMotion';
-import { Rise, SpringPressable, useReduceMotion } from '../components/motion';
+import { Pressable } from '../components/Pressable';
+import { useReduceMotion } from '../components/motion';
+import { TravelButton, travel } from '../components/TravelUI';
+import { languages, t, useLanguage, type Language } from '../i18n';
+import { flow, isRTL, railX } from '../i18n/direction';
 import { useAppForeground } from '../services/appForeground';
 import { haptics } from '../services/haptics';
-import { t, useLanguage } from '../i18n';
 
-const slides = [
-  {image:require('../../assets/experience/orvian-discover-cappadocia.webp'), place:'Kapadokya',
-    scene:'lookout', glyph:'Compass', tint:'#1455d5'},
-  {image:require('../../assets/experience/orvian-route-bodrum.webp'),place:'Bodrum',
-    scene:'flight', glyph:'Navigation', tint:'#005b9e'},
-  {image:require('../../assets/experience/orvian-route-sardes.webp'),scene:'camera',place:'Sardes',
-    glyph:'Map', tint:'#3c46c0'},
-] as const;
+/*
+ * TANITIM (28 Aralık 2026, kullanıcı: "daha güzel, daha profesyonelce yap, uzat, uygulamayı tanıtsın"): sekiz sahnelik kısa film
+ * ve konum sayfası. Hikâye gibi kendiliğinden ilerler; basılı tutunca durur, sağa ya da sola dokununca, kaydırınca ve düğmeyle geçilir.
+ * Hareketi azalt, ekran okuyucu ya da büyük yazı açıkken kendiliğinden ilerlemez; son sayfada ve konum sayfasında da bekler.
+ * Konum sayfasının tek düğmesi doğrudan sistemin izin penceresini açar, "Şimdi değil" yoktur (App Store 5.1.1(iv));
+ * izin daha önce sorulduysa (`askLocation` false) bu sayfa hiç gösterilmez. Diğer izinler özelliği kullanınca sorulur.
+ */
+type Props = {
+  initialPage?: number; onPage?: (index: number) => void; onDone: () => void; onLanguage?: () => void;
+  /** Telefonun kendi dili ekrandakinden farklıysa: tek dokunuşla ona geçilir. */
+  otherLanguage?: Language; onOtherLanguage?: () => void;
+  signedIn?: boolean; askLocation?: boolean;
+  /** Ayarlar'dan ya da giriş ekranından yeniden izleniyor. */
+  replay?: boolean;
+};
+type Page = { key: string; title: string; detail: string; /** Ekranda kalma süresi (saniye). */ seconds: number; /** Koyu sayfanın zemini. */ night?: string;
+  Scene: (props: SceneProps) => React.JSX.Element };
 
-function content() {
-  return [
-    [t('Yeni yerler'),t('keşfet.'),t('Saklı koyları, antik kentleri ve seyir noktalarını haritada bul. Sevdiklerini kaydet.')],
-    [t('Rotanı çiz,'),t('yola çık.'),t('Duraklarını sırala, günlerini planla. Yolda sesli yönlendirmeyi aç.')],
-    [t('Anılarını'),t('yanında taşı.'),t('Gezdiğin şehirleri pasaportuna ekle. Fotoğraflarını ve rotalarını arkadaşlarınla paylaş.')],
-  ];
-}
+const pagesFor = (location: boolean): Page[] => [
+  { key: 'hero', seconds: 9, night: introNight.hero, Scene: HeroScene, title: t('Türkiye, cebinde'),
+    detail: t('Haritadaki her ışık gerçek bir yer. Orvian 16 binden fazla tarihî ve doğal yeri tanıyor.') },
+  { key: 'explore', seconds: 7.5, Scene: ExploreScene, title: t('Merak ettiğine dokun'),
+    detail: t('Kale, müze, koy, şelale… Birine dokun; hikâyesini, fotoğraflarını ve yolunu gör.') },
+  { key: 'ask', seconds: 9, Scene: AskScene, title: t('Aklına takılanı Orvian’a sor'),
+    detail: t('Nereye gidilir, ne yenir, kaç gün yeter? Yaz, cevaplasın. Telefonu sallaman da yeter.') },
+  { key: 'plan', seconds: 8, Scene: PlanScene, title: t('Günün planı hazır'),
+    detail: t('Nereye gitmek istediğini yaz. Orvian durakları seçer, yola göre sıraya koyar.') },
+  { key: 'drive', seconds: 8, night: introNight.drive, Scene: DriveScene, title: t('Yolu Orvian anlatsın'),
+    detail: t('Dönüşleri sesli söyler. Hız sınırını, hız kontrolünü ve trafik ışığını yaklaşırken gösterir.') },
+  { key: 'passport', seconds: 8, Scene: PassportScene, title: t('Her gezi bir damga'),
+    detail: t('Gittiğin yerleri işaretle. Pasaportun şehir rozetleriyle dolsun, 81 ilde izin kalsın.') },
+  { key: 'friends', seconds: 8, Scene: FriendsScene, title: t('Geziyi arkadaşlarınla paylaş'),
+    detail: t('Gördüklerini akışta göster. Arkadaşına yer gönder, sesli mesaj bırak.') },
+  { key: 'tools', seconds: 8, Scene: ToolsScene, title: t('Yolda lazım olan her şey'),
+    detail: t('Lezzetler, buluşma noktası, sesli sözlük, acil durum. Hepsi tek uygulamada, 12 dilde.') },
+  ...(location ? [{ key: 'nearby', seconds: 0, Scene: NearbyScene, title: t('Yakınında neler var?'),
+    detail: t('Konumun yakındaki yerleri göstermek ve yol tarifini bulunduğun yerden başlatmak için kullanılır.') }] : []),
+];
 
-type TourProps = {onDone:()=>void; replay?:boolean; onLanguage?:()=>void; signedIn?:boolean};
-const last = slides.length - 1;
+export function IntroTour({ onDone, replay = false, onLanguage, otherLanguage, onOtherLanguage, signedIn = false, askLocation = false, initialPage = 0, onPage }: Props) {
+  const screen = useWindowDimensions();
+  // Ayarlar'da sayfa olarak açılınca ekrandan kısadır; ölçüsünü yerleşimden alır.
+  const [{ width, height }, setBounds] = useState({ width: screen.width, height: screen.height });
+  const { top, bottom } = useSafeAreaInsets();
+  const { language } = useLanguage();
+  const reduce = useReduceMotion();
+  const foreground = useAppForeground();
+  const pages = useMemo(() => pagesFor(askLocation && !replay), [askLocation, replay, language]);
+  const last = pages.length - 1;
+  const [index, setIndex] = useState(Math.min(initialPage, last));
+  /** Uzağa atlarken (Geç) gidilen sayfa önceden kurulur. */
+  const [target, setTarget] = useState(index);
+  const [busy, setBusy] = useState(false);
+  const [held, setHeld] = useState(false);
+  const [reader, setReader] = useState(true);
+  const current = useRef(index);
+  const pager = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [scrollX] = useState(() => new Animated.Value(railX(index * width, pages.length * width, width)));
 
-// Yalnız ekrandaki resim hareket eder. Kaydırmada JS tarafında kare başına işlem yok.
-function Scenery({index,active,size,wide}:{index:number;active:boolean;size:number;wide:boolean}){
-  const row=slides[index];
-  const phase=useRef(new Animated.Value(0)).current;
-  const entrance=useRef(new Animated.Value(0)).current;
-  const reduce=useReduceMotion();
-  useEffect(()=>{
-    if(!active||reduce){entrance.setValue(1);phase.setValue(0);return;}
-    entrance.setValue(0);
-    const enter=Animated.spring(entrance,{toValue:1,stiffness:90,damping:13,mass:1,useNativeDriver:true,isInteraction:false});
-    const glide=Animated.loop(Animated.timing(phase,{toValue:1,duration:index===1?4250:5600,easing:Easing.linear,isInteraction:false,useNativeDriver:true}));
-    enter.start(); glide.start();
-    return ()=>{enter.stop();glide.stop();};
-  },[active,entrance,phase,reduce,index]);
-  const sway=phase.interpolate({inputRange:[0,.25,.5,.75,1],outputRange:[0,-10,0,-7,0]});
-  const twirl=phase.interpolate({inputRange:[0,.25,.5,.75,1],outputRange:['0deg','-4deg','0deg','3deg','0deg']});
-  const zoom=phase.interpolate({inputRange:[0,.5,1],outputRange:[1,1.064,1],easing:Easing.inOut(Easing.sin)});
-  return <View style={{flex:1}} pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-    <Animated.Image source={row.image} fadeDuration={0} resizeMode="cover" style={[styles.art,{transform:[{scale:zoom}]}]}/>
-    <LinearGradient colors={['#deefffd4','#ffffff30','#ffffff00','#07103000','#04134194']} locations={[0,.26,.5,.64,1]} style={StyleSheet.absoluteFill}/>
-    {index===0?<Animated.Image source={require('../../assets/experience/orvian-shortcut-plan.webp')} resizeMode="contain" fadeDuration={0}
-      style={{position:'absolute',left:'12%',top:'36%',width:size*.39,height:size*.48,transform:[{translateY:sway},{rotate:twirl}]}}/>:null}
-     {index===1?<View style={{position:'absolute',left:'6%',top:'35%',transform:[{rotate:'-18deg'}]}}>
-      <FlightTrail clock={phase} width={Math.min(234,size*1.13)} color="white" trail="white" still={reduce||!active}/>
-    </View>:null}
-    {index===2?<Animated.Image source={require('../../assets/experience/orvian-feed-swallow.webp')} resizeMode="contain" fadeDuration={0}
-      style={{position:'absolute',left:'9%',top:'40%',width:size*.53,height:size*.47,transform:[{translateY:sway},{rotate:twirl}]}}/>:null}
-    <Animated.View style={{position:'absolute',right:wide?'7%':'3%',bottom:wide?14:29,width:size,height:size,transform:[
-      {translateY:entrance.interpolate({inputRange:[0,1],outputRange:[68,0]})},
-      {scale:entrance.interpolate({inputRange:[0,1],outputRange:[.68,1]})}]}}>
-      <Scout scene={row.scene} size={size} active={active}/>
-    </Animated.View>
-    <View style={[styles.location,{bottom:wide?30:62}]}>
-      <Glass dark pointerEvents="none" radius={20} tint="#102347a8" style={StyleSheet.absoluteFill}/>
-      <Ionicons name="location" size={15} color="white"/><Text maxFontSizeMultiplier={1.25} style={styles.locationName}>{row.place}</Text>
-    </View>
-  </View>;
-}
+  const wide = width >= 640 && width > height * 0.95;
+  const textScale = Math.min(1.7, Math.max(1, screen.fontScale));
+  const bar = top + 66;
+  const footer = 72 + Math.max(bottom, 14);
+  const words = (height < 720 ? 150 : 178) * (0.55 + 0.45 * textScale);
+  const sceneW = wide ? Math.round(width * 0.5) : width;
+  const sceneH = wide ? height : Math.round(Math.max(height * 0.42, height - footer - words));
 
-export function IntroTour({onDone,replay=false,onLanguage,signedIn=false}:TourProps) {
-  const {width:screenW,height:screenH,fontScale}=useWindowDimensions();
-  const [bounds,setBounds]=useState({width:screenW,height:screenH});
-  const {width,height}=bounds;
-  const {top,bottom,left,right}=useSafeAreaInsets();
-  const {language}=useLanguage();
-  const reduce=useReduceMotion();
-  const foreground=useAppForeground();
-  const [reader,setReader]=useState(true);
-  // shadcn/ui Carousel pattern: the active page drives previous, next and direct selection.
-  const [index,setIndex]=useState(0);
-  const [manual,setManual]=useState(false);
-  const [dragging,setDragging]=useState(false);
-  const pager=useRef<ComponentRef<typeof ScrollView>>(null);
-  const progress=useRef(new Animated.Value(0)).current;
-  const wide=width>=720 && width>height*.87;
-  const tight=height-top-bottom<680 || width<355;
-  const heroW=wide?Math.floor(width*.48):width;
-  const heroH=wide?height:Math.max(208,Math.min(height*.6,height-bottom-(tight?278:323)));
-  const mascot=Math.min(heroW*.51,heroH*.65,wide?315:254);
-  const slide=slides[index];
-  const [title,accent,detail]=content()[index];
-  const atEnd=index===last;
-  const run=foreground&&!manual&&!reader&&!reduce&&!dragging&&!atEnd&&fontScale<=1.25;
-  const size=Math.min(tight?33:43, (wide?width-heroW:width)*.102);
-  useEffect(()=>{
-    let alive=true;
-    const sub=AccessibilityInfo.addEventListener('screenReaderChanged',setReader);
-    void AccessibilityInfo.isScreenReaderEnabled().then(enabled=>{if(alive)setReader(enabled);}).catch(()=>{});
-    return ()=>{alive=false;sub.remove();};
-  },[]);
-  const activeIndex=useRef(0);
-  useEffect(()=>{
-    pager.current?.scrollTo({x:activeIndex.current*heroW,animated:false});
-  },[heroW]);
-  useEffect(()=>{
-    progress.setValue(0);
-    if(!run)return;
-    let active=true;
-    const timer=Animated.timing(progress,{toValue:1,duration:4900,easing:Easing.linear,useNativeDriver:true,isInteraction:false});
-    timer.start(({finished})=>{
-      if(!finished||!active||activeIndex.current!==index)return;
-      activeIndex.current=index+1;
-      setIndex(index+1);
-      pager.current?.scrollTo({x:(index+1)*heroW,animated:true});
-    });
-    return ()=>{active=false;timer.stop();};
-  },[run,progress,index,heroW]);
-  function move(next:number,scroll=true){
-    const target=Math.max(0,Math.min(last,next));
-    setManual(true);
-    if(activeIndex.current!==target)haptics.selection();
-    activeIndex.current=target;
-    setIndex(target);
-    if(scroll)pager.current?.scrollTo({x:target*heroW,animated:!reduce});
-  }
-  const panelPad=wide?32:tight?21:26;
-  const inset=wide?top+14:top+8;
-  return <View style={[styles.root,wide&&styles.horizontal]} onLayout={e=>{
-    const {width:w,height:h}=e.nativeEvent.layout;
-    if(w>0&&h>0&&(w!==width||h!==height))setBounds({width:w,height:h});
+  useEffect(() => { onPage?.(index); }, [index, onPage]);
+  useEffect(() => { pager.current?.scrollTo({ x: railX(current.current * width, pages.length * width, width), animated: false }); }, [pages.length, width]);
+  useEffect(() => {
+    let alive = true;
+    void AccessibilityInfo.isScreenReaderEnabled().then((value) => { if (alive) setReader(value); }).catch(() => { if (alive) setReader(false); });
+    const change = AccessibilityInfo.addEventListener('screenReaderChanged', setReader);
+    return () => { alive = false; change.remove(); };
+  }, []);
+  const show = (next: number) => {
+    if (next === current.current) return;
+    current.current = next;
+    setIndex(next);
+    setTarget(next);
+  };
+  const move = (next: number, quiet = false) => {
+    const page = Math.max(0, Math.min(last, next));
+    if (page === current.current) return;
+    if (!quiet) haptics.selection();
+    const slide = !reduce && Math.abs(page - current.current) === 1;
+    setTarget(page);
+    pager.current?.scrollTo({ x: railX(page * width, pages.length * width, width), animated: slide });
+    if (!slide) show(page);
+  };
+  useEffect(() => {
+    if (replay || index === 0) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => { move(current.current - 1); return true; });
+    return () => back.remove();
+  }, [replay, index]);
+
+  // Kendiliğinden ilerleme: çubuk dolunca sonraki sayfa. Durunca kaldığı yerden sürer.
+  const auto = !reduce && !reader && textScale < 1.3;
+  const waits = index === last || pages[index].seconds === 0;
+  const running = auto && !waits && !held && !busy && foreground;
+  const [fill] = useState(() => new Animated.Value(0));
+  const filled = useRef({ page: index, part: 0 });
+  const advance = useRef(move);
+  useEffect(() => { advance.current = move; });
+  useEffect(() => {
+    if (filled.current.page !== index) filled.current = { page: index, part: 0 };
+    const { part } = filled.current;
+    if (!auto || waits) { fill.setValue(1); return; }
+    fill.setValue(part);
+    if (!running) return;
+    const started = Date.now(), whole = pages[index].seconds * 1_000;
+    const run = Animated.timing(fill, { toValue: 1, duration: whole * (1 - part), easing: Easing.linear, useNativeDriver: true, isInteraction: false });
+    run.start(({ finished }) => { if (finished) advance.current(index + 1, true); });
+    return () => {
+      run.stop();
+      if (filled.current.page === index) filled.current.part = Math.min(0.98, part + (Date.now() - started) / whole);
+    };
+  }, [auto, waits, running, index, fill, pages]);
+
+  // Hikâye dokunuşu: kısa dokunma geçirir (soldaki üçte bir geri), basılı tutma durdurur.
+  const press = useRef({ at: 0, x: 0, y: 0 });
+  const release = (x: number, y: number) => {
+    setHeld(false);
+    const { at, x: fromX, y: fromY } = press.current;
+    if (!auto || Date.now() - at > 260 || Math.hypot(x - fromX, y - fromY) > 10) return;
+    move(current.current + ((isRTL ? width - x : x) < width * 0.3 ? -1 : 1));
+  };
+
+  const page = pages[index];
+  const night = Boolean(page.night);
+  const asksHere = page.key === 'nearby';
+  const next = () => {
+    if (index < last) { move(index + 1); return; }
+    if (!asksHere) { haptics.selection(); onDone(); return; }
+    if (busy) return;
+    setBusy(true);
+    const { requestForegroundPermissionsAsync } = require('expo-location') as typeof import('expo-location');
+    // Cevap ne olursa olsun devam edilir: konum olmadan da her şey açık.
+    requestForegroundPermissionsAsync().catch(() => undefined).finally(onDone);
+  };
+
+  // Üst çubuk koyu sayfada beyaz, açık sayfada koyu: iki kopyası kaydırmayla birlikte yer değiştirir.
+  const stopsAt = pages.map((_, at) => at * width), along = isRTL ? [...pages].reverse() : pages;
+  const dark = scrollX.interpolate({ inputRange: stopsAt, outputRange: along.map((item) => item.night ? 1 : 0), extrapolate: 'clamp' });
+  const light = scrollX.interpolate({ inputRange: stopsAt, outputRange: along.map((item) => item.night ? 0 : 1), extrapolate: 'clamp' });
+  const part = (width - 32 - (pages.length - 1) * 5) / pages.length;
+  const other = languages.find((item) => item.code === otherLanguage);
+
+  return <View style={styles.root} onLayout={({ nativeEvent: { layout } }) => {
+    if (layout.width > 0 && layout.height > 0 && (width !== layout.width || height !== layout.height)) setBounds({ width: layout.width, height: layout.height });
   }}>
-    <StatusBar style="dark"/>
-    <View style={{width:heroW,height:heroH}}>
-      <ScrollView horizontal pagingEnabled ref={pager} bounces={false} scrollEnabled={!reader} showsHorizontalScrollIndicator={false}
-        accessible accessibilityRole="adjustable" accessibilityLabel={t('Tanıtım')}
-        accessibilityValue={{min:1,max:slides.length,now:index+1,text:slide.place+' '+(index+1)+' / '+slides.length}}
-        accessibilityActions={[{name:'increment'},{name:'decrement'}]}
-        onAccessibilityAction={({nativeEvent})=>{
-          if(nativeEvent.actionName==='increment')move(index+1);
-          if(nativeEvent.actionName==='decrement')move(index-1);
-        }}
-        onScrollBeginDrag={()=>{setDragging(true);setManual(true);}}
-        onScrollEndDrag={e=>{setDragging(false);if(!e.nativeEvent.velocity?.x)move(Math.round(e.nativeEvent.contentOffset.x/heroW),false);}}
-        onMomentumScrollEnd={e=>{
-          if(manual)move(Math.round(e.nativeEvent.contentOffset.x/heroW),false);
-        }}>
-        {slides.map((item,i)=><View key={item.place} style={{width:heroW,height:heroH,overflow:'hidden'}}>
-          <Scenery index={i} size={mascot} active={foreground&&i===index} wide={wide}/>
+    <StatusBar style={night ? 'light' : 'dark'} />
+    <Animated.ScrollView ref={pager} horizontal pagingEnabled bounces={false} showsHorizontalScrollIndicator={false} scrollEventThrottle={16}
+      onTouchStart={({ nativeEvent: { pageX, pageY } }) => { press.current = { at: Date.now(), x: pageX, y: pageY }; setHeld(true); }}
+      onTouchEnd={({ nativeEvent: { pageX, pageY } }) => release(pageX, pageY)} onTouchCancel={() => setHeld(false)}
+      onScroll={Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], { useNativeDriver: true,
+        listener: (event: { nativeEvent: { contentOffset: { x: number } } }) => show(Math.max(0, Math.min(last, Math.round(railX(event.nativeEvent.contentOffset.x, pages.length * width, width) / width)))) })}>
+      {pages.map(({ key, title, detail, Scene, night: ground }, at) => <View key={key} style={[{ width, height }, wide && styles.row, ground ? { backgroundColor: ground } : null]}
+        accessibilityElementsHidden={at !== index} importantForAccessibility={at === index ? 'auto' : 'no-hide-descendants'}>
+        {/* Yalnız komşu sahneler kurulu kalır: dokuz sayfanın görselleri aynı anda bellekte durmaz. */}
+        {Math.abs(at - index) <= 1 || at === target ? <Scene width={sceneW} height={sceneH} top={bar} live={at === index} index={isRTL ? last - at : at} scrollX={scrollX} />
+          : <View style={{ width: sceneW, height: sceneH }} />}
+        <ScrollView style={styles.flex} bounces={false} showsVerticalScrollIndicator={false}
+          contentContainerStyle={[styles.words, { paddingBottom: footer + 6 }, wide && styles.wordsWide]}>
+          <Text accessibilityRole="header" style={[styles.title, height < 720 && styles.titleSmall, ground ? styles.titleNight : null]}>{title}</Text>
+          <Text style={[styles.detail, height < 720 && styles.detailSmall, ground ? styles.detailNight : null]}>{detail}</Text>
+        </ScrollView>
+        {/* Uzun metin kaydırılınca düğmenin altından görünmesin. */}
+        <View pointerEvents="none" style={[styles.plate, { height: footer, backgroundColor: ground ?? introBackground }, wide && { left: sceneW }]} />
+      </View>)}
+    </Animated.ScrollView>
+
+    <View pointerEvents="box-none" style={[styles.top, { top: top + 6 }]}>
+      <View style={styles.parts} accessible accessibilityRole="progressbar" accessibilityValue={{ min: 1, max: pages.length, now: index + 1 }}>
+        {pages.map(({ key }, at) => <View key={key} style={[styles.part, { width: part }]}>
+          <Animated.View style={[styles.partFill, styles.partDark, { opacity: light }]} />
+          <Animated.View style={[styles.partFill, styles.partLight, { opacity: dark }]} />
+          {/* Anahtar değişince çubuk yeniden kurulur: yerel sürücü eski konumu bırakmıyor, atlanan sayfanın çubuğu yarım kalıyordu. */}
+          {at <= index ? <Animated.View key={at < index ? 'past' : 'now'} style={[StyleSheet.absoluteFill, { transform: [{ translateX: at < index ? 0 : fill.interpolate({ inputRange: [0, 1], outputRange: [-part * flow, 0] }) }] }]}>
+            <Animated.View style={[styles.partFill, { backgroundColor: travel.pine, opacity: light }]} />
+            <Animated.View style={[styles.partFill, { backgroundColor: '#FFFFFF', opacity: dark }]} />
+          </Animated.View> : null}
         </View>)}
-      </ScrollView>
-      <View pointerEvents="box-none" style={[styles.top,{top:inset,left:left+18,right:right+18}]}>
-        <View style={styles.brand}><Orvian width={tight?105:122}/></View>
-        <SpringPressable accessibilityRole="button" accessibilityLabel={replay?t('Kapat'):t('Dil')} onPress={replay?onDone:onLanguage} style={styles.language}>
-          <Glass radius={23} pointerEvents="none" tint="#ffffffed" style={StyleSheet.absoluteFill}/>
-          {replay?<Ionicons name="close" color="#0b1d4b" size={23}/>:<>
-            <MotionGlyph name="Globe" color="#09235a" size={19}/>
-            <Text style={styles.languageText}>{language.toUpperCase()}</Text>
-            <Ionicons name="chevron-down" color="#09235a" size={14}/>
-          </>}
-        </SpringPressable>
+      </View>
+      <View pointerEvents="box-none" style={styles.bar}>
+        <View accessible accessibilityLabel="Orvian">
+          <Animated.View style={{ opacity: light }}><Orvian width={112} /></Animated.View>
+          <Animated.View style={[StyleSheet.absoluteFill, { opacity: dark }]}><Orvian width={112} light /></Animated.View>
+        </View>
+        <View style={styles.actions}>
+          {other && onOtherLanguage && !replay ? <Pressable accessibilityRole="button" accessibilityLabel={other.name} onPress={onOtherLanguage} style={styles.pill}>
+            <Text maxFontSizeMultiplier={1.2} style={styles.pillText}>{other.name}</Text>
+          </Pressable> : null}
+          {onLanguage && !replay ? <Pressable accessibilityRole="button" accessibilityLabel={t('Dil')} onPress={onLanguage} style={styles.pill}>
+            <Ionicons name="globe-outline" size={18} color={travel.ink} />
+            <Text maxFontSizeMultiplier={1.2} style={styles.pillText}>{language.toUpperCase()}</Text>
+          </Pressable> : null}
+          {replay ? <Pressable accessibilityRole="button" accessibilityLabel={t('Kapat')} onPress={onDone} style={[styles.pill, styles.round]}>
+            <Ionicons name="close" size={21} color={travel.ink} />
+          </Pressable> : index < last ? <Pressable accessibilityRole="button" onPress={() => asksLast(pages) ? move(last) : onDone()} style={styles.pill}>
+            <Text maxFontSizeMultiplier={1.2} style={styles.pillText}>{t('Geç')}</Text>
+          </Pressable> : null}
+        </View>
       </View>
     </View>
-    <View style={[styles.panel,wide?{marginTop:0,borderRadius:0,paddingTop:top}:{marginTop:-35},
-      {paddingHorizontal:panelPad,paddingBottom:Math.max(bottom,12)}]}>
-      <View style={{flex:1,width:'100%',maxWidth:510,alignSelf:'center',justifyContent:'center'}}>
-        <ScrollView key={index} bounces={false} showsVerticalScrollIndicator={false} style={wide?{flexGrow:0}:{flex:1}}
-          contentContainerStyle={{paddingTop:tight?5:12,paddingBottom:10}}>
-          <View style={styles.rail}>
-            <View style={styles.steps} accessibilityRole="tablist">
-              {slides.map((item,i)=><Pressable key={item.place} accessibilityRole="tab" accessibilityState={{selected:i===index}}
-                accessibilityLabel={item.place+' '+(i+1)+' / '+slides.length} onPress={()=>move(i)} style={styles.stepTouch}>
-                <View style={[styles.step,{backgroundColor:i<index||i===index&&!run?slide.tint:'#dde6f7'}]}>
-                  {i===index&&run?<Animated.View style={[StyleSheet.absoluteFill,{backgroundColor:slide.tint,transformOrigin:'left center',transform:[{scaleX:progress}]}]}/>:null}
-                </View>
-              </Pressable>)}
-            </View>
-            <MotionGlyph repeatMs={3700} name={slide.glyph} size={24} color={slide.tint}/>
-          </View>
-          <Rise>
-            <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={[styles.title,{fontSize:size,lineHeight:Math.ceil(size*1.16)}]}>{title}{'\n'}<Text style={{color:slide.tint}}>{accent}</Text></Text>
-          </Rise>
-          <Rise delay={85}>
-            <Text style={[styles.detail,tight&&{fontSize:15,lineHeight:21,marginTop:9}]}>{detail}</Text>
-          </Rise>
-        </ScrollView>
-        <View style={[styles.actions,wide&&{marginTop:22}]}>
-          {index>0?<SpringPressable accessibilityLabel={t('Geri')} accessibilityRole="button" onPress={()=>move(index-1)} style={styles.back}>
-            <Ionicons name="arrow-back" size={23} color="#113c98"/>
-          </SpringPressable>:null}
-          <SpringPressable accessibilityRole="button" style={styles.cta} onPress={atEnd?onDone:()=>move(index+1)}>
-            <BeamFill colors={['#10288a',slide.tint]} radius={29}/>
-            <Text style={styles.go}>{atEnd?(replay?t('Kapat'):signedIn?t('Keşfetmeye başla'):t('Başlayalım')):t('Devam et')}</Text>
-            {atEnd&&replay?<Ionicons name="checkmark" size={22} color="white"/>:<MotionGlyph name="ArrowRight" repeatMs={3100} size={22} color="white"/>}
-          </SpringPressable>
-        </View>
-        {!replay&&!signedIn?<Pressable accessibilityRole="button" onPress={onDone} style={styles.login}>
-          <Text style={styles.loginText}>{t('Zaten hesabım var')}</Text>
-        </Pressable>:<View style={{height:10}}/>}
-      </View>
+
+    <View pointerEvents="box-none" style={[styles.footer, { paddingBottom: Math.max(bottom, 14) }, wide && { left: sceneW }]}>
+      <TravelButton title={index < last || asksHere ? t('Devam et') : replay ? t('Kapat') : signedIn ? t('Keşfetmeye başla') : t('Başlayalım')}
+        busy={busy} onPress={next} style={styles.next} />
     </View>
   </View>;
 }
+const asksLast = (pages: Page[]) => pages[pages.length - 1].key === 'nearby';
 
-const styles=StyleSheet.create({
-  root:{flex:1,backgroundColor:'#eff7ff'},
-  horizontal:{flexDirection:'row'},
-  art:{width:'100%',height:'100%',position:'absolute',top:0,left:0},
-  location:{position:'absolute',left:21,paddingHorizontal:13,paddingVertical:9,flexDirection:'row',alignItems:'center',gap:5,
-    backgroundColor:'#08153972',borderColor:'#ffffff6e',borderWidth:1,borderRadius:20,overflow:'hidden'},
-  locationName:{fontSize:14,color:'white',fontWeight:'600'},
-  top:{position:'absolute',flexDirection:'row',justifyContent:'space-between',alignItems:'center'},
-  brand:{paddingHorizontal:13,height:48,backgroundColor:'white',borderRadius:19,justifyContent:'center',boxShadow:'0 2px 10px #0f196014'},
-  language:{overflow:'hidden',minWidth:44,minHeight:44,borderRadius:24,backgroundColor:'#ffffff80',paddingHorizontal:12,flexDirection:'row',gap:6,alignItems:'center',justifyContent:'center'},
-  languageText:{fontSize:14,fontWeight:'700',color:'#09235a'},
-  panel:{flex:1,backgroundColor:'#fff',borderTopLeftRadius:35,borderTopRightRadius:35,borderCurve:'continuous'},
-  rail:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',minHeight:45,marginBottom:2},
-  steps:{flexDirection:'row'},
-  stepTouch:{width:46,height:44,justifyContent:'center'},
-  step:{height:5,width:39,overflow:'hidden',borderRadius:3},
-  title:{fontWeight:'800',letterSpacing:-.85,color:'#091945'},
-  detail:{fontSize:17,lineHeight:24,marginTop:13,color:'#4e6181'},
-  actions:{alignItems:'center',flexDirection:'row',gap:12,paddingVertical:5},
-  back:{width:56,height:56,borderRadius:28,alignItems:'center',justifyContent:'center',backgroundColor:'#ebf3ff'},
-  cta:{minHeight:56,paddingVertical:12,paddingHorizontal:21,gap:12,flexDirection:'row',justifyContent:'center',alignItems:'center',flex:1,borderRadius:29,boxShadow:'0 7px 14px #123bba23',backgroundColor:'#1443ba'},
-  go:{color:'white',fontSize:17,textAlign:'center',fontWeight:'700',flexShrink:1},
-  login:{minHeight:44,justifyContent:'center',alignItems:'center',padding:7},
-  loginText:{fontSize:15,fontWeight:'600',color:'#244579'},
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: introBackground },
+  flex: { flex: 1 },
+  row: { flexDirection: 'row' },
+  words: { paddingHorizontal: 24, paddingTop: 10, width: '100%', maxWidth: 600, alignSelf: 'center' },
+  wordsWide: { flexGrow: 1, justifyContent: 'center' },
+  title: { color: travel.ink, fontSize: 34, lineHeight: 39, fontWeight: '800', letterSpacing: -1 },
+  titleSmall: { fontSize: 27, lineHeight: 32 },
+  titleNight: { color: '#FFFFFF' },
+  detail: { color: travel.muted, fontSize: 17, lineHeight: 24, marginTop: 9 },
+  detailSmall: { fontSize: 16, lineHeight: 22, marginTop: 7 },
+  detailNight: { color: '#D3CAEE' },
+  plate: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  top: { position: 'absolute', left: 0, right: 0, gap: 9 },
+  parts: { flexDirection: 'row', gap: 5, paddingHorizontal: 16 },
+  part: { height: 4, borderRadius: 2, overflow: 'hidden' },
+  partFill: { ...StyleSheet.absoluteFill, borderRadius: 2 },
+  partDark: { backgroundColor: '#1C10352B' },
+  partLight: { backgroundColor: '#FFFFFF4D' },
+  bar: { minHeight: 44, paddingLeft: 20, paddingRight: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  actions: { flexDirection: 'row', gap: 8 },
+  pill: { minWidth: 44, minHeight: 42, borderRadius: 21, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    backgroundColor: '#FFFFFFEB', boxShadow: '0px 4px 14px rgba(28, 16, 53, 0.12)' },
+  round: { paddingHorizontal: 0, width: 44 },
+  pillText: { color: travel.ink, fontSize: 15, fontWeight: '700' },
+  footer: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 20, paddingTop: 10 },
+  next: { minHeight: 56, borderRadius: 28, width: '100%', maxWidth: 560, alignSelf: 'center' },
 });

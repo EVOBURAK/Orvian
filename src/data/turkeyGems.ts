@@ -2,8 +2,10 @@ import type { IconName } from '../icons';
 import type { Place, PlaceCategory, PlaceKind } from './places';
 
 /**
- * Roamly seçkisi: Türkiye'nin dört bir yanından tarihî yerler, müzeler, az bilinen köşeler ve yol üstü manzaralar.
+ * Orvian seçkisi: Türkiye'nin dört bir yanından tarihî yerler, müzeler, az bilinen köşeler ve yol üstü manzaralar.
  * Koordinatlar yaklaşıktır; haritadaki canlı OpenStreetMap ve Wikidata kayıtları kesin konumu verir.
+ * 28 Aralık 2026: gömülü veriyle uyuşmayan 16 nokta OpenStreetMap'ten düzeltildi (Mor Gabriel 22 km, Munzur Gözeleri 16 km,
+ * Borçka Karagöl 8 km kayıktı; yol tarifi yanlış yere gidiyordu).
  */
 type Gem = [id: string, name: string, district: string, province: string, lat: number, lon: number, category: PlaceCategory, kind: PlaceKind, icon: IconName, description: string, duration: string, lesserKnown?: boolean];
 
@@ -30,45 +32,45 @@ const gems: Gem[] = [
   ['assos', 'Assos', 'Ayvacık', 'Çanakkale', 39.4886, 26.3372, 'Tarih', 'Bilinen tarihî yer', 'business-outline', 'Athena Tapınağı’ndan Midilli’ye bakan manzara; aşağıda taş liman.', '2 saat'],
   ['derinkuyu', 'Derinkuyu Yeraltı Şehri', 'Derinkuyu', 'Nevşehir', 38.3736, 34.7349, 'Tarih', 'Bilinen tarihî yer', 'business-outline', 'Katlar halinde inen tüneller, havalandırma bacaları ve taş kapılar.', '1 saat'],
   ['harran', 'Harran', 'Harran', 'Şanlıurfa', 36.8625, 39.0311, 'Tarih', 'Bilinen tarihî yer', 'home-outline', 'Kümbet evleri ve ortaçağ üniversitesi kalıntılarıyla ova kenti.', '2 saat'],
-  ['dara', 'Dara Antik Kenti', 'Oğuz köyü · Artuklu', 'Mardin', 37.1755, 40.9450, 'Tarih', 'Keşif adayı', 'business-outline', 'Kayaya oyulmuş nekropol ve sarnıçlarıyla Mezopotamya sınırında Roma garnizon kenti.', '2 saat', true],
-  ['mor-gabriel', 'Mor Gabriel Manastırı', 'Midyat', 'Mardin', 37.5225, 41.5361, 'Mimari miras', 'Bilinen tarihî yer', 'business-outline', 'Hâlâ yaşayan, dünyanın en eski Süryani manastırlarından.', '1 saat'],
+  ['dara', 'Dara Antik Kenti', 'Oğuz köyü · Artuklu', 'Mardin', 37.1790, 40.9458, 'Tarih', 'Keşif adayı', 'business-outline', 'Kayaya oyulmuş nekropol ve sarnıçlarıyla Mezopotamya sınırında Roma garnizon kenti.', '2 saat', true],
+  ['mor-gabriel', 'Mor Gabriel Manastırı', 'Midyat', 'Mardin', 37.3218, 41.5385, 'Mimari miras', 'Bilinen tarihî yer', 'business-outline', 'Hâlâ yaşayan, dünyanın en eski Süryani manastırlarından.', '1 saat'],
   ['akdamar', 'Akdamar Adası ve Kilisesi', 'Gevaş', 'Van', 38.3410, 43.0335, 'Mimari miras', 'Bilinen tarihî yer', 'business-outline', 'Van Gölü’nde tekneyle geçilen adada kabartmalı kilise; bahar badem çiçekleriyle.', '2 saat'],
-  ['hosap', 'Hoşap Kalesi', 'Gürpınar', 'Van', 38.3233, 43.8169, 'Mimari miras', 'Keşif adayı', 'shield-outline', 'Kayalık tepe üzerinde dramatik siluetli kale; Van–Hakkâri yolu üzerinde.', '1 saat', true],
+  ['hosap', 'Hoşap Kalesi', 'Gürpınar', 'Van', 38.3172, 43.8018, 'Mimari miras', 'Keşif adayı', 'shield-outline', 'Kayalık tepe üzerinde dramatik siluetli kale; Van–Hakkâri yolu üzerinde.', '1 saat', true],
   ['divrigi', 'Divriği Ulu Camii ve Darüşşifası', 'Divriği', 'Sivas', 39.3711, 38.1192, 'Mimari miras', 'Bilinen tarihî yer', 'business-outline', 'Taş işçiliğiyle ünlü taç kapılarıyla Mengücek eseri.', '1 saat'],
-  ['ahlat', 'Ahlat Selçuklu Meydan Mezarlığı', 'Ahlat', 'Bitlis', 38.7650, 42.5070, 'Tarih', 'Keşif adayı', 'business-outline', 'Van Gölü kıyısında yüzlerce işlemeli Selçuklu mezar taşı ve kümbetler.', '1–2 saat', true],
-  ['frig-midas', 'Midas Anıtı · Frig Vadisi', 'Han', 'Eskişehir', 39.1903, 30.7397, 'Tarih', 'Keşif adayı', 'business-outline', 'Yazılıkaya köyünde kayaya oyulmuş Frig anıtı; vadide yürüyüş yolları.', '1–2 saat', true],
+  ['ahlat', 'Ahlat Selçuklu Meydan Mezarlığı', 'Ahlat', 'Bitlis', 38.7421, 42.4580, 'Tarih', 'Keşif adayı', 'business-outline', 'Van Gölü kıyısında yüzlerce işlemeli Selçuklu mezar taşı ve kümbetler.', '1–2 saat', true],
+  ['frig-midas', 'Midas Anıtı · Frig Vadisi', 'Han', 'Eskişehir', 39.2001, 30.7135, 'Tarih', 'Keşif adayı', 'business-outline', 'Yazılıkaya köyünde kayaya oyulmuş Frig anıtı; vadide yürüyüş yolları.', '1–2 saat', true],
   ['cumalikizik', 'Cumalıkızık', 'Yıldırım', 'Bursa', 40.1747, 29.1717, 'Mimari miras', 'Bilinen tarihî yer', 'home-outline', 'Uludağ eteğinde Osmanlı köyü; arnavut kaldırımlı sokaklar ve köy kahvaltısı.', '2 saat'],
   ['safranbolu', 'Safranbolu Çarşı', 'Safranbolu', 'Karabük', 41.2470, 32.6942, 'Mimari miras', 'Bilinen tarihî yer', 'home-outline', 'Ahşap konakları ve Cinci Hanı ile korunmuş Osmanlı kasabası.', 'Yarım gün'],
   ['sirince', 'Şirince', 'Selçuk', 'İzmir', 37.9439, 27.4339, 'Mimari miras', 'Bilinen tarihî yer', 'home-outline', 'Bağlar arasında taş evli tepe köyü.', '2 saat'],
   // Müzeler
   ['zeugma-museum', 'Zeugma Mozaik Müzesi', 'Şehitkamil', 'Gaziantep', 37.0767, 37.3828, 'Tarih', 'Bilinen tarihî yer', 'library-outline', 'Fırat kıyısındaki Zeugma’dan çıkarılan mozaikler; Çingene Kızı burada.', '2 saat'],
   ['anadolu-medeniyetleri', 'Anadolu Medeniyetleri Müzesi', 'Altındağ', 'Ankara', 39.9383, 32.8625, 'Tarih', 'Bilinen tarihî yer', 'library-outline', 'Paleolitik’ten Roma’ya Anadolu tarihi; koleksiyon tarihî bir bedesten ve hanın içinde.', '2 saat'],
-  ['sanliurfa-museum', 'Şanlıurfa Arkeoloji Müzesi', 'Haliliye', 'Şanlıurfa', 37.1600, 38.7830, 'Tarih', 'Bilinen tarihî yer', 'library-outline', 'Göbeklitepe buluntuları ve Balıklıgöl heykeli; yanında Haleplibahçe mozaikleri.', '2 saat'],
+  ['sanliurfa-museum', 'Şanlıurfa Arkeoloji Müzesi', 'Haliliye', 'Şanlıurfa', 37.1537, 38.7823, 'Tarih', 'Bilinen tarihî yer', 'library-outline', 'Göbeklitepe buluntuları ve Balıklıgöl heykeli; yanında Haleplibahçe mozaikleri.', '2 saat'],
   ['efes-museum', 'Efes Müzesi', 'Selçuk', 'İzmir', 37.9485, 27.3683, 'Tarih', 'Bilinen tarihî yer', 'library-outline', 'Efes buluntuları ve Artemis heykelleri; antik kente gitmeden önce iyi bir giriş.', '1 saat'],
   ['mevlana', 'Mevlana Müzesi', 'Karatay', 'Konya', 37.8706, 32.5048, 'Tarih', 'Bilinen tarihî yer', 'library-outline', 'Yeşil kubbeli türbe ve dergâh; semahane ve el yazmaları.', '1 saat'],
   ['rahmi-koc', 'Rahmi M. Koç Müzesi', 'Beyoğlu', 'İstanbul', 41.0423, 28.9493, 'Tarih', 'Bilinen tarihî yer', 'library-outline', 'Haliç kıyısında ulaşım, sanayi ve iletişim tarihi; denizaltının içine girilebiliyor.', '2–3 saat'],
   ['omm', 'Odunpazarı Modern Müze', 'Odunpazarı', 'Eskişehir', 39.7646, 30.5254, 'Tarih', 'Bilinen tarihî yer', 'color-palette-outline', 'Ahşap kutuları andıran mimarisiyle çağdaş sanat müzesi; çevresi tarihî Odunpazarı evleri.', '1–2 saat'],
   // Doğa ve manzara
-  ['ihlara', 'Ihlara Vadisi', 'Güzelyurt', 'Aksaray', 38.2486, 34.3020, 'Doğa', 'Bilinen tarihî yer', 'leaf-outline', 'Melendiz Çayı boyunca kanyon yürüyüşü; kayaya oyulmuş kiliseler.', 'Yarım gün'],
-  ['soganli', 'Soğanlı Vadisi', 'Yeşilhisar', 'Kayseri', 38.3450, 35.0000, 'Doğa', 'Keşif adayı', 'leaf-outline', 'Kapadokya kalabalığından uzak, kaya kiliseli sessiz vadi.', '2 saat', true],
+  ['ihlara', 'Ihlara Vadisi', 'Güzelyurt', 'Aksaray', 38.2538, 34.3022, 'Doğa', 'Bilinen tarihî yer', 'leaf-outline', 'Melendiz Çayı boyunca kanyon yürüyüşü; kayaya oyulmuş kiliseler.', 'Yarım gün'],
+  ['soganli', 'Soğanlı Vadisi', 'Yeşilhisar', 'Kayseri', 38.3392, 34.9808, 'Doğa', 'Keşif adayı', 'leaf-outline', 'Kapadokya kalabalığından uzak, kaya kiliseli sessiz vadi.', '2 saat', true],
   ['uchisar', 'Uçhisar Kalesi', 'Uçhisar', 'Nevşehir', 38.6306, 34.8053, 'Manzara', 'Gizli seyir noktası', 'eye-outline', 'Bölgenin en yüksek kaya kalesi; Güvercinlik Vadisi’ne bakan seyir.', '1 saat'],
   ['uzungol', 'Uzungöl', 'Çaykara', 'Trabzon', 40.6192, 40.2950, 'Manzara', 'Bilinen tarihî yer', 'water-outline', 'Sık ormanlı yamaçlar arasında göl; yukarı yaylalara giden yollar.', 'Yarım gün'],
-  ['ayder', 'Ayder Yaylası', 'Çamlıhemşin', 'Rize', 40.9550, 41.1000, 'Doğa', 'Bilinen tarihî yer', 'leaf-outline', 'Kaçkarlar’ın kapısı; ahşap yayla evleri, kaplıca ve şelaleler.', '1 gün'],
-  ['karagol-artvin', 'Karagöl · Borçka', 'Borçka', 'Artvin', 41.3150, 41.8450, 'Manzara', 'Gizli seyir noktası', 'water-outline', 'Ladin ormanının ortasında karanlık sularıyla sakin göl.', '2 saat', true],
+  ['ayder', 'Ayder Yaylası', 'Çamlıhemşin', 'Rize', 40.9525, 41.1021, 'Doğa', 'Bilinen tarihî yer', 'leaf-outline', 'Kaçkarlar’ın kapısı; ahşap yayla evleri, kaplıca ve şelaleler.', '1 gün'],
+  ['karagol-artvin', 'Karagöl · Borçka', 'Borçka', 'Artvin', 41.3852, 41.8542, 'Manzara', 'Gizli seyir noktası', 'water-outline', 'Ladin ormanının ortasında karanlık sularıyla sakin göl.', '2 saat', true],
   ['salda', 'Salda Gölü', 'Yeşilova', 'Burdur', 37.5500, 29.6800, 'Manzara', 'Bilinen tarihî yer', 'water-outline', 'Turkuaz suyu ve beyaz kıyılarıyla krater benzeri göl.', '2 saat'],
-  ['nemrut-krater', 'Nemrut Krater Gölü', 'Tatvan', 'Bitlis', 38.6378, 42.2386, 'Manzara', 'Gizli seyir noktası', 'water-outline', 'Sönmüş volkan kraterinde soğuk ve sıcak göl; yaz aylarında yol açık.', 'Yarım gün', true],
-  ['tortum', 'Tortum Şelalesi', 'Uzundere', 'Erzurum', 40.6650, 41.6560, 'Doğa', 'Keşif adayı', 'water-outline', 'Türkiye’nin en yüksek şelalelerinden; debisi bahar ve yaz başında en güçlü.', '1 saat'],
-  ['munzur', 'Munzur Gözeleri', 'Ovacık', 'Tunceli', 39.3600, 39.2400, 'Doğa', 'Keşif adayı', 'water-outline', 'Kayaların arasından fışkıran buz gibi kaynaklar; milli park içinde.', '1–2 saat', true],
+  ['nemrut-krater', 'Nemrut Krater Gölü', 'Tatvan', 'Bitlis', 38.6250, 42.2241, 'Manzara', 'Gizli seyir noktası', 'water-outline', 'Sönmüş volkan kraterinde soğuk ve sıcak göl; yaz aylarında yol açık.', 'Yarım gün', true],
+  ['tortum', 'Tortum Şelalesi', 'Uzundere', 'Erzurum', 40.6609, 41.6684, 'Doğa', 'Keşif adayı', 'water-outline', 'Türkiye’nin en yüksek şelalelerinden; debisi bahar ve yaz başında en güçlü.', '1 saat'],
+  ['munzur', 'Munzur Gözeleri', 'Ovacık', 'Tunceli', 39.3314, 39.0575, 'Doğa', 'Keşif adayı', 'water-outline', 'Kayaların arasından fışkıran buz gibi kaynaklar; milli park içinde.', '1–2 saat', true],
   ['saklikent', 'Saklıkent Kanyonu', 'Seydikemer', 'Muğla', 36.4688, 29.4034, 'Doğa', 'Bilinen tarihî yer', 'trail-sign-outline', 'Soğuk suda yürünen dar kanyon; yazın serinlemek için.', '2–3 saat'],
-  ['koprulu', 'Köprülü Kanyon', 'Manavgat', 'Antalya', 37.1950, 31.1750, 'Doğa', 'Bilinen tarihî yer', 'trail-sign-outline', 'Köprüçay üzerinde Roma köprüsü ve rafting parkuru.', 'Yarım gün'],
+  ['koprulu', 'Köprülü Kanyon', 'Manavgat', 'Antalya', 37.1921, 31.1809, 'Doğa', 'Bilinen tarihî yer', 'trail-sign-outline', 'Köprüçay üzerinde Roma köprüsü ve rafting parkuru.', 'Yarım gün'],
   ['abant', 'Abant Gölü', 'Merkez', 'Bolu', 40.6080, 31.2830, 'Manzara', 'Bilinen tarihî yer', 'water-outline', 'Göl çevresinde 7 km’lik yürüyüş yolu; sonbaharda renkler.', '2–3 saat'],
   ['yedigoller', 'Yedigöller', 'Merkez', 'Bolu', 40.9435, 31.7455, 'Doğa', 'Keşif adayı', 'leaf-outline', 'Basamak basamak dizilmiş yedi küçük göl; ekim ayında sarı-kırmızı orman.', 'Yarım gün'],
   // Yol üstü seyir noktaları
   ['kaputas', 'Kaputaş · kıyı yolu seyir cebi', 'Kaş–Kalkan yolu', 'Antalya', 36.2289, 29.4489, 'Manzara', 'Gizli seyir noktası', 'eye-outline', 'D400 kıyı yolunda kanyonun denize açıldığı koy; yol kenarından turkuaz manzara.', '20 dk mola'],
-  ['zigana', 'Zigana Geçidi', 'Torul', 'Gümüşhane', 40.6490, 39.3928, 'Manzara', 'Gizli seyir noktası', 'eye-outline', 'Trabzon–Gümüşhane eski yolunda ormanlık geçit; sis üstüne çıkınca vadi manzarası.', '20 dk mola', true],
+  ['zigana', 'Zigana Geçidi', 'Torul', 'Gümüşhane', 40.6390, 39.4052, 'Manzara', 'Gizli seyir noktası', 'eye-outline', 'Trabzon–Gümüşhane eski yolunda ormanlık geçit; sis üstüne çıkınca vadi manzarası.', '20 dk mola', true],
   ['kemaliye', 'Kemaliye Taş Yolu · Karanlık Kanyon', 'Kemaliye', 'Erzincan', 39.2630, 38.4970, 'Manzara', 'Gizli seyir noktası', 'trail-sign-outline', 'Fırat’ın kayalarına oyulmuş tünellerle geçen yol; tek şerit, dikkatli sür.', '1 saat', true],
   ['babadag', 'Babadağ', 'Ölüdeniz', 'Muğla', 36.5340, 29.1900, 'Manzara', 'Gizli seyir noktası', 'eye-outline', 'Yamaç paraşütü kalkış alanı; Ölüdeniz ve Kelebekler Vadisi’ne kuşbakışı.', '1–2 saat'],
-  ['kizilcukur', 'Kızılçukur Gün Batımı Tepesi', 'Ortahisar', 'Nevşehir', 38.6600, 34.8600, 'Manzara', 'Gizli seyir noktası', 'eye-outline', 'Kızıl ve pembe vadilere tepeden bakan gün batımı noktası.', '1 saat'],
+  ['kizilcukur', 'Kızılçukur Gün Batımı Tepesi', 'Ortahisar', 'Nevşehir', 38.6533, 34.8632, 'Manzara', 'Gizli seyir noktası', 'eye-outline', 'Kızıl ve pembe vadilere tepeden bakan gün batımı noktası.', '1 saat'],
 ];
 
 export const turkeyGems: Place[] = gems.map(([id, name, district, province, lat, lon, category, kind, icon, description, duration, lesserKnown]) => ({
@@ -83,7 +85,7 @@ export const turkeyGems: Place[] = gems.map(([id, name, district, province, lat,
   description,
   duration,
   coordinateLabel: lat.toFixed(4) + ', ' + lon.toFixed(4),
-  verificationLabel: 'Roamly seçkisi · konum yaklaşık' + (lesserKnown ? ' · az bilinen' : ''),
+  verificationLabel: 'Orvian seçkisi · konum yaklaşık' + (lesserKnown ? ' · az bilinen' : ''),
   icon,
   color: category === 'Tarih' || category === 'Mimari miras' ? '#8A5A22' : category === 'Manzara' ? '#D2573F' : '#0E6B66',
   mapX: 0.5, mapY: 0.5, worldX: 0.5, worldY: 0.5,

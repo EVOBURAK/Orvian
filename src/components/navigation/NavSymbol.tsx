@@ -37,6 +37,14 @@ const drawings = {
     [[.16, .69], [.16, .84], [.34, .84]], [[.84, .69], [.84, .84], [.66, .84]],
     [[.50, .71], [.50, .32], [.35, .50]], [[.50, .32], [.65, .50]],
   ],
+  // Açık ve koyu tema.
+  sun: [
+    [[0.67, 0.50], [0.65, 0.57], [0.61, 0.63], [0.54, 0.67], [0.46, 0.67], [0.39, 0.63], [0.35, 0.57], [0.33, 0.50], [0.35, 0.43], [0.39, 0.37], [0.46, 0.33], [0.54, 0.33], [0.61, 0.37], [0.65, 0.43], [0.67, 0.50]],
+    [[0.79, 0.50], [0.89, 0.50]], [[0.71, 0.71], [0.78, 0.78]], [[0.50, 0.79], [0.50, 0.89]], [[0.29, 0.71], [0.22, 0.78]], [[0.21, 0.50], [0.11, 0.50]], [[0.29, 0.29], [0.22, 0.22]], [[0.50, 0.21], [0.50, 0.11]], [[0.71, 0.29], [0.78, 0.22]],
+  ],
+  moon: [
+    [[0.81, 0.56], [0.80, 0.64], [0.76, 0.72], [0.70, 0.79], [0.63, 0.84], [0.55, 0.87], [0.46, 0.87], [0.37, 0.86], [0.29, 0.83], [0.23, 0.77], [0.17, 0.71], [0.14, 0.63], [0.13, 0.54], [0.13, 0.45], [0.16, 0.37], [0.21, 0.30], [0.28, 0.24], [0.36, 0.20], [0.44, 0.19], [0.44, 0.19], [0.39, 0.26], [0.38, 0.35], [0.39, 0.43], [0.42, 0.51], [0.49, 0.58], [0.57, 0.61], [0.65, 0.62], [0.74, 0.61], [0.81, 0.56]],
+  ],
   plus: [[[.24, .50], [.76, .50]], [[.50, .24], [.50, .76]]],
   minus: [[[.24, .50], [.76, .50]]],
   flag: [[[.24, .85], [.24, .16], [.68, .22], [.58, .38], [.69, .52], [.24, .49]]],
@@ -68,7 +76,7 @@ export type NavigationSymbol = keyof typeof drawings;
 
 export const NavSymbol = memo(function NavSymbol({ name, size = 23, color }: { name: NavigationSymbol; size?: number; color: string }) {
   const weight = Math.max(1.65, size * 0.086);
-  return <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: size, height: size }}>
+  return <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: size, height: size, direction: 'ltr' }}>
     {(drawings[name] as Drawing).flatMap((line, group) => line.slice(1).map((to, index) =>
       <NavStroke key={group + ':' + index} from={line[index]} to={to} size={size} weight={weight} color={color} />))}
   </View>;

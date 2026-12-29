@@ -3,7 +3,7 @@ import { getPlaceCoordinates } from '../data/places';
 import type { ProfileInterest } from '../data/profileInterests';
 import { lowerTr } from '../data/turkishCase';
 import { twoOptOpen } from '../core';
-import { nearSettlementCenter } from './coordinateRefine';
+import { isModernCity, isPaperCity, isPlainName } from './coordinateRefine';
 import { planStopNameKey, visitMinutes } from './dayPlanner';
 import type { GeoPoint } from './geocoding';
 import { distanceMeters } from './mapGeometry';
@@ -221,6 +221,8 @@ function samePlace(a: Located, b: Located) {
   if (Math.abs(a.point.latitude - b.point.latitude) > 0.1 || Math.abs(a.point.longitude - b.point.longitude) > 0.1) return false;
   const [short, long] = a.nameKey.length < b.nameKey.length ? [a.nameKey, b.nameKey] : [b.nameKey, a.nameKey];
   const named = short.length >= 5 && long.includes(short);
+  // Adı uymayan ve 90 m'den uzakta olduğu derece farkından belli olan çiftte uzaklık hesaplanmaz (büyük şehirde çiftlerin çoğu).
+  if (!named && (Math.abs(a.point.latitude - b.point.latitude) > 0.001 || Math.abs(a.point.longitude - b.point.longitude) > 0.002)) return false;
   const meters = distanceMeters(a.point, b.point);
   return meters < 90 || (named && meters < (short.length >= 8 ? 9_000 : 2_500));
 }
@@ -279,24 +281,26 @@ export function* personalRouteSteps({ start, startProvince, pool, signals, taste
   const openedIds = new Set(memory.opened.filter((route) => now - route.at < 14 * DAY).flatMap((route) => route.placeIds));
   const wished = new Map([...signals.trips, ...signals.planned, ...signals.saved].map((place) => [place.id, place]));
   const candidates: Candidate[] = [];
-  const names = new Map<string, Candidate[]>();
+  const names = new Map<number, Candidate[]>();
+  const nameCell = (row: number, column: number) => (row + 900) * 3_700 + column + 1_800;
   const scan = [...wished.values(), ...pool];
   for (let index = 0; index < scan.length; index++) {
     if (index % 16 === 15) yield;
-    const [item] = locate([scan[index]]);
-    if (!item) continue;
-    const { place, point } = item;
+    const place = scan[index];
     if (visitedIds.has(place.id) || hiddenIds.has(place.id)) continue;
-    const theme = routeThemeOf(place);
-    if (!theme) continue;
+    const point = getPlaceCoordinates(place);
+    if (!point) continue;
     const isWished = wished.has(place.id);
     const km = distanceMeters(start, point) / 1000;
     // Kaydettiğin yer biraz daha uzaksa da olur.
     if (km > reach * (isWished || !taste.walking ? FAR_REACH : 1)) continue;
+    const theme = routeThemeOf(place);
+    if (!theme) continue;
     // Adaya araçla varılmaz, dağ kaydı zirveyi gösterir (çoğuna yol çıkmaz); kendin kaydettiysen kalır.
     if (!isWished && (place.typeLabel === 'Ada' || place.typeLabel === 'Dağ')) continue;
     // Bugünkü şehrin merkezine oturan antik kent kaydı şehrin kendisidir, durak değil.
-    if (place.typeLabel === 'Antik kent' && nearSettlementCenter(point, 2_500)) continue;
+    if ((!isWished && (isPaperCity(place) || isPlainName(place))) || (place.typeLabel === 'Antik kent' && isModernCity(place.id, point))) continue;
+    const item: Located = { place, point, nameKey: planStopNameKey(place.name) };
     if (been.some((other) => samePlace(other, item))) continue;
     if (!isWished && passedBy(point)) continue;
     const row = Math.round(point.latitude * 10);
@@ -304,7 +308,7 @@ export function* personalRouteSteps({ start, startProvince, pool, signals, taste
     let twin = false;
     for (let dy = -1; dy <= 1 && !twin; dy++) {
       for (let dx = -1; dx <= 1 && !twin; dx++) {
-        twin = names.get((row + dy) + ':' + (column + dx))?.some((other) => samePlace(other, item)) ?? false;
+        twin = names.get(nameCell(row + dy, column + dx))?.some((other) => samePlace(other, item)) ?? false;
       }
     }
     if (twin) continue;
@@ -322,18 +326,16 @@ export function* personalRouteSteps({ start, startProvince, pool, signals, taste
     score *= 0.88 + 0.24 * (hash(place.id + ':' + day) % 1000) / 1000;
     const candidate: Candidate = { ...item, theme, score, fame, km, wished: isWished, far: !isWished && km > reach };
     candidates.push(candidate);
-    const bucket = names.get(row + ':' + column);
-    if (bucket) bucket.push(candidate); else names.set(row + ':' + column, [candidate]);
+    const bucket = names.get(nameCell(row, column));
+    if (bucket) bucket.push(candidate); else names.set(nameCell(row, column), [candidate]);
   }
 
   /* 2) Bir çekirdeğin çevresinde rota toplama */
   const used = new Set<string>();
   const maxStops = taste.walking ? 5 : 4;
   const budget = taste.walking ? 240 : 480;
-  const legKm = (a: GeoPoint, b: GeoPoint) => {
-    const crow = distanceMeters(a, b) / 1000;
-    return taste.walking ? crow * WALK_DETOUR : driveKm(crow);
-  };
+  const roadKm = (crow: number) => taste.walking ? crow * WALK_DETOUR : driveKm(crow);
+  const legKm = (a: GeoPoint, b: GeoPoint) => roadKm(distanceMeters(a, b) / 1000);
 
   function ordered(list: readonly Candidate[]) {
     if (list.length < 2) return [...list];
@@ -360,39 +362,51 @@ export function* personalRouteSteps({ start, startProvince, pool, signals, taste
   }
 
   /** `seedAllowed` çekirdekleri sınırlar; `member` varsa en az iki durak ona uyar, en çok biri dışarıdandır. */
-  function grow(seedAllowed: (item: Candidate) => boolean, member?: (item: Candidate) => boolean, mixed = !member, far = false) {
+  function* grow(seedAllowed: (item: Candidate) => boolean, member?: (item: Candidate) => boolean, mixed = !member, far = false): Generator<void, Candidate[] | undefined> {
     const free = candidates.filter((item) => (far || !item.far) && !used.has(item.place.id));
     const seeds = free.filter(seedAllowed).sort((a, b) => b.score - a.score).slice(0, 8);
     const fits = (item: Candidate) => !member || member(item);
     let best: { list: Candidate[]; value: number } | undefined;
     for (const seed of seeds) {
+      yield;
       // Uzaktaki çekirdek için daha geniş halka: oraya kadar gitmişken.
       const ring = taste.walking ? 1.5 : Math.max(8, Math.min(30, seed.km * 0.45));
-      const around = free.filter((item) => item !== seed && distanceMeters(item.point, seed.point) / 1000 <= ring);
+      /** `extra`: rotadaki en yakın durağa yol (km). Durak eklendikçe yalnız yeni durağa göre güncellenir. */
+      const around: Array<{ item: Candidate; extra: number }> = [];
+      for (const item of free) {
+        // Enlem farkı tek başına halkayı aşıyorsa uzaklık hesaplanmaz.
+        if (item === seed || Math.abs(item.point.latitude - seed.point.latitude) * 111 > ring) continue;
+        const crow = distanceMeters(item.point, seed.point) / 1000;
+        if (crow <= ring) around.push({ item, extra: roadKm(crow) });
+      }
       let list = [seed];
       let total = measure(list);
       while (list.length < maxStops) {
+        yield;
+        const outsider = list.some((other) => !fits(other));
+        // Karışık rotada aynı türden en çok iki durak.
+        const full = new Set(mixed ? list.filter((item, index) => list.some((other, at) => at < index && other.theme === item.theme)).map((item) => item.theme) : []);
         // Çok yakın duraklar ucuz, sapma pahalı. En iyi birkaç aday gerçek sırayla denenir.
-        const ranked = around.flatMap((item) => {
-          if (list.includes(item)) return [];
-          if (!fits(item) && list.some((other) => !fits(other))) return [];
-          // Karışık rotada aynı türden en çok iki durak.
-          if (mixed && list.filter((other) => other.theme === item.theme).length >= 2) return [];
-          const extra = Math.min(...list.map((other) => legKm(other.point, item.point)));
-          const gain = item.score * (fits(item) ? 1 : 0.45) / (1 + extra / (taste.walking ? 1 : 12));
-          return gain >= 1.6 ? [{ item, gain }] : [];
-        }).sort((a, b) => b.gain - a.gain).slice(0, 6);
-        let grown = false;
-        for (const { item } of ranked) {
+        const ranked: Array<{ item: Candidate; gain: number }> = [];
+        for (const { item, extra } of around) {
+          const fit = fits(item);
+          if ((!fit && outsider) || full.has(item.theme) || list.includes(item)) continue;
+          const gain = item.score * (fit ? 1 : 0.45) / (1 + extra / (taste.walking ? 1 : 12));
+          if (gain >= 1.6) ranked.push({ item, gain });
+        }
+        ranked.sort((a, b) => b.gain - a.gain);
+        let grown: Candidate | undefined;
+        for (const { item } of ranked.slice(0, 6)) {
           const next = ordered([...list, item]);
           const size = measure(next);
           if (size.minutes > budget) continue;
           list = next;
           total = size;
-          grown = true;
+          grown = item;
           break;
         }
         if (!grown) break;
+        if (list.length < maxStops) for (const entry of around) entry.extra = Math.min(entry.extra, legKm(grown.point, entry.item.point));
       }
       if (list.length < 2 || (member && list.filter(fits).length < 2)) continue;
       const value = list.reduce((sum, item) => sum + item.score, 0) / (1 + total.km / (taste.walking ? 12 : 160));
@@ -425,17 +439,19 @@ export function* personalRouteSteps({ start, startProvince, pool, signals, taste
   /* 3) Gerekçeler, güçlüden zayıfa */
   yield;
   // a) Kaydettiğin ama gitmediğin yerler
-  add('wishlist', undefined, grow((item) => item.wished), (list): RouteReason => {
+  add('wishlist', undefined, yield* grow((item) => item.wished), (list): RouteReason => {
     const waiting = list.filter((item) => item.wished).map((item) => item.place.name);
     return waiting.length > 1 ? { text: '{a} ve {b} hâlâ listende', vars: { a: waiting[0], b: waiting[1] } }
       : { text: '{a} hâlâ listende, çevresini de ekledik', vars: { a: waiting[0] } };
   });
   /** Önce tek temalı rota; çevrede yetmiyorsa o temadan bir yerin yanına sevdiği öbür temalardan duraklar. */
-  const themed = (theme: RouteTheme) => grow((item) => item.theme === theme, (item) => item.theme === theme || item.wished)
-    ?? (taste.favorites.length > 1 && taste.favorites.includes(theme)
-      ? grow((item) => item.theme === theme, (item) => item.wished || taste.favorites.includes(item.theme)) : undefined);
+  function* themed(theme: RouteTheme): Generator<void, Candidate[] | undefined> {
+    const own = yield* grow((item) => item.theme === theme, (item) => item.theme === theme || item.wished);
+    if (own || taste.favorites.length < 2 || !taste.favorites.includes(theme)) return own;
+    return yield* grow((item) => item.theme === theme, (item) => item.wished || taste.favorites.includes(item.theme));
+  }
   /** `turn`: aynı temadan ikinci rotada gerekçe de sıradaki ziyaretlerden. */
-  const tasteRoute = (theme: RouteTheme, turn = 0) => add('taste', theme, themed(theme), (): RouteReason => {
+  function* tasteRoute(theme: RouteTheme, turn = 0): Generator<void, boolean> { return add('taste', theme, yield* themed(theme), (): RouteReason => {
     const been = taste.visitedBy[theme];
     const [first, second] = been.length > turn * 2 ? been.slice(turn * 2) : been;
     const tema = themeLabels[theme];
@@ -445,11 +461,11 @@ export function* personalRouteSteps({ start, startProvince, pool, signals, taste
     if (saved) return { text: '{a} kaydına göre: {tema}', vars: { a: saved.name, tema } };
     if (taste.interestThemes.has(theme)) return { text: 'İlgi alanlarına göre: {tema}', vars: { tema } };
     return { text: 'Açtığın rotalara göre: {tema}', vars: { tema } };
-  });
+  }); }
   const [favorite, ...others] = taste.favorites;
   // b) En sevdiğin tema
   yield;
-  if (favorite) tasteRoute(favorite);
+  if (favorite) yield* tasteRoute(favorite);
   yield;
   // c) Hiç gitmediğin il (nereleri gezdiğini biliyorsak)
   if (!taste.walking && taste.visitCount >= 3) {
@@ -465,7 +481,7 @@ export function* personalRouteSteps({ start, startProvince, pool, signals, taste
     for (const { name } of ranked) {
       yield;
       const inside = (item: Candidate) => item.place.region === name;
-      const list = grow(inside, inside, true, true);
+      const list = yield* grow(inside, inside, true, true);
       // O kadar yola değecek en az bir bilinen yer olsun.
       if (!list?.some((item) => inside(item) && item.fame >= 5)) continue;
       if (add('newProvince', undefined, list, () => ({ text: '{il}: haritanda ilk kez', vars: { il: name } }))) break;
@@ -474,7 +490,7 @@ export function* personalRouteSteps({ start, startProvince, pool, signals, taste
   // d) Sıradaki temalar
   for (const theme of others.slice(0, 3)) {
     yield;
-    if (routes.length < limit - 1) tasteRoute(theme);
+    if (routes.length < limit - 1) yield* tasteRoute(theme);
   }
   yield;
   // e) Değişiklik: en az baktığın temalardan iyi bir rota (gizlediğin tema gelmez)
@@ -485,18 +501,18 @@ export function* personalRouteSteps({ start, startProvince, pool, signals, taste
       .sort((a, b) => b.value - a.value).slice(0, 3);
     for (const { theme } of rare) {
       yield;
-      if (add('change', theme, themed(theme), () => ({
+      if (add('change', theme, yield* themed(theme), () => ({
         text: 'Hep {tema} olmasın, bu kez {yeni}', vars: { tema: themeLabels[favorite], yeni: themeLabels[theme] },
       }))) break;
     }
   }
   // f) Sevdiğin temadan bir rota daha
   yield;
-  if (favorite && routes.length < 4) tasteRoute(favorite, 1);
+  if (favorite && routes.length < 4) yield* tasteRoute(favorite, 1);
   // g) Geçmiş azsa çevrenin en bilinenleri (bunu kişisel diye sunmayız)
   while (routes.length < 3) {
     yield;
-    if (!add('starter', undefined, grow(() => true), () => ({
+    if (!add('starter', undefined, yield* grow(() => true), () => ({
       text: taste.cold ? 'Çevrenin en bilinenleri' : 'Çevrende henüz görmediklerin',
     }))) break;
   }

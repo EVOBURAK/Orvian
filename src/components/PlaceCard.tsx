@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Pressable } from './Pressable';
 import type { Place } from '../data/places';
 import { colors, cardShadow } from '../theme';
+import { liquid } from './liquid';
 
 import { tx } from '../i18n';
 type Props = {
@@ -74,8 +75,8 @@ const styles = StyleSheet.create({
   candidateBadge: { backgroundColor: colors.paleAmber },
   badgeText: { color: colors.green, fontSize: 12, letterSpacing: 0.35, fontWeight: '800' },
   duration: { color: colors.muted, fontSize: 11, flex: 1 },
-  routeButton: { flexDirection: 'row', alignItems: 'center', borderRadius: 9, paddingHorizontal: 7, paddingVertical: 5, backgroundColor: colors.paleMint, columnGap: 2 },
-  routeActive: { backgroundColor: colors.green },
+  routeButton: { flexDirection: 'row', alignItems: 'center', borderRadius: 9, paddingHorizontal: 7, paddingVertical: 5, ...liquid.quiet, boxShadow: undefined, columnGap: 2 },
+  routeActive: { ...liquid.primary, boxShadow: undefined },
   routeText: { color: colors.green, fontSize: 11, fontWeight: '700' },
   routeTextActive: { color: '#fff' },
   verifyNote: { color: '#9A6B3A', fontSize: 12, marginTop: 5 },

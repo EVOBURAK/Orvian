@@ -51,6 +51,70 @@ CREATE TABLE IF NOT EXISTS direct_message_hearts (
   PRIMARY KEY (message_id, member)
 );
 
+-- Sohbet ekleri (28 Aralık 2026). Yanıtlanan mesaj; metni okunurken bulunur, yanıtlanan geri alınırsa o da görünmez.
+CREATE TABLE IF NOT EXISTS direct_message_replies (
+  message_id TEXT PRIMARY KEY NOT NULL REFERENCES direct_messages(id) ON DELETE CASCADE,
+  reply_to TEXT NOT NULL
+);
+-- Kalpten başka tepkiler. Satırı direct_message_hearts'ta da durur: eski sürümler onu kalp olarak gösterir.
+CREATE TABLE IF NOT EXISTS direct_message_reactions (
+  message_id TEXT NOT NULL REFERENCES direct_messages(id) ON DELETE CASCADE,
+  member TEXT NOT NULL,
+  emoji TEXT NOT NULL,
+  PRIMARY KEY (message_id, member)
+);
+-- Geri alınan mesajlar: metin, fotoğraf ve ses silinir. `kept`: şikâyet edilmiş mesajın metni (yalnız inceleme için).
+CREATE TABLE IF NOT EXISTS direct_message_unsent (
+  a TEXT NOT NULL,
+  b TEXT NOT NULL,
+  message_id TEXT NOT NULL REFERENCES direct_messages(id) ON DELETE CASCADE,
+  at INTEGER NOT NULL,
+  kept TEXT,
+  PRIMARY KEY (a, b, message_id)
+);
+CREATE INDEX IF NOT EXISTS direct_message_unsent_message ON direct_message_unsent(message_id);
+-- Sohbette tepki ya da geri alma olduğu an. Açık sohbet bunu sorar; değişmediyse tepkiler baştan okunmaz.
+CREATE TABLE IF NOT EXISTS chat_pulse (
+  a TEXT NOT NULL,
+  b TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (a, b)
+);
+-- Sesli mesaj: tek kanal AAC (M4A), 32 kbit/sn ile en çok 900 KB. `wave`: baloncukta çizilen ses yükseklikleri.
+-- Base64: D1 ikili sütunu sayı dizisi olarak taşır, metin hem küçük hem hızlı okunur.
+CREATE TABLE IF NOT EXISTS direct_message_voices (
+  message_id TEXT PRIMARY KEY NOT NULL REFERENCES direct_messages(id) ON DELETE CASCADE,
+  ms INTEGER NOT NULL CHECK (ms BETWEEN 300 AND 240000),
+  wave TEXT NOT NULL CHECK (length(wave) <= 64),
+  content_hash TEXT NOT NULL,
+  data_base64 TEXT NOT NULL CHECK (length(data_base64) BETWEEN 1 AND 1200000)
+);
+
+-- Sohbet tercihleri (29 Aralık 2026): kişinin bir sohbeti sabitlediği an ve sessizin bittiği an. Karşı taraf görmez.
+CREATE TABLE IF NOT EXISTS chat_prefs (
+  member TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  other TEXT NOT NULL,
+  pinned_at INTEGER NOT NULL DEFAULT 0,
+  muted_until INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (member, other)
+);
+-- Çevrimiçi / son görülme. Satırı yalnız sohbet yoklaması yazar, en sık 25 sn'de bir. Yalnız arkadaşlar görür.
+-- `presence` ve `receipts` (okundu bilgisi) karşılıklıdır: kapatan, başkasınınkini de görmez.
+CREATE TABLE IF NOT EXISTS chat_presence (
+  member TEXT PRIMARY KEY NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  at INTEGER NOT NULL DEFAULT 0,
+  presence INTEGER NOT NULL DEFAULT 1 CHECK (presence IN (0, 1)),
+  receipts INTEGER NOT NULL DEFAULT 1 CHECK (receipts IN (0, 1))
+);
+-- Düzenlenen mesajlar. Eski metin tutulmaz; şikâyet edilmiş mesajın ilk metni şikâyetin notuna eklenir.
+CREATE TABLE IF NOT EXISTS direct_message_edits (
+  message_id TEXT PRIMARY KEY NOT NULL REFERENCES direct_messages(id) ON DELETE CASCADE,
+  a TEXT NOT NULL,
+  b TEXT NOT NULL,
+  at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS direct_message_edits_chat ON direct_message_edits(a, b, at DESC);
+
 -- JPEG ekleri yalnız bağlı özel mesaj üzerinden okunur. Base64 D1'in 2 MB satır sınırının altında kalır.
 CREATE TABLE IF NOT EXISTS direct_message_photos (
   message_id TEXT PRIMARY KEY NOT NULL REFERENCES direct_messages(id) ON DELETE CASCADE,
@@ -217,3 +281,13 @@ CREATE TABLE IF NOT EXISTS journey_actions (
 CREATE INDEX IF NOT EXISTS journey_actions_card ON journey_actions(card,kind);
 CREATE TABLE IF NOT EXISTS journey_plus (member TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS journey_customers (member TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, alias TEXT UNIQUE NOT NULL);
+
+CREATE TABLE IF NOT EXISTS journey_replies (
+ id TEXT PRIMARY KEY, card TEXT NOT NULL REFERENCES journey_cards(id) ON DELETE CASCADE,
+ member TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ text TEXT NOT NULL CHECK(length(text) BETWEEN 1 AND 500), created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS journey_replies_card ON journey_replies(card,created DESC);
+
+-- Orvian Plus (29 Aralık 2026): until = mağazanın bildirdiği bitiş, gift = elle verilen süre (ikisi de ms).
+CREATE TABLE IF NOT EXISTS plus_members (member TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, until INTEGER NOT NULL DEFAULT 0, gift INTEGER NOT NULL DEFAULT 0);

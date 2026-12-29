@@ -6,6 +6,8 @@ import type { PropsWithChildren } from 'react';
 import { Platform } from 'react-native';
 import Purchases from 'react-native-purchases';
 import type { CustomerInfo, PurchasesPackage } from 'react-native-purchases';
+import { t } from '../i18n';
+import { setPlusGate } from '../services/plusGate';
 
 const apiKey = Platform.select({
   ios: process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY?.trim(),
@@ -17,6 +19,12 @@ const entitlementId = 'veyora_plus';
 type PremiumStore = {
   status: 'preview' | 'loading' | 'ready' | 'error';
   active: boolean;
+  /** Bu sürümde abonelik satılıyor mu. Satılmıyorsa Plus'tan hiç söz edilmez. */
+  sold: boolean;
+  /** Ücretsiz sınırlar uygulanıyor mu: abonelik satılıyor ve mağaza "üyelik yok" dedi (services/plusGate.ts). */
+  limited: boolean;
+  /** Mağazanın bildirdiği bitiş; hesaba elle verilen üyelikte tarih yok. */
+  membership: { until?: number; renews: boolean };
   busy: boolean;
   loadPlans: () => Promise<PurchasesPackage[]>;
   buy: (plan: PurchasesPackage) => Promise<boolean | undefined>;
@@ -29,7 +37,7 @@ const PremiumContext = createContext<PremiumStore | null>(null);
 let sdkConfiguration: Promise<void> | undefined;
 
 function connectStore() {
-  if (!apiKey || !supported) return Promise.reject(new Error('Mağaza bağlantısı yapılandırılmamış.'));
+  if (!apiKey || !supported) return Promise.reject(new Error(t('Mağaza bağlantısı yapılandırılmamış.')));
   sdkConfiguration ??= (async () => {
     if (!await Purchases.isConfigured()) Purchases.configure({ apiKey });
   })().catch((error) => {
@@ -43,19 +51,41 @@ function hasPlus(info: CustomerInfo) {
   return Boolean(info.entitlements.active[entitlementId]?.isActive);
 }
 
+function membershipOf(info: CustomerInfo): PremiumStore['membership'] {
+  const plus = info.entitlements.active[entitlementId];
+  return { until: plus?.expirationDateMillis ?? undefined, renews: Boolean(plus?.willRenew) };
+}
+
 export function PremiumProvider({ children }: PropsWithChildren) {
   const social=useSocial();
   const [status, setStatus] = useState<PremiumStore['status']>(supported ? 'loading' : 'preview');
-  const [active, setActive] = useState(false);
+  const [paid, setActive] = useState(false);
+  const [membership, setMembership] = useState<PremiumStore['membership']>({ renews: false });
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const transaction = useRef(false);
+  const { markPlus } = social;
+  const memberId = social.status === 'ready' ? social.me?.id : undefined;
+  // Bu telefondaki mağaza ya da hesap (öbür cihazda alınmış, elle verilmiş üyelik) "üye" diyorsa Plus açıktır.
+  const active = paid || Boolean(social.me?.plus);
+
+  // Açılışta ve satın almadan sonra sunucu üyeliği mağazaya sorar; mavi tik ve sunucudaki sınırlar buna göre değişir.
+  useEffect(() => {
+    if (!memberId) return undefined;
+    let live = true;
+    void api<{ plus?: boolean }>('/v1/plus/sync', { method: 'POST' }).then(({ plus }) => { if (live) markPlus(plus === true); }, () => undefined);
+    return () => { live = false; };
+  }, [markPlus, memberId, paid]);
+
+  // Sınırlar yalnız mağaza "üyelik yok" dediğinde uygulanır.
+  const limited = status === 'ready' && !active;
+  useEffect(() => { setPlusGate(limited ? memberId ?? 'guest' : undefined); }, [limited, memberId]);
 
   useEffect(() => {
     if (!supported) return;
     let disposed = false;
     let listening = false;
-    const update = (info: CustomerInfo) => { if (!disposed) setActive(hasPlus(info)); };
+    const update = (info: CustomerInfo) => { if (!disposed) { setActive(hasPlus(info)); setMembership(membershipOf(info)); } };
     setActive(false);
     setStatus('loading');
     void (async () => {
@@ -93,13 +123,15 @@ export function PremiumProvider({ children }: PropsWithChildren) {
   }, []);
 
   const runTransaction = useCallback(async (operation: () => Promise<CustomerInfo>) => {
-    if (transaction.current) throw new Error('Bir mağaza işlemi zaten açık.');
+    if (transaction.current) throw new Error(t('Bir mağaza işlemi zaten açık.'));
     transaction.current = true;
     setBusy(true);
     try {
       await connectStore();
-      const next = hasPlus(await operation());
+      const info = await operation();
+      const next = hasPlus(info);
       setActive(next);
+      setMembership(membershipOf(info));
       return next;
     } finally {
       transaction.current = false;
@@ -123,7 +155,7 @@ export function PremiumProvider({ children }: PropsWithChildren) {
   }, []);
   const reconnect = useCallback(() => setAttempt((value) => value + 1), []);
 
-  return <PremiumContext.Provider value={{ status, active, busy, loadPlans, buy, restore, manage, reconnect }}>{children}</PremiumContext.Provider>;
+  return <PremiumContext.Provider value={{ status, active, sold: supported, limited, membership, busy, loadPlans, buy, restore, manage, reconnect }}>{children}</PremiumContext.Provider>;
 }
 
 export function usePremium() {

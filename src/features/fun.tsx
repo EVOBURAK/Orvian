@@ -10,13 +10,14 @@ import { getPlaceCoordinates, places as seedPlaces } from '../data/places';
 import type { Place } from '../data/places';
 import { haptics } from '../services/haptics';
 import { distanceMeters } from '../services/mapGeometry';
-import { formatDistance } from '../services/routing';
+import { formatDistance } from '../i18n/routeUnits';
 import { radius, spacing } from '../theme';
 import { useHerePoint } from './daylight';
 import { useStored } from './storage';
 import { toolStyles, ToolChoice } from './ui';
 
-import { t, tx } from '../i18n';
+import { currentLocale, t, tArea, tn, tType, tx } from '../i18n';
+import { placeDescription } from '../i18n/places';
 function useAllPlaces() {
   const { catalogPlaces, userPlaces } = useDiscovery();
   return useMemo(() => [...new Map([...seedPlaces, ...catalogPlaces, ...userPlaces].map((place) => [place.id, place])).values()], [catalogPlaces, userPlaces]);
@@ -24,7 +25,7 @@ function useAllPlaces() {
 
 /* 15 ─ Bugün nereye? (rastgele yakın keşif) */
 export function RandomDiscoveryTool({ onOpenPlace }: { onOpenPlace?: (place: Place) => void }) {
-  const here = useHerePoint();
+  const here = useHerePoint(true);
   const all = useAllPlaces();
   const reduce = useReduceMotion();
   const [filter, setFilter] = useState<'all' | 'lesser' | 'museum' | 'nature'>('all');
@@ -71,16 +72,16 @@ export function RandomDiscoveryTool({ onOpenPlace }: { onOpenPlace?: (place: Pla
     </View>
     <Pressable accessibilityRole="button" accessibilityLabel={t('Zarı at')} onPress={roll} disabled={rolling || !pool.length} style={styles.dieWrap}>
       <Animated.View style={[styles.die, { transform: [{ rotate }] }]}><Ionicons name="dice" size={44} color={travel.inverse} /></Animated.View>
-      <Text style={styles.dieHint}>{pool.length ? (rolling ? 'Seçiliyor…' : 'Dokun, sana bir yer seçeyim') : '50 km içinde bu türde yer bulunamadı'}</Text>
+      <Text style={styles.dieHint}>{pool.length ? (rolling ? t('Seçiliyor…') : t('Dokun, sana bir yer seçeyim')) : t('50 km içinde bu türde yer bulunamadı')}</Text>
     </Pressable>
     {shown ? <TravelPanel style={toolStyles.card}>
       {placeImage(shown) ? <Image source={placeImage(shown)!} style={styles.cover} /> : null}
       <Text style={styles.pickTitle}>{tx(shown.name)}</Text>
-      <Text style={toolStyles.muted}>{[shown.typeLabel ?? shown.category, shown.district, chosen ? formatDistance(chosen.distance) : ''].filter(Boolean).join(' · ')}</Text>
-      {shown.description ? <Text style={styles.body} numberOfLines={4}>{tx(shown.description)}</Text> : null}
+      <Text style={toolStyles.muted}>{[tType(shown.typeLabel ?? shown.category), tArea(shown.district), chosen ? formatDistance(chosen.distance) : ''].filter(Boolean).join(' · ')}</Text>
+      {shown.description ? <Text style={styles.body} numberOfLines={4}>{placeDescription(shown.description)}</Text> : null}
       {!rolling && onOpenPlace ? <TravelButton title={t('Haritada aç')} icon="map-outline" onPress={() => onOpenPlace(shown)} /> : null}
     </TravelPanel> : null}
-    <Text style={toolStyles.muted}>{pool.length} aday · {here.label}</Text>
+    <Text style={toolStyles.muted}>{tn('{n} aday', pool.length)} · {tx(here.label)}</Text>
   </View>;
 }
 
@@ -109,11 +110,11 @@ export function WorldClockTool() {
       let time = '—';
       let diff = 0;
       try {
-        time = now.toLocaleTimeString('tr-TR', { timeZone: zone, hour: '2-digit', minute: '2-digit' });
+        time = now.toLocaleTimeString(currentLocale(), { timeZone: zone, hour: '2-digit', minute: '2-digit' });
         diff = offsetHours(zone, now) - mine;
       } catch { /* saat dilimi desteklenmiyor */ }
       return <TravelPanel key={zone} style={[toolStyles.card, styles.clock]}>
-        <View style={toolStyles.flex}><Text style={toolStyles.itemTitle}>{tx(entry.city)}</Text><Text style={toolStyles.muted}>{diff === 0 ? 'Seninle aynı saat' : (diff > 0 ? '+' : '') + diff + ' saat'}</Text></View>
+        <View style={toolStyles.flex}><Text style={toolStyles.itemTitle}>{tx(entry.city)}</Text><Text style={toolStyles.muted}>{diff === 0 ? t('Seninle aynı saat') : (diff > 0 ? '+' : '-') + tn('{n} saat', Math.abs(diff))}</Text></View>
         <Text style={styles.clockTime}>{tx(time)}</Text>
       </TravelPanel>;
     })}

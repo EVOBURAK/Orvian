@@ -1,0 +1,12 @@
+{
+  "NSLocationWhenInUseUsageDescription": "يستخدم Orvian موقعك لعرض الأماكن القريبة منك ولتحديث الاتجاهات أثناء الملاحة، حتى عندما تكون الشاشة مقفلة.",
+  "NSLocationAlwaysAndWhenInUseUsageDescription": "يستخدم Orvian موقعك والشاشة مقفلة فقط بعد أن تبدأ الملاحة، لإبقاء الاتجاهات محدّثة.",
+  "NSLocationAlwaysUsageDescription": "يستخدم Orvian موقعك والشاشة مقفلة فقط بعد أن تبدأ الملاحة، لإبقاء الاتجاهات محدّثة.",
+  "ExpoLocationFullAccuracy": "يحتاج Orvian إلى موقعك الدقيق أثناء الملاحة ليعلن المنعطفات بشكل صحيح.",
+  "NSCameraUsageDescription": "يستخدم Orvian الكاميرا لعرض الاتجاهات فوق صورة الطريق أثناء المشي ولالتقاط صور لرسائلك.",
+  "NSMicrophoneUsageDescription": "يستخدم Orvian الميكروفون لتسجيل الرسائل الصوتية التي ترسلها إلى أصدقائك والأسئلة التي تطرحها على Orvian بصوتك.",
+  "NSPhotoLibraryUsageDescription": "يصل Orvian إلى صورك لتتمكن من إضافة الصور التي تختارها إلى منشوراتك ورسائلك وملفك الشخصي.",
+  "NSPhotoLibraryAddUsageDescription": "يحفظ Orvian صور المسارات والرحلات التي تشاركها في ألبوم صورك إذا طلبت ذلك.",
+  "NSMotionUsageDescription": "يستخدم Orvian مستشعرات الحركة لمعرفة الاتجاه الذي يشير إليه هاتفك في وضع الواقع المعزز أثناء المشي.",
+  "NSFaceIDUsageDescription": "يمكن أن يستخدم Orvian ميزة Face ID لحماية بيانات تسجيل الدخول المحفوظة في التخزين الآمن."
+}

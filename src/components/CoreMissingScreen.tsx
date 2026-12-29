@@ -13,7 +13,7 @@ export function CoreMissingScreen() {
       <StatusBar style="dark" />
       <Text style={styles.title}>{t('Bu sürüm güncel değil')}</Text>
       <Text style={styles.body}>
-        Orvian&apos;ın harita ve rota hesap çekirdeği bu sürümde yok. App Store&apos;dan ya da TestFlight&apos;tan güncel sürümü kur.
+        {t('Orvian bu telefonda açılmak için güncel sürüme ihtiyaç duyuyor. Uygulama mağazasından güncelle.')}
       </Text>
     </View>
   );

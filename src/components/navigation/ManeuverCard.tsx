@@ -1,3 +1,4 @@
+import { pin } from '../../appearance/darkColors';
 import { LinearGradient } from 'expo-linear-gradient';
 import { navigationTarget, navText } from '../../i18n/navigation';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
@@ -15,7 +16,7 @@ import type { NavPalette } from './navTheme';
 import { glyphFor, roadClass } from './navFormat';
 
 import { lowerTr } from '../../data/turkishCase';
-import { currentLanguage, tx } from '../../i18n';
+import { t, tx } from '../../i18n';
 type Props = {
   progress: NavProgress | null;
   model?: NavModel | null;
@@ -28,7 +29,7 @@ type Props = {
 const noSteps: RouteStep[] = [];
 const immediateTurn = (distance: number, walking: boolean) => distance <= (walking ? 10 : 25);
 
-function upcomingInstruction(step: RouteStep) {
+export function upcomingInstruction(step: RouteStep) {
   if (step.waypoint || step.cue === 'arrival' || (!step.cue && /ulaştın/i.test(step.instruction))) {
     return navigationTarget(step.waypoint);
   }
@@ -76,12 +77,14 @@ function ManeuverCardView({ progress, model, walking, compact, status, onReplay,
   const afterDistance = showAfter && gap && gap >= 5 ? formatDistance(gap) : '';
   const measure = maneuverDistance(distance);
   const [quantity, unit] = measure.split(' ');
-  const heading = status?.title ?? (!progress ? 'Konum bekleniyor' : now ? navText('now') : measure);
+  const heading = status?.title ?? (!progress ? t('Konum bekleniyor') : now ? navText('now') : measure);
   const instruction = next ? upcomingInstruction(next) : navigationTarget();
   const street = !status && next?.road && !lowerTr(instruction).includes(lowerTr(next.road)) ? next.road : undefined;
-  const direction = status?.detail ?? (!progress ? 'Rota hazırlanıyor' : instruction);
+  const direction = status?.detail ?? (!progress ? t('Rota hazırlanıyor') : instruction);
   const titleIsMeasure = Boolean(!status && progress && !now);
   const sign = !status && next?.toward && next.toward !== street ? next.toward : undefined;
+  // Dönel kavşakta çıkış numarası zaten talimatta ve simgede yazıyor; levha yalnız otoyol çıkışları için.
+  const exit = !status && next?.exit && !instruction.includes(String(next.exit)) ? next.exit : undefined;
   const signClass = roadClass((next?.road ?? '') + ' ' + (next?.toward ?? ''));
   const signTint = signClass === 'motorway' ? { backgroundColor: nav.greenWash, color: nav.green }
     : { backgroundColor: nav.blueWash, color: signClass === 'highway' ? nav.blue : nav.secondary };
@@ -92,33 +95,33 @@ function ManeuverCardView({ progress, model, walking, compact, status, onReplay,
         <Pressable accessibilityRole={hasRemaining ? 'button' : 'header'}
           accessibilityLiveRegion={status ? 'polite' : 'none'} accessibilityState={hasRemaining ? { expanded: open } : undefined}
           accessibilityLabel={[heading, direction, street].filter(Boolean).join('. ')}
-          accessibilityHint={hasRemaining ? open ? 'Kalan dönüşleri kapat' : 'Kalan dönüşleri göster' : undefined}
+          accessibilityHint={hasRemaining ? open ? t('Kalan dönüşleri kapat') : t('Kalan dönüşleri göster') : undefined}
           onPress={hasRemaining ? () => { haptics.selection(); setOpen((value) => !value); } : undefined}
           style={({ pressed }) => [styles.main, compact && styles.mainCompact, onReplay && styles.withReplay, pressed && styles.pressed]}>
           <TurnBadge step={next} idle={Boolean(status || !progress)} busy={Boolean(status?.busy)} now={now} compact={Boolean(compact)} />
           <View style={styles.flex}>
             {titleIsMeasure ? <Text style={styles.distance} numberOfLines={1} adjustsFontSizeToFit>
-              {quantity}<Text style={styles.unit}>{' ' + unit}</Text>
+              {quantity}<Text style={styles.unit}>{'\u00A0' + unit}</Text>
             </Text> : null}
             {!titleIsMeasure ? <Text style={now ? styles.now : styles.status} numberOfLines={2} adjustsFontSizeToFit>{tx(heading)}</Text> : null}
             <Text style={styles.instruction} numberOfLines={3} adjustsFontSizeToFit>{tx(direction)}</Text>
             {street ? <Text style={styles.streetName} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.88}>{street}</Text> : null}
+            {exit || sign ? <View style={styles.plateRow}>
+              {exit ? <View style={styles.exitBadge} accessible accessibilityLabel={t('{n}. çıkış', { n: exit })}>
+                <Text style={styles.exitText} numberOfLines={1}>{t('Çıkış {n}', { n: exit })}</Text>
+              </View> : null}
+              {sign ? <View style={[styles.plate, { backgroundColor: signTint.backgroundColor }]}>
+                <Ionicons name="arrow-up-right-box-outline" size={14} color={signTint.color} accessible={false} />
+                <Text style={[styles.plateText, { color: signTint.color }]} numberOfLines={1}>{tx(sign)}</Text>
+              </View> : null}
+            </View> : null}
           </View>
-          {hasRemaining ? <View style={onReplay ? undefined : styles.expand} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          {hasRemaining ? <View style={onReplay ? styles.expandPlain : styles.expand} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             <Ionicons name={open ? 'chevron-up' : 'chevron-down'} color={nav.secondary} size={17} />
           </View> : null}
         </Pressable>
         {onReplay ? <ReplayButton key={nextIndex} onReplay={onReplay} speaking={!!speaking} /> : null}
       </View>
-      {!status && (next?.exit || sign) ? <View style={styles.plateRow}>
-        {next?.exit ? <View style={styles.exitBadge} accessible accessibilityLabel={next.exit + '. çıkış'}>
-          <Text style={styles.exitText} numberOfLines={1}>Çıkış {next.exit}</Text>
-        </View> : null}
-      {sign ? <View style={[styles.plate, { backgroundColor: signTint.backgroundColor }]}>
-          <Ionicons name="arrow-up-right-box-outline" size={14} color={signTint.color} accessible={false} />
-          <Text style={[styles.plateText, { color: signTint.color }]} numberOfLines={1}>{tx(sign)}</Text>
-        </View> : null}
-      </View> : null}
       {!status && next && distance < (walking ? 200 : 1500) ? <LaneGuide step={next} /> : null}
       {remaining.length ? <FlatList data={remaining} style={[styles.steps, compact && styles.stepsCompact]} showsVerticalScrollIndicator={false} nestedScrollEnabled
         initialNumToRender={5} maxToRenderPerBatch={6} windowSize={3} keyExtractor={(_, index) => String(nextIndex + index)}
@@ -127,6 +130,7 @@ function ManeuverCardView({ progress, model, walking, compact, status, onReplay,
       {fill > 0 ? <View style={styles.track} pointerEvents="none"><View style={[styles.trackFill, { width: fill * 100 + '%' }]} /></View> : null}
     </View>
     {showAfter && after ? <View style={styles.after} accessible accessibilityLabel={[navText('then'), afterDistance, upcomingInstruction(after)].filter(Boolean).join(' ')}>
+      <NavGlass radius={20} />
       <ManeuverGlyph glyph={glyphFor(after)} size={24} color={nav.blue} ghostColor="transparent" />
       <Text style={styles.afterLabel}>{[navText('then'), afterDistance].filter(Boolean).join(' · ')}</Text>
       <Text style={styles.afterRoad} numberOfLines={1}>{after.road || after.toward || upcomingInstruction(after)}</Text>
@@ -139,7 +143,7 @@ const TurnBadge = memo(function TurnBadge({ step, idle, busy, now, compact }: {
   step?: RouteStep; idle: boolean; busy: boolean; now: boolean; compact: boolean;
 }) {
   const styles = cardStyles(useNavigationPalette());
-  return <LinearGradient colors={now ? ['#656568','#232325'] : ['#39393C','#131314']}
+  return <LinearGradient colors={now ? [pin('#656568'), pin('#232325')] : [pin('#39393C'), pin('#131314')]}
     start={{x:0,y:0}} end={{x:1,y:1}} style={[styles.glyphBox, compact && styles.glyphCompact]}>
     {busy ? <ActivityIndicator color="#FFFFFF" size="small" />
       : <ManeuverGlyph glyph={idle ? { kind:'icon', icon:'navigate' } : glyphFor(step)}
@@ -156,11 +160,10 @@ function ReplayButton({ onReplay, speaking }: { onReplay: () => boolean; speakin
     const timer = setTimeout(() => setUnavailable(false), 2400);
     return () => clearTimeout(timer);
   }, [unavailable]);
-  const en = currentLanguage() === 'en';
-  const label = en ? 'Repeat current guidance' : 'Yönlendirmeyi tekrar dinle';
-  const hint = en ? 'Audio unavailable' : 'Ses hazır değil';
+  const label = t('Yönlendirmeyi tekrar dinle');
+  const hint = t('Ses hazır değil');
   return <View style={styles.replayWrap}>
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: speaking }}
+    <Pressable accessibilityRole="button" accessibilityLabel={tx(label)} accessibilityState={{ disabled: speaking }}
       disabled={speaking} onPress={() => { haptics.selection(); setUnavailable(!onReplay()); }}
       style={({ pressed }) => [styles.replay, pressed && styles.pressed]}>
       <Ionicons name={speaking ? 'volume-high' : 'volume-medium-outline'} size={23} color={nav.label} />
@@ -193,8 +196,8 @@ const LaneGuide = memo(function LaneGuide({ step }: { step: RouteStep }) {
   const nav = useNavigationPalette();
   const styles = cardStyles(nav);
   if (step.lanes?.length) {
-    const label = 'Şeritler: ' + step.lanes.map((lane, index) => (index + 1) + '. şerit ' + (lane.valid ? 'uygun' : 'değil')).join(', ');
-    return <View style={styles.laneRow} accessible accessibilityLabel={label}>
+    const label = t('Şeritler: {list}', { list: step.lanes.map((lane, index) => t(lane.valid ? '{n}. şerit uygun' : '{n}. şerit değil', { n: index + 1 })).join(', ') });
+    return <View style={[styles.laneRow, { direction: 'ltr' }]} accessible accessibilityLabel={tx(label)}>
       {step.lanes.map((lane, index) => {
         const indication = lane.indications.find((value) => value !== 'none');
         const color = lane.valid ? nav.blue : nav.tertiary;
@@ -207,8 +210,8 @@ const LaneGuide = memo(function LaneGuide({ step }: { step: RouteStep }) {
   }
   if (!step.keepSide) return null;
   const left = step.keepSide === 'left';
-  const label = left ? 'Sol şeritte kal' : 'Sağ şeritte kal';
-  return <View style={styles.laneRow} accessible accessibilityLabel={label}>
+  const label = left ? t('Sol şeritte kal') : t('Sağ şeritte kal');
+  return <View style={styles.laneRow} accessible accessibilityLabel={tx(label)}>
     <View style={[styles.lane, styles.laneValid]}>
       <ManeuverGlyph glyph={{ kind: 'turn', angle: left ? -28 : 28 }} size={21} color={nav.blue} ghostColor="transparent" />
     </View>
@@ -221,11 +224,12 @@ function makeStyles(nav: NavPalette) { return StyleSheet.create({
   card: { borderRadius: 30, borderCurve: 'continuous', overflow: 'hidden',
     borderWidth: 1, borderColor: nav.hairline, ...navCard(nav) },
   head: { flexDirection: 'row', alignItems: 'center' },
-  replayWrap: { width: 54, alignItems: 'center', marginEnd: 6 },
+  expandPlain: { width: 24, alignItems: 'center' },
+  replayWrap: { alignItems: 'center', marginStart: 6, marginEnd: 14, maxWidth: 62 },
   replay: { width: 44, height: 44, borderRadius: 22, backgroundColor: nav.raised, alignItems: 'center', justifyContent: 'center' },
   replayHint: { fontSize: 11, color: nav.secondary, textAlign: 'center', marginTop: 2 },
-  withReplay: { paddingEnd: 3, gap: 8 },
-  main: { flex: 1, minHeight: 87, flexDirection: 'row', alignItems: 'center', gap: 13, padding: 14 },
+  withReplay: { paddingEnd: 0 },
+  main: { flex: 1, minHeight: 87, flexDirection: 'row', alignItems: 'center', gap: 13, paddingHorizontal: 14, paddingTop: 13, paddingBottom: 15 },
   mainCompact: { minHeight: 72, gap: 9, padding: 8 },
   pressed: { backgroundColor: nav.pressed },
   glyphBox: { width: 77, height: 77, padding: 5, borderRadius: 39, borderCurve: 'continuous', backgroundColor: nav.blueWash,
@@ -240,17 +244,17 @@ function makeStyles(nav: NavPalette) { return StyleSheet.create({
   instruction: { color: nav.label, fontSize: 18, fontWeight: '700', letterSpacing: -0.55, marginTop: 1, includeFontPadding: false },
   streetName: { color: nav.secondary, fontSize: 14, fontWeight: '600', marginTop: 3, includeFontPadding: false },
   expand: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: nav.raised },
-  plateRow: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 11, paddingBottom: 8 },
+  plateRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 6 },
   plate: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 7 },
   plateText: { flexShrink: 1, fontSize: 13, fontWeight: '700' },
   exitBadge: { paddingHorizontal: 7, paddingVertical: 3, borderRadius: 7, backgroundColor: nav.orangeWash },
   exitText: { fontSize: 13, fontWeight: '800', color: nav.orange },
-  laneRow: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 4, marginHorizontal: 11, marginBottom: 8,
+  laneRow: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 4, marginHorizontal: 14, marginBottom: 14,
     padding: 3, borderRadius: 11, backgroundColor: nav.raised },
   lane: { flexShrink: 1, width: 33, height: 31, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   laneValid: { backgroundColor: nav.surface, borderWidth: 1, borderColor: nav.blue },
   keepText: { flexShrink: 1, marginHorizontal: 6, fontSize: 14, fontWeight: '700', color: nav.blue },
-  steps: { maxHeight: 210, marginHorizontal: 11, marginBottom: 4 },
+  steps: { maxHeight: 210, marginHorizontal: 14, marginBottom: 12 },
   stepsCompact: { maxHeight: 119 },
   stepRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth, borderColor: nav.hairline },
   stepGlyph: { width: 39, height: 39, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: nav.blueWash },
@@ -258,10 +262,11 @@ function makeStyles(nav: NavPalette) { return StyleSheet.create({
   stepTitle: { fontSize: 15, fontWeight: '700', color: nav.label },
   stepRoad: { fontSize: 13, color: nav.secondary, marginTop: 1 },
   stepDistance: { fontSize: 14, fontWeight: '700', color: nav.secondary, fontVariant: ['tabular-nums'] },
-  track: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 3, backgroundColor: nav.blueWash },
-  trackFill: { height: 3, backgroundColor: nav.blue },
-  after: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', maxWidth: '100%', minHeight: 37,
-    paddingHorizontal: 9, borderRadius: 13, overflow: 'hidden', backgroundColor: nav.surface, borderWidth: 1, borderColor: nav.hairline },
+  // Köşelerin yuvarlağına değmesin diye içeride durur.
+  track: { position: 'absolute', left: 30, right: 30, bottom: 5, height: 3, borderRadius: 2, overflow: 'hidden', backgroundColor: nav.blueWash },
+  trackFill: { height: 3, borderRadius: 2, backgroundColor: nav.blue },
+  after: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', maxWidth: '100%', minHeight: 40,
+    paddingStart: 14, paddingEnd: 16, borderRadius: 20, overflow: 'hidden', borderWidth: 1, borderColor: nav.hairline },
   afterLabel: { fontSize: 13, fontWeight: '800', color: nav.blue },
   afterRoad: { flexShrink: 1, fontSize: 13, fontWeight: '700', color: nav.label },
 }); }

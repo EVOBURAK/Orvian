@@ -3,6 +3,7 @@ import { addDays, daysFromToday, parseISODate, toISODate } from './dates';
 import type { GeoPoint } from './geocoding';
 import { requestJson } from './request';
 import { apiBase } from './social/api';
+import { currentLocale } from '../i18n';
 
 export const stayCurrencies = ['TRY', 'EUR', 'USD', 'GBP'] as const;
 export type StayCurrency = typeof stayCurrencies[number];
@@ -102,5 +103,5 @@ export async function getStayRates(point: GeoPoint, stay: StayRequest, signal: A
 }
 
 export function formatStayPrice(amount: number, currency: string) {
-  return new Intl.NumberFormat('tr-TR', { style: 'currency', currency, currencyDisplay: 'code' }).format(amount);
+  return new Intl.NumberFormat(currentLocale(), { style: 'currency', currency, currencyDisplay: 'code' }).format(amount);
 }

@@ -5,27 +5,34 @@ import { Keyboard, Platform, StyleSheet, Text, TextInput, View } from 'react-nat
 import { SpringPressable } from '../components/motion';
 import { Sheet } from '../components/Sheet';
 import { TravelMaterial, TravelPanel, travel } from '../components/TravelUI';
+import { useAuth } from '../context/AuthContext';
 import type { Place } from '../data/places';
+import type { IconName } from '../icons';
 import { lordicons } from '../data/lordicons';
 import type { LordiconKey } from '../data/lordicons';
+import { accountNeeded } from '../services/accountGate';
 import { haptics } from '../services/haptics';
 import { AirQualityTool, GoldenHourTool } from './daylight';
 import { RandomDiscoveryTool, WorldClockTool } from './fun';
 import { AudioGuideTool, PhrasebookTool, RegionalFoodTool } from './guide';
+import { MeetUpTool } from './meet';
 import { UnitsTool } from './money';
+import { ReachTool } from './reach';
 import { EmergencyTool, NearbyEssentialsTool, ShareLocationTool } from './safety';
 
 import { t, tx } from '../i18n';
 type ToolProps = { onOpenPlace?: (place: Place) => void; onDirections?: (target: { name: string; latitude: number; longitude: number }) => void };
-type Tool = { id: string; title: string; subtitle: string; icon: LordiconKey; group: 'Keşif' | 'Planlama' | 'Güvenlik'; component: ComponentType<ToolProps> };
+type Tool = { id: string; title: string; subtitle: string; icon: LordiconKey; /** Verilirse simge budur. */ glyph?: IconName; group: 'Keşif' | 'Planlama' | 'Güvenlik'; component: ComponentType<ToolProps> };
 
-/** Araçlar: 11 özellik (3 Aralık 2026 sadeleştirme: anı, para ve kopya planlama araçları kaldırıldı). Her biri kendi dosyasında, verisi cihazda (roamly.tool.*). */
+/** Araçlar: 13 özellik (3 Aralık 2026 sadeleştirme: anı, para ve kopya planlama araçları kaldırıldı; 27 Aralık: buluşma noktası ve süreye göre keşif). Her biri kendi dosyasında, verisi cihazda (roamly.tool.*). */
 export const tools: Tool[] = [
   { id: 'random', title: 'Bugün nereye?', subtitle: 'Yakında rastgele bir keşif', icon: 'target', group: 'Keşif', component: RandomDiscoveryTool },
   { id: 'audio', title: 'Sesli rehber', subtitle: 'Sesli keşifler ve yer özetleri', icon: 'consultation', group: 'Keşif', component: AudioGuideTool },
   { id: 'food', title: 'Yöresel lezzetler', subtitle: 'İl il ne yenir?', icon: 'tea', group: 'Keşif', component: RegionalFoodTool },
   { id: 'golden', title: 'Altın saat', subtitle: 'Fotoğraf için en güzel ışık', icon: 'clockTime', group: 'Keşif', component: GoldenHourTool },
   { id: 'air', title: 'Hava kalitesi ve UV', subtitle: 'Dışarı çıkmadan önce', icon: 'eye', group: 'Keşif', component: AirQualityTool },
+  { id: 'meet', title: 'Ortada buluşalım', subtitle: 'Herkese yakın buluşma noktası', icon: 'target', glyph: 'git-merge-outline', group: 'Planlama', component: MeetUpTool },
+  { id: 'reach', title: 'Kaç saatlik yol?', subtitle: '30 dakikadan 3 saate, gidilecek yerler', icon: 'clockTime', glyph: 'speedometer-outline', group: 'Planlama', component: ReachTool },
   { id: 'phrases', title: 'Cep sözlüğü', subtitle: '5 dilde sesli ifadeler', icon: 'chat', group: 'Planlama', component: PhrasebookTool },
   { id: 'clocks', title: 'Dünya saatleri', subtitle: 'Saat farklarını gör', icon: 'clock', group: 'Planlama', component: WorldClockTool },
   { id: 'units', title: 'Birim çevirici', subtitle: 'km, mil, °C, °F…', icon: 'layers', group: 'Planlama', component: UnitsTool },
@@ -34,30 +41,36 @@ export const tools: Tool[] = [
   { id: 'share', title: 'Konumumu paylaş', subtitle: 'Tek dokunuşla gönder', icon: 'share', group: 'Güvenlik', component: ShareLocationTool },
 ];
 
-function Tile({ tool, divided, onPress }: { tool: Tool; divided: boolean; onPress: () => void }) {
-  return <SpringPressable accessibilityRole="button" accessibilityLabel={tool.title + ', ' + tool.subtitle} scaleTo={0.97}
+function Tile({ tool, divided, locked, onPress }: { tool: Tool; divided: boolean; locked: boolean; onPress: () => void }) {
+  return <SpringPressable accessibilityRole="button" scaleTo={0.97}
+    accessibilityLabel={[t(tool.title), t(tool.subtitle), locked ? t('Hesap ister') : ''].filter(Boolean).join(', ')}
     onPress={() => { haptics.light(); onPress(); }} style={[styles.tile, divided && styles.divided]}>
-    <View style={styles.tileIcon}><Ionicons name={lordicons[tool.icon].fallback} size={21} color={travel.ink} /></View>
+    <View style={styles.tileIcon}><Ionicons name={tool.glyph ?? lordicons[tool.icon].fallback} size={21} color={travel.ink} /></View>
     <View style={styles.tileCopy}>
       <Text style={styles.tileTitle}>{tx(tool.title)}</Text>
       <Text style={styles.tileSub}>{tx(tool.subtitle)}</Text>
     </View>
-    <Ionicons name="chevron-forward" size={16} color={travel.muted} />
+    <Ionicons name={locked ? 'lock-closed' : 'chevron-forward'} size={locked ? 14 : 16} color={travel.muted} />
   </SpringPressable>;
 }
 
 const groups = ['Keşif', 'Planlama', 'Güvenlik'] as const;
 
-export function TravelToolsSheet({ visible, onClose, onOpenPlace, onDirections }: ToolProps & { visible: boolean; onClose: () => void }) {
-  const [open, setOpen] = useState<Tool>();
+/** `start`: sayfa doğrudan bu araçla açılır (Geziler'deki kısayollar). */
+export function TravelToolsSheet({ visible, onClose, onOpenPlace, onDirections, start }: ToolProps & { visible: boolean; onClose: () => void; start?: string }) {
+  const first = start ? tools.find((tool) => tool.id === start) : undefined;
+  const [open, setOpen] = useState<Tool | undefined>(first);
   const [query, setQuery] = useState('');
   const afterDismiss = useRef<(() => void) | undefined>(undefined);
   const match = normalizeSearch(query);
-  const shown = match ? tools.filter((tool) => normalizeSearch(tool.title + ' ' + tool.subtitle + ' ' + tool.group).includes(match)) : tools;
+  const shown = match ? tools.filter((tool) => normalizeSearch([tool.title, tool.subtitle, tool.group].map((text) => text + ' ' + t(text)).join(' ')).includes(match)) : tools;
   const Active = open?.component;
+  // Güvenlik araçları (acil durum, yakındaki hizmetler, konum paylaşma) üye olmadan da açıktır.
+  const guest = useAuth().status === 'guest';
+  const locked = (tool: Tool) => guest && tool.group !== 'Güvenlik';
 
   function clear() {
-    setOpen(undefined);
+    setOpen(first);
     setQuery('');
   }
 
@@ -78,8 +91,8 @@ export function TravelToolsSheet({ visible, onClose, onOpenPlace, onDirections }
     action?.();
   }
 
-  return <Sheet appearance="minimal" title={open?.title ?? 'Gezgin araçları'} visible={visible} onClose={() => close()} onDismiss={finishDismiss} avoidKeyboard
-    onBack={open ? () => setOpen(undefined) : undefined} swipeToClose>
+  return <Sheet appearance="minimal" title={t(open?.title ?? 'Gezgin araçları')} visible={visible} onClose={() => close()} onDismiss={finishDismiss} avoidKeyboard
+    onBack={open && !first ? () => setOpen(undefined) : undefined} swipeToClose>
     {Active ? <Active onOpenPlace={onOpenPlace ? (place) => close(() => onOpenPlace(place)) : undefined}
       onDirections={onDirections ? (target) => close(() => onDirections(target)) : undefined} /> : <>
       <View style={styles.search}>
@@ -93,7 +106,8 @@ export function TravelToolsSheet({ visible, onClose, onOpenPlace, onDirections }
         return items.length ? <View key={group} style={styles.group}>
           <Text accessibilityRole="header" style={styles.groupLabel}>{tx(group)}</Text>
           <TravelPanel style={styles.list}>
-            {items.map((tool, index) => <Tile key={tool.id} tool={tool} divided={index < items.length - 1} onPress={() => setOpen(tool)} />)}
+            {items.map((tool, index) => <Tile key={tool.id} tool={tool} divided={index < items.length - 1} locked={locked(tool)}
+              onPress={() => { if (!locked(tool) || !accountNeeded('tools')) setOpen(tool); }} />)}
           </TravelPanel>
         </View> : null;
       })}

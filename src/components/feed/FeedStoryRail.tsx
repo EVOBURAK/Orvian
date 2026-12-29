@@ -2,7 +2,8 @@ import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, FlatList, Image, Modal, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, FlatList, Image, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Modal } from '../Modal';
 import { Pressable } from '../Pressable';
 import type { ImageSourcePropType } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -43,9 +44,9 @@ type ViewerProps = {
 };
 
 function storyKind(story: FeedStory) {
-  if (story.post?.isStory) return 'Fotoğraf hikâyesi';
-  if (story.post) return 'Fotoğraf notu';
-  return 'Yer hikâyesi';
+  if (story.post?.isStory) return t('Fotoğraf hikâyesi');
+  if (story.post) return t('Fotoğraf notu');
+  return t('Yer hikâyesi');
 }
 
 export const FeedStoryRail = memo(function FeedStoryRail({ stories, onAdd, onOpen }: RailProps) {
@@ -69,7 +70,7 @@ export const FeedStoryRail = memo(function FeedStoryRail({ stories, onAdd, onOpe
       renderItem={({ item: story, index }) => (
         <Pressable accessibilityRole="button" accessibilityLabel={`${storyKind(story)}: ${story.title}`}
           onPress={() => onOpen(index)} style={({ pressed }) => [styles.tile, { width: tileWidth }, pressed && styles.pressed]}>
-          <LinearGradient colors={['#786396', '#AD98C9', '#EBBFAD']} start={{ x: 0.05, y: 0.08 }}
+          <LinearGradient colors={['#663CBB', '#AB83FE', '#FDA85B']} start={{ x: 0.05, y: 0.08 }}
             end={{ x: 0.9, y: 0.95 }} style={styles.ring}>
             <StoryPhoto source={story.source} />
           </LinearGradient>
@@ -186,7 +187,7 @@ export function FeedStoryViewer({ stories, start, active = true, onClose, isSave
           <Text style={styles.viewerKicker}>{storyKind(current)} · {index + 1}/{stories.length}</Text>
           {!manual ? (
             <TravelIconButton icon={paused ? 'play' : 'pause'} dark color={travel.inverse}
-              label={paused ? 'Oynat' : 'Duraklat'} onPress={() => setPaused(!paused)} />
+              label={paused ? t('Oynat') : t('Duraklat')} onPress={() => setPaused(!paused)} />
           ) : null}
           <TravelIconButton icon="close" label={t('Kapat')} dark color={travel.inverse} onPress={onClose} />
         </View>
@@ -201,7 +202,7 @@ export function FeedStoryViewer({ stories, start, active = true, onClose, isSave
           </View>
           <View pointerEvents="box-none" style={styles.viewerArrows}>
             <TravelIconButton icon="chevron-back" label={t('Önceki hikâye')} dark floating color={travel.inverse} onPress={previous} />
-            <TravelIconButton icon="chevron-forward" label={index + 1 === stories.length ? 'Bitir' : 'Sonraki hikâye'}
+            <TravelIconButton icon="chevron-forward" label={index + 1 === stories.length ? t('Bitir') : t('Sonraki hikâye')}
               dark floating color={travel.inverse} onPress={next} />
           </View>
         </View>
@@ -219,7 +220,7 @@ export function FeedStoryViewer({ stories, start, active = true, onClose, isSave
               {place && getPlaceCoordinates(place) ? (
                 <TravelButton title={t('Haritada gör')} icon="map-outline" onPress={() => onMap(place)} />
               ) : null}
-              <TravelIconButton icon={saved ? 'bookmark' : 'bookmark-outline'} label={saved ? 'Kayıttan çıkar' : 'Kaydet'}
+              <TravelIconButton icon={saved ? 'bookmark' : 'bookmark-outline'} label={saved ? t('Kayıttan çıkar') : t('Kaydet')}
                 selected={saved} onPress={() => onSave(current)} />
             </View>
           ) : null}
@@ -235,13 +236,13 @@ const styles = StyleSheet.create({
   storyHint: { maxWidth: 154, color: '#625B70', fontSize: 12.5, lineHeight: 17 },
   tile: { gap: 5, alignItems: 'center', minHeight: 81, paddingBottom: 4 },
   addTile: { paddingHorizontal: 2 },
-  addSurface: { width: 62, height: 57, borderRadius: 19, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center',
+  addSurface: { width: 62, height: 62, borderRadius: 31, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center',
     backgroundColor: '#FFFBF7', borderWidth: 1, borderColor: '#EFDBC9' },
   addIcon: { width: 31, height: 31, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FADDB8' },
   addLabel: { color: '#211638', fontSize: 12, lineHeight: 15, fontWeight: '800', textAlign: 'center', paddingHorizontal: 3 },
-  ring: { width: 62, height: 57, padding: 2, borderRadius: 19, borderCurve: 'continuous' },
+  ring: { width: 62, height: 62, padding: 2, borderRadius: 31, borderCurve: 'continuous' },
   tileLabel: { color: '#211638', fontSize: 12, lineHeight: 15, fontWeight: '800', textAlign: 'center', paddingHorizontal: 2 },
-  thumbnail: { flex: 1, borderRadius: 17, borderCurve: 'continuous', borderWidth: 1, borderColor: '#FFFDFC', overflow: 'hidden', backgroundColor: travel.subtle },
+  thumbnail: { flex: 1, borderRadius: 31, borderCurve: 'continuous', borderWidth: 1, borderColor: '#FFFDFC', overflow: 'hidden', backgroundColor: travel.subtle },
   fullPhoto: { ...StyleSheet.absoluteFill, backgroundColor: '#241733' },
   image: { width: '100%', height: '100%' },
   imageFallback: { flex: 1, alignItems: 'center', justifyContent: 'center' },

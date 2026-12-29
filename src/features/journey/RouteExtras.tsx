@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
+import { Alert } from '../../services/appAlert';
 import { getPlaceCoordinates, type Place } from '../../data/places';
 import { offlinePlacesForMap } from '../../data/turkeyPlaces';
 import { sampleRoute, projectOnRoute } from '../../services/corridor';
@@ -9,6 +10,8 @@ import { parkingNear } from '../../services/arrivalAccess';
 import { getWeatherReport } from '../../services/weather';
 import type { GeoPoint } from '../../services/geocoding';
 import { openInTurkey } from './logic';
+import { t, tType } from '../../i18n';
+import { localRouteText } from '../../i18n/routeUnits';
 type Props = {
   route: CalculatedRoute;
   target?: Place;
@@ -48,12 +51,12 @@ export function useDestinationAdvice(
       const closed = hours(target) === false;
       const bad = ['rainy', 'stormy', 'snowy'].includes(report?.current?.kind ?? '');
       const why = closed
-        ? 'Varış saatinde kapalı görünüyor'
+        ? t('Varış saatinde kapalı görünüyor')
         : bad
-          ? 'Hedefte ' + report?.current?.label + ' · kapalı alan önerisi'
+          ? t('Hedefte {weather}', { weather: tType(report?.current?.label ?? '') }) + ' · ' + t('kapalı alan önerisi')
           : '';
       if (!why) {
-        show({ why: report?.current ? 'Hedefte ' + report.current.label : 'Hava bilgisi alınamadı' });
+        show({ why: report?.current ? t('Hedefte {weather}', { weather: tType(report.current.label) }) : t('Hava bilgisi alınamadı') });
         return;
       }
       const found = await offlinePlacesForMap(
@@ -198,45 +201,45 @@ export function RouteExtras(props: Props) {
     );
   }
   function replace(title: string, run: () => void) {
-    Alert.alert(title, 'Mevcut planın yerine yeni bir rota hesaplanacak.', [
-      { text: 'Vazgeç', style: 'cancel' },
-      { text: 'Rotayı değiştir', onPress: run },
+    Alert.alert(title, t('Mevcut planın yerine yeni bir rota hesaplanacak.'), [
+      { text: t('Vazgeç'), style: 'cancel' },
+      { text: t('Rotayı değiştir'), onPress: run },
     ]);
   }
   return (
     <View style={{ gap: 8, marginVertical: 8 }}>
-      {action((open ? '−  ' : '+  ') + 'Yol üstü keşif · hava' + (props.mode === 'Araç' ? ' · otopark' : ''), () =>
+      {action((open ? '−  ' : '+  ') + t('Yol üstü keşif · hava') + (props.mode === 'Araç' ? ' · ' + t('otopark') : ''), () =>
         toggle(!open),
       )}
       {open && (
         <>
-          <Text style={{ color: props.tone }}>{weather?.why ?? 'Hedef kontrol ediliyor…'}</Text>
+          <Text style={{ color: props.tone }}>{weather?.why ?? t('Hedef kontrol ediliyor…')}</Text>
           {weather?.alternative &&
-            action('Alternatif · ' + weather.alternative.name, () =>
+            action(t('Alternatif') + ' · ' + weather.alternative.name, () =>
               replace(weather.alternative!.name, () => props.onAlternative(weather.alternative!)),
             )}
           {idea ? (
             action(
-              idea.place.name + ' · ' + (idea.extra == null ? 'Durak ekle' : '+' + idea.extra + ' dk yol · Ekle'),
+              idea.place.name + ' · ' + (idea.extra == null ? t('Durak ekle') : t('+{n} dk yol · Ekle', { n: idea.extra })),
               () => props.onAdd(idea.place),
             )
           ) : (
             <Text style={{ color: props.tone }}>
-              {idea === null ? 'Yakın bir doğa durağı bulunamadı.' : 'Yol üstü taranıyor…'}
+              {idea === null ? t('Yakın bir doğa durağı bulunamadı.') : t('Yol üstü taranıyor…')}
             </Text>
           )}
           {props.mode === 'Araç' && (
             <Text style={{ color: props.tone }}>
               {!parking
-                ? 'Otoparklar aranıyor…'
+                ? t('Otoparklar aranıyor…')
                 : parking.length
-                  ? 'Hedefe kuş uçuşu mesafe · doluluk bilinmiyor'
-                  : 'Yakında kayıtlı otopark yok.'}
+                  ? t('Hedefe kuş uçuşu mesafe · doluluk bilinmiyor')
+                  : t('Yakında kayıtlı otopark yok.')}
             </Text>
           )}
           {parking?.map((p, i) =>
-            action('Otopark ' + (i + 1) + ' · ' + Math.round(distanceMeters(p, goal)) + ' m', () =>
-              replace('Önce otoparka git', () => props.onPark(p)),
+            action(t('Otopark {n}', { n: i + 1 }) + ' · ' + localRouteText(Math.round(distanceMeters(p, goal)) + ' m'), () =>
+              replace(t('Önce otoparka git'), () => props.onPark(p)),
             ),
           )}
         </>

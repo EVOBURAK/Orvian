@@ -1,15 +1,15 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Platform, StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
+import { Alert } from '../services/appAlert';
 import { Pressable } from './Pressable';
 import { getPlaceCoordinates } from '../data/places';
 import type { Place } from '../data/places';
-import { addDays, daysFromToday, parseISODate, shortDate, toISODate } from '../services/dates';
+import { addDays, daysFromToday, parseISODate, toISODate } from '../services/dates';
 import type { GeoPoint } from '../services/geocoding';
 import { distanceMeters } from '../services/mapGeometry';
 import { catalogLodging, getLodging } from '../services/mapLayers';
-import { formatDistance } from '../services/routing';
 import { openWebUrl } from '../services/safeUrl';
 import { StayRatesUnavailable, bookingSearchUrl, defaultStayRequest, formatStayPrice, getStayRates, nightsFor, stayCurrencies, stayRatesEnabled, validStay } from '../services/stayRates';
 import type { StayOffer, StayRequest } from '../services/stayRates';
@@ -17,20 +17,23 @@ import { colors, radius, spacing, type } from '../theme';
 import { ActionButton, Choice, StatusCard, ui } from './ScreenKit';
 import { Sheet } from './Sheet';
 
-import { t, tx } from '../i18n';
+import { t, tn, tType, tx } from '../i18n';
+import { shortDate } from '../i18n/dates';
+import { starText } from '../i18n/places';
+import { formatDistance } from '../i18n/routeUnits';
 type Props = { region: string; subtitle?: string; point: GeoPoint; visible: boolean; onClose: () => void; onPlace: (place: Place) => void };
 type FormProps = Omit<Props, 'visible' | 'onClose'>;
 type DateField = 'checkin' | 'checkout';
 
 export function StaysSheet({ visible, onClose, ...props }: Props) {
   return (
-    <Sheet title={props.region + ' · Konaklama'} visible={visible} onClose={onClose} swipeToClose>
+    <Sheet title={props.region + ' · ' + t('Konaklama')} visible={visible} onClose={onClose} swipeToClose>
       {visible ? <StaysContent key={props.point.latitude + ':' + props.point.longitude} {...props} /> : null}
     </Sheet>
   );
 }
 
-const RATES_MISSING = 'Canlı fiyatlar henüz bağlı değil. Bağlanınca fiyatlar burada, uygulamanın içinde görünecek.';
+const RATES_MISSING = 'Seçtiğin tarihlerin fiyat ve müsaitliğine Booking.com’da bakabilirsin.';
 
 function openPriceLink(url: string) {
   openWebUrl(url, () => Alert.alert(t('Sayfa açılamadı'), t('Bağlantıyı kontrol edip tekrar deneyebilirsin.')));
@@ -131,13 +134,13 @@ function StaysContent({ region, subtitle, point, onPlace }: FormProps) {
         <View style={styles.dates}>
           {(['checkin', 'checkout'] as const).map((field) => {
             const date = parseISODate(stay[field]);
-            const title = field === 'checkin' ? 'Giriş' : 'Çıkış';
+            const title = tType(field === 'checkin' ? 'Giriş' : 'Çıkış');
             return (
               <Pressable key={field} accessibilityRole="button" accessibilityLabel={title + ', ' + (date ? shortDate(date) : stay[field])}
                 accessibilityState={{ expanded: picker === field }} onPress={() => setPicker(picker === field ? undefined : field)}
                 style={({ pressed }) => [styles.date, picker === field && styles.dateActive, pressed && ui.pressed]}>
                 <Ionicons name="calendar-outline" size={17} color={colors.greenDark} />
-                <View style={ui.flex}><Text style={ui.muted}>{tx(title)}</Text>
+                <View style={ui.flex}><Text style={ui.muted}>{title}</Text>
                   <Text style={ui.itemTitle}>{date ? shortDate(date) : stay[field]}</Text></View>
               </Pressable>
             );
@@ -166,7 +169,7 @@ function StaysContent({ region, subtitle, point, onPlace }: FormProps) {
       {offers ? <View style={styles.section}>
         <Text accessibilityRole="header" style={styles.heading}>{t('Müsait konaklamalar')}</Text>
         {offers.length ? <>
-          <Text style={ui.muted}>{nights} gece · {stay.adults} yetişkin · {stay.rooms} oda · Booking.com</Text>
+          <Text style={ui.muted}>{[tn('{n} gece', nights), tn('{n} yetişkin', stay.adults), tn('{n} oda', stay.rooms), 'Booking.com'].join(' · ')}</Text>
           <View style={styles.results}>{offers.map((offer, index) => (
             <Pressable key={offer.id} accessibilityRole="link" onPress={() => openPriceLink(offer.url)}
               style={({ pressed }) => [styles.row, index < offers.length - 1 && styles.border, pressed && ui.pressed]}>
@@ -190,13 +193,13 @@ function StaysContent({ region, subtitle, point, onPlace }: FormProps) {
         {nearby.length ? (
           <View style={styles.results}>{nearby.slice(0, limit).map(({ place, distance }, index) => (
             <View key={place.id} style={[styles.row, index < Math.min(limit, nearby.length) - 1 && styles.border]}>
-              <Pressable accessibilityRole="button" accessibilityLabel={place.name + ' haritada aç'} onPress={() => onPlace(place)}
+              <Pressable accessibilityRole="button" accessibilityLabel={t('{name} haritada aç', { name: place.name })} onPress={() => onPlace(place)}
                 style={({ pressed }) => [styles.stayLink, pressed && ui.pressed]}>
                 <View style={styles.icon}><Ionicons name={place.icon} size={18} color={colors.greenDark} /></View>
                 <View style={ui.flex}>
                   <Text style={ui.itemTitle}>{tx(place.name)}</Text>
-                  <Text style={ui.muted}>{[place.typeLabel, place.details?.stars ? place.details.stars + ' yıldız' : '', formatDistance(distance),
-                    place.id.startsWith('gn-stay-') ? 'Katalog kaydı' : ''].filter(Boolean).join(' · ')}</Text>
+                  <Text style={ui.muted}>{[place.typeLabel && tType(place.typeLabel), place.details?.stars ? starText(place.details.stars) : '', formatDistance(distance),
+                    place.id.startsWith('gn-stay-') ? t('Katalog kaydı') : ''].filter(Boolean).join(' · ')}</Text>
                 </View>
               </Pressable>
             </View>
@@ -206,8 +209,8 @@ function StaysContent({ region, subtitle, point, onPlace }: FormProps) {
             action={listing === 'error' ? <ActionButton secondary icon="refresh-outline" title={t('Yeniden dene')} onPress={() => setRetry((count) => count + 1)} /> : undefined} />}
         {limit < nearby.length ? <ActionButton secondary title={t('Daha fazla konaklama yeri')} icon="chevron-down" onPress={() => setLimit((count) => count + 8)} /> : null}
         <Text accessibilityRole="link" style={ui.muted}
-          onPress={() => openPriceLink('https://www.openstreetmap.org/copyright')}>© OpenStreetMap katkıcıları</Text>
-        <Text accessibilityRole="link" style={ui.muted} onPress={() => openPriceLink('https://www.geonames.org/export/')}>Katalog · GeoNames</Text>
+          onPress={() => openPriceLink('https://www.openstreetmap.org/copyright')}>{t('© OpenStreetMap katkıcıları')}</Text>
+        <Text accessibilityRole="link" style={ui.muted} onPress={() => openPriceLink('https://www.geonames.org/export/')}>{t('Katalog · GeoNames')}</Text>
       </View>
     </View>
   );
@@ -219,12 +222,12 @@ function StepRow({ title, value, min, max, onChange }: {
   return (
     <View style={styles.step}>
       <Text style={[ui.itemTitle, ui.flex]}>{tx(title)}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={title + ' sayısını azalt'} accessibilityState={{ disabled: value <= min }}
+      <Pressable accessibilityRole="button" accessibilityLabel={t('{name} sayısını azalt', { name: title })} accessibilityState={{ disabled: value <= min }}
         disabled={value <= min} onPress={() => onChange(value - 1)} style={[styles.stepBtn, value <= min && styles.disabled]}>
         <Ionicons name="remove" size={20} color={colors.greenDark} />
       </Pressable>
       <Text style={styles.stepValue}>{tx(value)}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={title + ' sayısını artır'} accessibilityState={{ disabled: value >= max }}
+      <Pressable accessibilityRole="button" accessibilityLabel={t('{name} sayısını artır', { name: title })} accessibilityState={{ disabled: value >= max }}
         disabled={value >= max} onPress={() => onChange(value + 1)} style={[styles.stepBtn, value >= max && styles.disabled]}>
         <Ionicons name="add" size={20} color={colors.greenDark} />
       </Pressable>

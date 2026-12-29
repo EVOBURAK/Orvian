@@ -1,5 +1,5 @@
 import type { GeoPoint } from './geocoding';
-import type { NavModel, NavProgress } from '../routing';
+import type { NavModel } from '../routing';
 import { simplifyIndexes } from '../core';
 
 /**
@@ -54,55 +54,6 @@ export function simplifyForDisplay(points: GeoPoint[], toleranceMeters?: number)
 }
 
 /*
- * GEÇİLEN YOL (25 Aralık 2026). Araç her ilerlediğinde rota "geçilen" ve "kalan" diye ikiye bölünüyor, iki parça da haritaya
- * baştan gönderiliyordu. Ölçüldü (568 km'lik rota, orta telefon hızı): saniyede ~37 KB veri ve ~2 geç kare; harita bütün
- * çizgiyi yeniden karolara bölüyordu. Şimdi rota çizgisi sürüş boyunca hiç değişmez, geçilen kısım ÜSTÜNE gri çizilir:
- * `recent` aracın hemen arkası (en çok ~4 km, her konumda), `old` daha gerisi (yalnız ~2 km'de bir değişir).
- */
-const PIECE_M = 2_000;
-type Travelled = { cuts: number[]; from: number; old: GeoPoint[] };
-const travelledPieces = new WeakMap<DisplayLine, Travelled>();
-
-function pieceCuts(points: GeoPoint[]) {
-  const cuts = [0];
-  let length = 0;
-  for (let i = 1; i < points.length; i += 1) {
-    const a = points[i - 1], b = points[i];
-    length += Math.hypot((b.longitude - a.longitude) * Math.cos(a.latitude * Math.PI / 180), b.latitude - a.latitude) * 111_320;
-    if (length >= PIECE_M) { cuts.push(i); length = 0; }
-  }
-  return cuts;
-}
-
-/** Navigasyonda geçilen kısım: `segment` tam geometrideki parça, `at` aracın rotadaki yeri. */
-export function travelledLines(line: DisplayLine, segment: number, at?: GeoPoint): { recent: GeoPoint[]; old: GeoPoint[] } {
-  let passed = 0;
-  let high = line.indexes.length;
-  while (passed < high) {
-    const middle = (passed + high) >>> 1;
-    if (line.indexes[middle] <= segment) passed = middle + 1;
-    else high = middle;
-  }
-  let pieces = travelledPieces.get(line);
-  if (!pieces) travelledPieces.set(line, pieces = { cuts: pieceCuts(line.points), from: 0, old: [] });
-  let piece = pieces.cuts.length - 1;
-  while (piece > 0 && pieces.cuts[piece] >= passed) piece -= 1;
-  // Bir önceki parça da `recent`te kalır: iki çizginin ek yeri aracın en az 2 km gerisinde, ekranın dışında.
-  const from = pieces.cuts[Math.max(0, piece - 1)];
-  if (from !== pieces.from) Object.assign(pieces, { from, old: line.points.slice(0, from + 1) });
-  const recent = line.points.slice(from, passed);
-  if (at) recent.push(at);
-  return { recent, old: pieces.old };
-}
-
-/** İşaret her konumu izler. Çizginin ayrımı, anlamlı mesafe kat edilince yeniden gönderilir. */
-export function shouldUpdateDisplayProgress(previous: NavProgress, next: NavProgress, walking: boolean) {
-  return next.arrived !== previous.arrived || (next.offset < 40) !== (previous.offset < 40)
-    || (next.segment === 0) !== (previous.segment === 0)
-    || Math.abs(next.along - previous.along) >= (walking ? 2 : 6);
-}
-
-/*
  * DÖNÜŞ OKU (15 Aralık 2026, kullanıcı: "dönüş var ya orada okla göstersin"). Sıradaki manevranın 35 m öncesinden
  * ~25 m sonrasına kadar rotanın kendi geometrisi gövde, ucunda yere yatık üçgen ok başı (metre cinsinden; harita
  * döndükçe ve eğildikçe yolla birlikte döner). Yalnız çizim; [boylam, enlem] çiftleri döner.
@@ -121,19 +72,6 @@ function pointAlong(model: NavModel, along: number): [number, number] {
   const span = c[low] - c[low - 1];
   const u = span > 0 ? Math.min(1, Math.max(0, (along - c[low - 1]) / span)) : 0;
   return [a.longitude + (b.longitude - a.longitude) * u, a.latitude + (b.latitude - a.latitude) * u];
-}
-/** Rotanın iki mesafe arasındaki parçası (çizim için). */
-export function routeSlice(model: NavModel, from: number, to: number): GeoPoint[] {
-  const toPoint = ([longitude, latitude]: [number, number]) => ({ latitude, longitude });
-  const out = [toPoint(pointAlong(model, from))];
-  for (let i = 0; i < model.coords.length; i += 1) {
-    const at = model.cumulative[i];
-    if (at <= from) continue;
-    if (at >= to) break;
-    out.push(model.coords[i]);
-  }
-  out.push(toPoint(pointAlong(model, to)));
-  return out;
 }
 /** Rotada bir mesafedeki nokta ve yön (derece). */
 export function routePose(model: NavModel, along: number) {

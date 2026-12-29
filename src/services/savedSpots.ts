@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { useStored } from '../features/storage';
 import type { IconName } from '../icons';
 import type { GeoPoint } from './geocoding';
+import { currentLocale, t } from '../i18n';
 
 /*
  * KAYITLI NOKTALAR (2 Aralık 2026): Ev, İş ve Aracım (park yeri).
@@ -16,10 +17,10 @@ export type SavedSpots = Partial<Record<SpotKind, SavedSpot>>;
 
 export const spotKinds: SpotKind[] = ['home', 'work', 'car'];
 
-export const spotMeta: Record<SpotKind, { label: string; icon: IconName; glyph: string; color: string; saveLabel: string }> = {
-  home: { label: 'Ev', icon: 'home', glyph: 'Ev', color: '#522AA2', saveLabel: 'Ev yap' },
-  work: { label: 'İş', icon: 'briefcase', glyph: 'İş', color: '#3B1F73', saveLabel: 'İş yap' },
-  car: { label: 'Aracım', icon: 'car', glyph: 'P', color: '#0A84FF', saveLabel: 'Park yerim' },
+export const spotMeta: Record<SpotKind, { label: string; icon: IconName; glyph: string; symbol: string; color: string; saveLabel: string }> = {
+  home: { label: 'Ev', icon: 'home', glyph: 'Ev', symbol: '🏠', color: '#522AA2', saveLabel: 'Ev yap' },
+  work: { label: 'İş', icon: 'briefcase', glyph: 'İş', symbol: '💼', color: '#3B1F73', saveLabel: 'İş yap' },
+  car: { label: 'Aracım', icon: 'car', glyph: 'P', symbol: 'P', color: '#0A84FF', saveLabel: 'Park yerim' },
 };
 
 export function useSavedSpots() {
@@ -36,9 +37,9 @@ export function useSavedSpots() {
 /** "14:32" ya da "dün 14:32" ya da "3 gün önce": park yerinin ne zaman kaydedildiği. */
 export function spotAge(at: number, now = Date.now()) {
   const date = new Date(at);
-  const time = date.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+  const time = date.toLocaleTimeString(currentLocale(), { hour: '2-digit', minute: '2-digit' });
   const days = Math.floor((new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86_400_000);
-  if (days <= 0) return 'bugün ' + time;
-  if (days === 1) return 'dün ' + time;
-  return days + ' gün önce';
+  if (days <= 0) return t('bugün {time}', { time });
+  if (days === 1) return t('dün {time}', { time });
+  return t('{n} gün önce', { n: days });
 }

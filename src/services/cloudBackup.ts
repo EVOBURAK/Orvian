@@ -2,8 +2,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
 import { DevSettings, Platform } from 'react-native';
-import { api, apiBase, apiToken, ApiError, sendFile } from './social/api';
+import { api, apiBase, apiToken, ApiError, sendPhoto } from './social/api';
 import { discoveryStorageKey, LEGACY_DISCOVERY_KEY } from '../context/DiscoveryContext';
+import { mergeDiscovery } from './guestData';
+import { t } from '../i18n';
 
 /*
  * BULUT YEDEĞİ (9 Aralık 2026). Uygulama verisi (kayıtlı/gidilen yerler, geziler, rotalar, profil, araçlar,
@@ -140,7 +142,7 @@ export function runBackup(accountId: string, options: { force?: boolean; onProgr
   running = (async (): Promise<BackupResult> => {
     const state = await backupState(accountId);
     if (!state.known && !options.force) return { sent: false, photos: 0 };
-    if (!apiBase || !token || token!==apiToken()) return { sent: false, photos: 0, error: 'Sunucuya bağlı değilsin.' };
+    if (!apiBase || !token || token!==apiToken()) return { sent: false, photos: 0, error: t('Sunucuya bağlı değilsin.') };
     const values = await collect(accountId);
     if(!values[LEGACY_DISCOVERY_KEY])return {sent:false,photos:0};
     const text = JSON.stringify(values);
@@ -155,9 +157,9 @@ export function runBackup(accountId: string, options: { force?: boolean; onProgr
     for (const file of missing) {
       if(token!==apiToken())return {sent:false,photos:0};
       index += 1;
-      options.onProgress?.(`Fotoğraflar yükleniyor · ${index}/${missing.length}`);
+      options.onProgress?.(t('Fotoğraflar yükleniyor · {i}/{n}', { i: index, n: missing.length }));
       try {
-        const result = await sendFile(file.uri, '/v1/backup/photos/' + encodeURIComponent(file.name), 'PUT');
+        const result = await sendPhoto(file.uri, 'backup', '/v1/backup/photos/' + encodeURIComponent(file.name), 'PUT');
         if (typeof result.url === 'string') uploaded[file.name] = result.url;
       } catch (error) {
         if (error instanceof ApiError && (error.status === 507 || error.status === 429 || error.status === 401)) break;
@@ -165,7 +167,7 @@ export function runBackup(accountId: string, options: { force?: boolean; onProgr
     }
     const used = new Set(photos.map((file) => file.name));
     const stale = Object.keys(uploaded).filter((name) => !used.has(name) && !text.includes('/'+PHOTO_FOLDER+'/'+name));
-    options.onProgress?.('Veriler gönderiliyor');
+    options.onProgress?.(t('Veriler gönderiliyor'));
     const body = JSON.stringify({ v: 1, at: Date.now(), platform: Platform.OS, keys: values });
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 60_000);
@@ -175,7 +177,7 @@ export function runBackup(accountId: string, options: { force?: boolean; onProgr
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, 'X-Revision':String(state.at??0), 'X-Device': await thisDevice() },
       });
       const data = await response.json().catch(() => ({})) as { updatedAt?: number; error?: string };
-      if (!response.ok) throw new ApiError(data.error ?? 'Yedek gönderilemedi', response.status);
+      if (!response.ok) throw new ApiError(data.error ?? t('Yedek gönderilemedi'), response.status);
       if(token!==apiToken())return {sent:false,photos:0};
     if (stale.length && !missing.some(f=>!uploaded[f.name]) && !Object.keys(uploaded).some(n=>!used.has(n)&&text.includes('/'+PHOTO_FOLDER+'/'+n))) {
       await api('/v1/backup/photos/prune', { method: 'POST', body: { keep: [...used] } }).catch(() => undefined);
@@ -188,7 +190,7 @@ export function runBackup(accountId: string, options: { force?: boolean; onProgr
       return { sent: true, at, photos: Object.keys(uploaded).length };
     } catch (error) {
       await patchState(accountId, { photos: uploaded });
-      return { sent: false, photos: Object.keys(uploaded).length, error: error instanceof ApiError ? error.message : 'Bağlantı kurulamadı.' };
+      return { sent: false, photos: Object.keys(uploaded).length, error: error instanceof ApiError ? error.message : t('Bağlantı kurulamadı.') };
     } finally {
       clearTimeout(timer);
     }
@@ -201,23 +203,23 @@ export function runBackup(accountId: string, options: { force?: boolean; onProgr
  * Hesap ve oturum bilgisi yedekte olmadığı için oturum açık kalır.
  */
 export async function restoreBackup(accountId: string, onProgress?: (text: string) => void) {
-  if (!apiBase || !apiToken()) throw new Error('Sunucuya bağlı değilsin.');
+  if (!apiBase || !apiToken()) throw new Error(t('Sunucuya bağlı değilsin.'));
   const token=apiToken();
-  onProgress?.('Yedek indiriliyor');
+  onProgress?.(t('Yedek indiriliyor'));
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 90_000);
   let backup: { updatedAt: number; photos: { name: string; url: string }[]; data: { v: number; keys: Record<string, string> } };
   try {
     const response = await fetch(apiBase + '/v1/backup', { headers: { Authorization: 'Bearer ' + apiToken() }, signal: controller.signal });
-    if (!response.ok) throw new Error(response.status === 404 ? 'Bulutta yedek yok.' : 'Yedek indirilemedi.');
+    if (!response.ok) throw new Error(response.status === 404 ? t('Bulutta yedek yok.') : t('Yedek indirilemedi.'));
     backup = await response.json();
   } catch (error) {
-    throw new Error(error instanceof Error && error.message !== 'Aborted' ? error.message : 'Yedek indirilemedi.');
+    throw new Error(error instanceof Error && error.message !== 'Aborted' ? error.message : t('Yedek indirilemedi.'));
   } finally {
     clearTimeout(timer);
   }
   const keys = backup.data?.keys;
-  if (!keys || typeof keys !== 'object') throw new Error('Yedek bozuk.');
+  if (!keys || typeof keys !== 'object') throw new Error(t('Yedek bozuk.'));
 
   const folder = photoFolder();
   const photos: Record<string, string> = {};
@@ -225,7 +227,7 @@ export async function restoreBackup(accountId: string, onProgress?: (text: strin
   for (const photo of backup.photos ?? []) {
     index += 1;
     if (!/^[\w.-]{1,100}$/.test(photo.name)) continue;
-    onProgress?.(`Fotoğraflar indiriliyor · ${index}/${backup.photos.length}`);
+    onProgress?.(t('Fotoğraflar indiriliyor · {i}/{n}', { i: index, n: backup.photos.length }));
     const target = new File(folder, photo.name);
     try {
       if (!target.exists) await File.downloadFileAsync(photo.url, target, { idempotent: true });
@@ -234,28 +236,20 @@ export async function restoreBackup(accountId: string, onProgress?: (text: strin
     photos[photo.name]=photo.url;
   }
 
-  onProgress?.('Veriler yazılıyor');
+  onProgress?.(t('Veriler yazılıyor'));
   const entries = Object.entries(keys).filter(([key, value]) => typeof value === 'string'
     && (key===LEGACY_DISCOVERY_KEY || key===TOOL_PREFIX+'profile.cover.'+accountId));
-  if(!token || token!==apiToken())throw new Error('Oturum değişti.');
+  if(!token || token!==apiToken())throw new Error(t('Oturum değişti.'));
   const own=discoveryStorageKey(accountId);
   const previous=await AsyncStorage.getItem(own);
   if(previous)await AsyncStorage.setItem('orvian.pre-sync.'+accountId,previous);
-  if(!keys[LEGACY_DISCOVERY_KEY])throw new Error('Yedek bozuk.');
+  if(!keys[LEGACY_DISCOVERY_KEY])throw new Error(t('Yedek bozuk.'));
   // Preserve local visits and plans that haven't made it to the cloud yet.
   const merged=entries.map(([key,raw]):[string,string]=>{
     if(key!==LEGACY_DISCOVERY_KEY)return [key,raw];
     const remote=JSON.parse(raw.replace(/file:\/\/[^"\\]*?\/roamly-photos\//g,()=>folder.uri.replace(/\/?$/,'/'))), local=JSON.parse(previous||'{}');
-    for(const field of ['trips','savedPlaceIds','savedRouteIds','userPlaces','savedUserRoutes','visitedPlaceIds','userPosts','travelPoints']){
-      if(!Array.isArray(local[field])||!local[field].length)continue;
-      const items=Array.isArray(remote[field])?remote[field]:[];
-      const id=(v:any)=>v?.id??JSON.stringify(v);
-      const ids=new Set(items.map(id));
-      remote[field]=[...items,...local[field].filter((v:any)=>!ids.has(id(v)))];
-    }
-    // Ziyaret tarihleri: bu cihazda işaretlenenler de kalır.
-    if(local.travelMemory?.visits)remote.travelMemory={...local.travelMemory,...remote.travelMemory,visits:{...local.travelMemory.visits,...remote.travelMemory?.visits}};
-    return [key,JSON.stringify(remote)];
+    // Yerlerin kendisi (catalogPlaces) de birleşir: yalnız kimliği taşınan kayıtlı yer listede boş görünüyordu.
+    return [key,JSON.stringify(mergeDiscovery(remote,local))];
   });
   await AsyncStorage.multiSet(merged.map(([key, value]) => [key === LEGACY_DISCOVERY_KEY ? discoveryStorageKey(accountId) : key, value] as [string, string]));
   await patchState(accountId, { known: true, at: backup.updatedAt, hash: digest(JSON.stringify(Object.fromEntries(entries))), photos });

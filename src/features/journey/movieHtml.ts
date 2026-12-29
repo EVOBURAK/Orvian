@@ -1,7 +1,12 @@
 type Stop = { name: string; latitude: number; longitude: number; visited: boolean };
-export function movieHtml(photos: string[], title: string, stops: Stop[]) {
+/** Film sayfasındaki yazılar; Movie.tsx seçili dilde verir ("{n}" yüzde ilerlemedir). */
+export type MovieLabels = { summary: string; memories: string; preparing: string; create: string; creating: string; again: string; retry: string };
+export function movieHtml(photos: string[], title: string, stops: Stop[], labels: MovieLabels = {
+  summary: stops.length + ' durak · ' + stops.filter((stop) => stop.visited).length + ' ziyaret', memories: 'Anılarımdan', preparing: 'Hazırlanıyor…',
+  create: 'Müzikli filmi oluştur', creating: 'Oluşturuluyor · %{n}', again: 'Tekrar oluştur', retry: 'Yeniden dene',
+}) {
   if (!photos.length) return '';
-  const input = JSON.stringify({ photos, title, stops }).replace(/</g, '\\u003c');
+  const input = JSON.stringify({ photos, title, stops, labels }).replace(/</g, '\\u003c');
   return (
     '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'"><style>body{margin:0;font-family:system-ui;background:#19142c;text-align:center}canvas{display:block;height:366px;margin:auto;max-width:100%;object-fit:contain}button{background:#eee9fb;color:#412477;border:0;padding:14px 22px;margin:8px;border-radius:22px;font-weight:bold;font-size:16px}</style><canvas width="540" height="960"></canvas><button disabled>Hazırlanıyor…</button><script>const data=' +
     input +
@@ -12,9 +17,10 @@ export function movieHtml(photos: string[], title: string, stops: Stop[]) {
 }
 const engine = String.raw`
 const canvas=document.querySelector('canvas'),btn=document.querySelector('button'),ctx=canvas.getContext('2d');
-const {photos,title,stops}=data;
+const {photos,title,stops,labels}=data;
+btn.textContent=labels.preparing;
 const images=photos.map(s=>{const img=new Image();img.src='data:image/jpeg;base64,'+s;return img});
-const xs=stops.map(p=>p.longitude),ys=stops.map(p=>p.latitude),visits=stops.filter(p=>p.visited).length;
+const xs=stops.map(p=>p.longitude),ys=stops.map(p=>p.latitude);
 const scale=Math.min(380/Math.max(.0001,Math.max(...xs)-Math.min(...xs)),180/Math.max(.0001,Math.max(...ys)-Math.min(...ys)));
 const pts=stops.map(s=>[270+(s.longitude-(Math.min(...xs)+Math.max(...xs))/2)*scale,515-(s.latitude-(Math.min(...ys)+Math.max(...ys))/2)*scale]);
 const total=(images.length+1)*2200;
@@ -33,11 +39,11 @@ function draw(ms){
   ctx.stroke();pts.forEach(([x,y],j)=>{if(j<=limit){ctx.beginPath();ctx.arc(x,y,8,0,Math.PI*2);ctx.fill()}});
  }
  ctx.font='bold 44px system-ui';ctx.fillText(title,38,790,463);
- ctx.font='26px system-ui';ctx.fillText(end?stops.length+' durak · '+visits+' ziyaret':(stops[Math.floor(i*stops.length/images.length)]?.name||'Anılarımdan'),38,844,463);
+ ctx.font='26px system-ui';ctx.fillText(end?labels.summary:(stops[Math.floor(i*stops.length/images.length)]?.name||labels.memories),38,844,463);
  ctx.fillStyle='#FFFFFF60';ctx.fillRect(38,890,464,5);ctx.fillStyle='white';ctx.fillRect(38,890,464*Math.min(1,ms/total),5);
 }
-function fail(){btn.disabled=false;btn.textContent='Yeniden dene';window.ReactNativeWebView.postMessage('unsupported')}
-Promise.all(images.map(img=>img.decode())).then(()=>{draw(0);btn.disabled=false;btn.textContent='Müzikli filmi oluştur'}).catch(fail);
+function fail(){btn.disabled=false;btn.textContent=labels.retry;window.ReactNativeWebView.postMessage('unsupported')}
+Promise.all(images.map(img=>img.decode())).then(()=>{draw(0);btn.disabled=false;btn.textContent=labels.create}).catch(fail);
 btn.onclick=async()=>{
  btn.disabled=true;
  let ac,stream;
@@ -50,7 +56,7 @@ btn.onclick=async()=>{
   const rec=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:1350000}),chunks=[];
   rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
   rec.onerror=fail;
-  rec.onstop=()=>{const f=new FileReader();f.onload=()=>{window.ReactNativeWebView.postMessage(f.result);btn.textContent='Tekrar oluştur';btn.disabled=false};f.onerror=fail;f.readAsDataURL(new Blob(chunks,{type:mimeType.split(';')[0]}));stream.getTracks().forEach(t=>t.stop());ac.close()};
+  rec.onstop=()=>{const f=new FileReader();f.onload=()=>{window.ReactNativeWebView.postMessage(f.result);btn.textContent=labels.again;btn.disabled=false};f.onerror=fail;f.readAsDataURL(new Blob(chunks,{type:mimeType.split(';')[0]}));stream.getTracks().forEach(t=>t.stop());ac.close()};
   rec.start();const start=performance.now();
   for(let i=0;i<total/275-2;i++){
    const t=ac.currentTime+.275*i,o=ac.createOscillator(),v=ac.createGain();
@@ -58,7 +64,7 @@ btn.onclick=async()=>{
    v.gain.setValueAtTime(.001,t);v.gain.exponentialRampToValueAtTime(.105,t+.024);v.gain.exponentialRampToValueAtTime(.001,t+.52);
    o.connect(v);v.connect(mix);v.connect(ac.destination);o.start(t);o.stop(t+.53);
   }
-  function frame(t){if(t-start>=total){rec.stop();return}draw(Math.max(0,t-start));btn.textContent='Oluşturuluyor · %'+Math.floor((t-start)/total*100);requestAnimationFrame(frame)}
+  function frame(t){if(t-start>=total){rec.stop();return}draw(Math.max(0,t-start));btn.textContent=labels.creating.replace('{n}',Math.floor((t-start)/total*100));requestAnimationFrame(frame)}
   requestAnimationFrame(frame);
  }catch{stream?.getTracks().forEach(t=>t.stop());ac?.close();fail()}
 };

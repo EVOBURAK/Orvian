@@ -16,7 +16,7 @@ const root = path.resolve(import.meta.dirname, '..');
 const inert = new Proxy(function () {}, { get: (_, key) => key === '__esModule' ? false : key === Symbol.toPrimitive ? () => '' : inert, apply: () => inert, construct: () => inert });
 const stubs = {
   expo: { requireOptionalNativeModule: () => core },
-  'react-native': { Platform: { OS: 'ios', select: (value) => value.ios }, AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) }, InteractionManager: { runAfterInteractions: (run) => run() } },
+  'react-native': { I18nManager: { isRTL: false }, Platform: { OS: 'ios', select: (value) => value.ios }, AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) }, InteractionManager: { runAfterInteractions: (run) => run() } },
   '@react-native-async-storage/async-storage': { __esModule: true, default: { getItem: async () => null, setItem: async () => {}, removeItem: async () => {}, getAllKeys: async () => [], multiGet: async () => [] } },
 };
 const original = Module._load;
@@ -37,6 +37,7 @@ const { emptyTravelMemory, normalizeTravelMemory, rememberRoute } = src('service
 const { offlinePlacesIn } = src('data/turkeyPlaces.ts');
 const { getPlaceCoordinates } = src('data/places.ts');
 const { distanceMeters } = src('services/mapGeometry.ts');
+const { isPaperCity, isPlainName } = src('services/coordinateRefine.ts');
 const { provinceNamesAt } = src('data/provinceLocation.ts');
 
 const NOW = Date.parse('2026-12-20T09:00:00+03:00');
@@ -74,6 +75,7 @@ function sane({ routes, signals }, reach = 60) {
     assert.ok(route.minutes <= 480, 'bir güne sığmıyor');
     assert.ok(route.km <= reach * 4, 'çok uzun: ' + route.km);
     for (const { place, point } of route.stops) {
+      assert.ok(!isPaperCity(place) && !isPlainName(place), place.name + ' durak değil');
       assert.ok(!signals.visitedIds.includes(place.id), 'gidilen yer önerildi: ' + place.name);
       assert.ok(!visited.some((other) => distanceMeters(other, point) < 90), 'gidilen yerin kopyası: ' + place.name);
       assert.notEqual(routeThemeOf(place), undefined);
@@ -109,11 +111,12 @@ test('Aynı şehirde iki farklı gezgin farklı rotalar görür', () => {
   const nature = traveler(mugla, { visited: [...pick(mugla, 'water', 4), ...pick(mugla, 'nature', 3)], interests: ['hiking'] });
   print('Muğla, tarih', history); print('Muğla, doğa', nature);
   sane(history); sane(nature);
-  // 'change' rotası bilerek öbür zevke uzanır ("Hep doğa olmasın, bu kez antik kentler"); kişiye özel olanlar karşılaştırılır.
-  const own = (result) => result.routes.filter((route) => route.kind !== 'change').flatMap((route) => route.stops.map(({ place }) => place.id));
+  // 'change' rotası bilerek öbür zevke uzanır ("Hep doğa olmasın, bu kez antik kentler"), 'newProvince' zevke değil görülmemiş
+  // ile bakar (ikisi de Burdur'a gitmemiş: Kibyra); kişiye özel olanlar karşılaştırılır.
+  const own = (result) => result.routes.filter((route) => route.kind !== 'change' && route.kind !== 'newProvince').flatMap((route) => route.stops.map(({ place }) => place.id));
   const ids = new Set(own(history));
   const second = own(nature);
-  assert.ok(second.length >= 4 && second.filter((id) => ids.has(id)).length / second.length < 0.25, 'rotalar neredeyse aynı');
+  assert.ok(second.length >= 2 && second.filter((id) => ids.has(id)).length / second.length < 0.25, 'rotalar neredeyse aynı');
   assert.ok(['nature', 'water'].includes(nature.taste.favorites[0]));
 });
 
@@ -196,4 +199,59 @@ test('81 ile yakın tarama: her il merkezinde sağlam sonuç ve makul süre', ()
   if (show) console.log('en yavaş il', slow.toFixed(0), 'ms');
   assert.ok(few <= 4, few + ' ilde 3 rotadan az');
   assert.ok(slow < 250, 'yavaş: ' + slow);
+});
+
+test('81 ilin kapakları çevrimdışı açılıyor ve tüm fotoğrafların kaynak bilgisi var', () => {
+  const { routePhotos } = src('data/routePhotos.ts');
+  const { provinces } = src('data/provinces.ts');
+  const { routeCovers } = src('services/routeCovers.ts');
+  for (const {plate, name} of provinces) {
+    const place = {id: 'uncatalogued-' + plate, name: 'Yerel durak', region: name};
+    const [cover] = routeCovers([{cover: place, highlights: [place], stops: [{place}]}]);
+    const gallery = routePhotos[plate];
+    assert.ok(gallery?.length, name);
+    assert.ok(gallery.includes(cover.photo), name);
+    assert.equal(cover.city, name);
+    for (const photo of gallery) {
+      assert.ok(photo.source && photo.author && photo.license && photo.subject, name);
+      assert.match(photo.attributionUrl, /^https:\/\/commons\.wikimedia\.org\//);
+      assert.match(photo.licenseUrl, /^https:\/\//);
+    }
+  }
+});
+
+test('Önce gerçek durak seçilir, aynı ildeki yedek kapaklar o fotoğrafı tekrarlamaz', () => {
+  const { routeCovers } = src('services/routeCovers.ts');
+  const place = {id: 'local', name: 'Yerel durak', region: 'İzmir'};
+  const route = {cover: place, highlights: [place], stops: [{place}]};
+  const tower = {...place, id: 'tower', name: 'İzmir Saat Kulesi'};
+  const covers = routeCovers([route, {...route, stops: [...route.stops, {place: tower}]}, route]);
+  assert.equal(covers[1].photo.subject, tower.name);
+  assert.equal(new Set(covers.map(c => c.photo.attributionUrl)).size, 3);
+  const [unknown] = routeCovers([{...route, cover: {...place, region: 'Paris'}}]);
+  assert.equal(unknown.photo, undefined);
+});
+
+// Asistanın soruyu okuması ve planları: scripts/test-assistant.mjs
+test('Asistanın çok günlük planında il dışı veya yinelenen durak yok', () => {
+  const { planDays, spotStop } = src('services/travelAssistant.ts');
+  const { provinceSpot } = src('services/placeNames.ts');
+  const city = provinceSpot(src('data/provinces.ts').findProvince('Manisa'));
+  const { days: plans } = planDays({city,days:2,count:4,mode:'Araç',interest:'Karışık'},manisa.pool,new Set());
+  assert.equal(plans.length,2);
+  const stops=plans.flatMap(day=>day.stops);
+  assert.equal(stops.length,8);
+  assert.equal(new Set(stops.map(s=>s.place.name)).size,8);
+  assert.ok(stops.every(s=>s.place.region===city.name));
+  assert.deepEqual(getPlaceCoordinates(spotStop(city).place),city.point);
+});
+
+test('Konaklama listesi merkeze göre sıralanır ve diğer şehirleri dışarıda bırakır', () => {
+  const { closestHotels } = src('services/travelAssistant.ts');
+  const { provinceSpot } = src('services/placeNames.ts');
+  const city = provinceSpot(src('data/provinces.ts').findProvince('İzmir'));
+  const hotel = (id,name,coordinateLabel) => ({id,name,category:'Konaklama',region:'İzmir',coordinateLabel});
+  const hotels = closestHotels(city,[hotel('a','Hotel Panorama','38.446,27.135'),hotel('b','Hotel Merkez','38.421,27.139'),
+    hotel('c','Hotel Uzak','38.62,27.43')]);
+  assert.deepEqual(hotels.map(h=>h.place.id),['b','a']);
 });

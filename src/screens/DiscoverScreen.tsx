@@ -1,19 +1,24 @@
+import { TravelAssistant } from '../components/TravelAssistant';
+import { distinctPlaces, famousFirst, inProvince, lensFor, placeMatches, placesNear, provinceFor, type PlaceTheme } from '../services/placeScope';
+import { findProvince } from '../data/provinces';
 import { usePremium } from '../context/PremiumContext';
 import { DiscoveryAd } from '../components/DiscoveryAd';
 import { useExternalLink } from '../components/ExternalLinkDialog';
 import { windowLayout } from '../components/windowLayout';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
-import { useIsFocused, useNavigation, useScrollToTop } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { dual } from '../appearance/darkColors';
 import { StatusBar } from 'expo-status-bar';
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, startTransition } from 'react';
 import type { ComponentProps, ComponentRef } from 'react';
-import { Image, Linking, Platform, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Image, Platform, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Pressable } from '../components/Pressable';
 import type { ImageSourcePropType, NativeScrollEvent, NativeSyntheticEvent, StyleProp, ViewStyle } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { GuestBanner } from '../components/account/GuestBanner';
+import { AwayNotice } from '../components/discover/AwayNotice';
 import { DiscoverEditorialIntro } from '../components/discover/DiscoverEditorialIntro';
 import { EnterRow, Stagger } from '../components/motion';
 import { DiscoverEditorialRoutes, DiscoverFeaturedCarousel } from '../components/discover/DiscoverEditorialRoutes';
@@ -25,34 +30,43 @@ import { houseAds as defaultAds, isAdId, useCampaigns } from '../data/houseAds';
 import { ShortcutArt } from '../components/AnimatedArtwork';
 import { LocationProbe } from '../components/LocationProbe';
 import { placeImage } from '../components/PlaceInsights';
-import { useVisitCelebration } from '../components/PassportStamp';
 import { DiscoverNearby } from '../components/place/DiscoverNearby';
-import { TravelButton, TravelPanel, travel } from '../components/TravelUI';
+import { TravelButton, TravelIconButton, TravelScrollChrome, travel, type ScrollTracker } from '../components/TravelUI';
+import { liquid } from '../components/liquid';
 import type { SearchSheet } from '../components/SearchSheet';
+import type { SearchLocation } from '../services/searchIndex';
+import { askForLocation, useVisitToggle } from '../components/useVisit';
 import { Sheet } from '../components/Sheet';
 import { useKeepMounted } from '../components/useKeepMounted';
 import { usePlacePhoto } from '../components/usePlacePhoto';
-import { WeatherForecastSheet, weatherIcon } from '../components/WeatherCard';
+import { WeatherForecastSheet } from '../components/WeatherCard';
 import { useDiscovery } from '../context/DiscoveryContext';
+import { useStored } from '../features/storage';
 import { routeExamples } from '../data/routes';
 import type { RouteExample } from '../data/routes';
 import { getPlaceCoordinates, getPlacesForRegion, places as seedPlaces } from '../data/places';
 import type { Place } from '../data/places';
-import { provinces } from '../data/provinces';
 import type { IconName } from '../icons';
+import { useSceneFocused } from '../navigation/sceneFocus';
 import type { RootTabParamList } from '../navigation/types';
-import { NEAR_ME, getLastLocation, isFresh, nearestProvince, reversePlaceName, setNearMeMode, useCurrentLocation, useNearMeMode } from '../services/currentLocation';
+import { rootGlow } from '../components/screenGlow';
+import { useTabScrollToTop } from '../navigation/useTabScrollToTop';
+import { NEAR_ME, getLastLocation, getLocationInTurkey, isAbroad, isFresh, nearestProvince, reversePlaceName, setNearMeMode, useCurrentLocation, useNearMeMode } from '../services/currentLocation';
+import { accountNeeded } from '../services/accountGate';
+import { plusNeeded } from '../services/plusGate';
 import type { GeoPoint } from '../services/geocoding';
 import { haptics } from '../services/haptics';
 import { distanceMeters } from '../services/mapGeometry';
 import { findNearbyPlaces } from '../services/nearbyPlaces';
+import { cityHighlights } from '../services/cityHighlights';
+import { prepareMapCatalog, reconcileLivePlaces } from '../data/turkeyPlaces';
 import { areaKey, loadCachedPlaces, saveCachedPlaces } from '../services/placeCache';
-import { formatDistance } from '../services/routing';
+import { formatDistance, localRouteText } from '../i18n/routeUnits';
 import { getCachedWeather, getWeatherReport } from '../services/weather';
 import { useAppForeground } from '../services/appForeground';
 import type { WeatherReport } from '../services/weather';
 
-import { t, tx } from '../i18n';
+import { t, tArea, tx, tType } from '../i18n';
 type Intent = 'forYou' | 'popular' | 'hidden' | 'museums' | 'views' | 'history' | 'nature' | 'saved';
 
 /** Taramanın kısmi sonuçları ekrana en çok bu aralıkla yansır. */
@@ -60,13 +74,12 @@ const PARTIAL_MS = 1_000;
 const SCAN_START_MS = 240;
 const SCAN_FRESH_MS = 60_000;
 const SCAN_RETRY_MS = 15_000;
-const PAGE = 6;
 const NO_PLACES: Place[] = [];
 
 type Ranked = { place: Place; distance: number };
 const noRankedPlaces: Ranked[] = [];
 
-const isMuseum = (place: Place) => place.typeLabel === 'Müze' || /müze/i.test(place.name);
+const isMuseum = (place: Place) => placeMatches(place, 'Müze');
 const isOutdoor = (place: Place) => place.category === 'Manzara' || place.category === 'Doğa' || place.category === 'Yürüyüş';
 
 function matchesIntent(place: Place, intent: Intent, saved: Set<string>) {
@@ -74,22 +87,17 @@ function matchesIntent(place: Place, intent: Intent, saved: Set<string>) {
     case 'hidden': return Boolean(place.lesserKnown);
     case 'museums': return isMuseum(place);
     case 'views': return place.category === 'Manzara';
-    case 'history': return place.category === 'Tarih' || place.category === 'Mimari miras';
-    case 'nature': return place.category === 'Doğa' || place.category === 'Yürüyüş';
+    case 'history': return placeMatches(place,'Tarih');
+    case 'nature': return placeMatches(place,'Doğa');
     case 'saved': return saved.has(place.id);
     default: return true;
   }
 }
 
-function placeRecognition(place: Place) {
-  const details = place.details;
-  const articles = Math.max(0, details?.sitelinks ?? 0);
-  const catalogPriority = Number.parseInt(details?.popularity ?? '', 10) || 0;
-  return (details?.unesco ? 50 : 0) + Math.min(50, articles) + (details?.heritageRef ? 10 : 0) + catalogPriority;
-}
+const glow = rootGlow('discover');
 
 export function DiscoverScreen() {
-  const focused = useIsFocused();
+  const focused = useSceneFocused();
   // Show the retained list immediately. Starting/stopping its photo loaders,
   // weather, location and mascot work must not block a tap in the opposite tab.
   const active = useDeferredValue(useSettledTrue(useAppForeground() && focused, 180));
@@ -105,14 +113,15 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
   const insets = useSafeAreaInsets();
   const { split, canvas, leading: frameWidth, trailing } = windowLayout(width - insets.left - insets.right, fontScale);
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const chromeTrack = useRef<ScrollTracker>(undefined);
   const nearbyHeading = useRef<ComponentRef<typeof View>>(null);
-  useScrollToTop(scrollRef);
+  useTabScrollToTop(scrollRef);
   const {
-    region, regionPoint, setRegion, userPlaces, catalogPlaces, registerPlaces, savedPlaceIds, toggleSaved, visitedPlaceIds, toggleVisited,
+    region, regionPoint, setRegion, userPlaces, catalogPlaces, registerPlaces, savedPlaceIds, toggleSaved, visitedPlaceIds,
     plannedPlaceIds, togglePlanned, requestRoutePlan, addRecentSearch, coordsVersion, profileName, profilePhotoUri, savedRouteIds, toggleSavedRoute,
     requestTripDayRoute, rememberPersonalRoute, unhidePersonalRoute, setRoutePreferences,
   } = useDiscovery();
-  const celebrateVisit = useVisitCelebration();
+  const toggleVisit = useVisitToggle();
   const savedSet = useMemo(() => new Set(savedPlaceIds), [savedPlaceIds]);
   const visitedSet = useMemo(() => new Set(visitedPlaceIds), [visitedPlaceIds]);
 
@@ -123,41 +132,58 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
   const campaigns = useCampaigns(!adFree && active, region);
   const houseAds = useMemo(() => adFree ? [] : campaigns ?? defaultAds, [adFree, campaigns]);
   const nearMe = useNearMeMode() && !broad;
-  const { location, status: locationStatus } = useCurrentLocation(!active);
-  const [probing, setProbing] = useState(false);
+  const { location: fix, status: locationStatus } = useCurrentLocation(!active);
+  // Türkiye'den uzaktaki konum yok sayılır: bölge ve mesafeler seçili şehre göre kalır (currentLocation.isAbroad).
+  const abroad = useMemo(() => Boolean(fix && isAbroad(fix)), [fix]);
+  const location = abroad ? null : fix;
+  const [awaySeen, setAwaySeen, awayLoaded] = useStored('discover.awaySeen', false);
+  // `ask`: kullanıcı konumunu istedi, izin yoksa sorulur. İlk açılışta sorulmaz (tanıtımın son sayfası az önce sordu).
+  const [probing, setProbing] = useState<{ ask: boolean; at: number }>();
   const wantsNearMe = useRef(false);
   const checkedAutoLocation = useRef(false);
+  /** Kullanıcı konum düğmesine bastı: bulunamazsa ayarlar önerilir. */
+  const askedByHand = useRef(false);
   const pointKey = regionPoint.latitude.toFixed(2) + ',' + regionPoint.longitude.toFixed(2);
   const [placeName, setPlaceName] = useState<{ key: string; short: string; full: string }>();
 
   const applyLocation = useCallback((point: GeoPoint) => {
+    if (isAbroad(point)) return;
     const rounded = { latitude: Number(point.latitude.toFixed(4)), longitude: Number(point.longitude.toFixed(4)) };
     setNearMeMode(true);
-    setRegion(nearestProvince(rounded)?.name ?? 'Yakınında', rounded);
+    setRegion(provinceFor(rounded)?.name ?? nearestProvince(rounded)?.name ?? 'Yakınında', rounded);
   }, [setRegion]);
-  const locateMe = useCallback(() => {
-    haptics.selection();
+  const locateMe = useCallback((quiet = false) => {
+    if (!quiet) { haptics.selection(); setAwaySeen(false); askedByHand.current = true; }
     wantsNearMe.current = true;
-    const fix = getLastLocation();
-    if (isFresh(fix)) { wantsNearMe.current = false; applyLocation(fix); } else setProbing(true);
-  }, [applyLocation]);
+    const last = getLastLocation();
+    if (isFresh(last)) { wantsNearMe.current = false; applyLocation(last); } else setProbing({ ask: !quiet, at: Date.now() });
+  }, [applyLocation, setAwaySeen]);
   useEffect(() => {
-    if (region === NEAR_ME) { setNearMeMode(true); setRegion(nearestProvince(regionPoint)?.name ?? 'Yakınında', regionPoint); }
+    if (region === NEAR_ME) { setNearMeMode(true); setRegion(provinceFor(regionPoint)?.name ?? nearestProvince(regionPoint)?.name ?? 'Yakınında', regionPoint); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
     if (!active || checkedAutoLocation.current) return;
-    let current = true;
-    AsyncStorage.getItem('roamly.nearme.asked.v1').then((asked) => {
-      if (!current) return;
-      checkedAutoLocation.current = true;
-      if (asked) return;
-      void AsyncStorage.setItem('roamly.nearme.asked.v1', '1');
-      locateMe();
-    }).catch(() => undefined);
-    return () => { current = false; };
+    // Keşfet her zaman bulunulan yerin çevresini gösterir (29 Aralık 2026: şehir seçme kaldırıldı).
+    checkedAutoLocation.current = true;
+    locateMe(true);
   }, [active, locateMe]);
-  useEffect(() => { if (nearMe && active && !isFresh(getLastLocation())) setProbing(true); }, [nearMe, active]);
+  useEffect(() => { if (nearMe && active && !isFresh(getLastLocation())) setProbing({ ask: true, at: Date.now() }); }, [nearMe, active]);
+  useEffect(() => {
+    if (!active || !askedByHand.current) return;
+    if (locationStatus === 'ready') askedByHand.current = false;
+    if (locationStatus !== 'unavailable' || !probing?.ask) return;
+    askedByHand.current = false;
+    setProbing(undefined);
+    askForLocation(t('Çevrendeki yerleri görmek için konum iznini aç.'));
+  }, [active, locationStatus, probing]);
+  useEffect(() => {
+    if (!abroad || !active) return;
+    wantsNearMe.current = false;
+    setNearMeMode(false);
+    // Eski sürüm yurt dışındaki konumu bölge olarak kaydetmiş olabilir.
+    if (!broad && isAbroad(regionPoint)) setRegion(awayCity.name, awayCity.point);
+  }, [abroad, active, broad, regionPoint, setRegion]);
   useEffect(() => {
     if (!location || !active) return;
     if (wantsNearMe.current) { wantsNearMe.current = false; applyLocation(location); return; }
@@ -174,6 +200,8 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
   const here = placeName?.key === pointKey ? placeName : undefined;
   const locationLabel = nearMe ? here?.full ?? region : region;
   const cityLabel = nearMe ? here?.short ?? region : region;
+  // Konum yokken eski bir şehrin adı "buradasın" gibi durmasın.
+  const hereLabel = nearMe || abroad ? cityLabel : t('Konumunu aç');
 
   /* ── Hava ── */
   const [weather, setWeather] = useState<{ key: string; report?: WeatherReport; loading: boolean; stale: boolean }>();
@@ -227,12 +255,14 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
       lastShown = Date.now();
       pending = undefined;
       displayedScan.current = scanKey;
-      setNearby({ key: scanKey, places });
+      setNearby({ key: scanKey, places: reconcileLivePlaces(places) });
       setStatus('ready');
     };
     if (!shown || retry !== (previous?.retry ?? 0)) setStatus('loading');
     // Sekme geçişi devam ederken taramayı ve önbellek ayrıştırmasını başlatma.
     const start = setTimeout(() => {
+      // Gömülü veri seti ağ cevabından önce hazır olsun: canlı kayıt oradaki sınıf ve doğrulanmış konumla birleşir (Harita'daki gibi).
+      const catalog = prepareMapCatalog(controller.signal).catch(() => false);
       if (!shown) void loadCachedPlaces(cacheKey).then((cached) => {
         if (!controller.signal.aborted && cached && !shown) show(cached.places);
       });
@@ -246,9 +276,11 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
           else if (!timer) timer = setTimeout(() => { timer = undefined; if (pending && !controller.signal.aborted) show(pending); }, wait);
         },
         onSource: (source, ok) => { if (!ok && (source === 'osm' || source === 'wiki')) complete = false; },
-      }).then((places) => {
+      }).then(async (live) => {
+        await catalog;
         if (controller.signal.aborted) return;
         if (timer) clearTimeout(timer);
+        const places = reconcileLivePlaces(live);
         completedScan.current = { key: scanKey, retry, freshUntil: Date.now() + (complete ? SCAN_FRESH_MS : SCAN_RETRY_MS) };
         show(places);
         // Kısmi sonuçlar yerine yalnız son liste bağlama yazılır (her kayıt bütün tüketicileri uyandırır).
@@ -272,19 +304,33 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
   const catalogFallback = scanned ? NO_PLACES : catalogPlaces;
   // Kısmi tarama sonuçları geldikçe başlangıç kataloğundaki konumları yeniden tarama.
   const starterPlaces = useMemo(() => getPlacesForRegion(region, userPlaces, regionPoint), [region, userPlaces, regionPoint, coordsVersion]);
+  // İLİN BİLİNEN YERLERİ (28 Aralık 2026): tarama şehir merkezinin 20 km çevresini getiriyor; İzmir seçilince Efes ile
+  // Bergama listeye hiç girmiyordu. Gömülü veri setinden, ağ beklemeden gelir; merkeze uzaklık sınırı onlara uygulanmaz.
+  const [highlights, setHighlights] = useState<{ key: string; places: Place[] }>();
+  const known = !nearMe && highlights?.key === scanKey ? highlights.places : NO_PLACES;
+  useEffect(() => {
+    if (!active || broad || nearMe || known.length) return undefined;
+    const controller = new AbortController();
+    const timer = setTimeout(() => void cityHighlights(region, regionPoint, controller.signal).then((places) => {
+      if (!controller.signal.aborted && places.length) setHighlights({ key: scanKey, places });
+    }).catch(() => undefined), SCAN_START_MS);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [active, broad, nearMe, known, region, regionPoint, scanKey]);
   const all = useMemo<Ranked[]>(() => {
     const unique = new Map(starterPlaces.map((place) => [place.id, place]));
     for (const place of scanned ?? catalogFallback.filter((item) => item.region === region)) unique.set(place.id, place);
+    for (const place of known) if (!unique.has(place.id)) unique.set(place.id, place);
+    const kept = new Set(known.map(({ id }) => id));
     const limit = nearMe ? 40_000 : 65_000;
     const ranked: Ranked[] = [];
     for (const place of unique.values()) {
       const point = getPlaceCoordinates(place);
       const distance = point ? distanceMeters(regionPoint, point) : Number.POSITIVE_INFINITY;
-      if (broad || distance <= limit) ranked.push({ place, distance });
+      if (broad || distance <= limit || kept.has(place.id)) ranked.push({ place, distance });
     }
     return ranked.sort((a, b) => a.distance - b.distance);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [region, regionPoint, starterPlaces, scanned, catalogFallback, nearMe, broad, coordsVersion]);
+  }, [region, regionPoint, starterPlaces, scanned, catalogFallback, known, nearMe, broad, coordsVersion]);
   const distances = useMemo(() => new Map(all.map(({ place, distance }) => [place.id, distance])), [all]);
   // EKRANDA GÖSTERİLEN MESAFE her zaman SENİN konumundan. Eskiden seçilen ilin merkezinden ölçülüyordu: Manisa seçip
   // merkezdeki bir yere bakınca, İzmir'de olsan bile "1 km" yazıyordu. Konum yoksa mesafe hiç gösterilmez (ilçe yazar).
@@ -304,6 +350,7 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
 
   /* ── Bugünün keşfi: havaya, ışığa, yakınlığa ve fotoğrafa göre puan ── */
   // En iyi üç yer (Günün önerisi kaydırmalı kartları); ilk sıradaki "Günün keşfi".
+  const today = Math.floor(Date.now() / 86_400_000);
   const picks = useMemo(() => {
     const best: Array<{ place: Place; score: number; image: boolean }> = [];
     all.forEach(({ place, distance }, index) => {
@@ -313,6 +360,10 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
       if (place.lesserKnown) score += 3;
       if (place.details?.unesco) score += 3;
       if (place.details?.heritageRef) score += 1;
+      // Bilinirlik: İstanbul'da 800 yer merkeze yakın; yalnız yakınlıkla "Tapu ve Kadastro Binası" öne çıkıyordu.
+      // Küçük günlük kayma aynı üç yerin her gün başta kalmasını önler.
+      score += Math.min(10, 1.6 * Math.log2(1 + (place.details?.sitelinks ?? 0)));
+      score += (place.id.charCodeAt(place.id.length - 1) + today) % 5 * 0.7;
       if (indoorDay) score += isMuseum(place) ? 6 : isOutdoor(place) ? -5 : 0;
       if (brightDay && isOutdoor(place)) score += 3;
       if (region === 'Manisa' && place.id === 'sardes' && !indoorDay && !visitedSet.has(place.id)) score += 7;
@@ -326,22 +377,26 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
     });
     // Kartlar büyük fotoğraflı: fotoğrafı olanlar önce.
     return best.map(({ place }) => place);
-  }, [all, region, indoorDay, brightDay, visitedSet]);
+  }, [all, region, indoorDay, brightDay, visitedSet, today]);
 
   const [intent, setIntent] = useState<Intent>('forYou');
-  const [pageSize, setPageSize] = useState(PAGE);
   const [placesOpen, setPlacesOpen] = useState(false);
-  // "Kaydettiklerim" dışında kayıt listesi değişince filtre yeniden çalışmaz.
-  const intentSaved = intent === 'saved' ? savedSet : undefined;
+  // Şehir seçiliyken yalnız o il: Manisa'da İzmir Saat Kulesi öne geçmesin.
+  const localPlaces = useMemo(() => {
+    if (broad || (nearMe && !placesOpen)) return all;
+    const province = provinceFor(regionPoint);
+    if (!province) return all;
+    const valid = new Set(inProvince(all.map(item => item.place), province.plate));
+    return all.filter(({place}) => valid.has(place));
+  }, [placesOpen, broad, nearMe, regionPoint, all]);
   const nearbyRanked = useMemo(() => {
     if (!placesOpen) return noRankedPlaces;
-    if (intent === 'forYou') return all;
-    const currentSaved = intentSaved ?? new Set<string>();
-    const matches = all.filter(({ place }) => matchesIntent(place, intent, currentSaved));
-    if (intent === 'popular') matches.sort((first, second) => placeRecognition(second.place) - placeRecognition(first.place) || first.distance - second.distance);
-    return matches;
-  }, [all, intent, intentSaved, placesOpen]);
-  // Liste sırası seçilen bölgeye göre kalır; kartta yazan mesafe senin konumundan.
+    const filtered = intent === 'forYou' ? localPlaces : localPlaces.filter(({place}) => matchesIntent(place, intent, savedSet));
+    const matches = distinctPlaces(filtered, savedSet, visitedSet);
+    // Yakınındaysan en yakından; listeden seçilen şehirde en bilinenden başlar.
+    return intent === 'popular' || !nearMe ? famousFirst(matches) : matches;
+  }, [localPlaces, intent, savedSet, visitedSet, placesOpen, nearMe]);
+  // Kartta yazan mesafe her zaman senin konumundan.
   const nearbyShown = useMemo(() => !shownDistances || shownDistances === distances ? nearbyRanked
     : nearbyRanked.map(({ place }) => ({ place, distance: shownDistances.get(place.id) ?? Number.POSITIVE_INFINITY })),
   [nearbyRanked, shownDistances, distances]);
@@ -351,33 +406,35 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchMounted, setSearchMounted] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [locationOpen, setLocationOpen] = useState(false);
   const [routesOpen, setRoutesOpen] = useState(false);
   const [topVisible, setTopVisible] = useState(true);
   const afterPlaces = useRef<(() => void) | undefined>(undefined);
   const afterFilters = useRef<(() => void) | undefined>(undefined);
-  const afterLocation = useRef<(() => void) | undefined>(undefined);
   const afterRoutes = useRef<(() => void) | undefined>(undefined);
   const afterDetail = useRef<(() => void) | undefined>(undefined);
-  const placeAfterSearch = useRef<Place | null>(null);
+  const afterSearch = useRef<(() => void) | undefined>(undefined);
   const selectPlace = useCallback((place: Place) => { registerPlaces([place]); setSelected(place); }, [registerPlaces]);
   const openPlace = useCallback((place: Place) => { haptics.light(); selectPlace(place); }, [selectPlace]);
   const savePlace = useCallback((place: Place) => { registerPlaces([place]); toggleSaved(place.id); }, [registerPlaces, toggleSaved]);
-  const browseMap = useCallback(() => navigation.navigate('Harita', { browseNearby: true }), [navigation]);
-  const chooseIntent = useCallback((next: Intent) => { setIntent(next); setPageSize(PAGE); }, []);
+  const browseMap = useCallback(() => navigation.navigate('Harita', { browseNearby: true, browseLens: lensFor(intent) }), [navigation, intent]);
+  const chooseIntent = useCallback((next: Intent) => { setIntent(next); }, []);
   const openSearch = useCallback(() => { setSearchMounted(true); setSearchOpen(true); }, []);
-  const openLocation = useCallback(() => { haptics.selection(); setLocationOpen(true); }, []);
   const openFilters = useCallback(() => { haptics.selection(); setFiltersOpen(true); }, []);
   const openProfile = useCallback(() => navigation.navigate('Profil'), [navigation]);
   const openTrip = useCallback((openTripId: string) => navigation.navigate('Geziler', { openTripId }), [navigation]);
   const showRoutes = useCallback(() => setRoutesOpen(true), []);
-  const closeSearch = useCallback(() => { placeAfterSearch.current = null; setSearchOpen(false); }, []);
+  const closeSearch = useCallback(() => { afterSearch.current = undefined; setSearchOpen(false); }, []);
   const onSearchDismiss = useCallback(() => {
-    const place = placeAfterSearch.current;
-    placeAfterSearch.current = null;
-    if (place) setSelected(place);
+    const action = afterSearch.current;
+    afterSearch.current = undefined;
+    action?.();
   }, []);
-  const openWeather = useCallback(() => setWeatherOpen(true), []);
+  /** Konum hapı: konum biliniyorsa oranın hava durumu, bilinmiyorsa konumu ister. */
+  const openLocation = useCallback(() => {
+    if (!nearMe) { locateMe(); return; }
+    haptics.selection();
+    setWeatherOpen(true);
+  }, [locateMe, nearMe]);
   const closeWeather = useCallback(() => setWeatherOpen(false), []);
   const retryWeather = useCallback(() => { forceWeather.current = true; setWeatherRetry((value) => value + 1); }, []);
   const closeDetail = useCallback(() => setSelected(null), []);
@@ -386,7 +443,6 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
     afterDetail.current = undefined;
     action?.();
   }, []);
-  const showMore = useCallback(() => setPageSize((value) => value + PAGE), []);
   const refresh = useCallback(() => {
     setPulled(true);
     forceWeather.current = true;
@@ -405,36 +461,26 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
     closeDetailThen(() => navigation.navigate('Harita', { directionsTo: { name: place.name, latitude: point.latitude, longitude: point.longitude } }));
   }
   function closeDetailThen(action: () => void) {
-    if (Platform.OS === 'ios') afterDetail.current = action;
+    const leave = placesOpen ? () => choosePlaceAction(action) : action;
+    if (Platform.OS === 'ios') afterDetail.current = leave;
     closeDetail();
-    if (Platform.OS !== 'ios') action();
+    if (Platform.OS !== 'ios') leave();
   }
-  const chooseRegion = useCallback((name: string, point: GeoPoint, subtitle?: string) => {
-    setNearMeMode(false);
-    wantsNearMe.current = false;
-    setProbing(false);
-    addRecentSearch({ name, subtitle, point });
-    setRegion(name, point);
-    setIntent('forYou');
-    setPageSize(PAGE);
-  }, [addRecentSearch, setRegion]);
+  // Aramada seçilen yer haritada açılır; Keşfet'in konumu değişmez (29 Aralık 2026, kullanıcı isteği).
+  const leaveSearch = useCallback((action: () => void) => {
+    if (Platform.OS === 'ios') afterSearch.current = action;
+    setSearchOpen(false);
+    if (Platform.OS !== 'ios') action();
+  }, []);
   const onSearchPlace = useCallback((place: Place) => {
     registerPlaces([place]);
-    if (Platform.OS === 'ios') placeAfterSearch.current = place;
-    else setSelected(place);
-    setSearchOpen(false);
-  }, [registerPlaces]);
-  const onSearchLocation = useCallback((result: { name: string; point: GeoPoint; subtitle?: string }) => {
-    setSearchOpen(false);
-    chooseRegion(result.name, result.point, result.subtitle);
-  }, [chooseRegion]);
+    leaveSearch(() => navigation.navigate('Harita', { focusPlace: place, focusRequest: Date.now() }));
+  }, [leaveSearch, navigation, registerPlaces]);
+  const onSearchLocation = useCallback((showLocation: SearchLocation) => {
+    addRecentSearch({ name: showLocation.name, subtitle: showLocation.subtitle, point: showLocation.point });
+    leaveSearch(() => navigation.navigate('Harita', { showLocation }));
+  }, [addRecentSearch, leaveSearch, navigation]);
   const searchable = useMemo(() => searchOpen ? all.map(({ place }) => place) : NO_PLACES, [all, searchOpen]);
-  const searchLeading = useMemo(() => {
-    if (!searchMounted) return undefined;
-    const { SearchResultRow } = require('../components/SearchSheet') as typeof import('../components/SearchSheet');
-    return <SearchResultRow title={t('Konumumu kullan')} detail={t('Bulunduğun yerin çevresi')} icon="navigate-outline"
-      onPress={() => { setSearchOpen(false); locateMe(); }} />;
-  }, [locateMe, searchMounted]);
   const detailMounted = useKeepMounted(Boolean(selected), 850);
   const PlaceDetailSheet = detailMounted
     ? (require('../components/place/PlaceDetailSheet') as typeof import('../components/place/PlaceDetailSheet')).PlaceDetailSheet : undefined;
@@ -444,9 +490,19 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
     .sort((left, right) => Number(right.region === region) - Number(left.region === region)), [region]);
   const savedRoutes = useMemo(() => new Set(savedRouteIds), [savedRouteIds]);
   const openRoute = useCallback((id: string) => { haptics.selection(); requestRoutePlan(id); navigation.navigate('Harita'); }, [navigation, requestRoutePlan]);
-  const openPlanner = useCallback(() => { requestRoutePlan(); navigation.navigate('Harita'); }, [navigation, requestRoutePlan]);
-  const animateEditorial = active && topVisible && !selected && !filtersOpen && !locationOpen && !routesOpen && !searchOpen && !placesOpen;
+  const planFor = useCallback((interest: PlaceTheme, mode?: 'Araç' | 'Yaya') => {
+    if (accountNeeded('plan') || plusNeeded('dayPlan')) return;
+    const origin = broad || nearMe ? undefined : { name: region, point: regionPoint };
+    navigation.navigate('Harita', {dayPlan:{origin, interest, mode, request: Date.now()}});
+  }, [broad, nearMe, region, regionPoint, navigation]);
+  const openPlanner = useCallback(() => planFor('Karışık'), [planFor]);
+  const planCategory = useCallback(() => {
+    const lens = lensFor(intent);
+    planFor(lens === 'Tarih' || lens === 'Müze' || lens === 'Doğa' || lens === 'Manzara' ? lens : 'Karışık');
+  }, [planFor, intent]);
+  const animateEditorial = active && topVisible && !selected && !filtersOpen && !routesOpen && !searchOpen && !placesOpen;
   const trackTop = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    chromeTrack.current?.(event);
     const visible = event.nativeEvent.contentOffset.y < 230;
     // Bütün ekranı yeniden çizer; geçiş olarak işaretli: React çizimi bölebilir, kaydırma karesi beklemez.
     startTransition(() => setTopVisible((previous) => previous === visible ? previous : visible));
@@ -457,16 +513,17 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
   })), [savedRoutes]);
   /* ── Sana özel rotalar: gezdiklerinden öğrenen öneriler (services/personalRoutes.ts) ── */
   // Bütün Türkiye seçiliyken bulunduğun yerden; konum da yoksa hazır rotalar gösterilir.
-  const broadPoint = broad ? location ?? getLastLocation() ?? undefined : undefined;
+  const broadPoint = broad ? location ?? getLocationInTurkey() ?? undefined : undefined;
   const routeCenter = broad ? broadPoint : regionPoint;
   const personal = usePersonalRoutes(routeCenter, active);
   const { saved: savedPersonal, toggle: savePersonal } = useSavePersonalRoute(routeCenter, cityLabel);
   const openPersonal = useCallback((route: PersonalRoute) => {
+    if (accountNeeded('plan')) return;
     haptics.selection();
     registerPlaces(route.stops.map(({ place }) => place));
     rememberPersonalRoute('opened', { themes: [route.theme], placeIds: route.stops.map(({ place }) => place.id) });
     setRoutePreferences({ mode: route.walking ? 'Yaya' : 'Araç' });
-    requestTripDayRoute(route.stops, startsFromHere(route, getLastLocation() ?? undefined));
+    requestTripDayRoute(route.stops, startsFromHere(route, getLocationInTurkey() ?? undefined));
     navigation.navigate('Harita');
   }, [navigation, registerPlaces, rememberPersonalRoute, requestTripDayRoute, setRoutePreferences]);
   const hidePersonal = useCallback((route: PersonalRoute) => rememberPersonalRoute('hidden',
@@ -506,16 +563,6 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
     const place = featuredPlaces.find((item) => item.id === id);
     if (place) openPlace(place);
   }, [featuredPlaces, openPlace, openRoute, houseAds, requestLink]);
-  const dismissLocation = useCallback(() => {
-    const action = afterLocation.current;
-    afterLocation.current = undefined;
-    action?.();
-  }, []);
-  const chooseLocationAction = useCallback((action: () => void) => {
-    if (Platform.OS === 'ios') afterLocation.current = action;
-    setLocationOpen(false);
-    if (Platform.OS !== 'ios') action();
-  }, []);
   const dismissRoutes = useCallback(() => {
     const action = afterRoutes.current;
     afterRoutes.current = undefined;
@@ -565,42 +612,59 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
   }, [chooseIntent, locateMe, nearMe, scrollTo]);
   const openIdea = useCallback((idea: RouteIdea) => {
     haptics.selection();
-    navigation.navigate('Harita', { dayPlan: { interest: idea.interest, mode: idea.mode, request: Date.now() } });
-  }, [navigation]);
+    planFor(idea.interest, idea.mode);
+  }, [planFor]);
   // Yakındaki kartlar ilk geldiklerinde sırayla yükselir.
   const nearbyBorn = useRef(0);
-  const closest = useMemo(() => (broad ? all.slice().sort((a, b) => placeRecognition(b.place) - placeRecognition(a.place)) : all).slice(0, split ? 8 : 3), [all, broad, split]);
+  const closest = useMemo(() => distinctPlaces((nearMe ? all : famousFirst(localPlaces)).slice(0, 40), savedSet, visitedSet).slice(0, split ? 8 : 3),
+    [all, localPlaces, nearMe, savedSet, visitedSet, split]);
   if (closest.length && !nearbyBorn.current) nearbyBorn.current = Date.now();
-  const weatherLabel = report?.current ? report.current.temperature + '°, ' + report.current.label : undefined;
+  // Eskiden şehir merkezine en yakın altı yer geliyordu; artık açılan yerin gerçekten yakınındakiler.
+  const nearSelected = useMemo(() => selected ? placesNear(selected, all.map(({ place }) => place), 6) : undefined, [selected, all]);
+  const weatherLabel = report?.current ? report.current.temperature + '°, ' + tType(report.current.label) : undefined;
+
+  const detail = PlaceDetailSheet ? <PlaceDetailSheet place={selected} visible={Boolean(selected)} onClose={closeDetail} onDismiss={finishDetail}
+      distance={selected ? shownDistances?.get(selected.id) : undefined}
+      saved={!!selected && savedSet.has(selected.id)} visited={!!selected && visitedSet.has(selected.id)} planned={!!selected && plannedPlaceIds.includes(selected.id)}
+      nearby={nearSelected}
+      onSave={() => { if (selected) savePlace(selected); }} onVisited={() => {
+        if (!selected) return;
+        const place = selected;
+        void toggleVisit(place, { onDirections: () => directionsTo(place) });
+      }} onPlan={() => { if (selected) { registerPlaces([selected]); togglePlanned(selected.id); } }} onMap={() => { if (selected) showOnMap(selected); }}
+      onDirections={() => { if (selected) directionsTo(selected); }} onOpenNearby={selectPlace} /> : null;
 
   return <>
-    {probing && active ? <LocationProbe onFix={() => setProbing(false)} /> : null}
-    <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
-      <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.backdrop]} importantForAccessibility="no-hide-descendants">
+    {probing && active ? <LocationProbe key={probing.at} ask={probing.ask} onFix={() => setProbing(undefined)} /> : null}
+    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, glow]}>
+      {glow ? null : <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.backdrop]} importantForAccessibility="no-hide-descendants">
         <LinearGradient colors={['#F4F3FC', '#F7F6FD', '#F1F1FC']} locations={[0, 0.62, 1]} style={StyleSheet.absoluteFill} />
-        <LinearGradient colors={['#C0F0C2', '#D8EEDC', '#F7EBC100']} start={{ x: 0, y: 0 }} end={{ x: 0.96, y: 1 }}
+        <LinearGradient colors={mintCloud} start={{ x: 0, y: 0 }} end={{ x: 0.96, y: 1 }}
           style={[styles.greenCloud, { width: frameWidth * 0.47 }]} />
-        <LinearGradient colors={['#A8DCF2D0', '#BAB4F1CB']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.blueCloud} />
-      </View>
+        <LinearGradient colors={skyCloud} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.blueCloud} />
+      </View>}
       <ScrollView ref={scrollRef} contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 8) + 96 }}
-        onScroll={trackTop} scrollEventThrottle={80}
+        onScroll={trackTop} scrollEventThrottle={32}
         keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
         showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="never"
         refreshControl={<RefreshControl refreshing={pulled && status === 'loading'} tintColor={travel.ink}
           colors={[travel.ink]} onRefresh={refresh} />}>
         <View style={{ width: canvas, alignSelf: 'center', flexDirection: split ? 'row' : 'column', gap: split ? 16 : 0 }}>
         <View style={{ width: frameWidth }}>
-        <DiscoverEditorialIntro frameWidth={frameWidth} animate={animateEditorial} city={cityLabel} nearMe={nearMe} weatherLabel={weatherLabel}
+        <DiscoverEditorialIntro frameWidth={frameWidth} animate={animateEditorial} city={hereLabel} nearMe={nearMe} weatherLabel={weatherLabel}
           profileName={profileName} profilePhotoUri={profilePhotoUri} onLocation={openLocation}
           onSearch={openSearch} onFilters={openFilters} onProfile={openProfile} onOpenTrip={openTrip} />
         <View style={styles.column}><Stagger>
+          {abroad && awayLoaded && !awaySeen ? <AwayNotice city={cityLabel} onChoose={openSearch} onClose={() => setAwaySeen(true)} /> : null}
           <View style={styles.actions}>
             <ActionTile tile={editorialShortcuts.nature} active={animateEditorial} index={0} largeText={fontScale > 1.25} onPress={() => browsePlaces('nature')} />
             <ActionTile tile={editorialShortcuts.history} active={animateEditorial} index={1} largeText={fontScale > 1.25} onPress={() => browsePlaces('history')} />
-            <ActionTile tile={editorialShortcuts.city} active={animateEditorial} index={2} largeText={fontScale > 1.25} onPress={openLocation} />
+            <ActionTile tile={editorialShortcuts.city} active={animateEditorial} index={2} largeText={fontScale > 1.25} onPress={() => browsePlaces('forYou')} />
             <ActionTile tile={editorialShortcuts.plan} active={animateEditorial} index={3} largeText={fontScale > 1.25} onPress={openPlanner} />
           </View>
 
+          <View style={{marginTop:16}}><TravelAssistant /></View>
+          <GuestBanner />
           <View style={styles.editorialFeature}>
             <DiscoverFeaturedCarousel items={featureItems} width={Math.max(1, frameWidth - 20)} onOpen={openFeature} advance={animateEditorial} />
           </View>
@@ -611,7 +675,7 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
           </View>
 
         </Stagger></View>
-        <DiscoveryAd active={active && !selected && !filtersOpen && !locationOpen && !routesOpen && !searchOpen && !placesOpen} />
+        <DiscoveryAd active={active && !selected && !filtersOpen && !routesOpen && !searchOpen && !placesOpen} />
         </View>
         <View style={[styles.column, { width: trailing }, split && { alignSelf: 'flex-start', paddingLeft: 0 }]}>
         <Stagger>
@@ -620,7 +684,7 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
               <LinearGradient colors={['#E4F4EA', '#EEF2FF', '#F7F1FF']} style={StyleSheet.absoluteFill}
                 start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} />
               <View style={styles.shelfTitle}>
-                <Text accessibilityRole="header" style={styles.sectionTitle}>{broad ? 'Keşfedilecek yerler' : 'Yakınında'}</Text>
+                <Text accessibilityRole="header" style={styles.sectionTitle}>{t(nearMe ? 'Yakınında' : 'Keşfedilecek yerler')}</Text>
                 <Text numberOfLines={1} style={styles.shelfCity}>{tx(cityLabel)}</Text>
               </View>
               {fontScale <= 1.4 ? <Image source={nearbyMascot} resizeMode="contain" accessible={false} style={styles.shelfMascot} /> : null}
@@ -630,8 +694,8 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
                 <NearbyCard place={place} distance={shownDistances?.get(place.id)}
                   saved={savedSet.has(place.id)} loadPhoto={active && (split || !topVisible)} onOpen={openPlace} onSave={savePlace} />
               </EnterRow>)}
-              {!closest.length ? <Text accessibilityLiveRegion="polite" style={styles.shelfEmpty}>{loading ? 'Yakındaki yerler aranıyor…'
-                : status === 'error' ? 'Yerler yüklenemedi. Yenilemek için ekranı aşağı çek.' : 'Bu çevrede henüz yer bulunamadı.'}</Text> : null}
+              {!closest.length ? <Text accessibilityLiveRegion="polite" style={styles.shelfEmpty}>{loading ? t('Yakındaki yerler aranıyor…')
+                : status === 'error' ? t('Yerler yüklenemedi. Yenilemek için ekranı aşağı çek.') : t('Bu çevrede henüz yer bulunamadı.')}</Text> : null}
               <Pressable accessibilityRole="button" onPress={() => browsePlaces('forYou')} style={({ pressed }) => [styles.shelfAll, pressed && styles.pressed]}>
                 <Text style={styles.shelfMapText}>{t('Tüm yerleri gör')}</Text><Ionicons name="arrow-forward" size={18} color="#4934A5" />
               </Pressable>
@@ -642,46 +706,10 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
         </Stagger></View>
         </View>
       </ScrollView>
+      {/* Büyük "Keşfet" başlığı geçilince üstte cam şerit: küçük başlık + arama. */}
+      <TravelScrollChrome trackRef={chromeTrack} title={t('Keşfet')} threshold={110} topColor="#F4F3FC" maxWidth={canvas - 36}
+        action={<TravelIconButton icon="search" label={t('Şehir, ilçe, köy ya da yer ara')} onPress={openSearch} />} />
     </SafeAreaView>
-
-    <Sheet title={t('Şehir seç')} visible={locationOpen} onClose={() => setLocationOpen(false)} onDismiss={dismissLocation} appearance="minimal" swipeToClose>
-      {locationOpen ? <View style={styles.citySheet}>
-        <Pressable accessibilityRole="search" accessibilityLabel={t('Şehir veya bölge ara')} onPress={() => chooseLocationAction(openSearch)} style={styles.citySearch}>
-          <Ionicons name="search-outline" size={23} color="#17162B" />
-          <Text style={styles.citySearchText}>{t('Şehir veya bölge ara')}</Text>
-        </Pressable>
-        <View style={styles.currentCity}>
-          <View style={styles.currentCityIcon}><Ionicons name="location" size={23} color="#654BDB" /></View>
-          <View style={styles.rowCopy}>
-            <Text style={styles.cityKicker}>{t('Gösterilen bölge')}</Text>
-            <Text numberOfLines={2} style={styles.currentCityName}>{tx(locationLabel)}</Text>
-          </View>
-          {!broad ? <Pressable accessibilityRole="button" accessibilityLabel={weatherLabel ?? 'Hava durumu'}
-            onPress={() => chooseLocationAction(openWeather)} style={styles.cityWeather}>
-            <Ionicons name={weatherIcon(report)} size={19} color="#5944B6" />
-            <Text style={styles.shelfMapText}>{sky ? sky.temperature + '°' : 'Hava'}</Text>
-          </Pressable> : null}
-        </View>
-        <TravelButton title={t('Konumumu kullan')} icon="navigate-outline" onPress={() => chooseLocationAction(showNearby)} />
-        <Text accessibilityRole="header" style={styles.citySectionTitle}>{t('Popüler şehirler')}</Text>
-        <View style={styles.cityGrid}>
-          {popularCities.map((city) => <Pressable key={city.plate} accessibilityRole="button"
-            accessibilityState={{ selected: !nearMe && region === city.name }}
-            onPress={() => chooseLocationAction(() => chooseRegion(city.name, city.point))}
-            style={({ pressed }) => [styles.cityPill, !nearMe && region === city.name && styles.cityPillOn, pressed && styles.pressed]}>
-            <Text style={styles.cityPillText}>{tx(city.name)}</Text>
-            {!nearMe && region === city.name ? <Ionicons name="checkmark" size={16} color="#5540B8" /> : null}
-          </Pressable>)}
-        </View>
-        {probing && locationStatus === 'unavailable' ? <TravelPanel style={styles.locationNotice}>
-          <Text style={styles.caption}>{t('Konumuna ulaşılamadı. Aramadan bir şehir seçebilirsin.')}</Text>
-          <TravelButton secondary title={t('Konum ayarları')} onPress={() => chooseLocationAction(() => {
-            setProbing(false);
-            void Linking.openSettings();
-          })} />
-        </TravelPanel> : null}
-      </View> : null}
-    </Sheet>
 
     <Sheet title={t('Sana Özel Rotalar')} visible={routesOpen} onClose={() => setRoutesOpen(false)} onDismiss={dismissRoutes} appearance="minimal" swipeToClose>
       {routesOpen ? <View style={styles.filtersSheet}>
@@ -689,7 +717,7 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
           onOpen={(route) => chooseRouteAction(() => openPersonal(route))} /> : null}
         <Text accessibilityRole="header" style={styles.citySectionTitle}>{t('Hazır rotalar')}</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.ideas}>
-          {routeIdeas.map((idea) => <Pressable key={idea.label} accessibilityRole="button" accessibilityLabel={idea.label + ', haritada gün planı oluştur'}
+          {routeIdeas.map((idea) => <Pressable key={idea.label} accessibilityRole="button" accessibilityLabel={t('{name}, haritada gün planı oluştur', { name: t(idea.label) })}
             onPress={() => chooseRouteAction(() => openIdea(idea))} style={({ pressed }) => [styles.idea, pressed && styles.pressed]}>
             <View style={[styles.ideaIcon, { backgroundColor: idea.tint + '1F' }]}><Ionicons name={idea.icon} size={17} color={idea.tint} /></View>
             <Text style={styles.ideaText}>{tx(idea.label)}</Text>
@@ -713,29 +741,19 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
       </View> : null}
     </Sheet>
 
-    <Sheet title={intent === 'saved' ? 'Kaydedilenler' : 'Yerleri keşfet'} visible={placesOpen}
-      onClose={() => setPlacesOpen(false)} onDismiss={finishPlaces} appearance="minimal" swipeToClose>
-      {placesOpen ? <DiscoverNearby ranked={nearbyShown} title={cityLabel}
-        activeFilter={intent} onFilter={chooseIntent} loading={loading} error={status === 'error'} showDistance={Boolean(shownDistances)}
-        loadPhotos={active} limit={pageSize} savedIds={savedSet} visitedIds={visitedSet}
-        onOpen={(place) => choosePlaceAction(() => openPlace(place))} onSave={savePlace} onMap={() => choosePlaceAction(browseMap)}
-        onMore={showMore} onRetry={refresh} /> : null}
-    </Sheet>
+    <DiscoverNearby visible={placesOpen} onClose={() => setPlacesOpen(false)} onDismiss={finishPlaces}
+      ranked={nearbyShown} title={nearMe ? region : cityLabel}
+      onPlan={() => choosePlaceAction(planCategory)}
+      activeFilter={intent} onFilter={chooseIntent} loading={loading} error={status === 'error'} showDistance={Boolean(shownDistances)}
+      loadPhotos={active && !selected} savedIds={savedSet} visitedIds={visitedSet}
+      onOpen={openPlace} onSave={savePlace} onMap={() => choosePlaceAction(browseMap)} onRetry={refresh}>
+      {placesOpen ? detail : null}
+    </DiscoverNearby>
+    {!placesOpen ? detail : null}
 
-    {PlaceDetailSheet ? <PlaceDetailSheet place={selected} visible={Boolean(selected)} onClose={closeDetail} onDismiss={finishDetail}
-      distance={selected ? shownDistances?.get(selected.id) : undefined}
-      saved={!!selected && savedSet.has(selected.id)} visited={!!selected && visitedSet.has(selected.id)} planned={!!selected && plannedPlaceIds.includes(selected.id)}
-      nearby={selected ? all.filter(({ place, distance }) => place.id !== selected.id && distance < 30_000).slice(0, 6).map(({ place }) => place) : undefined}
-      onSave={() => { if (selected) toggleSaved(selected.id); }} onVisited={() => {
-        if (!selected) return;
-        if (visitedSet.has(selected.id)) haptics.light(); else celebrateVisit(selected);
-        toggleVisited(selected.id);
-      }} onPlan={() => { if (selected) togglePlanned(selected.id); }} onMap={() => { if (selected) showOnMap(selected); }}
-      onDirections={() => { if (selected) directionsTo(selected); }} onOpenNearby={selectPlace} /> : null}
-
-    {searchMounted ? <QuietSearchSheet title={t('Yer ara')} appearance="minimal" visible={searchOpen} region={region} places={searchable} placeholder={t('Şehir, ülke veya yer')}
+    {searchMounted ? <QuietSearchSheet title={t('Yer ara')} appearance="minimal" visible={searchOpen} region={region} places={searchable} placeholder={t('Şehir, ilçe, köy ya da yer ara')} turkeyOnly
       savedIds={savedPlaceIds} onSave={savePlace} onClose={closeSearch} onDismiss={onSearchDismiss}
-      onPlace={onSearchPlace} onLocation={onSearchLocation} leadingAction={searchLeading} /> : null}
+      onPlace={onSearchPlace} onLocation={onSearchLocation} /> : null}
 
     <QuietWeatherSheet appearance="minimal" location={locationLabel} report={report} loading={Boolean(weather?.loading)} stale={Boolean(weather?.stale)}
       visible={weatherOpen} onClose={closeWeather} onRetry={retryWeather} />
@@ -785,8 +803,8 @@ const localArtwork: Partial<Record<string, ImageSourcePropType>> = {
   [sultanPlace.id]: require('../../assets/experience/orvian-editorial-sultan.webp'),
   spil: require('../../assets/experience/orvian-editorial-spil.webp'),
 };
-const popularCities = ['Manisa', 'İzmir', 'İstanbul', 'Ankara', 'Antalya', 'Nevşehir']
-  .flatMap((name) => provinces.find((province) => province.name === name) ?? []);
+/** Türkiye dışından bakana gösterilen şehir. */
+const awayCity = findProvince('İstanbul')!;
 
 const recommendedRoutes = [
   { id: 'izmir-bodrum', title: 'Bodrum', source: require('../../assets/experience/orvian-route-bodrum.webp') },
@@ -844,6 +862,9 @@ function useSettledTrue(value: boolean, delayMs: number) {
   return value && settled;
 }
 
+const mintCloud = [dual('#C0F0C2', '#2F80663D'), dual('#D8EEDC', '#2F6B6A24'), dual('#F7EBC100', '#1B142900')] as const;
+const skyCloud = [dual('#A8DCF2D0', '#2B6C8F33'), dual('#BAB4F1CB', '#5B45B03D')] as const;
+
 function ActionTile({ tile, active, index, largeText, onPress }: {
   tile: EditorialTile; active:boolean; index: number; largeText: boolean; onPress: () => void;
 }) {
@@ -884,11 +905,11 @@ const NearbyCard = memo(function NearbyCard({ place, distance, saved, loadPhoto,
         <Text style={styles.nearTitle} numberOfLines={2}>{tx(place.name)}</Text>
         <View style={styles.nearMetaRow}>
           <Ionicons name="location-outline" size={13} color={travel.muted} />
-          <Text style={styles.nearMeta} numberOfLines={1}>{distance !== undefined && Number.isFinite(distance) ? formatDistance(distance) : place.district || place.region}</Text>
+          <Text style={styles.nearMeta} numberOfLines={1}>{distance !== undefined && Number.isFinite(distance) ? formatDistance(distance) : tArea(place.district || place.region)}</Text>
         </View>
       </View>
     </Pressable>
-    <Pressable accessibilityRole="button" accessibilityState={{ selected: saved }} accessibilityLabel={place.name + (saved ? ' kaydını kaldır' : ' kaydet')}
+    <Pressable accessibilityRole="button" accessibilityState={{ selected: saved }} accessibilityLabel={saved ? t('{name} kaydını kaldır', { name: place.name }) : t('{name} kaydet', { name: place.name })}
       onPress={() => { haptics.selection(); onSave(place); }} style={styles.nearSave}>
       <View style={[styles.nearSaveGlyph, saved && styles.nearSaved]}>
         <Ionicons name={saved ? 'heart' : 'heart-outline'} size={18} color={saved ? travel.inverse : travel.ink} />
@@ -901,16 +922,16 @@ const NearbyCard = memo(function NearbyCard({ place, distance, saved, loadPhoto,
 function RouteCard({ route, saved, onOpen, onSave }: { route: RouteExample; saved: boolean; onOpen: (id: string) => void; onSave: (id: string) => void }) {
   const title = routeNames[route.id] ?? route.title;
   return <View style={styles.route}>
-    <Pressable accessibilityRole="button" accessibilityLabel={route.title + ', ' + route.tollFree.distance + '. Rotayı haritada aç'} onPress={() => onOpen(route.id)}
+    <Pressable accessibilityRole="button" accessibilityLabel={t(title) + ', ' + localRouteText(route.tollFree.distance) + '. ' + t('Rotayı haritada aç')} onPress={() => onOpen(route.id)}
       style={({ pressed }) => [styles.routeLink, pressed && styles.pressed]}>
       <Image source={routeArt[route.id]} resizeMode="cover" style={styles.cover} accessible={false} />
       <LinearGradient pointerEvents="none" colors={['#1C103500', '#1C1035D9']} locations={[0.4, 1]} style={StyleSheet.absoluteFill} />
       <View style={styles.routeCaption}>
         <Text style={styles.routeTitle} numberOfLines={2}>{tx(title)}</Text>
-        <Text style={styles.routeMeta} numberOfLines={1}>{route.tollFree.distance.replace('≈ ', '')}</Text>
+        <Text style={styles.routeMeta} numberOfLines={1}>{localRouteText(route.tollFree.distance.replace('≈ ', ''))}</Text>
       </View>
     </Pressable>
-    <Pressable accessibilityRole="button" accessibilityState={{ selected: saved }} accessibilityLabel={saved ? 'Rotayı kayıtlardan çıkar' : 'Rotayı kaydet'}
+    <Pressable accessibilityRole="button" accessibilityState={{ selected: saved }} accessibilityLabel={saved ? t('Rotayı kayıtlardan çıkar') : t('Rotayı kaydet')}
       onPress={() => { haptics.light(); onSave(route.id); }} style={styles.routeSave}>
       <View style={styles.routeSaveBubble}><Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={17} color={travel.inverse} /></View>
     </Pressable>
@@ -918,7 +939,7 @@ function RouteCard({ route, saved, onOpen, onSave }: { route: RouteExample; save
 }
 
 function placeMeta(place: Place, distance?: number) {
-  return [place.district || place.region, distance !== undefined && Number.isFinite(distance) ? formatDistance(distance) : ''].filter(Boolean).join(' · ');
+  return [tArea(place.district || place.region), distance !== undefined && Number.isFinite(distance) ? formatDistance(distance) : ''].filter(Boolean).join(' · ');
 }
 
 function PlaceArtwork({ source, icon, style }: {
@@ -954,9 +975,8 @@ const styles = StyleSheet.create({
   actionImageLarge: { height: 47 },
   actionText: { color: '#100F28', fontSize: 11.5, lineHeight: 14, fontWeight: '800',
     paddingHorizontal: 2, textAlign: 'center' },
-  editorialFeature: { marginTop: 26, marginHorizontal: -8 },
+  editorialFeature: { marginTop: 16, marginHorizontal: -8 },
   editorialRoutes: { marginTop: 25 },
-  locationNotice: { marginTop: 12, borderRadius: 20, padding: 12, gap: 9 },
   sectionTitle: { color: '#15142B', fontSize: 27, lineHeight: 34, fontWeight: '900', letterSpacing: -0.65 },
   placeShelf: { marginTop: 26, borderRadius: 28, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: '#FFFFFF',
     borderWidth: StyleSheet.hairlineWidth, borderColor: '#EAE5F5' },
@@ -982,26 +1002,12 @@ const styles = StyleSheet.create({
   nearMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   nearMeta: { flexShrink: 1, color: travel.muted, fontSize: 12.5, fontWeight: '600', fontVariant: ['tabular-nums'] },
   nearSave: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  nearSaveGlyph: { width: 33, height: 33, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F2EDFD' },
-  nearSaved: { backgroundColor: travel.pine },
-  citySheet: { gap: 13, paddingBottom: 6 },
-  citySearch: { minHeight: 52, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 17, gap: 10,
-    backgroundColor: '#FFFFFF', borderColor: '#EAE4F5', borderWidth: 1, borderRadius: 27 },
-  citySearchText: { color: '#625A75', fontSize: 15, lineHeight: 21, fontWeight: '600' },
-  currentCity: { minHeight: 76, flexDirection: 'row', alignItems: 'center', padding: 12, gap: 10, borderRadius: 23, backgroundColor: '#EEE9FA' },
-  currentCityIcon: { width: 41, height: 41, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FBF9FF' },
-  cityKicker: { color: '#605681', fontSize: 12, lineHeight: 16, fontWeight: '700' },
-  currentCityName: { color: '#18152C', fontSize: 18, lineHeight: 22, fontWeight: '900' },
-  cityWeather: { minWidth: 48, minHeight: 44, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5, paddingHorizontal: 7 },
+  nearSaveGlyph: { width: 33, height: 33, borderRadius: 12, alignItems: 'center', justifyContent: 'center', ...liquid.quiet, boxShadow: undefined },
+  nearSaved: { ...liquid.primary, boxShadow: undefined },
   citySectionTitle: { color: '#17152B', fontSize: 17, lineHeight: 22, fontWeight: '900', marginTop: 6 },
-  cityGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  cityPill: { minHeight: 44, flexDirection: 'row', paddingHorizontal: 13, justifyContent: 'center', alignItems: 'center', gap: 6,
-    borderRadius: 19, backgroundColor: '#FFFFFF', borderColor: '#E8E2F2', borderWidth: 1 },
-  cityPillOn: { backgroundColor: '#EDE6FF', borderColor: '#D8C9F7' },
-  cityPillText: { color: '#292042', fontSize: 14, fontWeight: '700' },
   category: { minHeight: 53, gap: 3, alignItems: 'center', justifyContent: 'center', padding: 3, borderRadius: 15, borderCurve: 'continuous',
-    backgroundColor: '#F6F0FFE8', borderWidth: 1, borderColor: '#FFFFFF', ...cardShadowSoft },
-  categoryActive: { backgroundColor: travel.pine, borderColor: travel.pine },
+    ...liquid.quiet },
+  categoryActive: { ...liquid.primary },
   categoryText: { color: travel.ink, fontSize: 10.5, fontWeight: '800', textAlign: 'center' },
   categoryTextActive: { color: travel.inverse },
   filtersSheet: { gap: 13, paddingVertical: 3 },

@@ -4,17 +4,22 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { TravelPanel, travel } from '../components/TravelUI';
 import type { IconName } from '../icons';
 import { useDiscovery } from '../context/DiscoveryContext';
-import { getLastLocation, isFresh } from '../services/currentLocation';
+import { getLastLocation, getLocationInTurkey, isFresh } from '../services/currentLocation';
 import type { GeoPoint } from '../services/geocoding';
 import { requestJson } from '../services/request';
 import { radius, spacing } from '../theme';
 import { Stat, ToolChoice, toolStyles } from './ui';
 
-import { t, tx } from '../i18n';
-/** Araçlar için konum: taze canlı konum, yoksa seçili bölgenin noktası. */
-export function useHerePoint(): { point: GeoPoint; live: boolean; label: string } {
+import { t, tType, tx } from '../i18n';
+import { clock } from '../i18n/dates';
+import { formatDuration } from '../i18n/routeUnits';
+/**
+ * Araçlar için konum: taze canlı konum, yoksa seçili bölgenin noktası.
+ * `forPlaces`: yer öneren araçlar Türkiye'den uzaktaki konumu yok sayar (yerler yalnız Türkiye'de, liste boş kalıyordu).
+ */
+export function useHerePoint(forPlaces = false): { point: GeoPoint; live: boolean; label: string } {
   const { regionPoint, region } = useDiscovery();
-  const fix = getLastLocation();
+  const fix = forPlaces ? getLocationInTurkey() : getLastLocation();
   return isFresh(fix, 30 * 60 * 1000) ? { point: fix, live: true, label: 'Bulunduğun yer' } : { point: regionPoint, live: false, label: region };
 }
 
@@ -62,7 +67,7 @@ export function sunTimes(date: Date, { latitude, longitude }: GeoPoint) {
   };
 }
 
-const hm = (date?: Date) => (date ? date.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : '—');
+const hm = (date?: Date) => (date ? clock(date) : '—');
 const span = (range: readonly [Date | undefined, Date | undefined]) => hm(range[0]) + ' – ' + hm(range[1]);
 
 /* 5 ─ Altın saat ve gün ışığı */
@@ -88,18 +93,18 @@ export function GoldenHourTool() {
     <View style={toolStyles.statRow}>
       <Stat label={t('Gün doğumu')} value={hm(times.sunrise)} />
       <Stat label={t('Gün batımı')} value={hm(times.sunset)} accent />
-      <Stat label={t('Gün ışığı')} value={length ? Math.floor(length) + ' sa ' + Math.round((length % 1) * 60) + ' dk' : '—'} />
+      <Stat label={t('Gün ışığı')} value={length ? formatDuration(length * 3600) : '—'} />
     </View>
     {offset === 0 && nextGolden ? <TravelPanel style={[toolStyles.card, styles.highlight]}>
       <Ionicons name="camera-outline" size={20} color={travel.ink} />
-      <Text style={[toolStyles.itemTitle, toolStyles.flex]}>Sıradaki altın saat {span(nextGolden)}</Text>
+      <Text style={[toolStyles.itemTitle, toolStyles.flex]}>{t('Sıradaki altın saat {time}', { time: span(nextGolden) })}</Text>
     </TravelPanel> : null}
     {rows.map((row) => <View key={row.label} style={styles.lightRow}>
       <View style={styles.lightIcon}><Ionicons name={row.icon} size={18} color={travel.ink} /></View>
       <View style={toolStyles.flex}><Text style={toolStyles.itemTitle}>{tx(row.label)}</Text><Text style={toolStyles.muted}>{tx(row.hint)}</Text></View>
       <Text style={styles.lightValue}>{tx(row.value)}</Text>
     </View>)}
-    <Text style={toolStyles.muted}>{here.label} için hesaplandı · Yerel saat · Telefonda hesaplanır, internet gerekmez.</Text>
+    <Text style={toolStyles.muted}>{t('{place} için hesaplandı · Yerel saat · Telefonda hesaplanır, internet gerekmez.', { place: tx(here.label) })}</Text>
   </View>;
 }
 
@@ -153,15 +158,15 @@ export function AirQualityTool() {
       <Text style={toolStyles.eyebrow}>{t('UV İNDEKSİ · BUGÜNÜN EN YÜKSEĞİ')}</Text>
       <View style={toolStyles.row}>
         <Text style={[styles.gauge, { color: uv.color }]}>{(air.uvMax ?? air.uv ?? 0).toFixed(1)}</Text>
-        <View style={toolStyles.flex}><Text style={[styles.level, { color: uv.color }]}>{tx(uv.label)}</Text><Text style={toolStyles.muted}>{tx(uv.advice)}</Text></View>
+        <View style={toolStyles.flex}><Text style={[styles.level, { color: uv.color }]}>{tType(uv.label)}</Text><Text style={toolStyles.muted}>{tx(uv.advice)}</Text></View>
       </View>
-      <Text style={toolStyles.muted}>Şu an: {(air.uv ?? 0).toFixed(1)}</Text>
+      <Text style={toolStyles.muted}>{t('Şu an: {n}', { n: (air.uv ?? 0).toFixed(1) })}</Text>
     </TravelPanel>
     <View style={toolStyles.statRow}>
       <Stat label={t('PM2,5 (µg/m³)')} value={air.pm25 !== undefined ? air.pm25.toFixed(0) : '—'} />
       <Stat label={t('PM10 (µg/m³)')} value={air.pm10 !== undefined ? air.pm10.toFixed(0) : '—'} />
     </View>
-    <Text style={toolStyles.muted}>{here.label} · Veri: Open-Meteo (Copernicus CAMS modeli). Model tahminidir, yerel ölçümden farklı olabilir.</Text>
+    <Text style={toolStyles.muted}>{tx(here.label)} · {t('Veri: Open-Meteo (Copernicus CAMS modeli). Model tahminidir, yerel ölçümden farklı olabilir.')}</Text>
   </View>;
 }
 

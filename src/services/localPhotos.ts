@@ -6,7 +6,8 @@ export function storePhoto(uri: string) {
   const source = new File(uri);
   const extension = /\.[a-z0-9]{1,8}$/i.test(source.extension) ? source.extension : '.jpg';
   const destination = new File(folder, Date.now() + '-' + Math.random().toString(36).slice(2, 9) + extension);
-  source.copy(destination);
+  // Eşzamanlı: dönen adres hemen gösteriliyor (expo-file-system 58'de `copy` söz döndürüyor).
+  source.copySync(destination);
   return destination.uri;
 }
 

@@ -1,0 +1,12 @@
+{
+  "NSLocationWhenInUseUsageDescription": "Orvian uses your location to show places near you and to keep your directions up to date during active navigation, even when the screen is locked.",
+  "NSLocationAlwaysAndWhenInUseUsageDescription": "Orvian uses your location while the screen is locked only after you start navigation, to keep your directions up to date.",
+  "NSLocationAlwaysUsageDescription": "Orvian uses your location while the screen is locked only after you start navigation, to keep your directions up to date.",
+  "ExpoLocationFullAccuracy": "Orvian needs your precise location during navigation to announce turns correctly.",
+  "NSCameraUsageDescription": "Orvian uses your camera to show directions in the camera view while you walk and to take photos for your messages.",
+  "NSMicrophoneUsageDescription": "Orvian uses your microphone to record the voice messages you send to your friends and the questions you ask Orvian by voice.",
+  "NSPhotoLibraryUsageDescription": "Orvian accesses your photos so you can add the photos you choose to your posts, messages and profile.",
+  "NSPhotoLibraryAddUsageDescription": "Orvian saves the route and trip images you share to your photos if you ask it to.",
+  "NSMotionUsageDescription": "Orvian uses motion sensors to tell which way your phone is pointing in walking AR mode.",
+  "NSFaceIDUsageDescription": "Orvian can use Face ID to protect the sign-in details it keeps in secure storage."
+}

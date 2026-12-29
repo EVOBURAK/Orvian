@@ -25,8 +25,8 @@ export function LaunchMotion({play,onFinish}:{play:boolean;onFinish:()=>void}){
   },[clock,play,loaded,onFinish]);
   const frames=(inputRange:number[],outputRange:number[])=>clock.interpolate({inputRange,outputRange,extrapolate:'clamp'});
   return <View style={{flex:1,backgroundColor:'white',alignItems:'center',justifyContent:'center'}}>
-    <LinearGradient colors={['#dbf4ff','#fff','#fff','#e4faf8']} style={StyleSheet.absoluteFill}/>
-    <Animated.View style={{alignItems:'center',opacity:play?frames([0,.93,1],[1,1,0]):1,
+    <LinearGradient colors={['#EDE6FF','#F8F5FF','#FBF9FF','#FFEFE3']} style={StyleSheet.absoluteFill}/>
+    <Animated.View style={{alignItems:'center',
       transform:[{translateY:play?frames([0,.22,.35,.85,1],[15,-4,0,0,-15]):0}]}}>
       <Animated.View style={{transform:[{scale:play?frames([0,.15,.24,.92,1],[.83,1.025,1,1,1.015]):1}]}}>
         <Scout scene="wave" size={178} active={play} onReady={play?()=>setLoaded(true):undefined}/>

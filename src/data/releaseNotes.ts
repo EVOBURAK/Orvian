@@ -9,12 +9,13 @@ export type ReleaseNote = { icon: IconName; title: string; detail: string };
 export type Release = { id: string; title: string; notes: ReleaseNote[] };
 
 export const currentRelease: Release = {
-  id: 'orvian-routes-2026-12-25',
-  title: 'Daha akıllı rota',
+  id: 'orvian-pasaport-2026-12-29',
+  title: 'Gittiğin illerin kilidi açılıyor',
   notes: [
-    { icon: 'trail-sign-outline', title: 'Toprak yola sokmaz', detail: 'Asfalt ve sade yol önerilir; sonu topraksa asfaltta biten rota da çıkar.' },
-    { icon: 'navigate-outline', title: 'Yanlış sapakta hızlı', detail: 'Rotadan çıkınca yeni yol birkaç saniyede gelir, boş yere geri döndürmez.' },
-    { icon: 'warning-outline', title: 'Yol uyarıları', detail: 'Güncel hız kameraları; hemzemin geçit, kasis ve toprak yol önceden haber verilir.' },
-    { icon: 'speedometer-outline', title: 'Daha akıcı harita', detail: 'Sürüşe başlayınca harita çok daha çabuk gelir, yolda daha akıcı kayar.' },
+    { icon: 'lock-open-outline', title: '81 il haritası', detail: 'Bir ilin kilidi, o ildeyken açılır.' },
+    { icon: 'book-outline', title: 'Yeni gezgin pasaportu', detail: 'Her ilin kendi damgası var, sayfaları çevir.' },
+    { icon: 'mic-outline', title: 'Orvian’a sesli sor', detail: 'Sorunu söyle, yanıt sohbet gibi gelsin.' },
+    { icon: 'chatbubbles-outline', title: 'Sohbet ve profiller yenilendi', detail: 'Mesaj düzenle, sohbet sabitle, içinde ara.' },
+    { icon: 'navigate-outline', title: 'Navigasyon hizaları düzeldi', detail: 'Hız göstergesi artık panelin altında kalmıyor.' },
   ],
 };

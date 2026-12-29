@@ -9,6 +9,7 @@ import { haptics } from '../../services/haptics';
 import { useReduceMotion } from '../motion';
 
 import { t, tx } from '../../i18n';
+import { railX } from '../../i18n/direction';
 export type DiscoverEditorialItem = {
   id: string;
   title: string;
@@ -45,7 +46,7 @@ function EditorialImage({ source }: { source?: ImageSourcePropType }) {
 
 function Favorite({ item, onSave }: { item: DiscoverEditorialItem; onSave: (id: string) => void }) {
   return <Pressable accessibilityRole="button" accessibilityState={{ selected: Boolean(item.saved) }}
-    accessibilityLabel={item.title + (item.saved ? ' kaydını kaldır' : ' rotasını kaydet')}
+    accessibilityLabel={item.saved ? t('{name} kaydını kaldır', { name: tx(item.title) }) : t('{name} rotasını kaydet', { name: tx(item.title) })}
     onPress={() => { haptics.light(); onSave(item.id); }}
     style={({ pressed }) => [styles.favorite, pressed && styles.controlPressed]}>
     <Ionicons name={item.saved ? 'heart' : 'heart-outline'} size={21} color={item.saved ? '#FFC5E3' : paper} />
@@ -72,26 +73,26 @@ export const DiscoverFeaturedCarousel = memo(function DiscoverFeaturedCarousel({
   function syncPage(event: NativeSyntheticEvent<NativeScrollEvent>) {
     setDragging(false);
     if (!pageWidth) return;
-    const index = Math.round(event.nativeEvent.contentOffset.x / pageWidth);
+    const index = Math.round(railX(event.nativeEvent.contentOffset.x, items.length * pageWidth, pageWidth) / pageWidth);
     setSelected(Math.max(0, Math.min(items.length - 1, index)));
   }
   function pickPage(index: number) {
     setDragging(false);
     setSelected(index);
-    pages.current?.scrollTo({ x: index * pageWidth, animated: !reduceMotion });
+    pages.current?.scrollTo({ x: railX(index * pageWidth, items.length * pageWidth, pageWidth), animated: !reduceMotion });
   }
 
   const currentPage = useRef(0);
   currentPage.current = Math.max(0, current);
   useEffect(() => {
     setSelected((index) => Math.max(0, Math.min(items.length - 1, index)));
-    pages.current?.scrollTo({ x: currentPage.current * pageWidth, animated: false });
+    pages.current?.scrollTo({ x: railX(currentPage.current * pageWidth, items.length * pageWidth, pageWidth), animated: false });
   }, [items.length, pageWidth]);
   useEffect(() => {
     if (!advance || reduceMotion || dragging || !pageWidth || items.length < 2) return;
     const timer = setTimeout(() => {
       const next = (Math.max(0, current) + 1) % items.length;
-      pages.current?.scrollTo({ x: next * pageWidth, animated: next !== 0 });
+      pages.current?.scrollTo({ x: railX(next * pageWidth, items.length * pageWidth, pageWidth), animated: next !== 0 });
       setSelected(next);
     }, 6_400);
     return () => clearTimeout(timer);
@@ -104,8 +105,8 @@ export const DiscoverFeaturedCarousel = memo(function DiscoverFeaturedCarousel({
         showsHorizontalScrollIndicator={false} bounces={false} nestedScrollEnabled
         onScrollBeginDrag={() => setDragging(true)} onScrollEndDrag={syncPage} onMomentumScrollEnd={syncPage} style={styles.flex}>
         {items.map((item) => <View key={item.id} style={[styles.feature, { width: pageWidth, height: pageHeight }]}>
-          <Pressable accessibilityRole="button" accessibilityLabel={[item.title, item.metadata].filter(Boolean).join(', ')}
-            accessibilityHint={item.kind === 'ad' ? 'Reklam; reklamı verenin sayfasını açar' : item.kind === 'place' ? 'Yer ayrıntılarını aç' : 'Öne çıkan rotayı aç'}
+          <Pressable accessibilityRole="button" accessibilityLabel={[tx(item.title), tx(item.metadata)].filter(Boolean).join(', ')}
+            accessibilityHint={item.kind === 'ad' ? t('Reklam; reklamı verenin sayfasını açar') : item.kind === 'place' ? t('Yer ayrıntılarını aç') : t('Öne çıkan rotayı aç')}
             onPress={() => onOpen(item.id)} style={StyleSheet.absoluteFill}>
             {({ pressed }) => <>
               <EditorialImage source={item.source} />
@@ -114,7 +115,7 @@ export const DiscoverFeaturedCarousel = memo(function DiscoverFeaturedCarousel({
               <View pointerEvents="none" style={styles.featureBadge}>
                 <Ionicons name={item.kind === 'ad' ? 'megaphone-outline' : 'sparkles'} size={12} color="#F7A928" />
                 <Text style={styles.badgeText} maxFontSizeMultiplier={1.4} numberOfLines={1}>
-                  {item.kind === 'ad' ? 'Reklam' : item.kind === 'place' ? 'Öne Çıkan Durak' : 'Öne Çıkan Rota'}
+                  {t(item.kind === 'ad' ? 'Reklam' : item.kind === 'place' ? 'Öne Çıkan Durak' : 'Öne Çıkan Rota')}
                 </Text>
               </View>
               <View pointerEvents="none" style={[styles.featureFooter, items.length === 1 && styles.singleFeatureFooter]}>
@@ -137,7 +138,7 @@ export const DiscoverFeaturedCarousel = memo(function DiscoverFeaturedCarousel({
       </ScrollView>
       {items.length > 1 ? <View pointerEvents="box-none" style={styles.pagination}>
         {items.map((item, index) => <Pressable key={item.id} accessibilityRole="button" accessibilityState={{ selected: index === current }}
-          accessibilityLabel={'Öneri ' + (index + 1) + ' / ' + items.length + ', ' + item.title}
+          accessibilityLabel={t('Öneri {n} / {total}', { n: index + 1, total: items.length }) + ', ' + tx(item.title)}
           onPress={() => pickPage(index)} style={styles.paginationHit} hitSlop={{ top: 5, bottom: 3, left: 1, right: 1 }}>
           <View style={[styles.dot, index === current && styles.currentDot]} />
         </Pressable>)}
@@ -164,12 +165,11 @@ export const DiscoverEditorialRoutes = memo(function DiscoverEditorialRoutes({ i
         hitSlop={{ top: 5, bottom: 5 }}
         style={({ pressed }) => [styles.seeAll, pressed && styles.linkPressed]}>
         <Text style={styles.seeAllText} maxFontSizeMultiplier={1.4}>{t('Tümünü Gör')}</Text>
-        <Ionicons name="chevron-forward" size={17} color={violet} />
       </Pressable> : null}
     </View>
     {rowWidth > 0 ? <View style={styles.tileRow}>
       {shown.map((item) => <View key={item.id} style={[styles.tile, { width: tileWidth, height: tileHeight }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel={[item.title, item.metadata].filter(Boolean).join(', ')}
+        <Pressable accessibilityRole="button" accessibilityLabel={[tx(item.title), tx(item.metadata)].filter(Boolean).join(', ')}
           accessibilityHint={t('Rotayı aç')} onPress={() => onOpen(item.id)} style={StyleSheet.absoluteFill}>
           {({ pressed }) => <>
             <EditorialImage source={item.source} />
@@ -192,7 +192,8 @@ const styles = StyleSheet.create({
   },
   featureClip: { overflow: 'hidden', borderCurve: 'continuous', backgroundColor: '#B4A4CB' },
   feature: { position: 'relative', overflow: 'hidden' },
-  picture: { ...StyleSheet.absoluteFill },
+  // Gömülü görselin kendi boyu (380 birim) sol/sağ 0'a baskın gelir; geniş telefonda kart dolmuyordu.
+  picture: { ...StyleSheet.absoluteFill, width: 'auto', height: 'auto' },
   fallback: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center' },
   featureBadge: {
     position: 'absolute', left: 19, top: 15, maxWidth: '75%', minHeight: 24, paddingHorizontal: 9, paddingVertical: 3,

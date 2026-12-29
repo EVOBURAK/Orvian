@@ -253,6 +253,13 @@ export const routeExamples: RouteExample[] = [
   },
 ];
 
+/**
+ * Öneri olarak gösterilen rotalar. Harita şimdilik yalnız Türkiye'yi kapsıyor: yurt dışı örnekler gri, yazısız bir
+ * haritaya açılıyordu (28 Aralık 2026). `routeExamples` içinde duruyorlar; daha önce kaydeden arşivinde görmeye devam eder.
+ */
+const abroadRouteIds = new Set(['alps-view', 'amalfi-coast', 'fjord-drive']);
+export const turkeyRouteExamples = routeExamples.filter(({ id }) => !abroadRouteIds.has(id));
+
 export function findRoute(origin: string, destination: string) {
   const clean = (value: string) => value.trim().toLocaleLowerCase('tr-TR');
   return routeExamples.find((route) => clean(route.origin) === clean(origin) && clean(route.destination) === clean(destination));

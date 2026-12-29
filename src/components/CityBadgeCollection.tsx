@@ -12,7 +12,7 @@ import { EmptyState } from './ProfileUI';
 import { TravelButton, travel } from './TravelUI';
 import { Sheet } from './Sheet';
 
-import { t, tx } from '../i18n';
+import { t, tArea, tx, tn, tParts } from '../i18n';
 const badgesPerPage = 18;
 type Filter = 'Kazanılan' | 'Tümü';
 
@@ -30,7 +30,7 @@ export function CityBadgeCollection({ progress, visible, onClose, onPlace }: {
     .sort((a, b) => collator.compare(a.name, b.name)), [collator, progress]);
   const normalizedQuery = lowerTr(query.trim());
   const matchingCities = cities.filter((city) => (filter === 'Tümü' || progress.has(city.id))
-    && (!normalizedQuery || [city.name, city.area, city.mark].some((label) => lowerTr(label).includes(normalizedQuery))));
+    && (!normalizedQuery || [city.name, city.area, tParts(city.area), city.mark].some((label) => lowerTr(label).includes(normalizedQuery))));
   const selection = cities.find((city) => city.id === focused);
   const visits = selection ? progress.get(selection.id)?.places ?? [] : [];
 
@@ -50,18 +50,18 @@ export function CityBadgeCollection({ progress, visible, onClose, onPlace }: {
   }
 
   return (
-    <Sheet appearance="paper" title={selection ? selection.name + ' rozeti' : 'Şehir rozetleri'} visible={visible} onClose={onClose} swipeToClose
+    <Sheet appearance="paper" title={selection ? t('{city} rozeti', { city: selection.name }) : t('Şehir rozetleri')} visible={visible} onClose={onClose} swipeToClose
       onDismiss={() => { const place = placeAfterDismiss.current; placeAfterDismiss.current = undefined; if (place) onPlace(place); }}
       onBack={selection ? () => setFocused(undefined) : undefined}>
       {selection ? <View style={styles.detail}>
         <View style={styles.badgeDetail}>
           <CityBadge city={selection} earned={visits.length > 0} size={132} />
-          <Text style={styles.cityArea}>{[selection.plate ? selection.mark : undefined, selection.area].filter(Boolean).join(' · ')}</Text>
-          <Text style={styles.detailText}>{visits.length ? visits.length + ' keşif ziyareti' : 'Buradaki ilk ziyaretini işaretlediğinde açılır.'}</Text>
+          <Text style={styles.cityArea}>{[selection.plate ? selection.mark : undefined, tParts(selection.area)].filter(Boolean).join(' · ')}</Text>
+          <Text style={styles.detailText}>{visits.length ? tn('{n} keşif ziyareti', visits.length) : t('Buradaki ilk ziyaretini işaretlediğinde açılır.')}</Text>
         </View>
         {visits.map((place) => <Pressable accessibilityRole="button" key={place.id} onPress={() => openPlace(place)} style={styles.visit}>
           <Ionicons name={place.icon} size={22} color={travel.ink} />
-          <View style={styles.flex}><Text style={styles.visitName}>{tx(place.name)}</Text><Text style={styles.visitDetail}>{tx(place.district)}</Text></View>
+          <View style={styles.flex}><Text style={styles.visitName}>{tx(place.name)}</Text><Text style={styles.visitDetail}>{tArea(place.district)}</Text></View>
           <Ionicons name="chevron-forward" size={16} color={travel.muted} />
         </Pressable>)}
       </View> : <View style={styles.detail}>
@@ -82,10 +82,10 @@ export function CityBadgeCollection({ progress, visible, onClose, onPlace }: {
               onPress={() => setFocused(city.id)} />)}
           </View>
           {matchingCities.length > limit ? <TravelButton secondary title={t('Daha fazla şehir')} icon="chevron-down" onPress={() => setLimit(limit + badgesPerPage)} /> : null}
-        </> : <EmptyState icon="ribbon-outline" title={normalizedQuery ? 'Eşleşen rozet yok' : 'Henüz rozet kazanmadın'}
-          body={normalizedQuery ? 'Başka bir şehir veya plaka ara.' : 'Ziyaret ettiğin bir yeri “Buraya gittim” olarak işaretle.'} />}
+        </> : <EmptyState icon="ribbon-outline" title={normalizedQuery ? t('Eşleşen rozet yok') : t('Henüz rozet kazanmadın')}
+          body={normalizedQuery ? t('Başka bir şehir veya plaka ara.') : t('Ziyaret ettiğin bir yeri “Buraya gittim” olarak işaretle.')} />}
         <Text accessibilityRole="link" style={styles.attribution} onPress={() => { Linking.openURL('https://www.geoboundaries.org/api/current/gbOpen/TUR/ADM1/').catch(() => undefined); }}>
-          İl sınırları · geoBoundaries / OpenStreetMap
+          {t('İl sınırları')} · geoBoundaries / OpenStreetMap
         </Text>
       </View>}
     </Sheet>
@@ -94,7 +94,7 @@ export function CityBadgeCollection({ progress, visible, onClose, onPlace }: {
 
 function BadgeTile({ city, earned, onPress }: { city: BadgeCity; earned: boolean; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={city.name + (earned ? ', kazanıldı' : ', kilitli')} onPress={onPress}
+    <Pressable accessibilityRole="button" accessibilityLabel={city.name + ', ' + (earned ? t('Kazanıldı') : t('Kilitli'))} onPress={onPress}
       style={({ pressed }) => [styles.tile, pressed && styles.pressed]}>
       <CityBadge city={city} earned={earned} size={62} />
       <Text style={styles.tileName} numberOfLines={2}>{tx(city.name)}</Text>

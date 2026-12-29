@@ -73,7 +73,7 @@ export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alerts
   camera?: { key: string; distance: number; maxspeed?: number };
   /** Sıradaki trafik ışığı. */
   signal?: { key: string; distance: number; more: number };
-  /** Rotadaki en yakın sürücü bildirimi (kaza, çevirme): türüne göre okunur. */
+  /** Rotadaki en yakın sürücü bildirimi (kaza, hız kontrolü): türüne göre okunur. */
   report?: { key: string; distance: number; kind: ReportKind };
   /** Daha hızlı yol önerisi göründü. */
   fasterRoute?: boolean;

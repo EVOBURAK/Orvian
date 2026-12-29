@@ -2,14 +2,14 @@ import { cartoonMapImages } from '../../data/cartoonMapImages';
 import { vehicleMarkerProjection } from '../../data/vehicleSprites';
 import { webVehicleImages } from '../../data/webVehicleImages';
 import { patchMapEngine } from './mapEnginePatch';
-import { FIRST_LABEL_LAYER, MAP_LIMITS, turkeyMask, turkeyOutline, turkeyWithin, veyoraStyle } from './veyoraStyle';
+import { FIRST_LABEL_LAYER, MAP_LIMITS, themePaint, turkeyMask, turkeyOutline, turkeyWithin, veyoraStyle } from './veyoraStyle';
 
 /*
  * VEYORA HARİTA SAYFASI — MapLibre GL JS, WebView içinde (Expo Go'da da çalışır; native SDK gerekmez).
  * React Native tarafı (OpenMapSurface, engine="veyora") ile aynı mesaj sözleşmesi:
  *   RN → harita: window.veyoraMap(komut, veri)
  *     sync {removed, upserts, geometry} · region {lat, lon, deltalar} · camera {center, heading, pitch, zoom, duration}
- *     fit {points, padding, animated} · padding {top, right, bottom, left} · theme 'day'|'night'
+ *     fit {points, padding, animated} · padding {top, right, bottom, left} · theme 'day'|'drive'|'night'
  *     focus {rings, bounds, fit?} | null (şehir odağı: ilin dışı gri, kamera ille sınırlı)
  *     prefetch [[z, x, y], …] · suspend boolean (harita görünmüyorken çizim ve önden indirmeyi durdurur)
  *   harita → RN: ready · region {region, heading, pitch, zoom} · drag · click · contextmenu (uzun bas) · press {id}
@@ -19,7 +19,7 @@ import { FIRST_LABEL_LAYER, MAP_LIMITS, turkeyMask, turkeyOutline, turkeyWithin,
  */
 function script() {
   const assets: Record<string, unknown> = {
-    __DAY__: veyoraStyle('day', true), __NIGHT__: veyoraStyle('night', true),
+    __BASE__: veyoraStyle('day', true), __DRIVE__: themePaint('drive', 'day'), __NIGHT__: themePaint('night', 'day'),
     __GEO_MASK__: turkeyMask(), __GEO_WITHIN__: turkeyWithin(), __GEO_OUTLINE__: turkeyOutline(),
     __ART__: { ...cartoonMapImages, ...webVehicleImages },
   };
@@ -31,16 +31,16 @@ const send = (data) => {
   window.ReactNativeWebView.postMessage(JSON.stringify(data));
 };
 const DEBUG = ${typeof __DEV__ !== 'undefined' && __DEV__};
-const STYLES = { day: __DAY__, night: __NIGHT__ };
-// Türkiye sınırı bir kez gömülür; iki temanın yer tutucuları burada doldurulur.
+const BASE = __BASE__;
+// Temaların gündüzden farklı boyaları (day: keşif · drive / night: navigasyonun açık ve koyu hâli).
+const PAINT = { day: {}, drive: __DRIVE__, night: __NIGHT__ };
+// Türkiye sınırı bir kez gömülür; stilin yer tutucuları burada doldurulur.
 const TR = { mask: __GEO_MASK__, outline: __GEO_OUTLINE__, within: __GEO_WITHIN__ };
-for (const style of [STYLES.day, STYLES.night]) {
-  style.sources['turkey-mask'].data = TR.mask;
-  style.sources['turkey-outline'].data = TR.outline;
-  for (const layer of style.layers) {
-    if (Array.isArray(layer.filter)) layer.filter = layer.filter.map((part) => Array.isArray(part) && part[0] === 'within' ? ['within', TR.within] : part);
-    if (Array.isArray(layer.filter) && layer.filter[0] === 'within') layer.filter = ['within', TR.within];
-  }
+BASE.sources['turkey-mask'].data = TR.mask;
+BASE.sources['turkey-outline'].data = TR.outline;
+for (const layer of BASE.layers) {
+  if (Array.isArray(layer.filter)) layer.filter = layer.filter.map((part) => Array.isArray(part) && part[0] === 'within' ? ['within', TR.within] : part);
+  if (Array.isArray(layer.filter) && layer.filter[0] === 'within') layer.filter = ['within', TR.within];
 }
 const FIRST_LABEL = ${JSON.stringify(FIRST_LABEL_LAYER)};
 const artwork = __ART__;
@@ -124,7 +124,7 @@ const firstView = window.orvianBounds && box.clientWidth && box.clientHeight
 const map = new maplibregl.Map({
   ...firstView,
   transformRequest: (url, kind) => (kind === 'Tile' && url.startsWith('https://tiles.openfreemap.org/') ? { url: 'vcache://' + url } : { url }),
-  container: 'map', style: STYLES.day, attributionControl: false,
+  container: 'map', style: BASE, attributionControl: false,
   // Kamera dünyaya kadar uzaklaşır (yerler yine yalnız Türkiye'de; bkz. MAP_LIMITS).
   maxBounds: ${JSON.stringify(MAP_LIMITS.bounds)}, minZoom: ${MAP_LIMITS.minZoom},
   // Parmakla eğme kapalı (3B bakış kaldırıldı); navigasyon kamerası eğimi kendisi verir.
@@ -299,14 +299,38 @@ function pinElement(id, layer) {
 const mapAlignedPins = new Set();
 map.on('rotate', () => mapAlignedPins.forEach(renderPinTurn));
 function shortestTurn(delta) { return ((delta % 360 + 540) % 360) - 180; }
+/* Araç, çizilen rotanın üstünde kayar (28 Aralık 2026, kullanıcı: "çizgilerin geçişleri daha smooth olsun"). Eskiden iki GPS
+   noktası arasında dümdüz gidiyor, virajda çizgiden çıkıyordu; gri "geçilen yol" da saniyede bir ileri atlıyordu. Şimdi
+   araç ile çizginin boyası aynı karede ilerler (bkz. ROTA BOYASI). */
+const RIDE_GAP_M = 14;
+function rideFor(entry, layer) {
+  const path = layer.artwork?.rail ? activePath() : null;
+  if (!path) return null;
+  const { latitude, longitude } = layer.point;
+  let hit = nearestOn(path, longitude, latitude, path.at, 900);
+  if (hit.gap > RIDE_GAP_M && path.at >= 0) hit = nearestOn(path, longitude, latitude, -1, 0);
+  return hit.gap <= RIDE_GAP_M ? { path, to: hit.at } : null;
+}
+function showPin(entry, longitude, latitude) {
+  if (entry.latitude === latitude && entry.longitude === longitude) return;
+  entry.latitude = latitude;
+  entry.longitude = longitude;
+  entry.marker.setLngLat([longitude, latitude]);
+}
 function settlePin(entry) {
   if (entry.frame !== null) cancelAnimationFrame(entry.frame);
   entry.frame = null;
-  const { latitude, longitude } = entry.point;
-  if (entry.latitude !== latitude || entry.longitude !== longitude) entry.marker.setLngLat([longitude, latitude]);
-  entry.latitude = latitude;
-  entry.longitude = longitude;
-  entry.shownTurn = entry.turn;
+  const ride = entry.ride;
+  if (ride) {
+    const [longitude, latitude] = placeOn(ride.path, ride.to);
+    showPin(entry, longitude, latitude);
+    ride.path.at = ride.to;
+    paintPath(ride.path, true);
+    entry.shownTurn = entry.rideTurn ?? entry.turn;
+  } else {
+    showPin(entry, entry.point.longitude, entry.point.latitude);
+    entry.shownTurn = entry.turn;
+  }
   renderPinTurn(entry);
 }
 function movePin(entry, layer) {
@@ -325,16 +349,22 @@ function movePin(entry, layer) {
   entry.glide = glide;
   if (glide) mapAlignedPins.add(entry); else mapAlignedPins.delete(entry);
   const fromLatitude = entry.latitude, fromLongitude = entry.longitude, fromTurn = entry.shownTurn;
-  const dLat = latitude - fromLatitude, dLng = shortestTurn(longitude - fromLongitude);
+  const ride = entry.ride = rideFor(entry, layer);
+  const goal = ride ? placeOn(ride.path, ride.to) : [longitude, latitude];
+  const dLat = goal[1] - fromLatitude, dLng = shortestTurn(goal[0] - fromLongitude);
   const distance = Math.hypot(dLat, dLng * Math.cos(fromLatitude * Math.PI / 180)) * 111_320;
+  // Yolda giderken aracın burnu yolun yönüne bakar; dururken uygulamanın verdiği yön geçerli.
+  entry.rideTurn = ride && layer.artwork.rail === 2 && distance > 1.5 ? headingOn(ride.path, ride.to) : null;
   if (suspended || !glide || !wasGliding || reducedMotion.matches || distance > 400 || !Number.isFinite(fromTurn) || !Number.isFinite(turn)) {
     settlePin(entry);
     return;
   }
-  const dTurn = shortestTurn(turn - fromTurn);
+  const rideFrom = ride ? nearestOn(ride.path, fromLongitude, fromLatitude, ride.to, distance * 2 + 60).at : 0;
+  const base = ride ? placeOn(ride.path, rideFrom) : null;
+  const dTurn = shortestTurn((entry.rideTurn ?? turn) - fromTurn);
   let lastPaint = started;
   const step = (now) => {
-    const fraction = (now - started) / duration;
+    const fraction = Math.max(0, (now - started) / duration);
     if (fraction >= 1 || reducedMotion.matches) {
       settlePin(entry);
       return;
@@ -342,12 +372,18 @@ function movePin(entry, layer) {
     // Kamera da kayarken araç her karede yerini alır (30 fps'te kalınca harita üstünde titriyordu).
     if (map.isMoving() || now - lastPaint >= 32) {
       lastPaint = now;
-      if (dLat || dLng) {
-        entry.latitude = fromLatitude + dLat * fraction;
-        entry.longitude = fromLongitude + dLng * fraction;
-        entry.marker.setLngLat([entry.longitude, entry.latitude]);
-      }
-      if (dTurn) {
+      if (ride) {
+        const at = rideFrom + (ride.to - rideFrom) * fraction, spot = placeOn(ride.path, at);
+        showPin(entry, spot[0] + (fromLongitude - base[0]) * (1 - fraction), spot[1] + (fromLatitude - base[1]) * (1 - fraction));
+        ride.path.at = at;
+        paintPath(ride.path, false);
+      } else if (dLat || dLng) showPin(entry, fromLongitude + dLng * fraction, fromLatitude + dLat * fraction);
+      if (entry.rideTurn !== null) {
+        // Virajı dönerken yön, çizginin o andaki yönü; ilk çeyrekte eski yönden yumuşakça geçer.
+        const along = headingOn(ride.path, rideFrom + (ride.to - rideFrom) * fraction), blend = Math.min(1, fraction * 4);
+        entry.shownTurn = fromTurn + shortestTurn(along - fromTurn) * blend;
+        renderPinTurn(entry);
+      } else if (dTurn) {
         entry.shownTurn = fromTurn + dTurn * (1 - (1 - fraction) * (1 - fraction));
         renderPinTurn(entry);
       }
@@ -361,26 +397,28 @@ function movePin(entry, layer) {
 function lineData(points) {
   return { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: roundCorners(points) } };
 }
-/* YUMUŞAK KÖŞELER (10 Aralık 2026): OSM yol geometrisinde kavşak tek düğüm; rota orada keskin bir açıyla kırılıyordu.
-   Yalnız çizim için: ≥ 25° dönüşlerde köşe, iki yanda en çok 12 m (kenarın yarısını geçmeden) kesilip ikinci derece
-   eğriyle dolanılır (aracın gerçekten izlediği yol gibi). Sapma 90° dönüşte ~3,5 m; navigasyon hesapları tam
-   geometriyle yapılır. U dönüşü (> 165°) olduğu gibi kalır. */
-const CORNER_M = 12, CORNER_MIN = 25 * Math.PI / 180, CORNER_MAX = 165 * Math.PI / 180;
+/* YUMUŞAK KÖŞELER (10 ve 28 Aralık 2026): OSM yol geometrisi düz parçalardan oluşur; kavşakta tek düğüm keskin kırılıyor,
+   virajda küçük açılar yan yana gelince çizgi çokgen gibi görünüyordu. Yalnız çizim için her köşe ikinci derece eğriyle
+   dolanılır: küçük açıda uzun ve yumuşak (yoldan en çok 1,5 m sapar), kavşakta 12 m (90°'de ~4 m). Eğriler kenar
+   ortasında birleşir, arada kırık kalmaz. Navigasyon hesapları tam geometriyle yapılır. U dönüşü (> 165°) kalır. */
+const CORNER_M = 12, CORNER_MIN = 2 * Math.PI / 180, CORNER_MAX = 165 * Math.PI / 180, SOFT_CORNER = 25 * Math.PI / 180;
 function roundCorners(points) {
   if (!points || points.length < 3) return points;
-  const mx = 111320 * Math.cos(points[0][1] * Math.PI / 180), my = 110540;
-  const out = [points[0]];
+  const my = 110540, out = [points[0]];
   for (let i = 1; i < points.length - 1; i++) {
     const a = points[i - 1], b = points[i], c = points[i + 1];
+    const mx = 111320 * Math.cos(b[1] * Math.PI / 180);
     const ax = (b[0] - a[0]) * mx, ay = (b[1] - a[1]) * my, cx = (c[0] - b[0]) * mx, cy = (c[1] - b[1]) * my;
     const la = Math.hypot(ax, ay), lc = Math.hypot(cx, cy);
-    const t = Math.min(CORNER_M, la / 2, lc / 2);
-    if (t < 2) { out.push(b); continue; }
+    if (la < 0.05 || lc < 0.05) continue;
     const turn = Math.acos(Math.max(-1, Math.min(1, (ax * cx + ay * cy) / (la * lc))));
     if (turn < CORNER_MIN || turn > CORNER_MAX) { out.push(b); continue; }
+    const reach = turn >= SOFT_CORNER ? CORNER_M : Math.min(45, 3 / Math.sin(turn / 2));
+    const t = Math.min(reach, la / 2, lc / 2);
+    if (t < 0.6) { out.push(b); continue; }
     const p0x = b[0] - ax / la * t / mx, p0y = b[1] - ay / la * t / my;
     const p2x = b[0] + cx / lc * t / mx, p2y = b[1] + cy / lc * t / my;
-    const steps = turn > 1.2 ? 8 : 5;
+    const steps = Math.max(2, Math.min(10, Math.ceil(turn * 8)));
     for (let k = 0; k <= steps; k++) {
       const u = k / steps, v = 1 - u;
       out.push([v * v * p0x + 2 * v * u * b[0] + u * u * p2x, v * v * p0y + 2 * v * u * b[1] + u * u * p2y]);
@@ -389,48 +427,135 @@ function roundCorners(points) {
   out.push(points[points.length - 1]);
   return out;
 }
-/* Akan rota boyası. Basamaklı ('step') geçişte MapLibre her karo için ekran kartının izin verdiği en büyük dokuyu (4096+)
-   her adımda yeniden hesaplıyor; doğrusal geçişte 256 nokta yeter, uç da yumuşak görünür. */
-function flowPaint(color, progress) {
-  const end = Math.max(0.0001, Math.min(0.995, progress));
-  return ['interpolate', ['linear'], ['line-progress'], 0, color, end, color, end + 0.004, 'rgba(0,0,0,0)'];
+
+/* ROTA BOYASI (28 Aralık 2026). Geride kalan yol, kalan yol ve yoğun trafik ayrı çizgiler değil, TEK çizginin renk
+   geçişleridir: sınırlar keskin bitmez, ~20 m'de birbirine karışır; araç ilerledikçe boya altından kayar. Çizginin verisi
+   hiç değişmediği için karo yeniden hesaplanmaz, yalnız 256 noktalık renk şeridi yazılır.
+   Yol ölçüsü MapLibre'nin 'line-progress' ölçüsüyle aynıdır (Mercator uzunluğu). */
+const EARTH_M = 40075016.686, FADE_M = 10;
+const mercatorY = (latitude) => { const k = Math.sin(latitude * Math.PI / 180); return 0.5 - 0.25 * Math.log((1 + k) / (1 - k)) / Math.PI; };
+const sameLine = (a, b) => a === b || (a.length === b.length && [0, a.length >> 1, a.length - 1].every((i) => a[i][0] === b[i][0] && a[i][1] === b[i][1]));
+function pathOf(source) {
+  if (source.path) return source.path;
+  // Aynı rota iki ayrı kaynakta durabilir (yürüyüşteki üst şerit sonradan eklenir): yol ve aracın yeri ortaktır.
+  for (const { source: other } of drawn.values()) if (other?.path && sameLine(other.points, source.points)) return source.path = other.path;
+  const points = roundCorners(source.points), n = points.length;
+  const x = new Float64Array(n), y = new Float64Array(n), run = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    x[i] = points[i][0] / 360 + 0.5;
+    y[i] = mercatorY(points[i][1]);
+    if (i) run[i] = run[i - 1] + Math.hypot(x[i] - x[i - 1], y[i] - y[i - 1]);
+  }
+  // at: aracın yeri (Mercator uzunluğu); -1 henüz bilinmiyor. metres: birimin metre karşılığı.
+  return source.path = { points, x, y, run, total: Math.max(1e-12, run[n - 1]), metres: EARTH_M * Math.cos(points[0][1] * Math.PI / 180),
+    at: -1, painted: -1, paintedAt: 0, turns: 0 };
 }
-const lineReveals = new Map();
-function finishReveal(id, complete) {
-  const task = lineReveals.get(id);
-  if (!task) return;
-  lineReveals.delete(id);
-  cancelAnimationFrame(task.frame);
-  if (complete && map.getLayer(id)) {
-    map.setPaintProperty(id, 'line-gradient', null);
-    map.setPaintProperty(id, 'line-color', task.color);
+function indexOn(path, at) {
+  let low = 1, high = path.run.length - 1;
+  while (low < high) { const middle = (low + high) >>> 1; if (path.run[middle] < at) low = middle + 1; else high = middle; }
+  return low;
+}
+function placeOn(path, at) {
+  const i = indexOn(path, at), a = path.points[i - 1], b = path.points[i], span = path.run[i] - path.run[i - 1];
+  const k = span > 0 ? Math.min(1, Math.max(0, (at - path.run[i - 1]) / span)) : 0;
+  return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+}
+function headingOn(path, at) {
+  const reach = 6 / path.metres, a = placeOn(path, Math.max(0, at - reach)), b = placeOn(path, Math.min(path.total, at + reach));
+  return Math.atan2((b[0] - a[0]) * Math.cos(a[1] * Math.PI / 180), b[1] - a[1]) * 180 / Math.PI;
+}
+/** Noktanın çizgideki yeri ve uzaklığı (m). near verilirse çevresinde (metre) aranır: rota kendi yanından geçerse atlamasın. */
+function nearestOn(path, longitude, latitude, near, metres) {
+  const px = longitude / 360 + 0.5, py = mercatorY(latitude), reach = metres / path.metres;
+  const from = near >= 0 ? indexOn(path, near - reach) : 1, to = near >= 0 ? indexOn(path, near + reach) : path.run.length - 1;
+  let best = Infinity, at = 0, gap = Infinity;
+  for (let i = from; i <= to; i++) {
+    const ax = path.x[i - 1], ay = path.y[i - 1], dx = path.x[i] - ax, dy = path.y[i] - ay, square = dx * dx + dy * dy;
+    const k = square > 0 ? Math.min(1, Math.max(0, ((px - ax) * dx + (py - ay) * dy) / square)) : 0;
+    const off = Math.hypot(px - ax - dx * k, py - ay - dy * k), here = path.run[i - 1] + (path.run[i] - path.run[i - 1]) * k;
+    const score = near >= 0 ? off + Math.abs(here - near) * 0.02 : off;
+    if (score < best) { best = score; at = here; gap = off; }
+  }
+  return { at, gap: gap * path.metres };
+}
+const clear = (color) => (/^#[0-9a-fA-F]{6}/.test(color) ? color.slice(0, 7) + '00' : 'rgba(0,0,0,0)');
+/** Çizginin renkleri: geride kalan → kalan (içinde trafik parçaları) → akış sürüyorsa limit'ten sonrası saydam. */
+function routeGradient(entry, path, limit) {
+  const look = entry.look, base = entry.color, cuts = [];
+  const passed = look?.passed && path.at > 0 ? Math.min(1, path.at / path.total) : 0;
+  let color = passed > 0 ? look.passed : base;
+  const stops = [0, color];
+  if (passed > 0) cuts.push([passed, base]);
+  for (const span of look?.spans ?? []) {
+    if (span.to <= passed) continue;
+    if (span.from <= passed && cuts.length === 1 && passed > 0) cuts[0][1] = span.color;
+    else {
+      const last = cuts[cuts.length - 1];
+      if (last && span.from <= last[0] + 1e-9) last[1] = span.color; else cuts.push([span.from, span.color]);
+    }
+    cuts.push([span.to, base]);
+  }
+  const soft = FADE_M / path.metres / path.total;
+  const until = limit === undefined ? 2 : Math.max(0.0001, Math.min(0.995, limit));
+  let end = 0;
+  const put = (at, value) => { if (at > end + 1e-9 && at < 1) { stops.push(at, value); end = at; } };
+  for (let i = 0; i < cuts.length; i++) {
+    const [at, next] = cuts[i];
+    if (at >= until || at >= 1) break;
+    const half = Math.min(soft, (at - (i ? cuts[i - 1][0] : 0)) / 2, ((cuts[i + 1]?.[0] ?? 1) - at) / 2);
+    put(at - half, color);
+    put(at + half, next);
+    color = next;
+  }
+  if (until < 1) { put(until, color); put(until + 0.004, clear(color)); stops.push(1, clear(color)); } else stops.push(1, color);
+  return ['interpolate', ['linear'], ['line-progress']].concat(stops);
+}
+function paintLine(entry, limit) {
+  if (!map.getLayer(entry.layer)) return;
+  const look = entry.look;
+  const plain = limit === undefined && !look?.spans?.length && !(look?.passed && pathOf(entry.source).at > 0);
+  if (plain) {
+    if (entry.gradient) map.setPaintProperty(entry.layer, 'line-gradient', undefined);
+    entry.gradient = false;
+    return;
+  }
+  map.setPaintProperty(entry.layer, 'line-gradient', routeGradient(entry, pathOf(entry.source), limit), { validate: false });
+  entry.gradient = true;
+}
+/** Aracın gittiği yol: geride kalan rengi olan rota çizgisi. */
+function activePath() {
+  for (const entry of drawn.values()) if (entry.kind === 'line' && entry.look?.passed) return pathOf(entry.source);
+  return null;
+}
+/** Aracın altındaki renk sınırını ilerletir: ekranda yarım pikselden az oynadıysa beklenir; beyaz kenar daha seyrek. */
+function paintPath(path, force) {
+  if (routeFlow || suspended) return;
+  const now = performance.now(), pixel = path.metres / (512 * Math.pow(2, map.getZoom()));
+  if (!force && (now - path.paintedAt < 30 || Math.abs(path.at - path.painted) * path.metres < pixel * 0.5)) return;
+  path.painted = path.at;
+  path.paintedAt = now;
+  path.turns += 1;
+  for (const entry of drawn.values()) {
+    if (entry.kind !== 'line' || !entry.look?.passed || entry.source.path !== path) continue;
+    if (force || (entry.order || 0) >= 7 || path.turns % 4 === 0) paintLine(entry);
   }
 }
-function reveal(id, color) {
-  // Ana rota baştan sona çizilerek gelir (≈700 ms).
-  if (suspended || reducedMotion.matches) return;
-  const start = performance.now();
-  let lastPaint = 0;
-  const task = { color, frame: 0 };
-  const step = (now) => {
-    if (!map.getLayer(id)) { finishReveal(id, false); return; }
-    const t = Math.min(1, (now - start) / 700);
-    if (suspended || t >= 1) { finishReveal(id, true); return; }
-    if (now - lastPaint >= 32) {
-      lastPaint = now;
-      const eased = 1 - Math.pow(1 - t, 3);
-      map.setPaintProperty(id, 'line-gradient', flowPaint(color, eased));
-    }
-    task.frame = requestAnimationFrame(step);
-  };
-  lineReveals.set(id, task);
-  task.frame = requestAnimationFrame(step);
+/** Rota değişince (yeniden rota) aracın yeni çizgideki yeri. */
+function seatPath() {
+  const path = activePath();
+  if (!path || path.at >= 0) return;
+  for (const entry of mapAlignedPins) {
+    const hit = nearestOn(path, entry.longitude, entry.latitude, -1, 0);
+    path.at = hit.gap <= RIDE_GAP_M * 3 ? hit.at : 0;
+    paintPath(path, true);
+    return;
+  }
 }
 
 /* ROTA AKIŞI (16 Aralık 2026, kullanıcı isteği): rota hesaplanınca ve navigasyon başlayınca rota çizgisi başlangıçtan
    varışa doğru akarak çizilir, önünde parlak bir uç gider. Uygulama 'reveal' komutuyla ister (rota kimliği değişince).
-   Düz çizgiler line-gradient ile (kaynakta lineMetrics), kesikli yaya/patika çizgisi kaynak verisi kırpılarak; kısa
-   trafik parçaları akış bitince belirir. Hareketi azalt açıkken ve harita askıdayken akış yok. */
+   Düz çizgiler line-gradient ile (kaynakta lineMetrics), kesikli yaya/patika çizgisi kaynak verisi kırpılarak.
+   Hareketi azalt açıkken ve harita askıdayken akış yok. Navigasyonda yeniden rota akmaz, yumuşakça yer değiştirir. */
 const ROUTE_ORDER_MIN = 6, ROUTE_ORDER_MAX = 7.6;
 let routeFlow = null;
 let revealPending = 0;
@@ -481,14 +606,11 @@ function stopRouteFlow() {
   routeFlow = null;
   cancelAnimationFrame(flow.frame);
   for (const item of flow.items) {
-    if (!map.getLayer(item.id)) continue;
-    if (item.mode === 'gradient') {
-      map.setPaintProperty(item.id, 'line-gradient', null);
-      map.setPaintProperty(item.id, 'line-color', drawn.get(item.id)?.color || item.color);
-    } else if (item.mode === 'slice') {
+    if (item.mode === 'gradient') paintLine(item.entry);
+    else {
       const source = map.getSource(item.source.id);
       if (source && item.source.points) source.setData(lineData(item.source.points));
-    } else map.setPaintProperty(item.id, 'line-opacity', 1);
+    }
   }
   hideFlowHead();
 }
@@ -498,14 +620,13 @@ function startRouteFlow() {
   const items = [];
   const sliced = new Set();
   let lead = null;
-  for (const [id, entry] of drawn.entries()) {
+  for (const entry of drawn.values()) {
     const order = entry.order || 0;
-    if (entry.kind !== 'line' || order < ROUTE_ORDER_MIN || order >= ROUTE_ORDER_MAX || !map.getLayer(id)) continue;
+    if (entry.kind !== 'line' || order < ROUTE_ORDER_MIN || order >= ROUTE_ORDER_MAX || !map.getLayer(entry.layer)) continue;
     const source = entry.source;
     if (!source || !source.points || source.points.length < 2) continue;
-    if (order > 7.1) { map.setPaintProperty(id, 'line-opacity', 0); items.push({ id, mode: 'hide' }); continue; }
-    if (source.solid) items.push({ id, mode: 'gradient', color: entry.color });
-    else if (!sliced.has(source.id)) { sliced.add(source.id); items.push({ id, mode: 'slice', source }); }
+    if (source.solid) items.push({ mode: 'gradient', entry });
+    else if (!sliced.has(source.id)) { sliced.add(source.id); items.push({ mode: 'slice', source }); }
     if (!lead || source.points.length > lead.points.length || (order >= 7 && lead.order < 7 && source.points.length >= lead.points.length)) {
       lead = { points: source.points, order, color: entry.color };
     }
@@ -527,10 +648,8 @@ function startRouteFlow() {
       const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
       const progress = Math.max(0.0001, eased);
       for (const item of flow.items) {
-        if (!map.getLayer(item.id)) continue;
-        if (item.mode === 'gradient') {
-          map.setPaintProperty(item.id, 'line-gradient', flowPaint(drawn.get(item.id)?.color || item.color, progress));
-        } else if (item.mode === 'slice') {
+        if (item.mode === 'gradient') paintLine(item.entry, progress);
+        else {
           const points = item.source.points;
           const source = map.getSource(item.source.id);
           if (!source || !points || points.length < 2) continue;
@@ -571,45 +690,82 @@ function remove(id, animatePin = true) {
     element.firstChild.classList.add('vy-leave');
     setTimeout(() => entry.marker.remove(), 180);
   } else {
-    finishReveal(id, false);
     interactiveLines.delete(id);
-    if (map.getLayer(id)) map.removeLayer(id);
-    if (entry.source) {
-      entry.source.layers.delete(id);
-      if (!entry.source.layers.size && map.getSource(entry.source.id)) map.removeSource(entry.source.id);
-    } else if (map.getSource(id)) map.removeSource(id);
+    dropLine(entry);
   }
+}
+function dropLine(entry) {
+  if (map.getLayer(entry.layer)) map.removeLayer(entry.layer);
+  if (!entry.source) { if (map.getSource(entry.layer)) map.removeSource(entry.layer); return; }
+  entry.source.layers.delete(entry.layer);
+  if (!entry.source.layers.size && map.getSource(entry.source.id)) map.removeSource(entry.source.id);
+}
+/* YENİDEN ROTA (28 Aralık 2026): eski çizgi bir karede kaybolup yenisi baştan çiziliyordu. Şimdi yeni rota eskisinin üstünde
+   belirir, sonra eskisi erir; ortak yol hiç kararmaz. Yeni çizginin karoları hazır olmadan başlamaz. */
+const SWAP_MS = 340;
+let swap = null;
+function finishSwap() {
+  if (!swap) return;
+  const { fresh, old, timers } = swap;
+  swap = null;
+  timers.forEach(clearTimeout);
+  for (const entry of fresh) if (map.getLayer(entry.layer)) map.setPaintProperty(entry.layer, 'line-opacity', 1);
+  old.forEach(dropLine);
+}
+function startSwap(fresh, old) {
+  finishSwap();
+  const mine = swap = { fresh, old, timers: [] };
+  const started = performance.now(), sources = [...new Set(fresh.map((entry) => entry.source.id))];
+  const show = () => {
+    if (swap !== mine) return;
+    if (performance.now() - started < 900 && sources.some((id) => map.getSource(id) && !map.isSourceLoaded(id))) { mine.timers.push(setTimeout(show, 30)); return; }
+    for (const entry of fresh) if (map.getLayer(entry.layer)) map.setPaintProperty(entry.layer, 'line-opacity', 1);
+    mine.timers.push(setTimeout(() => {
+      for (const entry of old) if (map.getLayer(entry.layer)) map.setPaintProperty(entry.layer, 'line-opacity', 0);
+    }, SWAP_MS * 0.6), setTimeout(finishSwap, SWAP_MS * 1.6 + 60));
+  };
+  mine.timers.push(setTimeout(show, 30));
 }
 function orderLines() {
   const lines = [...drawn.entries()].filter(([, e]) => e.kind !== 'pin').sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
   const before = map.getLayer(FIRST_LABEL) ? FIRST_LABEL : undefined;
-  for (const [id] of lines) if (map.getLayer(id)) map.moveLayer(id, before);
+  for (const [, entry] of lines) if (map.getLayer(entry.layer)) map.moveLayer(entry.layer, before);
   for (const id of ARROW_LAYERS) if (map.getLayer(id)) map.moveLayer(id, before);
 }
 /* Dönüş oku (15 Aralık 2026): gövde rotanın geometrisi, ok başı yere yatık üçgen. Genişlikler metre cinsinden
    (zoom'la birlikte ölçeklenir), böylece gövde ile ok başı her ölçekte aynı oranda kalır. */
+// Kenar gece laciverti: rota hangi renkte olursa olsun beyaz ok ondan ayrılır (eskiden yeşil rotaya göre koyu yeşildi).
+const ARROW_EDGE = '#0F1830';
 const ARROW_LAYERS = ['vy-arrow-casing', 'vy-arrow-edge', 'vy-arrow-line', 'vy-arrow-head'];
 function metersWide(meters, latitude) {
   const perPixelAtZero = 156543.03 * Math.cos(latitude * Math.PI / 180);
   return ['interpolate', ['exponential', 2], ['zoom'], 10, meters * 1024 / perPixelAtZero, 22, meters * 4194304 / perPixelAtZero];
 }
-function applyArrow(data) {
+const ARROW_FADE_MS = 260;
+let arrowTimer = 0;
+function fadeArrow(shown, duration) {
+  for (const id of ARROW_LAYERS) {
+    const name = id === 'vy-arrow-head' ? 'fill-opacity' : 'line-opacity';
+    map.setPaintProperty(id, name + '-transition', { duration, delay: 0 });
+    map.setPaintProperty(id, name, shown ? (id === 'vy-arrow-casing' || id === 'vy-arrow-edge' ? 0.94 : 1) : 0);
+  }
+}
+function drawArrow(data) {
   const shape = { type: 'FeatureCollection', features: data ? [
     { type: 'Feature', properties: { part: 'shaft' }, geometry: { type: 'LineString', coordinates: roundCorners(data.shaft) } },
     { type: 'Feature', properties: { part: 'head' }, geometry: { type: 'Polygon', coordinates: [[...data.head, data.head[0]]] } },
   ] : [] };
   const shaft = ['==', ['get', 'part'], 'shaft'], head = ['==', ['get', 'part'], 'head'];
   if (!map.getSource('vy-arrow')) {
-    if (!data) return;
     map.addSource('vy-arrow', { type: 'geojson', data: shape, maxzoom: LINE_MAXZOOM });
     const before = map.getLayer(FIRST_LABEL) ? FIRST_LABEL : undefined;
     map.addLayer({ id: 'vy-arrow-casing', type: 'line', source: 'vy-arrow', filter: shaft, layout: { 'line-cap': 'butt', 'line-join': 'round' },
-      paint: { 'line-color': '#0B3B27', 'line-opacity': 0.92 } }, before);
+      paint: { 'line-color': ARROW_EDGE, 'line-opacity': 0 } }, before);
     map.addLayer({ id: 'vy-arrow-edge', type: 'line', source: 'vy-arrow', filter: head, layout: { 'line-join': 'round' },
-      paint: { 'line-color': '#0B3B27', 'line-width': 3, 'line-opacity': 0.92 } }, before);
+      paint: { 'line-color': ARROW_EDGE, 'line-width': 3, 'line-opacity': 0 } }, before);
     map.addLayer({ id: 'vy-arrow-line', type: 'line', source: 'vy-arrow', filter: shaft, layout: { 'line-cap': 'butt', 'line-join': 'round' },
-      paint: { 'line-color': '#FFFFFF' } }, before);
-    map.addLayer({ id: 'vy-arrow-head', type: 'fill', source: 'vy-arrow', filter: head, paint: { 'fill-color': '#FFFFFF', 'fill-antialias': true } }, before);
+      paint: { 'line-color': '#FFFFFF', 'line-opacity': 0 } }, before);
+    map.addLayer({ id: 'vy-arrow-head', type: 'fill', source: 'vy-arrow', filter: head, paint: { 'fill-color': '#FFFFFF', 'fill-antialias': true, 'fill-opacity': 0 } }, before);
   } else {
     map.getSource('vy-arrow').setData(shape);
   }
@@ -618,6 +774,18 @@ function applyArrow(data) {
     map.setPaintProperty('vy-arrow-casing', 'line-width', metersWide(7.8, latitude));
     map.setPaintProperty('vy-arrow-line', 'line-width', metersWide(5.2, latitude));
   }
+}
+/** Dönüş geçilince ok bir karede kaybolmaz: söner, yerine sıradaki dönüşünki belirir. */
+function applyArrow(data) {
+  clearTimeout(arrowTimer);
+  const shown = map.getSource('vy-arrow');
+  if (!shown && !data) return;
+  const fade = suspended || reducedMotion.matches ? 0 : ARROW_FADE_MS;
+  if (shown) fadeArrow(false, fade * 0.7);
+  arrowTimer = setTimeout(() => {
+    drawArrow(data);
+    if (data) arrowTimer = setTimeout(() => fadeArrow(true, fade), 40);
+  }, shown ? fade * 0.7 : 0);
 }
 function sourceForLine(previous, points, solid, batch) {
   const existing = previous?.kind === 'line' ? previous.source : undefined;
@@ -629,11 +797,12 @@ function sourceForLine(previous, points, solid, batch) {
   if (shared) return shared;
   let source;
   if (existing && existing.solid === solid && (existing.layers.size === 1
-    || [...existing.layers].every((id) => batch.coordinatesByLayer.get(id) === coordinates))) {
+    || [...existing.layers].every((name) => batch.coordinatesByLayer.get(name.split('~')[0]) === coordinates))) {
     // Do not overwrite a shared source while an unchanged layer still needs its previous line.
     source = existing;
     if (source.points !== coordinates) {
       source.points = coordinates;
+      source.path = undefined;
       map.getSource(source.id).setData(lineData(coordinates));
     }
   } else {
@@ -672,10 +841,11 @@ function upsert(id, layer, batch) {
     const turn = layer.artwork?.rotation;
     const entry = { kind: 'pin', marker, key, shape, point: layer.point, latitude, longitude, turn, shownTurn: turn,
       tilt: layer.artwork?.tilt, glide: Boolean(layer.artwork?.glide), order: layer.order, tappable: layer.tappable,
-      frame: null, lastTargetAt: performance.now() };
+      frame: null, lastTargetAt: performance.now(), ride: null, rideTurn: null };
     drawn.set(id, entry);
     if (entry.glide) mapAlignedPins.add(entry);
-    renderPinTurn(entry);
+    entry.ride = rideFor(entry, layer);
+    settlePin(entry);
     return;
   }
   const before = map.getLayer(FIRST_LABEL) ? FIRST_LABEL : undefined;
@@ -685,7 +855,7 @@ function upsert(id, layer, batch) {
     if (previous) remove(id);
     map.addSource(id, { type: 'raster', tiles: [layer.url], tileSize: 256, maxzoom: layer.maxZoom || 18 });
     map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': 0.85, 'raster-fade-duration': 200 } }, before);
-    drawn.set(id, { kind: 'tiles', key, order: layer.order });
+    drawn.set(id, { kind: 'tiles', layer: id, key, order: layer.order });
     lineOrderDirty = true;
     return;
   }
@@ -694,30 +864,57 @@ function upsert(id, layer, batch) {
   const dash = layer.dash?.length ? layer.dash.map((v) => Math.max(0.1, v / Math.max(1, width))) : null;
   const dashKey = JSON.stringify(dash);
   const solid = !dash;
-  const source = sourceForLine(previous, batch.coordinatesByLayer.get(id), solid, batch);
+  const route = (layer.order || 0) >= ROUTE_ORDER_MIN && (layer.order || 0) < ROUTE_ORDER_MAX;
+  const points = batch.coordinatesByLayer.get(id);
+  const swapping = route && navigating && !suspended && !reducedMotion.matches && !revealPending && previous?.kind === 'line' && points && previous.source.points !== points;
+  if (swapping) {
+    // Eski çizgi haritada kalır, yenisi üstünde belirince erir (startSwap).
+    drawn.delete(id);
+    interactiveLines.delete(id);
+    batch.old.push(previous);
+  }
+  const kept = swapping ? undefined : previous;
+  const source = sourceForLine(kept, points, solid, batch);
   if (!source) return;
-  if (previous?.kind === 'line' && previous.source === source) {
-    if (previous.color !== color) {
-      finishReveal(id, true);
-      map.setPaintProperty(id, 'line-color', color);
-    }
-    if (previous.width !== width) map.setPaintProperty(id, 'line-width', width);
-    if (previous.dashKey !== dashKey) map.setPaintProperty(id, 'line-dasharray', dash);
-    if (previous.order !== layer.order) lineOrderDirty = true;
-    Object.assign(previous, { color, width, order: layer.order, dashKey });
+  if (kept?.kind === 'line' && kept.source === source) {
+    if (kept.color !== color) map.setPaintProperty(kept.layer, 'line-color', color);
+    if (kept.width !== width) map.setPaintProperty(kept.layer, 'line-width', lineWidth(width, dash));
+    if (kept.dashKey !== dashKey) map.setPaintProperty(kept.layer, 'line-dasharray', dash);
+    if (kept.order !== layer.order) lineOrderDirty = true;
+    Object.assign(kept, { color, width, order: layer.order, dashKey });
     if (layer.interactive) interactiveLines.add(id); else interactiveLines.delete(id);
+    dressLine(kept, layer);
     return;
   }
-  if (previous) remove(id);
-  const paint = { 'line-color': color, 'line-width': width, 'line-opacity': 1 };
+  if (kept) remove(id);
+  const name = swapping ? id + '~' + (++nextLineSource) : id;
+  const paint = { 'line-color': color, 'line-width': lineWidth(width, dash), 'line-opacity': swapping ? 0 : 1 };
+  if (route) paint['line-opacity-transition'] = { duration: SWAP_MS, delay: 0 };
   if (dash) paint['line-dasharray'] = dash;
-  map.addLayer({ id, type: 'line', source: source.id, layout: { 'line-cap': solid ? 'round' : 'butt', 'line-join': 'round' }, paint }, before);
-  source.layers.add(id);
+  map.addLayer({ id: name, type: 'line', source: source.id, layout: { 'line-cap': solid ? 'round' : 'butt', 'line-join': 'round' }, paint }, before);
+  source.layers.add(name);
   if (layer.interactive) interactiveLines.add(id); else interactiveLines.delete(id);
-  drawn.set(id, { kind: 'line', color, width, order: layer.order, dashKey, source });
-  // Büyük, kalın ana rota çizgisi ilk kez eklenince çizilerek belirir.
-  if (!previous && solid && (layer.order || 0) >= 7 && source.points.length > 2 && !revealPending && !routeFlow) reveal(id, paint['line-color']);
+  const entry = { kind: 'line', layer: name, color, width, order: layer.order, dashKey, source, gradient: false };
+  drawn.set(id, entry);
+  if (swapping) batch.fresh.push(entry);
+  dressLine(entry, layer);
   lineOrderDirty = true;
+}
+/** Kalın navigasyon çizgisi uzak bakışta incelir: yakınlaşırken kalınlık sıçramadan büyür. */
+function lineWidth(width, dash) {
+  return width < 8 || dash ? width : ['interpolate', ['linear'], ['zoom'], 9, width * 0.58, 13, width * 0.8, 16, width];
+}
+/** Geride kalan yolun rengi ve trafik parçaları. Parçaların uçları çizgide, uygulamanın bildirdiği orana en yakın yerde aranır. */
+function dressLine(entry, layer) {
+  const wants = layer.passed || layer.spans?.length;
+  if (!wants && !entry.look) { if (entry.gradient && !routeFlow) paintLine(entry); return; }
+  const path = pathOf(entry.source);
+  const spans = (layer.spans ?? []).map((span) => {
+    const [from, to] = [[span.start, span.from], [span.end, span.to]].map(([point, share]) => nearestOn(path, point[0], point[1], share * path.total, 1500).at / path.total);
+    return { from, to, color: span.color };
+  }).filter((span) => span.to > span.from).sort((a, b) => a.from - b.from);
+  entry.look = wants ? { passed: layer.passed, spans } : null;
+  if (!routeFlow) paintLine(entry);
 }
 function pinShape(layer) {
   const a = layer.artwork;
@@ -731,7 +928,7 @@ function pinShape(layer) {
 const BASE_BOUNDS = ${JSON.stringify(MAP_LIMITS.bounds)};
 let focusState = null;
 function focusColors() {
-  return theme === 'night' ? { mask: '#1A1D1A', line: '#B79BFF', glow: '#9469F0' } : { mask: '#E3E2DF', line: '#5B3CC4', glow: '#A08CF5' };
+  return theme === 'night' ? { mask: '#1A1D1A', line: '#B79BFF', glow: '#9469F0' } : { mask: '#E3DEEC', line: '#5B3CC4', glow: '#A08CF5' };
 }
 function paintFocus() {
   const c = focusColors();
@@ -743,7 +940,7 @@ function applyFocus(data) {
   for (const id of ['focus-line', 'focus-glow', 'focus-mask']) if (map.getLayer(id)) map.removeLayer(id);
   for (const id of ['focus-mask', 'focus-outline']) if (map.getSource(id)) map.removeSource(id);
   focusState = data && data.rings && data.rings.length ? data : null;
-  if (!focusState) { map.setMaxBounds(BASE_BOUNDS); return; }
+  if (!focusState) { lastFit = null; map.setMaxBounds(BASE_BOUNDS); return; }
   const world = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
   map.addSource('focus-mask', { type: 'geojson', tolerance: 0.3,
     data: { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [world].concat(focusState.rings) } } });
@@ -759,11 +956,15 @@ function applyFocus(data) {
     paint: { 'line-color': '#522AA2', 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.6, 12, 2.6], 'line-opacity': 0.9 } }, before);
   paintFocus();
   const [w, s, e, n] = focusState.bounds;
-  const padX = Math.max(0.35, (e - w) * 0.6), padY = Math.max(0.3, (n - s) * 0.6);
+  // Kamera sınırı ekranın tamamından geniş olmalı. Dar sınırda MapLibre kamerayı yakınlaşmaya zorluyor, geniş illerin
+  // (Manisa, Konya…) yalnız yarısı görünüyordu (27 Aralık 2026, ölçüldü): il sığınca ekranda kalan alan kadar pay bırak.
+  const box = map.getContainer();
+  const fitted = map.cameraForBounds([[w, s], [e, n]], { padding: 18, maxZoom: 13, bearing: 0 });
+  const worldPx = 512 * Math.pow(2, (fitted ? fitted.zoom : 6.5) - 0.5);
+  const spanX = box.clientWidth / worldPx * 360, spanY = box.clientHeight / worldPx * 360 * Math.cos((s + n) / 2 * Math.PI / 180);
+  const padX = Math.max(0.35, (e - w) * 0.6, spanX - (e - w) / 2), padY = Math.max(0.3, (n - s) * 0.6, spanY - (n - s) / 2);
   map.setMaxBounds([[w - padX, s - padY], [e + padX, n + padY]]);
-  if (focusState.fit !== false) {
-    map.fitBounds([[w, s], [e, n]], { padding: 18, animate: true, duration: 900, maxZoom: 13, bearing: 0, pitch: 0 });
-  }
+  if (focusState.fit !== false) refit(() => map.fitBounds([[w, s], [e, n]], { padding: 18, animate: true, duration: 900, maxZoom: 13, bearing: 0, pitch: 0 }));
 }
 
 /* ── Kamera ── */
@@ -782,8 +983,9 @@ function suspendDrawing(next) {
     cancelLongPress();
     map.stop();
     mapAlignedPins.forEach(settlePin);
-    lineReveals.forEach((_, id) => finishReveal(id, true));
     stopRouteFlow();
+    finishSwap();
+    endWave();
     cancelPrefetch();
     trimTileMemory();
     return;
@@ -811,22 +1013,25 @@ window.veyoraMap = function (command, data) {
   if (command === 'immersive') { if (data) enterImmersive(data); else exitImmersive(); return; }
   if (command === 'immersiveLight') { if (immersive) applyImmersiveLight(data); return; }
   if (command === 'immersivePause') { if (immersive) immersive.held = Boolean(data); return; }
-  if (command === 'immersiveReplay') { if (immersive) replayImmersive(); return; }
   if (immersive) {
     // Sürükleyici görünüm kamerayı kendisi sürer; uygulamanın kamera istekleri yok sayılır, boşluk ve tema çıkışta uygulanır.
     if (command === 'camera' || command === 'fit' || command === 'region') return;
     if (command === 'padding') { padding = data; immersive.saved.padding = data; return; }
     if (command === 'theme') { immersive.appTheme = data; return; }
   }
+  // Kamera başka bir yere yönlendirildiyse eski sığdırma artık geçerli değil.
+  if (command === 'camera' || command === 'region') lastFit = null;
   if (command === 'sync') {
     const animatePins = data.removed.length < 24 && !suspended;
     data.removed.forEach((id) => remove(id, animatePins));
-    const batch = { coordinatesByLayer: new Map(), solid: new Map(), dashed: new Map() };
+    const batch = { coordinatesByLayer: new Map(), solid: new Map(), dashed: new Map(), fresh: [], old: [] };
     for (const [id, layer] of data.upserts) {
       if (layer.kind === 'line' && layer.geometry !== undefined) batch.coordinatesByLayer.set(id, data.geometry[layer.geometry]);
     }
     data.upserts.sort((a, b) => (a[1].order || 0) - (b[1].order || 0)).forEach(([id, layer]) => upsert(id, layer, batch));
     if (lineOrderDirty) { lineOrderDirty = false; orderLines(); }
+    if (batch.fresh.length) startSwap(batch.fresh, batch.old);
+    seatPath();
     // Akış istendikten sonra rota çizgileri geldiyse akış şimdi başlar (bekleme iptal).
     if (revealPending && performance.now() - revealPending < 1500
       && data.upserts.some(([, layer]) => layer.kind === 'line' && (layer.order || 0) >= ROUTE_ORDER_MIN && (layer.order || 0) < ROUTE_ORDER_MAX)) {
@@ -838,8 +1043,16 @@ window.veyoraMap = function (command, data) {
   else if (command === 'padding') {
     // setPadding süren kamera animasyonunu kesiyor (MapLibre jumpTo): panel kapanırken "Türkiye"/"Bölge" ya da yer
     // seçimi yarıda kalıyor, kamera yerinde duruyordu (3 Aralık 2026, ölçüldü). Hareket sürerken bitince uygulanır.
+    const same = padding && ['top', 'right', 'bottom', 'left'].every((side) => padding[side] === data[side]);
     padding = data;
-    if (suspended || map.isMoving()) pendingPadding = data; else map.setPadding(data);
+    // İç boşluk değişirse (navigasyon kapandı, rota paneli büyüdü) sığdırılmış rota ya da il yeni boşlukla yeniden
+    // sığdırılır: rota üst kartın ve panelin altına kayıyordu (27 Aralık 2026, ölçüldü). Kullanıcı haritaya dokununca
+    // ya da başka bir kamera komutu gelince lastFit silinir, harita bir daha kendiliğinden oynamaz.
+    if (!suspended && lastFit && !same) {
+      pendingPadding = null;
+      map.setPadding(data);
+      lastFit();
+    } else if (suspended || map.isMoving()) pendingPadding = data; else map.setPadding(data);
   }
   else if (command === 'region') {
     applyRegion(data);
@@ -858,21 +1071,10 @@ window.veyoraMap = function (command, data) {
     if (navigating && data.linear) options.easeId = 'takip';
     map.easeTo(options);
   } else if (command === 'fit') {
-    const pad = data.padding || {};
     if (!data.points.length) return;
-    const b = new maplibregl.LngLatBounds();
-    data.points.forEach((p) => b.extend([p.longitude, p.latitude]));
-    // Haritanın kendi iç boşluğu (üst kart + alt panel, setPadding) fitBounds boşluğuna EKLENİR. İkisi birden ekranı
-    // aşınca MapLibre sığdırmayı sessizce yapmıyordu: rota hesaplanınca kamera yerinde kalıyor, rota ekran dışında
-    // kalıyordu (2 Aralık, yaya rotası, ölçüldü). Uygulamanın gönderdiği boşluk zaten paneli kapsıyor: farkı al.
-    const own = map.getPadding();
-    const extra = (side) => Math.max(14, (pad[side] || 0) - (own[side] || 0));
-    let fit = { top: extra('top'), right: extra('right'), bottom: extra('bottom'), left: extra('left') };
-    const box = map.getContainer();
-    if (own.top + own.bottom + fit.top + fit.bottom > box.clientHeight - 40 || own.left + own.right + fit.left + fit.right > box.clientWidth - 40) {
-      fit = { top: 14, right: 14, bottom: 14, left: 14 };
-    }
-    map.fitBounds(b, { padding: fit, animate: data.animated !== false, duration: 800, maxZoom: 16.5, bearing: 0, pitch: 0 });
+    // Bekleyen iç boşluk varsa önce o uygulanır; sığdırma eski boşlukla hesaplanmasın.
+    if (pendingPadding && !suspended) { const next = pendingPadding; pendingPadding = null; map.setPadding(next); }
+    refit(() => fitPoints(data));
   } else if (command === 'focus') {
     applyFocus(data);
   } else if (command === 'arrow') {
@@ -881,21 +1083,115 @@ window.veyoraMap = function (command, data) {
     applyTheme(data);
   }
 };
-function applyTheme(data) {
-    if (data === theme) return;
-    theme = data;
-    // Aynı katman kimlikleri: yalnız renkler değişir (rota çizgileri ve işaretler yerinde kalır).
-    for (const layer of STYLES[data].layers) {
-      if (!map.getLayer(layer.id)) continue;
-      for (const [name, value] of Object.entries(layer.paint || {})) map.setPaintProperty(layer.id, name, value);
+let lastFit = null;
+/** Sığdırır; sonra iç boşluk değişirse (üst kart büyüdü, panel açıldı) aynı sığdırma yinelenir. */
+function refit(run) {
+  lastFit = run;
+  run();
+}
+map.on('dragstart', () => { lastFit = null; });
+for (const name of ['zoomstart', 'rotatestart', 'pitchstart']) map.on(name, (event) => { if (event.originalEvent) lastFit = null; });
+function fitPoints(data) {
+    const pad = data.padding || {};
+    const b = new maplibregl.LngLatBounds();
+    data.points.forEach((p) => b.extend([p.longitude, p.latitude]));
+    // Haritanın kendi iç boşluğu (üst kart + alt panel, setPadding) fitBounds boşluğuna EKLENİR. İkisi birden ekranı
+    // aşınca MapLibre sığdırmayı sessizce yapmıyordu: rota hesaplanınca kamera yerinde kalıyor, rota ekran dışında
+    // kalıyordu (2 Aralık, yaya rotası, ölçüldü). Uygulamanın gönderdiği boşluk zaten paneli kapsıyor: farkı al.
+    const own = map.getPadding();
+    // En az pay: varış iğnesi üst kartın, araç simgesi alt panelin altında yarım kalmasın.
+    const least = { top: 40, right: 22, bottom: 34, left: 22 };
+    const extra = (side) => Math.max(least[side], (pad[side] || 0) - (own[side] || 0));
+    let fit = { top: extra('top'), right: extra('right'), bottom: extra('bottom'), left: extra('left') };
+    const box = map.getContainer();
+    if (own.top + own.bottom + fit.top + fit.bottom > box.clientHeight - 40 || own.left + own.right + fit.left + fit.right > box.clientWidth - 40) {
+      fit = { top: 14, right: 14, bottom: 14, left: 14 };
     }
-    paintFocus();
-    paintShade();
-    document.body.classList.toggle('night', data === 'night');
+    map.fitBounds(b, { padding: fit, animate: data.animated !== false, duration: 800, maxZoom: 16.5, bearing: 0, pitch: 0 });
+}
+const basePaint = new Map(BASE.layers.map((layer) => [layer.id, layer.paint || {}]));
+function applyTheme(data) {
+  if (data === theme || !PAINT[data]) return;
+  endWave();
+  if (navigating && theme !== 'day' && data !== 'day') startWave();
+  const from = PAINT[theme], to = PAINT[data];
+  theme = data;
+  // Aynı katman kimlikleri: yalnız iki temada farklı olan renkler değişir (rota çizgileri ve işaretler yerinde kalır).
+  for (const id of new Set([...Object.keys(from), ...Object.keys(to)])) {
+    if (!map.getLayer(id)) continue;
+    const next = to[id] || {}, base = basePaint.get(id);
+    for (const name of new Set([...Object.keys(from[id] || {}), ...Object.keys(next)])) map.setPaintProperty(id, name, name in next ? next[name] : base[name]);
+  }
+  paintFocus();
+  paintShade();
+  paintLight();
+  document.body.classList.toggle('night', data === 'night');
+  document.body.classList.toggle('drive', data === 'drive');
+}
+/** Binalara vuran ışık: açık navigasyon haritasında yumuşaktır, yan duvarlar sert gri çizgilere dönmez. */
+const daylight = { anchor: 'viewport', position: [1.15, 210, 30], color: '#FFFFFF', intensity: 0.5 };
+function paintLight() {
+  try { map.setLight(theme === 'drive' ? { ...daylight, intensity: 0.26 } : daylight); } catch (error) { /* ışık yok */ }
+}
+/* ── Tema dalgası (28 Aralık 2026) ──
+   Navigasyonda açık ↔ koyu geçişi: eski görüntü haritanın üstünde bir kâğıt gibi kalır, yeni renkler altına işlenir ve
+   aracın bulunduğu noktadan büyüyen yumuşak kenarlı bir daire kâğıdı siler. Araç ve işaretler hep kâğıdın üstündedir;
+   daire araçtan başladığı için sürücünün baktığı yer hiç donmaz. "Hareketi azalt" açıkken renkler doğrudan değişir. */
+const WAVE_MS = 640, WAVE_EDGE = 54;
+let wave = null;
+function endWave() {
+  if (!wave) return;
+  cancelAnimationFrame(wave.frame);
+  wave.sheet.remove();
+  wave = null;
+}
+function waveCenter(width, height) {
+  for (const entry of mapAlignedPins) {
+    const at = map.project([entry.longitude, entry.latitude]);
+    if (at.x > 0 && at.y > 0 && at.x < width && at.y < height) return at;
+  }
+  return { x: width / 2, y: height / 2 };
+}
+function startWave() {
+  const canvas = map.getCanvas(), width = canvas.clientWidth, height = canvas.clientHeight;
+  if (suspended || immersive || reducedMotion.matches || !width || !height) return;
+  const sheet = document.createElement('canvas'), ink = sheet.getContext('2d');
+  if (!ink) return;
+  sheet.width = canvas.width;
+  sheet.height = canvas.height;
+  sheet.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;width:' + width + 'px;height:' + height + 'px';
+  // Çizim ile kopya aynı görevde olmalı: WebGL görüntüsü görev bitince silinir.
+  map.redraw();
+  ink.drawImage(canvas, 0, 0);
+  ink.globalCompositeOperation = 'destination-out';
+  canvas.after(sheet);
+  const scale = sheet.width / width, center = waveCenter(width, height);
+  const x = center.x * scale, y = center.y * scale, edge = WAVE_EDGE * scale;
+  const reach = Math.hypot(Math.max(x, sheet.width - x), Math.max(y, sheet.height - y)) + edge;
+  const mine = wave = { sheet, frame: 0 };
+  // Yeni renkler kâğıdın altında bekletmeden yerleşir (MapLibre renkleri 300 ms'de karıştırır; yumuşaklığı dalga verir).
+  const rules = map.style.stylesheet, usual = rules.transition;
+  rules.transition = { duration: 0, delay: 0 };
+  let begun = 0;
+  const step = (now) => {
+    if (wave !== mine) return;
+    begun = begun || now;
+    const t = Math.min(1, (now - begun) / WAVE_MS), radius = reach * t * t * (3 - 2 * t);
+    const hole = ink.createRadialGradient(x, y, Math.max(0, radius - edge), x, y, Math.max(1, radius));
+    hole.addColorStop(0, '#000');
+    hole.addColorStop(1, '#0000');
+    ink.fillStyle = hole;
+    ink.fillRect(0, 0, sheet.width, sheet.height);
+    if (t < 1) mine.frame = requestAnimationFrame(step); else endWave();
+  };
+  map.once('render', () => {
+    rules.transition = usual;
+    if (wave === mine) mine.frame = requestAnimationFrame(step);
+  });
 }
 /* ── SÜRÜKLEYİCİ GÖRÜNÜM (16 Aralık 2026, kullanıcı isteği: "immersive map tarzı") ──
-   Yer: kamera eğilir (68°), 3B arazi + binalar, gökyüzü ve güneş ışığı; yer etrafında yavaşça döner.
-   Rota: kamera rotanın üstünden başlangıçtan varışa uçar (yol yönüne bakar), sonunda varışın etrafında döner.
+   Kamera eğilir (68°), 3B arazi + binalar, gökyüzü ve güneş ışığı; yer etrafında yavaşça döner. Rotanın üstünden uçma
+   28 Aralık 2026'da kaldırıldı (kullanıcı: çok kasıyor): yol boyunca durmadan yeni arazi ve bina karosu yüklüyordu.
    Dokununca durur, parmak kalkınca 2,5 sn sonra kaldığı yerden yumuşakça devam eder. Işık: gündüz, gün batımı, gece.
    Bu sürede uygulamanın kamera istekleri ve harita olayları susar; işaretler haritadan alınır, çıkışta her şey geri gelir. */
 const IMMERSIVE_LIGHTS = {
@@ -912,7 +1208,7 @@ const IMMERSIVE_LIGHTS = {
       'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.8, 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.9, 10, 0.6, 16, 0.25] },
     light: { anchor: 'map', position: [1.2, 180, 62], color: '#9AAEFF', intensity: 0.2 } },
 };
-const IMMERSIVE_PITCH = 68, ROUTE_PITCH = 64, ORBIT_DEG_PER_S = 3.2, RESUME_MS = 2500, BLEND_MS = 900;
+const IMMERSIVE_PITCH = 68, ORBIT_DEG_PER_S = 3.2, RESUME_MS = 2500, BLEND_MS = 900;
 const tint = document.createElement('div');
 tint.id = 'vy-tint';
 document.body.appendChild(tint);
@@ -941,19 +1237,10 @@ function applyImmersiveLight(name) {
   try { map.setLight(look.light); } catch (error) { /* ışık yok */ }
   tint.className = look.tint;
 }
-function bearingOf(a, b) {
-  const mx = Math.cos(a[1] * Math.PI / 180);
-  return Math.atan2((b[0] - a[0]) * mx, b[1] - a[1]) * 180 / Math.PI;
-}
 function turnBetween(from, to) { return ((to - from + 540) % 360) - 180; }
 function cameraNow() {
   const c = map.getCenter();
   return { center: [c.lng, c.lat], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() };
-}
-function routeLook(im, fraction) {
-  const here = pathAt(im.points, im.cumul, fraction).point;
-  const ahead = pathAt(im.points, im.cumul, Math.min(1, fraction + im.look)).point;
-  return { here, bearing: here[0] === ahead[0] && here[1] === ahead[1] ? map.getBearing() : bearingOf(here, ahead) };
 }
 function flyImmersive(options) {
   immersive.flying = true;
@@ -973,37 +1260,14 @@ function enterImmersive(data) {
     setPinsAttached(false);
     document.body.classList.add('vy-immersive');
   }
-  immersive = { kind: data.kind, saved, appTheme, light: 'day', held: Boolean(data.paused), touching: false, resumeAt: 0,
-    flying: false, idle: false, blendFrom: null, blendStart: 0, last: 0, frame: 0, done: false };
+  immersive = { saved, appTheme, light: 'day', held: Boolean(data.paused), touching: false, resumeAt: 0,
+    flying: false, idle: false, blendFrom: null, blendStart: 0, last: 0, frame: 0 };
   applyImmersiveLight(data.light || 'day');
   map.setPadding({ top: 0, right: 0, bottom: 0, left: 0 });
   syncTerrain();
-  if (data.kind === 'route' && Array.isArray(data.points) && data.points.length > 1) {
-    const im = immersive;
-    im.points = data.points;
-    im.cumul = measurePath(im.points);
-    const km = im.cumul[im.cumul.length - 1] * 111.2;
-    im.km = km;
-    im.zoom = km < 4 ? 15.4 : km < 25 ? 14.2 : km < 120 ? 13 : 11.8;
-    im.duration = Math.min(50000, Math.max(16000, 10000 + km * 400));
-    im.look = Math.min(0.08, Math.max(0.004, 0.5 / Math.max(km, 0.5)));
-    replayImmersive();
-  } else {
-    immersive.kind = 'place';
-    immersivePoint(data.center);
-    flyImmersive({ center: data.center, zoom: data.zoom || 16, pitch: IMMERSIVE_PITCH, bearing: map.getBearing() - 35, duration: 2600 });
-  }
+  immersivePoint(data.center);
+  flyImmersive({ center: data.center, zoom: data.zoom || 16, pitch: IMMERSIVE_PITCH, bearing: map.getBearing() - 35, duration: 2600 });
   immersive.frame = requestAnimationFrame(immersiveTick);
-}
-function replayImmersive() {
-  const im = immersive;
-  if (im.kind !== 'route') return;
-  im.progress = 0;
-  im.done = false;
-  const start = routeLook(im, 0);
-  im.bearing = start.bearing;
-  immersivePoint(start.here);
-  flyImmersive({ center: start.here, zoom: im.zoom, pitch: ROUTE_PITCH, bearing: start.bearing, duration: 2400 });
 }
 function exitImmersive() {
   const im = immersive;
@@ -1042,19 +1306,8 @@ function immersiveTick(now) {
   im.last = now;
   if (suspended || im.flying || im.touching || im.held || now < im.resumeAt || map.isMoving() && !im.idle) { im.idle = false; return; }
   if (!im.idle) { im.idle = true; im.blendFrom = cameraNow(); im.blendStart = now; }
-  let target;
-  if (im.kind === 'route' && !im.done) {
-    im.progress = Math.min(1, im.progress + dt / im.duration);
-    const p = im.progress, eased = p * p * (3 - 2 * p);
-    const look = routeLook(im, eased);
-    im.bearing += turnBetween(im.bearing, look.bearing) * Math.min(1, dt / 650);
-    immersivePoint(look.here);
-    target = { center: look.here, zoom: im.zoom, bearing: im.bearing, pitch: ROUTE_PITCH };
-    if (im.progress >= 1) { im.done = true; send({ type: 'immersive-end' }); }
-  } else {
-    const c = map.getCenter();
-    target = { center: [c.lng, c.lat], zoom: map.getZoom(), bearing: map.getBearing() - ORBIT_DEG_PER_S * dt / 1000, pitch: map.getPitch() };
-  }
+  const c = map.getCenter();
+  let target = { center: [c.lng, c.lat], zoom: map.getZoom(), bearing: map.getBearing() - ORBIT_DEG_PER_S * dt / 1000, pitch: map.getPitch() };
   // Dokunuştan sonra kamera kaldığı yerden hedefe yumuşakça döner (birden sıçramasın).
   if (im.blendFrom) {
     const k = Math.min(1, (now - im.blendStart) / BLEND_MS), e = k * k * (3 - 2 * k), f = im.blendFrom;
@@ -1124,7 +1377,7 @@ let navigating = false;
 // Türkiye dışını örten katmanlar (örtü, örtünün üstünde yeniden çizilen su ve köprüler, sınır çizgileri) yolda hiç
 // görünmez ama 21 katman olarak her karede çiziliyor, her yeni karoda yeniden hazırlanıyordu. Navigasyonda yalnız uzak
 // bakışta (rota özeti) kalır.
-const OVERLAYS = STYLES.day.layers.filter((layer) => /^turkey-(?:mask|glow|line)$|^water-over$|^world-border$|-top$/.test(layer.id));
+const OVERLAYS = BASE.layers.filter((layer) => /^turkey-(?:mask|glow|line)$|^water-over$|^world-border$|-top$/.test(layer.id));
 function setNavigating(on) {
   if (navigating === on) return;
   navigating = on;
@@ -1144,14 +1397,18 @@ map._render = function (at) {
 function shadePaint() {
   return theme === 'night'
     ? { 'hillshade-shadow-color': '#05081499', 'hillshade-highlight-color': '#7C8DB833', 'hillshade-accent-color': '#0A0F2266' }
-    : { 'hillshade-shadow-color': '#57534B5C', 'hillshade-highlight-color': '#FFFFFF70', 'hillshade-accent-color': '#6A665E40' };
+    : theme === 'drive'
+      ? { 'hillshade-shadow-color': '#57534B5C', 'hillshade-highlight-color': '#FFFFFF70', 'hillshade-accent-color': '#6A665E40' }
+      : { 'hillshade-shadow-color': '#4C40685C', 'hillshade-highlight-color': '#FFFFFF70', 'hillshade-accent-color': '#665C8240' };
 }
-// Yükseklik renklendirmesi: arazi örtüsü verisi 7. ölçekten önce yok; uzak bakışta ovalar yeşil, yaylalar bej, dağlar
-// kahverengi, zirveler açık görünür. Yakınlaştıkça söner, yerini orman/tarla/çayır renklerine bırakır.
+// Yükseklik renklendirmesi: arazi örtüsü verisi 7. ölçekten önce yok; uzak bakışta ovalar nane, yaylalar kum beyazı, dağlar
+// leylak, zirveler açık görünür. Yakınlaştıkça söner, yerini orman/tarla/çayır renklerine bırakır.
 function reliefPaint() {
   const stops = theme === 'night'
     ? [0, '#1F3338', 250, '#22383A', 700, '#2E3A3C', 1300, '#3A3B3E', 2200, '#46434A', 3200, '#5B5D6B']
-    : [0, '#E1EFD6', 250, '#E7EFD5', 700, '#EEECD6', 1300, '#EAE1CB', 2200, '#E0D3BC', 3200, '#F7F5F1'];
+    : theme === 'drive'
+      ? [0, '#E1EFD6', 250, '#E7EFD5', 700, '#EEECD6', 1300, '#EAE1CB', 2200, '#E0D3BC', 3200, '#F7F5F1']
+      : [0, '#DDEFE4', 250, '#E4F0E6', 700, '#EEEFEA', 1300, '#EFEAEC', 2200, '#E3DAE8', 3200, '#FBF9FE'];
   return { 'color-relief-color': ['interpolate', ['linear'], ['elevation']].concat(stops),
     'color-relief-opacity': ['interpolate', ['linear'], ['zoom'], 4, 0.95, 7, 0.85, 9, 0.45, 11, 0] };
 }
@@ -1197,11 +1454,12 @@ function bridgeReady() {
 map.once('style.load', bridgeReady);
 map.once('load', () => { bridgeReady(); addTerrain(); });
 if (DEBUG) map.on('error', (e) => send({ type: 'log', message: String(e && e.error && e.error.message || e) }));
-`.replace(/__(?:DAY|NIGHT|GEO_MASK|GEO_WITHIN|GEO_OUTLINE|ART)__/g, (key) => JSON.stringify(assets[key]));
+`.replace(/__(?:BASE|DRIVE|NIGHT|GEO_MASK|GEO_WITHIN|GEO_OUTLINE|ART)__/g, (key) => JSON.stringify(assets[key]));
 }
 
 const css = `
-html,body,#map{margin:0;width:100%;height:100%;background:#F7F6F3;overflow:hidden;-webkit-user-select:none;-webkit-touch-callout:none}
+html,body,#map{margin:0;width:100%;height:100%;background:#F6F3FB;overflow:hidden;-webkit-user-select:none;-webkit-touch-callout:none}
+body.drive,body.drive #map{background:#F7F6F3}
 body.night,body.night #map{background:#0E1524}
 .vy-suspended .vy-pin-outer *{animation-play-state:paused}
 #vy-tint{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .6s ease;background:radial-gradient(ellipse at 50% 42%,#0000 52%,#0B0F2A59 100%)}

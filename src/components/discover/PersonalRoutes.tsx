@@ -1,34 +1,28 @@
+import { RouteSketch } from './RouteSketch';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { memo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert } from '../../services/appAlert';
 import { t, tx } from '../../i18n';
-import type { IconName } from '../../icons';
+import { localRouteText } from '../../i18n/routeUnits';
 import { haptics } from '../../services/haptics';
 import type { PersonalRoute, RouteReason } from '../../services/personalRoutes';
 import { themeLabels } from '../../services/travelMemory';
-import type { RouteTheme } from '../../services/travelMemory';
+import { routeCovers } from '../../services/routeCovers';
+import type { RouteCover } from '../../services/routeCovers';
+import { openWebUrl } from '../../services/safeUrl';
+import type { PlacePhoto } from '../../data/placePhotos';
 import { Pressable } from '../Pressable';
 import { usePlacePhoto } from '../usePlacePhoto';
+import { liquid } from '../liquid';
 import { routeKm } from './usePersonalRoutes';
 import type { PersonalRoutesState } from './usePersonalRoutes';
 
 const paper = '#FCFAFF';
 const ink = '#101026';
 const violet = '#63598F';
-const CARD = 238;
-
-const looks: Record<RouteTheme, { icon: IconName; colors: readonly [string, string] }> = {
-  ancient: { icon: 'business', colors: ['#C98F5B', '#7B4A2E'] },
-  castle: { icon: 'shield', colors: ['#8C8AA8', '#47466B'] },
-  heritage: { icon: 'library', colors: ['#B58BB8', '#5F3F78'] },
-  faith: { icon: 'flower', colors: ['#8F9BD1', '#474F8C'] },
-  museum: { icon: 'color-palette', colors: ['#D58AA3', '#85425F'] },
-  nature: { icon: 'leaf', colors: ['#7DBE95', '#2F6B4F'] },
-  water: { icon: 'water', colors: ['#77B9D4', '#2C6386'] },
-  coast: { icon: 'sunny', colors: ['#F0B46C', '#2F7F97'] },
-  view: { icon: 'camera', colors: ['#E79A7B', '#6A4C93'] },
-};
+const CARD = 254;
 
 /** "Elaia (Aiolis)" → "Elaia", "Sarıkale, Aliağa" → "Sarıkale". */
 const shortName = (name: string) => name.replace(/[‎‏]/g, '').replace(/\s*\(.*\)\s*$/, '').split(',')[0].trim();
@@ -40,9 +34,12 @@ export function personalRouteTitle(route: PersonalRoute) {
 function reasonText({ text, vars }: RouteReason) {
   return t(text, vars && Object.fromEntries(Object.entries(vars).map(([key, value]) => [key, tx(shortName(value))])));
 }
+function outing(route: PersonalRoute) {
+  return route.minutes < 150 ? t('kısa tur') : route.minutes < 300 ? t('yarım gün') : t('tam gün');
+}
 function routeFacts(route: PersonalRoute) {
-  return [t('{n} durak', { n: route.stops.length }), '≈ ' + routeKm(route) + ' km',
-    route.minutes < 150 ? t('kısa tur') : route.minutes < 300 ? t('yarım gün') : t('tam gün')].join(' · ');
+  return [t('{n} durak', { n: route.stops.length }), localRouteText('≈ ' + routeKm(route) + ' km'),
+    outing(route)].join(' · ');
 }
 
 /** "12 ziyaret, 4 il · en çok antik kentler ve kaleler" — neyi bildiğimizi gizlemeyiz. */
@@ -54,17 +51,41 @@ export function tasteSummary({ taste, provinceCount }: PersonalRoutesState) {
   return t('Gezdiğin yerleri işaretle, rotalar sana göre değişsin');
 }
 
-function Cover({ route, active, icon = 30 }: { route: PersonalRoute; active: boolean; icon?: number }) {
-  const { source } = usePlacePhoto(route.cover, active);
-  const uri = source ? Image.resolveAssetSource(source)?.uri : undefined;
+function useRoutePhoto(cover: RouteCover, active: boolean) {
+  const live = usePlacePhoto(cover.place, active && !cover.exact);
   const [failed, setFailed] = useState<string>();
-  const look = looks[route.theme];
-  return <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-    <LinearGradient colors={look.colors} start={{ x: 0.1, y: 0 }} end={{ x: 0.9, y: 1 }} style={[StyleSheet.absoluteFill, styles.plain]}>
-      <Ionicons name={look.icon} size={icon} color="#FFFFFFB0" />
-    </LinearGradient>
-    {source && uri !== failed ? <Image source={source} accessible={false} resizeMode="cover" style={styles.photo} onError={() => setFailed(uri)} /> : null}
+  const uri = live.source && Image.resolveAssetSource(live.source)?.uri;
+  // An exact packaged photo beats a remote search result. User photos always win.
+  const remote = live.source && uri && uri !== failed && (!cover.exact || !live.credit);
+  const credit = remote ? live.credit : cover.photo;
+  // A centred crop cuts the tops off towers on wide cards. Let square architecture
+  // frames extend below the card where the dark caption gradient already sits.
+  const asset = cover.photo && Image.resolveAssetSource(cover.photo.source);
+  const aspect = asset?.width && asset?.height ? asset.width / asset.height : undefined;
+  const topAligned = aspect && aspect >= .9 && aspect <= 1.15
+    ? {aspectRatio: aspect, height: undefined, minHeight: '100%' as const} : undefined;
+  const image = <View style={styles.imageClip} pointerEvents="none">
+    {cover.photo && <Image source={cover.photo.source} accessible={false} resizeMode="cover" style={[styles.photo, topAligned]} />}
+    {remote && <Image source={live.source} accessible={false} resizeMode="cover" style={styles.photo}
+      onError={() => setFailed(uri)} />}
   </View>;
+  return {credit, image};
+}
+
+function PhotoBadge({cover, credit}: {cover: RouteCover; credit?: PlacePhoto}) {
+  const badge = <View style={styles.badge}>
+    <Text style={styles.city} numberOfLines={1} maxFontSizeMultiplier={1.25}>{cover.city}</Text>
+    {credit && <Ionicons name="information-circle-outline" size={15} color={violet} />}
+  </View>;
+  if (!credit) return <View style={styles.badgeFrame} pointerEvents="none">{badge}</View>;
+  return <Pressable accessibilityRole="button" accessibilityLabel={cover.city + ', ' + t('Fotoğraf kaynakları')}
+    style={styles.badgeFrame} onPress={() => {
+      Alert.alert(t('Fotoğraf kaynakları'), [credit.subject, credit.author, credit.license].filter(Boolean).join(' · '), [
+        {text: t('Kapat'), style: 'cancel'},
+        {text: 'Wikimedia Commons', onPress: () => { openWebUrl(credit.attributionUrl); }},
+        {text: credit.license, onPress: () => { openWebUrl(credit.licenseUrl); }},
+      ]);
+    }}>{badge}</Pressable>;
 }
 
 function Heart({ saved, title, onPress }: { saved: boolean; title: string; onPress: () => void }) {
@@ -85,49 +106,63 @@ type Actions = {
 export const PersonalRoutesShelf = memo(function PersonalRoutesShelf({ state, active, saved, onOpen, onSave, onSeeAll }: Actions & {
   state?: PersonalRoutesState; active: boolean; onSeeAll: () => void;
 }) {
+  const covers = useMemo(() => routeCovers(state?.routes ?? []), [state?.routes]);
   return <View style={styles.section}>
     <View style={styles.header}>
       <Text accessibilityRole="header" maxFontSizeMultiplier={1.6} style={styles.heading}>{t('Sana Özel Rotalar')}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={t('Tüm rotaları gör')} onPress={onSeeAll} hitSlop={{ top: 5, bottom: 5 }}
         style={({ pressed }) => [styles.seeAll, pressed && styles.pressed]}>
         <Text style={styles.seeAllText} maxFontSizeMultiplier={1.4}>{t('Tümünü Gör')}</Text>
-        <Ionicons name="chevron-forward" size={17} color={violet} />
       </Pressable>
     </View>
     <Text style={styles.summary} numberOfLines={2} maxFontSizeMultiplier={1.5}>{state ? tasteSummary(state) : t('Gezdiklerine bakılıyor…')}</Text>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bleed} contentContainerStyle={styles.row}
       snapToInterval={CARD + 10} decelerationRate="fast">
-      {state ? state.routes.map((route) => <ShelfCard key={route.id} route={route} active={active} saved={saved.has(route.id)} onOpen={onOpen} onSave={onSave} />)
+      {state ? state.routes.map((route, index) => <ShelfCard key={route.id} cover={covers[index]} route={route} active={active} saved={saved.has(route.id)} onOpen={onOpen} onSave={onSave} />)
         : [0, 1].map((index) => <View key={index} style={[styles.card, styles.waiting]} />)}
     </ScrollView>
   </View>;
 });
 
-const ShelfCard = memo(function ShelfCard({ route, active, saved, onOpen, onSave }: {
-  route: PersonalRoute; active: boolean; saved: boolean; onOpen: Actions['onOpen']; onSave: Actions['onSave'];
+const ShelfCard = memo(function ShelfCard({ route, cover, active, saved, onOpen, onSave }: {
+  route: PersonalRoute; cover: RouteCover; active: boolean; saved: boolean; onOpen: Actions['onOpen']; onSave: Actions['onSave'];
 }) {
   const title = personalRouteTitle(route);
   const reason = reasonText(route.reason);
   const facts = routeFacts(route);
+  const {image, credit} = useRoutePhoto(cover, active);
   return <View style={styles.card}>
-    <Pressable accessibilityRole="button" accessibilityLabel={[title, reason, facts].join(', ')} accessibilityHint={t('Rotayı aç')}
-      onPress={() => onOpen(route)} style={({ pressed }) => [StyleSheet.absoluteFill, pressed && styles.pressed]}>
-      <Cover route={route} active={active} />
-      <LinearGradient pointerEvents="none" colors={['#15122630', '#15122600', '#181229B8', '#140F24F2']} locations={[0, 0.25, 0.62, 1]} style={StyleSheet.absoluteFill} />
+    <Pressable accessibilityRole="button" accessibilityLabel={[cover.city, title, reason, facts].join(', ')} accessibilityHint={t('Rotayı aç')}
+      onPress={() => onOpen(route)} style={({ pressed }) => [styles.cardContent, pressed && styles.pressed]}>
+      {image}
+      <LinearGradient pointerEvents="none" colors={['#17102412', '#17102400', '#120E2485', '#100C21F5']} locations={[0, .32, .60, 1]} style={StyleSheet.absoluteFill} />
       <View pointerEvents="none" style={styles.copy}>
         <Text style={styles.title} numberOfLines={2} maxFontSizeMultiplier={1.3}>{title}</Text>
         <Text style={styles.reason} numberOfLines={2} maxFontSizeMultiplier={1.25}>{reason}</Text>
         <Text style={styles.facts} numberOfLines={1} maxFontSizeMultiplier={1.25}>{facts}</Text>
       </View>
     </Pressable>
+    <PhotoBadge cover={cover} credit={credit}/>
     <Heart saved={saved} title={title} onPress={() => onSave(route, title)} />
   </View>;
 });
+
+function WideCover({cover, title, saved, onPress}: {cover: RouteCover; title: string; saved: boolean; onPress: () => void}) {
+  const {image, credit} = useRoutePhoto(cover, true);
+  return <View style={styles.wideCover}>
+    {image}
+    <LinearGradient pointerEvents="none" colors={['#15122600', '#140F24E6']} locations={[0.36, 1]} style={StyleSheet.absoluteFill} />
+    <Text style={[styles.title, styles.wideTitle]} numberOfLines={2}>{title}</Text>
+    <PhotoBadge cover={cover} credit={credit}/>
+    <Heart saved={saved} title={title} onPress={onPress} />
+  </View>;
+}
 
 /** "Tümünü Gör" sayfası: duraklarıyla bütün kişisel rotalar ve "Bana göre değil". */
 export function PersonalRoutesList({ state, saved, onOpen, onSave, onHide, onUndoHide }: Actions & {
   state: PersonalRoutesState; onHide: (route: PersonalRoute) => void; onUndoHide: (route: PersonalRoute) => void;
 }) {
+  const covers = useMemo(() => routeCovers(state.routes), [state.routes]);
   const [hidden, setHidden] = useState<PersonalRoute>();
   return <View style={styles.list}>
     <View style={styles.known}>
@@ -143,19 +178,25 @@ export function PersonalRoutesList({ state, saved, onOpen, onSave, onHide, onUnd
         <Text style={styles.undoAction}>{t('Geri al')}</Text>
       </Pressable>
     </View> : null}
-    {state.routes.map((route) => {
+    {state.routes.map((route, index) => {
       const title = personalRouteTitle(route);
       return <View key={route.id} style={styles.wide}>
-        <View style={styles.wideCover}>
-          <Cover route={route} active icon={38} />
-          <LinearGradient pointerEvents="none" colors={['#15122600', '#140F24D9']} locations={[0.3, 1]} style={StyleSheet.absoluteFill} />
-          <Text style={[styles.title, styles.wideTitle]} numberOfLines={2}>{title}</Text>
-          <Heart saved={saved.has(route.id)} title={title} onPress={() => onSave(route, title)} />
-        </View>
+        <WideCover cover={covers[index]} title={title} saved={saved.has(route.id)} onPress={() => onSave(route, title)} />
         <View style={styles.wideBody}>
           <Text style={styles.wideReason}>{reasonText(route.reason)}</Text>
-          <Text style={styles.wideStops}>{route.stops.map(({ place }, index) => (index + 1) + '. ' + tx(shortName(place.name))).join('   ')}</Text>
-          <Text style={styles.wideFacts}>{routeFacts(route)}</Text>
+          <View style={styles.tripSummary}>
+            <View style={styles.metrics}>
+              <Text style={styles.metricTitle}>{t('{n} durak', {n: route.stops.length})}</Text>
+              <Text style={styles.wideFacts}>≈ {routeKm(route)} km · {outing(route)}</Text>
+            </View>
+            <RouteSketch stops={route.stops}/>
+          </View>
+          <View style={styles.stopList}>
+            {route.stops.map(({place}, i) => <View key={place.id} style={styles.stopRow}>
+              <View style={styles.stopIndex}><Text maxFontSizeMultiplier={1.4} style={styles.indexLabel}>{i + 1}</Text></View>
+              <Text style={styles.wideStops}>{tx(shortName(place.name))}</Text>
+            </View>)}
+          </View>
           <View style={styles.wideActions}>
             <Pressable accessibilityRole="button" onPress={() => onOpen(route)} style={({ pressed }) => [styles.open, pressed && styles.pressed]}>
               <Ionicons name="map" size={16} color={paper} />
@@ -181,12 +222,17 @@ const styles = StyleSheet.create({
   summary: { color: '#5E5578', fontSize: 13, lineHeight: 18, fontWeight: '600', marginBottom: 6 },
   bleed: { marginHorizontal: -18 },
   row: { gap: 10, paddingHorizontal: 18 },
-  card: { width: CARD, height: 172, borderRadius: 22, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: '#B4A4CB' },
+  card: { width: CARD, minHeight: 202, borderRadius: 22, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: '#B4A4CB' },
   waiting: { backgroundColor: '#E6E0F2' },
-  plain: { alignItems: 'flex-start', padding: 15 },
+  badgeFrame: {position:'absolute', left:10, top:4, maxWidth:'74%', minHeight:44, justifyContent:'center'},
+  badge: {flexDirection:'row', alignItems:'center', paddingHorizontal:9, gap:6, minHeight:30,
+    backgroundColor:'#FFFEFFF2', borderRadius:16, boxShadow:'0 2px 8px #180F4026'},
+  city: {fontSize:12, fontWeight:'700', color:ink, flexShrink:1},
+  imageClip: { ...StyleSheet.absoluteFill, overflow: 'hidden' },
   photo: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' },
-  copy: { position: 'absolute', left: 14, right: 12, bottom: 12, gap: 3 },
-  title: { color: paper, fontSize: 17, lineHeight: 21, fontWeight: '800', letterSpacing: -0.35 },
+  cardContent: {flex:1, justifyContent:'flex-end', paddingTop:114, paddingHorizontal:13, paddingBottom:12},
+  copy: {gap:3},
+  title: { color: paper, fontSize: 17, lineHeight: 21, fontWeight: '800', letterSpacing: -0.35, textShadowColor:'#100B2470', textShadowRadius:4 },
   reason: { color: '#F1EAFC', fontSize: 12, lineHeight: 16, fontWeight: '600' },
   facts: { color: '#FFFFFFCC', fontSize: 11.5, lineHeight: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
   heart: { position: 'absolute', top: 2, right: 2, width: 46, height: 46, alignItems: 'center', justifyContent: 'center' },
@@ -198,14 +244,21 @@ const styles = StyleSheet.create({
   knownTitle: { color: ink, fontSize: 15, lineHeight: 20, fontWeight: '800' },
   knownNote: { color: '#5E5473', fontSize: 13, lineHeight: 18 },
   wide: { borderRadius: 24, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EAE4F5' },
-  wideCover: { height: 150, justifyContent: 'flex-end' },
+  wideCover: { minHeight: 150, paddingTop: 138, overflow: 'hidden', justifyContent: 'flex-end' },
   wideTitle: { fontSize: 20, lineHeight: 24, paddingHorizontal: 16, paddingBottom: 12 },
   wideBody: { padding: 16, gap: 8 },
   wideReason: { color: violet, fontSize: 14, lineHeight: 19, fontWeight: '700' },
-  wideStops: { color: ink, fontSize: 14, lineHeight: 21, fontWeight: '600' },
+  tripSummary: {flexDirection:'row', alignItems:'center', gap:10, backgroundColor:'#F4F1FF', borderRadius:18, padding:5},
+  metrics: {flex:1, gap:3, padding:9},
+  metricTitle: {fontSize:18, fontWeight:'800', color:ink, letterSpacing:-.4},
+  stopList: {gap:6, marginTop:3},
+  stopRow: {flexDirection:'row', alignItems:'center', gap:9},
+  stopIndex: {width:23, height:23, borderRadius:12, backgroundColor:'#F2ECFF', justifyContent:'center', alignItems:'center'},
+  indexLabel: {fontSize:12, fontWeight:'800', color:'#5A36AC', fontVariant:['tabular-nums']},
+  wideStops: { flex:1, color: ink, fontSize: 14, lineHeight: 21, fontWeight: '600' },
   wideFacts: { color: '#5E5473', fontSize: 13, lineHeight: 18, fontWeight: '600', fontVariant: ['tabular-nums'] },
   wideActions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 4 },
-  open: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 18, borderRadius: 22, backgroundColor: '#522AA2' },
+  open: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 18, ...liquid.primary, borderRadius: 22 },
   openText: { color: paper, fontSize: 14, fontWeight: '800' },
   undo: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 16, paddingRight: 4, paddingVertical: 4, borderRadius: 18, borderCurve: 'continuous', backgroundColor: ink },
   undoText: { flex: 1, color: paper, fontSize: 14, lineHeight: 19, fontWeight: '600' },

@@ -11,6 +11,7 @@ registerHooks({ load(url, context, next) {
 } });
 globalThis.caches ??= { default: { match: async () => undefined, put: async () => undefined } };
 const { default: worker } = await import('./worker.js');
+import { legalPages } from './legalPages.js';
 
 const sql = new DatabaseSync(':memory:');
 sql.exec(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
@@ -90,12 +91,22 @@ assert.equal(mails.length, before + 1, 'sır yoksa normal posta');
 globalThis.fetch = realFetch;
 console.log('appstore: tamam');
 
-// 4) Hukuki sayfalar herkese açık (App Store Connect: Gizlilik ve Destek adresi).
-for (const path of ['/gizlilik', '/privacy', '/kosullar', '/terms', '/kvkk', '/destek', '/support']) {
+// 4) Hukuki sayfalar herkese açık (App Store Connect: Gizlilik ve Destek adresi). Türkçe sayfanın İngilizcesi ayrı adreste.
+const pages = [['/gizlilik', 'tr'], ['/kosullar', 'tr'], ['/kvkk', 'tr'], ['/aydinlatma', 'tr'], ['/destek', 'tr'],
+  ['/privacy', 'en'], ['/terms', 'en'], ['/data-protection', 'en'], ['/support', 'en']];
+for (const [path, lang] of pages) {
   const page = await worker.fetch(new Request('https://local' + path), { DB, SALT: 'deneme' }, { waitUntil: () => undefined });
   assert.equal(page.status, 200, path);
   assert.match(page.headers.get('Content-Type'), /text\/html/);
   assert.match(page.headers.get('Content-Security-Policy') ?? '', /default-src 'none'/);
-  assert.match(await page.text(), /iletisim@evocorp\.dev/);
+  const html = await page.text();
+  assert.match(html, /iletisim@evocorp\.dev/);
+  assert.match(html, new RegExp(`^<!DOCTYPE html><html lang="${lang}">`), path);
+  // Sayfadaki bağlantıların hepsi var olan sayfalara gider; İngilizce sayfada Türkçe harf yalnız Türkçe bağlantısında ve "Türkiye"de olur.
+  for (const [, href] of html.matchAll(/href="(\/[^"]*)"/g)) assert.ok(pages.some(([known]) => known === href), path + ' → ' + href);
+  if (lang === 'en') assert.doesNotMatch(html.replaceAll('Türkiye', '').replaceAll('Türkçe', '').replaceAll('Art. 5/2-ç', ''), /[çğışöüÇĞİŞÖÜ]/, path + ': Türkçe kalmış metin');
 }
+// İki dil aynı bölümleri anlatır.
+const headings = (path) => (legalPages[path].match(/<h2>\d+\./g) ?? []).length;
+for (const [tr, en] of [['/gizlilik', '/privacy'], ['/kosullar', '/terms'], ['/kvkk', '/data-protection']]) assert.equal(headings(tr), headings(en), tr + ' ve ' + en + ' bölüm sayısı');
 console.log('hukuki sayfalar: tamam');

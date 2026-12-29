@@ -1,146 +1,168 @@
+import { InboxAction } from '../social/InboxAction';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import { LinearGradient } from 'expo-linear-gradient';
-import { memo } from 'react';
+import { Fragment, memo } from 'react';
 import type { ReactElement } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Pressable } from '../Pressable';
 import type { IconName } from '../../icons';
-import { TravelIconButton, TravelMaterial, travel } from '../TravelUI';
+import { ButtonMaterial, GlassScope } from '../Glass';
+import { liquid } from '../liquid';
+import { TravelMaterial, travel } from '../TravelUI';
 
-import { t, tx } from '../../i18n';
+import { t, tx, tn } from '../../i18n';
 export type MapExploreLens<T extends string = string> = { value: T; label: string; icon: IconName };
 
+/*
+ * HARİTANIN ÜST ALANI (28 Aralık 2026, kullanıcı: "haritanın arayüzü çok tuhaf duruyor, arayüzle alakası yok gibi").
+ * Eskiden üst üste üç sıra, dört ayrı biçim vardı (bölge hapı, üç yuvarlak düğme, arama + mor düğme, ayrı ayrı çipler).
+ * Şimdi uygulamanın geri kalanıyla aynı dil: bir cam arama çubuğu (bölge ve yer sayısı içinde, Rota onun sağ ucunda),
+ * altında tek cam süzgeç şeridi (öbür ekranlardaki sekmeler gibi, seçili olan lavanta). Gün planı, katmanlar ve konum
+ * haritanın sağında tek cam sütunda (MapSideStack). Haritaya ~50 pt yer açıldı.
+ */
 export type MapExploreHeaderProps<T extends string> = {
-  regionLabel: string;
-  statusLabel?: string;
-  areaActionLabel?: string;
-  locationBusy?: boolean;
+  /** Arama yazısının altındaki satır: bölge ve yer sayısı ya da taramanın o anki adımı. */
+  status: string;
   statusActive?: boolean;
+  busy?: boolean;
+  /** Yerler yüklenemedi: altında "Yeniden dene" düğmesi çıkar. */
+  failed?: boolean;
   compact?: boolean;
-  layersOpen?: boolean;
   plannedStopCount?: number;
   selectedLens: T;
   lenses: readonly MapExploreLens<T>[];
   onLens: (value: T) => void;
-  onRegion: () => void;
+  onRetry: () => void;
   onSearch: () => void;
-  onLayers: () => void;
   onRoute: () => void;
-  onDayPlan: () => void;
-  /** Oteller katmanı (15 Aralık 2026): filtre şeridinin başında aç/kapa çipi. */
+  /** Oteller katmanı (15 Aralık 2026): süzgeç şeridinin başında aç/kapa. */
   hotelsOn?: boolean;
   onHotels?: () => void;
 };
 
 export function MapExploreHeader<T extends string>({
-  regionLabel, statusLabel, areaActionLabel, locationBusy, statusActive, compact = false, layersOpen = false,
-  plannedStopCount = 0, selectedLens, lenses, onLens, onRegion, onSearch, onLayers, onRoute, onDayPlan, hotelsOn = false, onHotels,
+  status, statusActive = false, busy = false, failed = false, compact = false, plannedStopCount = 0,
+  selectedLens, lenses, onLens, onRetry, onSearch, onRoute, hotelsOn = false, onHotels,
 }: MapExploreHeaderProps<T>) {
   const { width, fontScale } = useWindowDimensions();
   const wide = width >= Math.max(744, 680 * fontScale);
-  return <View pointerEvents="box-none" style={[styles.header, wide && { maxWidth: 1060 }]}>
-    <View pointerEvents="box-none" style={wide && styles.wideRow}>
-    <View pointerEvents="box-none" style={[styles.toolbar, wide && { flex: 1, marginBottom: 0 }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={[regionLabel, statusLabel].filter(Boolean).join('. ')}
-        accessibilityHint={areaActionLabel} accessibilityLiveRegion={statusActive && !locationBusy ? 'polite' : 'none'}
-        onPress={onRegion} style={({ pressed }) => [styles.region, pressed && styles.pressed]}>
-        <View pointerEvents="none" style={styles.regionIcon}>
-          {locationBusy ? <ActivityIndicator size="small" color={travel.pine} />
-            : <Ionicons name="location-outline" size={17} color={travel.pine} />}
-        </View>
-        <View style={styles.regionCopy}>
-          <Text style={styles.regionTitle} numberOfLines={1}>{tx(regionLabel)}</Text>
-          {statusLabel ? <Text style={[styles.regionSub, statusActive && styles.regionSubActive]} numberOfLines={1}>{tx(statusLabel)}</Text> : null}
-        </View>
-      </Pressable>
-      <TravelIconButton icon="calendar-outline" label={t('Bugün ne gezeyim? Gün planı')} floating color={travel.pine} onPress={onDayPlan} />
-      <TravelIconButton icon={layersOpen ? 'close' : 'layers-outline'} label={layersOpen ? 'Harita katmanlarını kapat' : 'Harita katmanları'}
-        floating color={travel.pine} selected={layersOpen} onPress={onLayers} />
+  return <View pointerEvents="box-none" style={[styles.header, wide && styles.wide]}>
+    <View pointerEvents="box-none" style={[styles.row, wide && styles.wideSearch]}>
+      <View style={styles.bar}>
+        <TravelMaterial radius={27} floating />
+        <GlassScope>
+          <Pressable accessibilityRole="search" accessibilityLabel={t('Haritada yer, adres veya koordinat ara')} accessibilityHint={status}
+            onPress={onSearch} style={styles.search}>
+            <View style={styles.searchIcon}>{busy ? <ActivityIndicator size="small" color={travel.pine} /> : <Ionicons name="search" size={21} color={travel.pine} />}</View>
+            <View style={styles.copy}>
+              <Text style={styles.title} numberOfLines={1}>{t('Haritada ara')}</Text>
+              <Text accessibilityLiveRegion={statusActive ? 'polite' : 'none'} style={[styles.status, statusActive && styles.statusActive]} numberOfLines={1}>{status}</Text>
+            </View>
+          </Pressable>
+          <RouteButton plannedStopCount={plannedStopCount} onRoute={onRoute} />
+        </GlassScope>
+      </View>
+      <InboxAction size={54} />
     </View>
-    <View pointerEvents="box-none" style={wide && { flex: 1.25 }}>
-    <SearchRow plannedStopCount={plannedStopCount} onSearch={onSearch} onRoute={onRoute} />
-    </View>
-    </View>
-    <LensRail<T> compact={compact} lenses={lenses} selectedLens={selectedLens} onLens={onLens} hotelsOn={hotelsOn} onHotels={onHotels} />
+    <LensRail<T> hidden={compact} wide={wide} lenses={lenses} selectedLens={selectedLens} onLens={onLens} hotelsOn={hotelsOn} onHotels={onHotels} />
+    {failed ? <Pressable accessibilityRole="button" accessibilityLabel={t('Yeniden dene')} accessibilityHint={t('Yerleri yeniden yükler')} onPress={onRetry} style={styles.retry}>
+      <TravelMaterial radius={20} floating />
+      <Ionicons name="refresh" size={16} color={travel.pine} />
+      <Text style={styles.retryText}>{t('Yeniden dene')}</Text>
+    </Pressable> : null}
   </View>;
 }
 
-const SearchRow = memo(function SearchRow({ plannedStopCount, onSearch, onRoute }: {
-  plannedStopCount: number; onSearch: () => void; onRoute: () => void;
-}) {
-  return <View pointerEvents="box-none" style={styles.actions}>
-    <Pressable accessibilityRole="search" accessibilityLabel={t('Haritada yer, adres veya koordinat ara')} onPress={onSearch}
-      style={({ pressed }) => [styles.search, pressed && styles.pressed]}>
-      <TravelMaterial radius={26} floating />
-      <Ionicons name="search" size={21} color={travel.pine} />
-      <Text style={styles.searchLabel} numberOfLines={1}>{t('Haritada ara')}</Text>
-    </Pressable>
-    <Pressable accessibilityRole="button" accessibilityLabel={plannedStopCount > 0 ? 'Rota planla, ' + plannedStopCount + ' planlı durak' : 'Rota planla'} onPress={onRoute}
-      style={({ pressed }) => [styles.route, pressed && styles.pressed]}>
-      <LinearGradient pointerEvents="none" colors={['#7953D4', '#522AA2']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.routeGradient} />
-      <Ionicons name="navigate-outline" size={19} color={travel.inverse} />
-      <Text style={styles.routeLabel} numberOfLines={1}>{t('Rota planla')}</Text>
-      {plannedStopCount > 0 ? <View pointerEvents="none" style={styles.routeBadge}>
-        <Text style={styles.badgeText} maxFontSizeMultiplier={1.1}>{plannedStopCount > 99 ? '99+' : plannedStopCount}</Text>
-      </View> : null}
-    </Pressable>
-  </View>;
+const RouteButton = memo(function RouteButton({ plannedStopCount, onRoute }: { plannedStopCount: number; onRoute: () => void }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={plannedStopCount > 0 ? tn('Rota planla, {n} planlı durak', plannedStopCount) : t('Rota planla')}
+    onPress={onRoute} style={styles.route}>
+    <ButtonMaterial radius={22} />
+    <Ionicons name="navigate" size={16} color={travel.inverse} />
+    <Text style={styles.routeLabel} numberOfLines={1}>{t('Rota')}</Text>
+    {plannedStopCount > 0 ? <View pointerEvents="none" style={styles.badge}>
+      <Text style={styles.badgeText} maxFontSizeMultiplier={1.1}>{plannedStopCount > 99 ? '99+' : plannedStopCount}</Text>
+    </View> : null}
+  </Pressable>;
 });
 
 type LensRailProps<T extends string> = {
-  compact: boolean; lenses: readonly MapExploreLens<T>[]; selectedLens: T; onLens: (value: T) => void; hotelsOn: boolean; onHotels?: () => void;
+  hidden: boolean; wide: boolean; lenses: readonly MapExploreLens<T>[]; selectedLens: T; onLens: (value: T) => void; hotelsOn: boolean; onHotels?: () => void;
 };
-const LensRail = memo(function LensRail<T extends string>({ compact, lenses, selectedLens, onLens, hotelsOn, onHotels }: LensRailProps<T>) {
-  return <ScrollView horizontal accessibilityRole="tablist" accessibilityElementsHidden={compact} pointerEvents={compact ? 'none' : 'auto'}
-    importantForAccessibility={compact ? 'no-hide-descendants' : 'auto'} showsHorizontalScrollIndicator={false}
-    style={[styles.lensRail, compact && styles.hidden]} contentContainerStyle={styles.lenses}>
-    {onHotels ? <Pressable accessibilityRole="switch" accessibilityState={{ checked: hotelsOn }} accessibilityLabel={t('Oteller')}
-      onPress={onHotels} style={({ pressed }) => [styles.lens, hotelsOn ? styles.hotelsActive : styles.hotels, pressed && styles.pressed]}>
-      <Ionicons name={hotelsOn ? 'bed' : 'bed-outline'} size={17} color={hotelsOn ? travel.inverse : '#6A55B0'} />
-      <Text style={[styles.lensLabel, hotelsOn && { color: travel.inverse }]}>{t('Oteller')}</Text>
-    </Pressable> : null}
-    {lenses.map(({ value, label, icon }) => {
-      const active = selectedLens === value;
-      return <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={label}
-        onPress={() => onLens(value)} style={({ pressed }) => [styles.lens, active && styles.lensActive, pressed && styles.pressed]}>
-        <Ionicons name={icon} size={17} color={active ? travel.pine : travel.muted} />
-        <Text style={[styles.lensLabel, active && styles.lensLabelActive]}>{tx(label)}</Text>
-      </Pressable>;
-    })}
-  </ScrollView>;
+const LensRail = memo(function LensRail<T extends string>({ hidden, wide, lenses, selectedLens, onLens, hotelsOn, onHotels }: LensRailProps<T>) {
+  return <View accessibilityElementsHidden={hidden} importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'} pointerEvents={hidden ? 'none' : 'auto'}
+    style={[styles.rail, wide && styles.wideRail, hidden && styles.hidden]}>
+    <TravelMaterial radius={24} floating />
+    <ScrollView horizontal accessibilityRole="tablist" showsHorizontalScrollIndicator={false} style={styles.railScroll} contentContainerStyle={styles.lenses}>
+      {onHotels ? <>
+        <Pressable accessibilityRole="switch" accessibilityState={{ checked: hotelsOn }} accessibilityLabel={t('Oteller')}
+          onPress={onHotels} style={[styles.lens, hotelsOn && liquid.primary, hotelsOn && styles.flat]}>
+          <Ionicons name={hotelsOn ? 'bed' : 'bed-outline'} size={17} color={hotelsOn ? travel.inverse : travel.accent} />
+          <Text style={[styles.lensLabel, hotelsOn && styles.onDark]}>{t('Oteller')}</Text>
+        </Pressable>
+        <View style={styles.divider} />
+      </> : null}
+      {lenses.map(({ value, label, icon }) => {
+        const active = selectedLens === value;
+        return <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={tx(label)}
+          onPress={() => onLens(value)} style={[styles.lens, active && liquid.selected, active && styles.flat]}>
+          <Ionicons name={icon} size={17} color={active ? travel.pine : travel.muted} />
+          <Text style={[styles.lensLabel, active && styles.lensLabelActive]}>{tx(label)}</Text>
+        </Pressable>;
+      })}
+    </ScrollView>
+  </View>;
 }) as <T extends string>(props: LensRailProps<T>) => ReactElement;
 
+export type MapSideAction = { id: string; icon: IconName; label: string; onPress: () => void };
+/** Bir düğmenin yüksekliği; sütunun toplamı buna göre hesaplanır (haritada ona yer kalmıyorsa düğme sayısı azalır). */
+export const SIDE_ACTION = 48;
+export const sideStackHeight = (count: number) => count * SIDE_ACTION + Math.max(0, count - 1);
+
+/** Haritanın sağında yüzen tek cam sütun (Apple Haritalar'daki gibi): düğmeler ince çizgiyle ayrılır. */
+export const MapSideStack = memo(function MapSideStack({ actions, top, right }: { actions: readonly MapSideAction[]; top: number; right: number }) {
+  return <View style={[styles.stack, { top, right }]}>
+    <TravelMaterial radius={SIDE_ACTION / 2} floating />
+    {actions.map(({ id, icon, label, onPress }, index) => <Fragment key={id}>
+      {index ? <View style={styles.stackLine} /> : null}
+      <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.stackButton}>
+        <Ionicons name={icon} size={21} color={travel.pine} />
+      </Pressable>
+    </Fragment>)}
+  </View>;
+});
+
 const styles = StyleSheet.create({
-  header: { width: '100%', maxWidth: 660, alignSelf: 'center' },
-  wideRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  toolbar: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
-  region: { flex: 1, minWidth: 0, minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 3, paddingHorizontal: 6,
-    borderRadius: 23, borderCurve: 'continuous', backgroundColor: '#F8F4FFFA', borderWidth: 1, borderColor: '#FFFFFFEA' },
-  regionIcon: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: travel.mint },
-  regionCopy: { flex: 1, minWidth: 0, paddingRight: 4 },
-  regionTitle: { color: travel.ink, fontSize: 15, lineHeight: 19, fontWeight: '800' },
-  regionSub: { color: travel.muted, fontSize: 11, lineHeight: 15, fontWeight: '600' },
-  regionSubActive: { color: travel.pine },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 52 },
-  search: { flex: 1, minWidth: 0, minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10,
-    borderRadius: 26, borderCurve: 'continuous', paddingHorizontal: 15, backgroundColor: '#FFFFFFA6' },
-  searchLabel: { flex: 1, color: travel.ink, fontSize: 16, lineHeight: 20, fontWeight: '700' },
-  route: { minHeight: 52, maxWidth: '51%', paddingHorizontal: 13, borderRadius: 26, borderCurve: 'continuous', backgroundColor: travel.pine,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1, borderColor: '#FFFFFF6B', boxShadow: '0px 5px 15px #431F7D38' },
-  routeGradient: { ...StyleSheet.absoluteFill, borderRadius: 26, borderCurve: 'continuous' },
-  routeLabel: { flexShrink: 1, color: travel.inverse, fontSize: 14, fontWeight: '800' },
-  routeBadge: { minWidth: 18, minHeight: 18, paddingHorizontal: 4, borderRadius: 9,
-    alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFFE8' },
+  header: { width: '100%', maxWidth: 660, alignSelf: 'center', gap: 8 },
+  wide: { maxWidth: 1060, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12 },
+  wideSearch: { flex: 1 },
+  wideRail: { flex: 1.25 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  bar: { flex: 1, minWidth: 0, minHeight: 54, flexDirection: 'row', alignItems: 'center', paddingRight: 5, borderRadius: 27, borderCurve: 'continuous',
+    boxShadow: '0px 6px 20px #2514432B' },
+  search: { flex: 1, minWidth: 0, minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 15, paddingRight: 8, paddingVertical: 6 },
+  searchIcon: { width: 22, alignItems: 'center' },
+  copy: { flex: 1, minWidth: 0 },
+  title: { color: travel.ink, fontSize: 16, lineHeight: 20, fontWeight: '700' },
+  status: { color: travel.muted, fontSize: 12, lineHeight: 16, fontWeight: '600' },
+  statusActive: { color: travel.pine },
+  route: { minHeight: 44, maxWidth: '46%', paddingHorizontal: 15, borderRadius: 22, borderCurve: 'continuous', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  routeLabel: { flexShrink: 1, color: travel.inverse, fontSize: 15, fontWeight: '800' },
+  badge: { minWidth: 18, minHeight: 18, paddingHorizontal: 4, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFFE8' },
   badgeText: { color: travel.pine, fontSize: 10, fontWeight: '800', fontVariant: ['tabular-nums'] },
-  lensRail: { flexGrow: 0, marginTop: 8 },
-  hidden: { height: 0, marginTop: 0, opacity: 0, overflow: 'hidden' },
-  lenses: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingRight: 3, paddingBottom: 2 },
-  lens: { minHeight: 44, minWidth: 44, borderRadius: 22, borderCurve: 'continuous', paddingHorizontal: 13, flexDirection: 'row',
-    alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#FDFBFFF7', borderWidth: 1, borderColor: '#FFFFFFE8' },
-  hotels: { borderColor: '#D9C9F5' },
-  hotelsActive: { backgroundColor: '#6A55B0', borderColor: '#6A55B0' },
-  lensActive: { backgroundColor: '#ECE2FC', borderColor: '#D9C9F5' },
-  lensLabel: { color: travel.ink, fontSize: 13, lineHeight: 17, fontWeight: '700' },
-  lensLabelActive: { color: travel.pine },
-  pressed: { opacity: 0.74 },
+  rail: { height: 48, borderRadius: 24, borderCurve: 'continuous', boxShadow: '0px 5px 16px #25144324' },
+  hidden: { display: 'none' },
+  railScroll: { flexGrow: 0, borderRadius: 24, overflow: 'hidden' },
+  lenses: { flexDirection: 'row', alignItems: 'center', gap: 2, padding: 4 },
+  lens: { height: 40, minWidth: 44, borderRadius: 20, borderCurve: 'continuous', paddingHorizontal: 13, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  /** Şeridin içindeki seçim gölgesizdir: cam zaten yüzüyor. */
+  flat: { boxShadow: undefined },
+  divider: { width: 1, height: 20, marginHorizontal: 3, backgroundColor: '#CDBDEB' },
+  lensLabel: { color: travel.ink, fontSize: 14, lineHeight: 18, fontWeight: '600' },
+  lensLabelActive: { color: travel.pine, fontWeight: '800' },
+  onDark: { color: travel.inverse },
+  retry: { alignSelf: 'center', minHeight: 40, paddingHorizontal: 16, borderRadius: 20, borderCurve: 'continuous', flexDirection: 'row', alignItems: 'center', gap: 7,
+    boxShadow: '0px 5px 16px #25144324' },
+  retryText: { color: travel.pine, fontSize: 14, fontWeight: '700' },
+  stack: { position: 'absolute', zIndex: 4, width: SIDE_ACTION, borderRadius: SIDE_ACTION / 2, borderCurve: 'continuous', boxShadow: '0px 6px 20px #2514432E' },
+  stackButton: { width: SIDE_ACTION, height: SIDE_ACTION, alignItems: 'center', justifyContent: 'center' },
+  stackLine: { height: 1, marginHorizontal: 11, backgroundColor: '#D9CCF2' },
 });

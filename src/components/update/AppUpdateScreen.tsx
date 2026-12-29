@@ -4,13 +4,13 @@ import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Easing, Keyboard, Modal, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Keyboard, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Modal } from '../Modal';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FullWindowOverlay } from 'react-native-screens';
 import type { Release, ReleaseNote } from '../../data/releaseNotes';
 import type { IconName } from '../../icons';
 import type { StoreRelease } from '../../services/storeVersion';
-import { useGlassMode } from '../Glass';
 import { SpringPressable, useReduceMotion } from '../motion';
 import { TravelMaterial } from '../TravelUI';
 
@@ -79,7 +79,7 @@ export function AppUpdateScreen({ kind, release, store, installing, downloaded =
       sceneIcon: downloaded ? 'checkmark-outline' : 'cloud-download-outline',
     },
     store: {
-      title: store?.version ? 'Orvian ' + store.version + ' hazır' : 'Yeni Orvian sürümü hazır',
+      title: store?.version ? t('Orvian {version} hazır', { version: store.version }) : 'Yeni Orvian sürümü hazır',
       body: 'Yeni sürümü App Store’dan yükle, ardından Orvian’ı yeniden aç.',
       primary: storeError ? 'App Store’u tekrar aç' : 'App Store’da güncelle',
       icon: 'logo-apple',
@@ -87,7 +87,7 @@ export function AppUpdateScreen({ kind, release, store, installing, downloaded =
     },
     whatsNew: {
       title: release.title,
-      body: release.notes.length + ' yenilik · Orvian güncellendi',
+      body: t('{n} yenilik · Orvian güncellendi', { n: release.notes.length }),
       primary: 'Keşfe devam',
       icon: 'arrow-forward-outline',
       sceneIcon: 'checkmark-outline',
@@ -175,13 +175,12 @@ function UpdateArtwork({ height, icon, largeText, released }: {
 }
 
 function UpdateNotes({ notes, separate }: { notes: ReleaseNote[]; separate?: boolean }) {
-  const liquid = useGlassMode() === 'liquid';
   // Yenilikler: her madde ayrı, kısa cam kart (başlık tek satır, açıklama en çok iki satır).
   if (separate) {
     return <View style={styles.noteList}>
       {notes.map(({ icon, title, detail }, index) => {
         const tint = accentTints[index % accentTints.length];
-        return <View key={index + '-' + title} style={[styles.noteCard, liquid && styles.glassSurface]}>
+        return <View key={index + '-' + title} style={styles.noteCard}>
           <TravelMaterial radius={20} />
           <View style={[styles.noteIcon, { backgroundColor: tint.background }]} accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants">
@@ -237,7 +236,7 @@ function UpdateProgress({ progress, reduceMotion, waiting }: { progress?: number
     return () => animation.stop();
   }, [fill, fraction, reduceMotion]);
 
-  return <View accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityState={{ busy: true }}
+  return <View accessible accessibilityRole="progressbar" accessibilityLabel={tx(label)} accessibilityState={{ busy: true }}
     accessibilityValue={percent === undefined ? undefined : { min: 0, max: 100, now: percent }} style={styles.progress}>
     <View style={styles.progressHead}>
       {percent === undefined && !reduceMotion ? <ActivityIndicator color={accent} size="small" accessible={false} /> : null}
@@ -283,7 +282,6 @@ const styles = StyleSheet.create({
   noteList: { gap: 8 },
   noteCard: { flexDirection: 'row', alignItems: 'center', gap: 11, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 20,
     borderCurve: 'continuous', backgroundColor: '#FFFFFFC9', borderWidth: 1, borderColor: '#FFFFFF' },
-  glassSurface: { backgroundColor: 'transparent', borderWidth: 0 },
   noteIcon: { width: 36, height: 36, borderRadius: 12, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
   noteTitle: { color: ink, fontSize: 15, lineHeight: 19, fontWeight: '800' },
   noteDetail: { color: muted, fontSize: 13, lineHeight: 17 },

@@ -1,0 +1,12 @@
+{
+  "NSLocationWhenInUseUsageDescription": "Orvianは、近くの場所を表示し、ナビ中は画面がロックされていても道案内を更新するために位置情報を使用します。",
+  "NSLocationAlwaysAndWhenInUseUsageDescription": "Orvianは、ナビを開始したときに限り、画面がロックされていても道案内を更新するために位置情報を使用します。",
+  "NSLocationAlwaysUsageDescription": "Orvianは、ナビを開始したときに限り、画面がロックされていても道案内を更新するために位置情報を使用します。",
+  "ExpoLocationFullAccuracy": "Orvianは、曲がる場所を正しく案内するため、ナビ中に正確な位置情報を必要とします。",
+  "NSCameraUsageDescription": "Orvianは、徒歩ナビで進む方向をカメラ映像に表示するため、またメッセージで送る写真を撮影するためにカメラを使用します。",
+  "NSMicrophoneUsageDescription": "Orvianは、友だちに送る音声メッセージと、Orvianへの音声での質問を録音するためにマイクを使用します。",
+  "NSPhotoLibraryUsageDescription": "Orvianは、選んだ写真を投稿、メッセージ、プロフィールに追加するために写真にアクセスします。",
+  "NSPhotoLibraryAddUsageDescription": "Orvianは、希望した場合に、共有したルートや旅行の画像を写真に保存します。",
+  "NSMotionUsageDescription": "Orvianは、徒歩ARモードでスマートフォンの向きを判断するためにモーションセンサーを使用します。",
+  "NSFaceIDUsageDescription": "Orvianは、安全な保存領域にあるログイン情報を保護するためにFace IDを使用することがあります。"
+}

@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useRef, useState } from 'react';
 import { provinces } from '../data/provinces';
-import type { GeoPoint } from './geocoding';
+import { reverseEndpoint, type GeoPoint } from './geocoding';
 import { distanceMeters } from './mapGeometry';
 import { requestJson } from './request';
 
@@ -90,13 +90,23 @@ export function isFresh(fix: LocationFix | null, maxAge = 5 * 60 * 1000): fix is
 
 /** En yakın il: başlıkta "Manisa yakınları" gibi göstermek ve kaynak sorgularına bölge adı vermek için. */
 export function nearestProvince(point: GeoPoint) {
-  let best: { name: string; plate: number; distance: number } | null = null;
+  let best: { name: string; plate: number; distance: number; point: GeoPoint } | null = null;
   for (const item of provinces) {
     const distance = distanceMeters(point, item.point);
-    if (!best || distance < best.distance) best = { name: item.name, plate: item.plate, distance };
+    if (!best || distance < best.distance) best = { name: item.name, plate: item.plate, distance, point: item.point };
   }
   return best && best.distance < 150_000 ? best : null;
 }
+
+/**
+ * Türkiye'den uzakta mı? Harita, yerler ve rotalar yalnız Türkiye'yi kapsıyor. Uzaktan bakan kullanıcıda konum yok sayılır
+ * (27 Aralık 2026): eskiden Keşfet "Mendocino County" yazıyor, kartlarda "10968 km" çıkıyor, harita boş gri açılıyordu.
+ * Sınır kapısı, feribot ve yakın adalar yurt dışı sayılmaz (en yakın il merkezine 150 km).
+ */
+export function isAbroad(point: GeoPoint) { return !nearestProvince(point); }
+
+/** Son bilinen konum; Türkiye'den uzaktaysa null. */
+export function getLocationInTurkey() { return last && !isAbroad(last) ? last : null; }
 
 /**
  * "Yakınında" modu: bölge adı gerçek il adı olarak kalır (Geziler, Profil ve keşif notları doğru adı görür),
@@ -136,7 +146,7 @@ const labelCache = new Map<string, { short: string; full: string } | null>();
 export async function reversePlaceName(point: GeoPoint, signal?: AbortSignal) {
   const key = point.latitude.toFixed(2) + ',' + point.longitude.toFixed(2);
   if (labelCache.has(key)) return labelCache.get(key) ?? null;
-  const url = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=tr&lat=' + point.latitude + '&lon=' + point.longitude;
+  const url = reverseEndpoint + '?format=jsonv2&zoom=10&accept-language=tr&lat=' + point.latitude + '&lon=' + point.longitude;
   try {
     const body = await requestJson<{ address?: Record<string, string> }>(url, { signal, headers: { Accept: 'application/json', 'User-Agent': 'Roamly-Discovery/1.0' } }, 8_000);
     const address = body.address ?? {};

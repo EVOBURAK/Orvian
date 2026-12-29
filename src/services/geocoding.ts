@@ -1,5 +1,7 @@
 import { requestJson } from './request';
+import { searchCatalog } from '../data/searchCatalog';
 import { isInTurkey } from '../data/turkeyBorder';
+import { distanceMeters } from './mapGeometry';
 
 export type GeoPoint = { latitude: number; longitude: number };
 export type LocationResult = {
@@ -11,6 +13,9 @@ export type LocationResult = {
   country: string;
   /** Sonuç türüne göre simge (işletme, sokak, mahalle…). */
   icon?: string;
+  /** Tür ("Müze", "Lokanta") ve bulunduğu yer ("Kaleiçi · Antalya"); `subtitle` ikisinin birleşimidir. */
+  label?: string;
+  area?: string;
 };
 
 type NominatimResult = {
@@ -23,6 +28,8 @@ type NominatimResult = {
 };
 
 const endpoint = process.env.EXPO_PUBLIC_GEOCODER_URL || 'https://nominatim.openstreetmap.org/search';
+/** Aynı sunucunun ters araması (koordinattan adres). */
+export const reverseEndpoint = endpoint.replace(/\/search\/?$/, '/reverse');
 const searchCache = new Map<string, LocationResult[]>();
 const cacheLimit = 64;
 let lastSearchAt = 0;
@@ -83,7 +90,7 @@ type PhotonFeature = {
   properties?: {
     osm_id?: number; osm_type?: string; osm_key?: string; osm_value?: string; type?: string;
     name?: string; housenumber?: string; street?: string; postcode?: string; district?: string; locality?: string;
-    city?: string; county?: string; state?: string; country?: string;
+    city?: string; county?: string; state?: string; country?: string; countrycode?: string;
   };
 };
 
@@ -97,12 +104,14 @@ const valueLabels: Record<string, string> = {
   hotel: 'Otel', guest_house: 'Pansiyon', hostel: 'Hostel', museum: 'Müze', attraction: 'Gezilecek yer', viewpoint: 'Seyir noktası',
   park: 'Park', bus_station: 'Otogar', station: 'İstasyon', aerodrome: 'Havalimanı', ferry_terminal: 'İskele',
   neighbourhood: 'Mahalle', suburb: 'Semt', quarter: 'Mahalle', village: 'Köy', town: 'İlçe', city: 'Şehir', hamlet: 'Mezra',
+  castle: 'Kale', fort: 'Kale', archaeological_site: 'Ören yeri', monument: 'Anıt', memorial: 'Anıt', ruins: 'Harabe', palace: 'Saray',
+  mosque: 'Cami', church: 'Kilise', temple: 'Tapınak', beach: 'Plaj', peak: 'Dağ', gallery: 'Sanat galerisi', theatre: 'Tiyatro',
+  zoo: 'Hayvanat bahçesi', aquarium: 'Akvaryum', theme_park: 'Lunapark',
 };
 
 function photonIcon(key?: string, value?: string, type?: string) {
-  if (type === 'house') return 'home-outline';
   if (key === 'highway') return 'git-branch-outline';
-  if (key === 'place') return value === 'city' || value === 'town' ? 'business-outline' : 'map-outline';
+  if (key === 'place') return value === 'house' ? 'home-outline' : value === 'city' || value === 'town' ? 'business-outline' : 'map-outline';
   if (key === 'shop') return 'bag-handle-outline';
   if (key === 'tourism') return value === 'hotel' || value === 'guest_house' || value === 'hostel' ? 'bed-outline' : 'camera-outline';
   if (key === 'amenity') {
@@ -115,40 +124,60 @@ function photonIcon(key?: string, value?: string, type?: string) {
   if (key === 'aeroway') return 'airplane-outline';
   if (key === 'railway' || key === 'public_transport') return 'train-outline';
   if (key === 'leisure' || key === 'natural') return 'leaf-outline';
-  return 'location-outline';
+  // Photon lokanta ve müzeye de 'house' türü veriyor; ev simgesi yalnız adı olmayan binaya (kapı numarası).
+  return type === 'house' && (!key || key === 'building') ? 'home-outline' : 'location-outline';
 }
 
-export async function searchAddresses(query: string, near?: GeoPoint, signal?: AbortSignal): Promise<LocationResult[]> {
+/** İşletme simgeleri: bunlar aralarında yakından uzağa dizilir. */
+const businessIcons = new Set(['restaurant-outline', 'cafe-outline', 'storefront-outline', 'bed-outline', 'car-outline', 'medkit-outline']);
+
+/** Photon'un ad verdiği diller. Yurt dışında bu verilmezse adlar o ülkenin alfabesiyle gelir ("Ακρόπολη"). */
+export type AddressLanguage = 'en' | 'de' | 'fr';
+
+/** Adres ve işletme araması. Yalnız Türkiye; `world` verilirse (yurt dışı gezisi) bütün dünya, adlar o dilde. */
+export async function searchAddresses(query: string, near?: GeoPoint, signal?: AbortSignal, world?: AddressLanguage): Promise<LocationResult[]> {
   const clean = query.trim();
   if (clean.length < 3) return [];
-  const key = clean.toLocaleLowerCase('tr-TR') + '@' + (near ? near.latitude.toFixed(1) + ',' + near.longitude.toFixed(1) : '');
+  const key = (world ?? '') + ':' + clean.toLocaleLowerCase('tr-TR') + '@' + (near ? near.latitude.toFixed(1) + ',' + near.longitude.toFixed(1) : '');
   const cached = liveCache.get(key);
   if (cached) return cached;
-  const bias = near ? '&lat=' + near.latitude.toFixed(4) + '&lon=' + near.longitude.toFixed(4) + '&location_bias_scale=0.4' : '';
+  // Yakındaki önde (28 Aralık 2026 ölçümü, Manisa'dan): 0.4 ile "Kebap" önce 296 ve 1276 km uzaktakini, 0.1 ile çevredekileri veriyor.
+  // Ayasofya, Anıtkabir, Göreme gibi ünlü adlar 0.1'de de ilk sırada.
+  const bias = near ? '&lat=' + near.latitude.toFixed(4) + '&lon=' + near.longitude.toFixed(4) + '&location_bias_scale=0.1' : '';
   // Yalnız Türkiye (bbox: batı,güney,doğu,kuzey); sonuçlar ayrıca sınırla süzülür.
-  const body = await requestJson<{ features?: PhotonFeature[] }>(photonEndpoint + '?limit=12&bbox=25.5,35.7,44.9,42.2&q=' + encodeURIComponent(clean) + bias, {
+  const scope = world ? '&lang=' + world : '&bbox=25.5,35.7,44.9,42.2';
+  const body = await requestJson<{ features?: PhotonFeature[] }>(photonEndpoint + '?limit=12' + scope + '&q=' + encodeURIComponent(clean) + bias, {
     signal, headers: { Accept: 'application/json', 'User-Agent': 'Orvian/1.0 (travel app)' },
   }, 6_000);
   const seen = new Set<string>();
-  const results = (body.features ?? []).flatMap((feature): LocationResult[] => {
+  const found = (body.features ?? []).flatMap((feature): LocationResult[] => {
     const p = feature.properties ?? {};
     const [lon, lat] = feature.geometry?.coordinates ?? [];
     if (typeof lat !== 'number' || typeof lon !== 'number') return [];
-    if (!isInTurkey({ latitude: lat, longitude: lon })) return [];
+    if (!world && !isInTurkey({ latitude: lat, longitude: lon })) return [];
+    if (p.osm_value === 'outdoor_seating') return []; // lokantanın kendisi zaten listede
     const streetLine = p.street ? p.street + (p.housenumber ? ' No: ' + p.housenumber : '') : '';
     const name = p.name || streetLine || p.district || p.city;
     if (!name) return [];
     const label = valueLabels[p.osm_value ?? ''];
-    const where = [p.name && streetLine ? streetLine : '', p.district || p.locality, p.city, p.city ? '' : p.county, p.state]
+    // Ülke, uygulamanın kendi adıyla: ekranda seçili dile çevrilir. Yurt dışında sokak adı yerel alfabede kaldığından yazılmaz.
+    const country = world ? searchCatalog.countries.find(([code]) => code === p.countrycode)?.[1] ?? p.country ?? '' : p.country ?? '';
+    const where = (world ? [p.city || p.county || p.state, country]
+      : [p.name && streetLine ? streetLine : '', p.district || p.locality, p.city, p.city ? '' : p.county, p.state])
       .filter((part): part is string => Boolean(part) && part !== name);
-    const subtitle = [label, ...Array.from(new Set(where))].filter(Boolean).slice(0, 4).join(' · ');
+    const area = Array.from(new Set(where)).slice(0, label ? 3 : 4).join(' · ');
+    const subtitle = [label, area].filter(Boolean).join(' · ');
     const id = 'photon-' + (p.osm_type ?? '') + (p.osm_id ?? lat + ',' + lon);
     const dedupe = name + '|' + lat.toFixed(4) + ',' + lon.toFixed(4);
     if (seen.has(dedupe)) return [];
     seen.add(dedupe);
     return [{ id, name, subtitle, fullName: [name, subtitle].filter(Boolean).join(', '), point: { latitude: lat, longitude: lon },
-      country: p.country ?? '', icon: photonIcon(p.osm_key, p.osm_value, p.type) }];
+      country, icon: photonIcon(p.osm_key, p.osm_value, p.type), label, area }];
   });
+  // Yazılan ad bir işletmeyse ("Migros", "Kebap") yakındaki önce; ünlü yerin ve adresin sırası Photon'unki kalır.
+  const shops = near ? found.filter((item) => businessIcons.has(item.icon ?? ''))
+    .sort((a, b) => distanceMeters(near, a.point) - distanceMeters(near, b.point)) : [];
+  const results = near ? found.map((item) => businessIcons.has(item.icon ?? '') ? shops.shift() ?? item : item) : found;
   liveCache.set(key, results);
   if (liveCache.size > 80) {
     const oldest = liveCache.keys().next().value;
@@ -186,7 +215,7 @@ export async function reverseAddress(point: GeoPoint, signal?: AbortSignal): Pro
       // Nominatim kuralı: saniyede en fazla 1 istek (arama kuyruğunu paylaşır).
       await waitForSearchSlot(signal);
       const body = await requestJson<{ name?: string; address?: Record<string, string> }>(
-        'https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=tr&lat=' + point.latitude.toFixed(6) + '&lon=' + point.longitude.toFixed(6),
+        reverseEndpoint + '?format=jsonv2&zoom=18&accept-language=tr&lat=' + point.latitude.toFixed(6) + '&lon=' + point.longitude.toFixed(6),
         { signal, headers: { Accept: 'application/json', 'User-Agent': 'Orvian/1.0 (travel app)' } }, 7_000);
       const a = body.address ?? {};
       const street = a.road ? a.road + (a.house_number ? ' No: ' + a.house_number : '') : '';

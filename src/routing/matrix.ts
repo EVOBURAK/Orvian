@@ -2,7 +2,7 @@ import { distanceMeters } from './geo';
 import type { GeoPoint } from './geo';
 import { serviceDown } from './health';
 import { requestJson } from './http';
-import { valhallaService } from './providers/endpoint';
+import { osrmService, valhallaService } from './providers/endpoint';
 import { waitForServiceSlot } from './queue';
 import type { RouteMode } from './types';
 import { kernels } from './kernels';
@@ -65,7 +65,7 @@ async function osrmMatrix(points: GeoPoint[], mode: RouteMode, signal: AbortSign
   const profile = mode === 'Araç' ? 'routed-car' : mode === 'Bisiklet' ? 'routed-bike' : 'routed-foot';
   const path = points.map((point) => point.longitude.toFixed(6) + ',' + point.latitude.toFixed(6)).join(';');
   await waitForServiceSlot('osrm', signal);
-  const body = await requestJson<TableResponse>('https://routing.openstreetmap.de/' + profile + '/table/v1/driving/' + path + '?annotations=duration,distance',
+  const body = await requestJson<TableResponse>(osrmService(profile, 'table') + path + '?annotations=duration,distance',
     { signal, headers: { Accept: 'application/json', 'User-Agent': 'Roamly-Discovery/1.0' } }, timeoutMs, 'osrm');
   if (body.code !== 'Ok' || !body.durations || !body.distances) throw new Error('Süre tablosu alınamadı');
   return { durations: body.durations, distances: body.distances, snapMeters: (body.sources ?? []).map((item) => item.distance ?? 0) };

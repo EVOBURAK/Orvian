@@ -1,0 +1,12 @@
+{
+  "NSLocationWhenInUseUsageDescription": "Orvian yaxınlıqdakı yerləri göstərmək və aktiv naviqasiya zamanı ekran kilidli olanda da yol təsvirini yeniləmək üçün məkanınızdan istifadə edir.",
+  "NSLocationAlwaysAndWhenInUseUsageDescription": "Orvian ekran kilidli olanda məkanınızdan yalnız siz naviqasiyanı başlatdıqda, yol təsvirini yeniləmək üçün istifadə edir.",
+  "NSLocationAlwaysUsageDescription": "Orvian ekran kilidli olanda məkanınızdan yalnız siz naviqasiyanı başlatdıqda, yol təsvirini yeniləmək üçün istifadə edir.",
+  "ExpoLocationFullAccuracy": "Orvian dönüşləri düzgün bildirmək üçün naviqasiya zamanı dəqiq məkanınıza ehtiyac duyur.",
+  "NSCameraUsageDescription": "Orvian piyada naviqasiyada istiqaməti kamera görüntüsündə göstərmək və mesajlarınız üçün şəkil çəkmək məqsədilə kameranızdan istifadə edir.",
+  "NSMicrophoneUsageDescription": "Orvian dostlarınıza göndərdiyiniz səsli mesajları və Orvian-a verdiyiniz səsli sualları yazmaq üçün mikrofonunuzdan istifadə edir.",
+  "NSPhotoLibraryUsageDescription": "Orvian seçdiyiniz fotoları paylaşımınıza, mesajınıza və ya profilinizə əlavə etmək üçün fotolarınıza daxil olur.",
+  "NSPhotoLibraryAddUsageDescription": "Orvian paylaşdığınız marşrut və səyahət şəkillərini istəsəniz fotolarınıza saxlayır.",
+  "NSMotionUsageDescription": "Orvian piyada AR rejimində telefonunuzun istiqamətini müəyyən etmək üçün hərəkət sensorlarından istifadə edir.",
+  "NSFaceIDUsageDescription": "Orvian təhlükəsiz yaddaşda saxladığı giriş məlumatlarını qorumaq üçün Face ID istifadə edə bilər."
+}

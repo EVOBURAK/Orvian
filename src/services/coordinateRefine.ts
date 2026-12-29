@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { lowerTr } from '../data/turkishCase';
 import { coordinateOverrides } from '../data/coordinateOverrides';
 import { getPlaceCoordinates, parsePlaceCoordinates } from '../data/places';
 import type { Place } from '../data/places';
@@ -104,6 +105,36 @@ export function nearSettlementCenter(point: GeoPoint, meters = 350) {
     }
   }
   return false;
+}
+
+/** Kasabaya bitişik ya da içinde, gezilebilen antik kentler (28 Aralık 2026; konumları OpenStreetMap ile denetlendi). */
+const openAncientSites = new Set(['Q18986', 'Q181007', 'Q652024', 'Q411571', 'Q1779332', 'Q1643467', 'Q1848789', 'Q656954', 'Q579468',
+  'Q11815679', 'Q14800358', 'Q1135603', 'Q462630', 'Q102128005', 'Q20191364', 'Q118868223']);
+/**
+ * Bugünkü şehrin merkezine oturan antik kent kaydı (Konstantinopolis, Nikomedia) şehrin kendisidir, gezilecek durak değil.
+ * Ölçüt eskiden yalnız uzaklıktı: Bergama, Hattuşa, Myra ve Aizanoi de geri plana düşüyor, gün planına hiç girmiyordu.
+ */
+export function isModernCity(id: string, point: GeoPoint) {
+  return !openAncientSites.has(id.replace('wd-', '')) && nearSettlementCenter(point, 2_500);
+}
+/**
+ * Yalnız eski kaynaklardan bilinen antik yerleşim ya da manastır: fotoğrafı yok, konumu doğrulanmamış, en çok üç dilde yazısı
+ * var; açıklaması da yoksa altı dile kadar (Agatheira, Sosandra). İstanbul'un ilk rota önerisi "Fildamı Sarnıcı ve Henaton"
+ * çıkıyordu; Henaton'da görülecek bir şey yok. Hiçbir dilde yazısı olmayan manastırlar yerel envanterden: yeri belli, kalırlar.
+ * Haritada hepsi durur; rota ve gün planı oraya göndermez. Satır karşılığı: turkeyPlaces.ts `onlyInBooks`.
+ */
+export function isPaperCity(place: Place) {
+  const links = place.details?.sitelinks ?? 0;
+  if (links > 6 || place.imageUrl || !place.id.startsWith('wd-') || place.verificationLabel.includes('doğrulandı')) return false;
+  const nameless = place.description === place.typeLabel + '.';
+  if (place.typeLabel === 'Antik kent') return links <= 3 || nameless;
+  return place.typeLabel === 'Manastır' && links > 0 && nameless;
+}
+const plainName = /^(?:(?:eski|yeni|büyük|küçük|tarih[iî]|antik|roma|bizans|osmanlı|rum|ermeni|taş|kaya|su|yapı|kilise|manastır|cami|mescit|türbe|mezar|hamam|han|köprü|çeşme|kale|kule|sur|kemer|sarnı[cç]|şapel|tapına[kğ]|mağara|şelale|göl|ada|değirmen|kalıntı|harabe|höyü[kğ]|tümülüs|kona[kğ]|ev)(?:s?[ıiuü]|l[ae]r[ıi]?)?(?: |$))+$/;
+/** Adı bir şey anlatmayan kayıt: "Kalıntı 2", "Eski Kilise", "Galata Sur Kalıntısı 21". Fotoğrafı ya da bir dilde yazısı yoksa rota önermez. */
+export function isPlainName(place: Place) {
+  if (place.imageUrl || place.details?.sitelinks) return false;
+  return /\s\d{1,2}$|^\d+-\d+$/.test(place.name) || plainName.test(lowerTr(place.name));
 }
 
 /** Yerleşim içinde olması olağan olmayan, çoğu zaman kırda/dağda olan yer türleri. */

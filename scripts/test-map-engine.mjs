@@ -1,9 +1,28 @@
 // Harita motoru yaması (src/components/map/mapEnginePatch.ts) özgün MapLibre koduyla aynı kararı veriyor mu, ne kadar hızlı?
 // Kullanım: node --experimental-strip-types scripts/test-map-engine.mjs
 import { readFileSync } from 'node:fs';
+import Module, { createRequire } from 'node:module';
+import vm from 'node:vm';
+import ts from 'typescript';
+import { nodeCore } from './lib/orvian-core-node.mjs';
 import { maplibreScript } from '../src/vendor/maplibre.ts';
 import { patchMapEngine } from '../src/components/map/mapEnginePatch.ts';
 
+// 1) Harita sayfasının betikleri ayrıştırılıyor mu? (27 Aralık 2026: tek bir yinelenen `const` bütün sayfayı durdurdu, harita bomboş
+// kaldı. TypeScript bunu göremez, çünkü sayfa bir metin.)
+const load = Module._load;
+Module._load = (request, parent, main) => request === 'expo' ? { requireOptionalNativeModule: () => nodeCore }
+  : /\.(png|webp|jpg)$/.test(request) ? 1 : /^(expo-|react-native|@react-native)/.test(request) || request === 'react' ? {} : load(request, parent, main);
+for (const ext of ['.ts', '.tsx']) Module._extensions[ext] = (module, file) => module._compile(ts.transpile(readFileSync(file, 'utf8'),
+  { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true }, file), file);
+for (const ext of ['.js', '.json', '.node']) { const run = Module._extensions[ext]; delete Module._extensions[ext]; Module._extensions[ext] = run; }
+const { html } = createRequire(import.meta.url)('../src/components/map/veyoraMapHtml.ts').veyoraMapSource({ latitude: 39, longitude: 35, latitudeDelta: 8, longitudeDelta: 12 });
+const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
+if (scripts.length < 3) { console.error('Harita sayfasında betik eksik: ' + scripts.length); process.exit(1); }
+scripts.forEach((code, index) => { try { new vm.Script(code); } catch (error) { console.error('Harita sayfası betiği ' + (index + 1) + ' bozuk: ' + error.message); process.exit(1); } });
+console.log(scripts.length + ' harita betiği sağlam');
+
+// 2) Motor yaması
 const patched = patchMapEngine(maplibreScript);
 if (patched === maplibreScript) { console.error('Yama uygulanamadı: MapLibre kaynağı değişmiş, mapEnginePatch.ts yenilenmeli'); process.exit(1); }
 const border = JSON.parse(readFileSync(new URL('../src/data/turkeyBorder.json', import.meta.url), 'utf8')).simple.map((ring) => [ring]);

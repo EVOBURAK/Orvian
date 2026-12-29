@@ -4,11 +4,12 @@ import { useDiscovery } from '../context/DiscoveryContext';
 import { cityForPlace } from '../data/cityBadges';
 import { places as seedPlaces } from '../data/places';
 import type { Place } from '../data/places';
+import { isGuest } from '../services/accountGate';
 import { haptics } from '../services/haptics';
 import { serifBoldFont } from '../theme';
 import { useReduceMotion } from './motion';
 
-import { t, tx } from '../i18n';
+import { t, tx, currentLocale, upper } from '../i18n';
 /*
  * "Gittim" anı: pasaporta mürekkep damgası basılır (native-app-designer: "başarı anları kutlansın").
  * Damga yukarıdan iri gelir, yay fiziğiyle kâğıda "çarpar", hafif eğik durur; çarpma anında telefon titrer.
@@ -24,9 +25,9 @@ const hosts: Array<(stamp: Stamp) => void> = [];
 let counter = 0;
 
 function show(stamp: Omit<Stamp, 'id' | 'date'>) {
-  const date = new Date().toLocaleDateString('tr-TR', { day: '2-digit', month: 'short', year: 'numeric' }).toLocaleUpperCase('tr-TR');
+  const date = upper(new Date().toLocaleDateString(currentLocale(), { day: '2-digit', month: 'short', year: 'numeric' }));
   hosts[hosts.length - 1]?.({ ...stamp, id: ++counter, date });
-  AccessibilityInfo.announceForAccessibility('Pasaportuna damgalandı: ' + stamp.title + (stamp.newCity && stamp.city ? '. Yeni şehir rozeti: ' + stamp.city : ''));
+  AccessibilityInfo.announceForAccessibility(t('Pasaportuna damgalandı') + ': ' + stamp.title + (stamp.newCity && stamp.city ? '. ' + t('Yeni şehir rozeti') + ': ' + stamp.city : ''));
 }
 
 /**
@@ -36,7 +37,8 @@ function show(stamp: Omit<Stamp, 'id' | 'date'>) {
 export function useVisitCelebration() {
   const { visitedPlaceIds, catalogPlaces, userPlaces } = useDiscovery();
   return (place: Place) => {
-    if (visitedPlaceIds.includes(place.id)) return;
+    // Üye olmadan ziyaret işlenmez (hesap kartı açılır): damga da basılmaz.
+    if (visitedPlaceIds.includes(place.id) || isGuest()) return;
     const city = cityForPlace(place);
     let newCity = false;
     if (city) {
@@ -102,7 +104,7 @@ function StampView({ stamp, onDone }: { stamp: Stamp; onDone: () => void }) {
       </Animated.View>
       {stamp.newCity && stamp.city ? <Animated.View style={[styles.badge, { backgroundColor: stamp.ink, opacity: badge,
         transform: [{ translateY: badge.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }, { scale: badge.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] }) }] }]}>
-        <Text style={styles.badgeText}>Yeni şehir rozeti · {stamp.city}</Text>
+        <Text style={styles.badgeText}>{t('Yeni şehir rozeti')} · {stamp.city}</Text>
       </Animated.View> : null}
     </View>
   );

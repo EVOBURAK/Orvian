@@ -1,6 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { Alert } from '../../services/appAlert';
 import { Pressable } from '../Pressable';
 import type { Trip, TripMember } from '../../context/DiscoveryContext';
 import { useSharedTrips } from '../../context/SharedTripsContext';
@@ -10,15 +11,18 @@ import type { SocialPerson } from '../../services/social/api';
 import { roleLabel } from '../../services/social/sharedTrips';
 import { Sheet } from '../Sheet';
 import { TravelButton, TravelPanel, travel } from '../TravelUI';
+import { liquid } from '../liquid';
 import { PersonAvatar } from '../social/PeopleSheet';
 import { useKeepMounted } from '../useKeepMounted';
+import { t, tn, tx } from '../../i18n';
+import { PersonName } from '../PlusBadge';
 
 /*
  * Ortak gezi kartı ve üyeler sayfası (16 Aralık 2026).
  * Davet yalnız arkadaş listesinden (sunucu da arkadaşlık ister). Roller: Sahip / Düzenleyebilir / Sadece bakar.
  */
 
-const failure = (error: unknown) => error instanceof Error && error.message ? error.message : 'Bağlantıyı kontrol edip tekrar dene.';
+const failure = (error: unknown) => error instanceof Error && error.message ? tx(error.message) : t('Bağlantıyı kontrol edip tekrar dene.');
 
 export function TripMembersCard({ trip }: { trip: Trip }) {
   const shared = useSharedTrips();
@@ -28,11 +32,11 @@ export function TripMembersCard({ trip }: { trip: Trip }) {
   const members = trip.shared?.members ?? [];
   const role = trip.shared?.role;
   const others = members.filter((member) => member.id !== shared.me?.id);
-  const title = trip.shared ? 'Birlikte planlanıyor' : 'Arkadaşlarla planla';
+  const title = trip.shared ? t('Birlikte planlanıyor') : t('Arkadaşlarla planla');
   const detail = trip.shared
-    ? (others.length ? others.map((member) => member.name.split(' ')[0]).slice(0, 3).join(', ') + (others.length > 3 ? ' +' + (others.length - 3) : '') : 'Henüz kimse yok')
-      + (role && role !== 'owner' ? ' · Sen: ' + roleLabel[role] : '')
-    : 'Arkadaşını ekle, planı birlikte düzenleyin.';
+    ? (others.length ? others.map((member) => member.name.split(' ')[0]).slice(0, 3).join(', ') + (others.length > 3 ? ' +' + (others.length - 3) : '') : t('Henüz kimse yok'))
+      + (role && role !== 'owner' ? ' · ' + t('Sen') + ': ' + t(roleLabel[role]) : '')
+    : t('Arkadaşını ekle, planı birlikte düzenleyin.');
   return <>
     <TravelPanel style={styles.card}>
       <Pressable accessibilityRole="button" accessibilityLabel={title + ', ' + detail} onPress={() => { haptics.light(); setOpen(true); }}
@@ -76,61 +80,61 @@ function TripMembersSheet({ trip, visible, onClose }: { trip: Trip; visible: boo
   }
 
   function invite(friend: SocialPerson) {
-    Alert.alert(friend.name + ' eklensin mi?', 'Gezi planını görecek ve sana bildirim gelecek.', [
-      { text: 'Vazgeç', style: 'cancel' },
-      { text: 'Sadece bakar', onPress: () => { void run(friend.id, () => shared.invite(trip, friend, 'viewer'), 'Eklenemedi'); } },
-      { text: 'Düzenleyebilir', onPress: () => { void run(friend.id, () => shared.invite(trip, friend, 'editor'), 'Eklenemedi'); } },
+    Alert.alert(t('{name} eklensin mi?', { name: friend.name }), t('Gezi planını görecek ve sana bildirim gelecek.'), [
+      { text: t('Vazgeç'), style: 'cancel' },
+      { text: t('Sadece bakar'), onPress: () => { void run(friend.id, () => shared.invite(trip, friend, 'viewer'), t('Eklenemedi')); } },
+      { text: t('Düzenleyebilir'), onPress: () => { void run(friend.id, () => shared.invite(trip, friend, 'editor'), t('Eklenemedi')); } },
     ]);
   }
 
   function manage(member: TripMember) {
     const next = member.role === 'editor' ? 'viewer' : 'editor';
-    Alert.alert(member.name, roleLabel[member.role], [
-      { text: 'Vazgeç', style: 'cancel' },
-      { text: next === 'editor' ? 'Düzenleyebilsin' : 'Sadece baksın', onPress: () => { void run(member.id, () => shared.setRole(trip, member.id, next), 'Değiştirilemedi'); } },
-      { text: 'Geziden çıkar', style: 'destructive', onPress: () => { void run(member.id, () => shared.removeMember(trip, member.id), 'Çıkarılamadı'); } },
+    Alert.alert(member.name, t(roleLabel[member.role]), [
+      { text: t('Vazgeç'), style: 'cancel' },
+      { text: next === 'editor' ? t('Düzenleyebilsin') : t('Sadece baksın'), onPress: () => { void run(member.id, () => shared.setRole(trip, member.id, next), t('Değiştirilemedi')); } },
+      { text: t('Geziden çıkar'), style: 'destructive', onPress: () => { void run(member.id, () => shared.removeMember(trip, member.id), t('Çıkarılamadı')); } },
     ]);
   }
 
-  return <Sheet title="Gezi arkadaşları" visible={visible} onClose={onClose} appearance="minimal" swipeToClose>
+  return <Sheet title={t('Gezi arkadaşları')} visible={visible} onClose={onClose} appearance="minimal" swipeToClose>
     <View style={styles.sheet}>
       {members.length ? <TravelPanel style={styles.group}>
         {members.map((member, index) => {
           const me = member.id === shared.me?.id;
           const editable = owner && !me && member.role !== 'owner';
           return <Pressable key={member.id} disabled={!editable || Boolean(busy)} accessibilityRole={editable ? 'button' : undefined}
-            accessibilityLabel={member.name + ', ' + roleLabel[member.role]} onPress={() => manage(member)}
+            accessibilityLabel={member.name + ', ' + t(roleLabel[member.role])} onPress={() => manage(member)}
             style={({ pressed }) => [styles.row, index > 0 && styles.divided, pressed && styles.pressed]}>
             <PersonAvatar name={member.name} avatar={member.avatar} size={40} />
             <View style={styles.flex}>
-              <Text style={styles.title}>{member.name + (me ? ' (sen)' : '')}</Text>
+              <PersonName style={styles.title} name={member.name + (me ? ' (' + t('sen') + ')' : '')} plus={member.plus} lines={2} />
               <Text style={styles.meta}>@{member.handle}</Text>
             </View>
-            {busy === member.id ? <ActivityIndicator color={travel.ink} /> : <Text style={[styles.badge, member.role === 'owner' && styles.ownerBadge]}>{roleLabel[member.role]}</Text>}
+            {busy === member.id ? <ActivityIndicator color={travel.ink} /> : <Text style={[styles.badge, member.role === 'owner' && styles.ownerBadge]}>{t(roleLabel[member.role])}</Text>}
           </Pressable>;
         })}
-      </TravelPanel> : <Text style={styles.meta}>Arkadaşını ekleyince gezi ortak olur: duraklar, gün notları ve oylar herkeste aynı görünür.</Text>}
+      </TravelPanel> : <Text style={styles.meta}>{t('Arkadaşını ekleyince gezi ortak olur: duraklar, gün notları ve oylar herkeste aynı görünür.')}</Text>}
 
       {owner ? <>
-        <Text accessibilityRole="header" style={styles.heading}>Arkadaş ekle</Text>
-        {!shared.available ? <Text style={styles.meta}>Topluluk bağlantısı kurulunca arkadaş ekleyebilirsin.</Text>
+        <Text accessibilityRole="header" style={styles.heading}>{t('Arkadaş ekle')}</Text>
+        {!shared.available ? <Text style={styles.meta}>{t('Topluluk bağlantısı kurulunca arkadaş ekleyebilirsin.')}</Text>
           : candidates.length ? <TravelPanel style={styles.group}>
             {candidates.map((friend, index) => <Pressable key={friend.id} disabled={Boolean(busy)} accessibilityRole="button"
-              accessibilityLabel={friend.name + ', geziye ekle'} onPress={() => invite(friend)}
+              accessibilityLabel={friend.name + ', ' + t('geziye ekle')} onPress={() => invite(friend)}
               style={({ pressed }) => [styles.row, index > 0 && styles.divided, pressed && styles.pressed]}>
               <PersonAvatar name={friend.name} avatar={friend.avatar} size={40} />
               <View style={styles.flex}>
-                <Text style={styles.title}>{friend.name}</Text>
+                <PersonName style={styles.title} name={friend.name} plus={friend.plus} lines={2} />
                 <Text style={styles.meta}>@{friend.handle}</Text>
               </View>
               {busy === friend.id ? <ActivityIndicator color={travel.ink} /> : <Ionicons name="person-add-outline" size={20} color={travel.ink} />}
             </Pressable>)}
           </TravelPanel>
-          : <Text style={styles.meta}>{social.friends.length ? 'Bütün arkadaşların bu gezide.' : 'Önce Profil › Arkadaşlar\'dan arkadaş ekle; sonra onları geziye davet edebilirsin.'}</Text>}
-      </> : trip.shared ? <TravelButton secondary icon="exit-outline" title="Geziden ayrıl" onPress={() => Alert.alert('Geziden ayrılsın mı?',
-        'Plan bu telefondan kalkar; tekrar görmek için seni yeniden eklemeleri gerekir.', [
-          { text: 'Vazgeç', style: 'cancel' },
-          { text: 'Ayrıl', style: 'destructive', onPress: () => { const me = shared.me?.id; if (me) void run(me, async () => { await shared.removeMember(trip, me); onClose(); }, 'Ayrılamadın'); } },
+          : <Text style={styles.meta}>{social.friends.length ? t('Bütün arkadaşların bu gezide.') : t('Önce Profil › Arkadaşlar\'dan arkadaş ekle; sonra onları geziye davet edebilirsin.')}</Text>}
+      </> : trip.shared ? <TravelButton secondary icon="exit-outline" title={t('Geziden ayrıl')} onPress={() => Alert.alert(t('Geziden ayrılsın mı?'),
+        t('Plan bu telefondan kalkar; tekrar görmek için seni yeniden eklemeleri gerekir.'), [
+          { text: t('Vazgeç'), style: 'cancel' },
+          { text: t('Ayrıl'), style: 'destructive', onPress: () => { const me = shared.me?.id; if (me) void run(me, async () => { await shared.removeMember(trip, me); onClose(); }, t('Ayrılamadın')); } },
         ])} /> : null}
     </View>
   </Sheet>;
@@ -144,10 +148,10 @@ export function StopVote({ trip, placeId }: { trip: Trip; placeId: string }) {
   if (!trip.shared) return null;
   const names = voters.map((id) => trip.shared?.members.find((member) => member.id === id)?.name.split(' ')[0]).filter(Boolean);
   return <Pressable accessibilityRole="button" accessibilityState={{ selected: mine }}
-    accessibilityLabel={(mine ? 'Oyunu geri al' : 'Bu durağa oy ver') + ', ' + voters.length + ' oy' + (names.length ? ': ' + names.join(', ') : '')}
+    accessibilityLabel={(mine ? t('Oyunu geri al') : t('Bu durağa oy ver')) + ', ' + tn('{n} oy', voters.length) + (names.length ? ': ' + names.join(', ') : '')}
     onPress={() => {
       haptics.selection();
-      shared.vote(trip, placeId, !mine).catch((error: unknown) => Alert.alert('Oy verilemedi', failure(error)));
+      shared.vote(trip, placeId, !mine).catch((error: unknown) => Alert.alert(t('Oy verilemedi'), failure(error)));
     }}
     style={({ pressed }) => [styles.vote, mine && styles.voteOn, pressed && styles.pressed]}>
     <Ionicons name={mine ? 'thumbs-up' : 'thumbs-up-outline'} size={15} color={mine ? travel.inverse : travel.ink} />
@@ -160,7 +164,7 @@ export function addedByName(trip: Trip, placeId: string, meId?: string) {
   const by = trip.shared?.addedBy[placeId];
   if (!by || by === meId) return undefined;
   const member = trip.shared?.members.find((item) => item.id === by);
-  return member ? member.name.split(' ')[0] + ' ekledi' : undefined;
+  return member ? t('{name} ekledi', { name: member.name.split(' ')[0] }) : undefined;
 }
 
 const styles = StyleSheet.create({
@@ -183,7 +187,7 @@ const styles = StyleSheet.create({
   ownerBadge: { color: travel.inverse, backgroundColor: travel.pine },
   vote: { minWidth: 44, height: 32, paddingHorizontal: 9, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4,
     borderRadius: 16, borderWidth: 1, borderColor: travel.line, backgroundColor: travel.surface },
-  voteOn: { backgroundColor: travel.pine, borderColor: travel.pine },
+  voteOn: { ...liquid.primary, boxShadow: undefined },
   voteText: { color: travel.ink, fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
   voteTextOn: { color: travel.inverse },
 });

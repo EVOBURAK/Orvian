@@ -4,6 +4,7 @@ import type { Place } from '../data/places';
 import type { IconName } from '../icons';
 import { radius } from '../theme';
 import { travel } from './TravelUI';
+import { t } from '../i18n';
 
 export type Badge = { key: string; icon: IconName; label: string; short: string; tone: string };
 
@@ -18,7 +19,7 @@ export function placeBadges(place: Place): Badge[] {
   if (place.lesserKnown) list.push({ key: 'lesser', icon: 'sparkles', label: 'Az bilinen', short: 'Az bilinen', tone: badgeTones.lesser });
   if (details?.popularity && /^3/.test(details.popularity)) list.push({ key: 'popular', icon: 'flame', label: 'Çok ziyaret edilen', short: 'Popüler', tone: badgeTones.popular });
   if (details?.rating) list.push({ key: 'rating', icon: 'star', label: 'Google ' + details.rating, short: details.rating.split(' ·')[0], tone: badgeTones.rating });
-  if (details?.stars) list.push({ key: 'stars', icon: 'star', label: details.stars + ' yıldızlı', short: details.stars + '★', tone: badgeTones.stars });
+  if (details?.stars) list.push({ key: 'stars', icon: 'star', label: t('{n} yıldızlı', { n: details.stars }), short: details.stars + '★', tone: badgeTones.stars });
   return list;
 }
 
@@ -26,11 +27,11 @@ export function placeBadges(place: Place): Badge[] {
 export function PlaceBadges({ place, max = 2, size = 'sm', onDark, minimal }: { place: Place; max?: number; size?: 'sm' | 'md'; onDark?: boolean; minimal?: boolean }) {
   const badges = placeBadges(place).slice(0, max);
   if (!badges.length) return null;
-  return <View style={styles.row} accessible accessibilityLabel={badges.map((badge) => badge.label).join(', ')}>
+  return <View style={styles.row} accessible accessibilityLabel={badges.map((badge) => t(badge.label)).join(', ')}>
     {badges.map((badge) => <View key={badge.key} style={[styles.badge, size === 'md' && styles.badgeMd,
       onDark ? styles.onDark : { backgroundColor: minimal ? travel.subtle : badge.tone + '1A' }]}>
       <Ionicons name={badge.icon} size={size === 'md' ? 13 : 11} color={onDark ? '#FFFFFF' : minimal ? travel.ink : badge.tone} />
-      <Text style={[styles.text, size === 'md' && styles.textMd, { color: onDark ? '#FFFFFF' : minimal ? travel.ink : badge.tone }]} numberOfLines={1}>{size === 'md' ? badge.label : badge.short}</Text>
+      <Text style={[styles.text, size === 'md' && styles.textMd, { color: onDark ? '#FFFFFF' : minimal ? travel.ink : badge.tone }]} numberOfLines={1}>{t(size === 'md' ? badge.label : badge.short)}</Text>
     </View>)}
   </View>;
 }

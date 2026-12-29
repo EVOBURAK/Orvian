@@ -1,7 +1,9 @@
+import { placeMatches, type PlaceTheme } from './placeScope';
 import type { Place } from '../data/places';
 import { getPlaceCoordinates } from '../data/places';
+import { lowerTr } from '../data/turkishCase';
 import type { GeoPoint } from './geocoding';
-import { nearSettlementCenter } from './coordinateRefine';
+import { isModernCity, isPaperCity, isPlainName } from './coordinateRefine';
 import { distanceMeters } from './mapGeometry';
 import { bestStopOrder, travelMatrix } from '../routing';
 import { twoOptOpen } from '../core';
@@ -17,7 +19,7 @@ import { twoOptOpen } from '../core';
  */
 
 export type PlanMode = 'Araç' | 'Yaya';
-export type PlanInterest = 'Karışık' | 'Tarih' | 'Doğa';
+export type PlanInterest = PlaceTheme;
 export type PlannedStop = {
   place: Place; point: GeoPoint; travelMin: number; arriveMin: number; visitMin: number; legKm: number;
   /** Yere en yakın yolun uzaklığı (m), yalnız gerçek yol tablosuyla ve 400 m'den fazlaysa: "araçtan sonra yürüme var". */
@@ -33,7 +35,7 @@ const MODE = {
 
 /** Yer türüne göre tahmini ziyaret süresi (dk). */
 export function visitMinutes(place: Place) {
-  const label = (place.typeLabel ?? place.kind ?? '').toLocaleLowerCase('tr-TR');
+  const label = lowerTr(place.typeLabel ?? place.kind ?? '');
   if (/müze/.test(label)) return 75;
   if (/antik kent|ören yeri|açık hava müzesi|arkeolojik/.test(label)) return 90;
   if (/milli park|doğa koruma|tabiat parkı/.test(label)) return 120;
@@ -57,7 +59,7 @@ const minor = /çeşme|sebil|mezar|anıt$|kapısı|tarihî bina/;
  * Göreme Açık Hava Müzesi gibi asıl görülecek yerleri atlıyordu.
  */
 function baseScore(place: Place, interest: PlanInterest) {
-  const label = (place.typeLabel ?? '').toLocaleLowerCase('tr-TR');
+  const label = lowerTr(place.typeLabel ?? '');
   const links = place.details?.sitelinks;
   let score = typeof links === 'number' ? 2 + 2.2 * Math.log2(1 + links)
     : place.details?.wikidata ? 6
@@ -76,18 +78,45 @@ function baseScore(place: Place, interest: PlanInterest) {
   return score;
 }
 
+/** Türkçe adlardaki ASCII dışı harfler ve atılan noktalama. Tabloda olmayan harf görülürse ad yavaş yoldan geçer. */
+const planLetters = new Map<string, string>([
+  ...'çğıöşüé'.split('').map((letter): [string, string] => [letter, letter]),
+  ['Ç', 'ç'], ['Ğ', 'ğ'], ['İ', 'i'], ['Ö', 'ö'], ['Ş', 'ş'], ['Ü', 'ü'], ['É', 'é'],
+  ['â', 'a'], ['Â', 'a'], ['î', 'i'], ['Î', 'i'], ['û', 'u'], ['Û', 'u'], ['ê', 'e'], ['Ê', 'e'], ['ô', 'o'], ['Ô', 'o'],
+  ...'’‘“”–—…·•´'.split('').map((sign): [string, string] => [sign, '']),
+]);
+/**
+ * Aynı yerin iki kaydını tanımaya yarayan ad anahtarı: küçük harf (Türkçe), düzeltme işaretsiz (â → a), yalnız harf ve rakam.
+ * Harf harf yazılır: Android'de `normalize` ve `toLocaleLowerCase` her çağrıda Java'ya gidiyor, Keşfet açılırken 1.600
+ * adayda yarım saniyeden uzun sürüyordu (25 Aralık 2026 ölçümü).
+ */
 export function planStopNameKey(name: string) {
+  let key = '';
+  for (let i = 0; i < name.length; i += 1) {
+    const code = name.charCodeAt(i);
+    if ((code >= 97 && code <= 122) || (code >= 48 && code <= 57)) key += name[i];
+    else if (code === 73) key += 'ı';
+    else if (code >= 65 && code <= 90) key += String.fromCharCode(code + 32);
+    else if (code > 127) {
+      const letter = planLetters.get(name[i]);
+      if (letter === undefined) return slowNameKey(name);
+      key += letter;
+    }
+  }
+  return key;
+}
+function slowNameKey(name: string) {
   return name.normalize('NFC').toLocaleLowerCase('tr-TR').normalize('NFD')
     .replace(/\u0302/g, '').normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, '');
 }
 
 export function planDay(start: GeoPoint, pool: Place[], options: {
   hours: number; mode: PlanMode; interest: PlanInterest; visited?: Set<string>; approximate?: (place: Place) => boolean; maxStops?: number;
-  excludedPoints?: readonly GeoPoint[];
+  excludedPoints?: readonly GeoPoint[]; strictInterest?: boolean; flexibleTime?: boolean; minimumStartMeters?: number;
 }): DayPlan {
   const { hours, mode, interest } = options;
   const speed = MODE[mode];
-  const budget = hours * 60;
+  const budget = options.flexibleTime ? Infinity : hours * 60;
   // Araçla saat başına ~5 km yarıçap (6 saatte 30 km: Manisa planı İzmir'e kaçmasın), en çok 50 km; yürüyerek 1,5–5 km.
   const radiusKm = mode === 'Araç' ? Math.min(50, 5 * hours) : Math.min(5, 0.75 * hours);
   const travel = (a: GeoPoint, b: GeoPoint) => {
@@ -99,15 +128,17 @@ export function planDay(start: GeoPoint, pool: Place[], options: {
   const seen = new Set<string>();
   const candidates: Array<{ place: Place; point: GeoPoint; nameKey: string; score: number; visit: number }> = [];
   for (const place of pool) {
-    if (seen.has(place.id)) continue;
+    if (seen.has(place.id) || (options.strictInterest && !placeMatches(place, interest))) continue;
     seen.add(place.id);
     const point = getPlaceCoordinates(place);
-    if (!point || distanceMeters(start, point) / 1000 > radiusKm) continue;
+    if (!point) continue;
+    const fromStart = distanceMeters(start, point);
+    if (fromStart > radiusKm * 1000 || fromStart < (options.minimumStartMeters ?? 0)) continue;
     if (options.excludedPoints?.some((previous) => Math.abs(previous.latitude - point.latitude) < 0.0006
       && distanceMeters(previous, point) < 60)) continue;
     // Bugünkü şehrin merkezine oturan antik kent kaydı (Konstantinopolis, Magnesia ad Sipylum) şehrin kendisidir,
     // gezilecek bir durak değil.
-    if (place.typeLabel === 'Antik kent' && nearSettlementCenter(point, 2_500)) continue;
+    if (isPaperCity(place) || isPlainName(place) || (place.typeLabel === 'Antik kent' && isModernCity(place.id, point))) continue;
     let score = baseScore(place, interest);
     if (score <= 0) continue;
     if (options.visited?.has(place.id)) score *= 0.3;
@@ -119,7 +150,7 @@ export function planDay(start: GeoPoint, pool: Place[], options: {
   }
 
   type Candidate = (typeof candidates)[number];
-  const maxStops = options.maxStops ?? (mode === 'Araç' ? 7 : 8);
+  const maxStops = Math.max(0, Math.floor(options.maxStops ?? (mode === 'Araç' ? 7 : 8)));
   const chosen: Candidate[] = [];
   const names = new Set<string>();
   const typeCount = new Map<string, number>();
@@ -198,7 +229,7 @@ export function planDay(start: GeoPoint, pool: Place[], options: {
  * Planı gerçek yol ağıyla düzelt (8 Aralık 2026): kuş uçuşu tahmini körfez, nehir, dağ karşısındaki yeri "yakın"
  * sanıyordu (İzmir'de Karşıyaka ↔ Konak kuş uçuşu 5 km, yol 14 km). OSRM süre tablosuyla (tek istek) en kısa sıra
  * yeniden bulunur, saatler gerçek sürelerle yazılır, yola ulaşılamayan yer çıkarılır. `trim` açıksa süre bütçesini
- * 20 dk'dan fazla aşan planın en az bilinen durağı çıkarılır. Ağ yoksa plan olduğu gibi döner (roads: false).
+ * aşan planın en az bilinen durağı çıkarılır. Ağ yoksa plan olduğu gibi döner (roads: false).
  */
 export async function refinePlanWithRoads(start: GeoPoint, plan: DayPlan, options: { mode: PlanMode; hours: number; trim?: boolean }, signal?: AbortSignal): Promise<DayPlan> {
   if (!plan.stops.length) return plan;
@@ -211,22 +242,27 @@ export async function refinePlanWithRoads(start: GeoPoint, plan: DayPlan, option
     let clock = 0;
     let totalKm = 0;
     let previous = 0;
-    const stops = indexes.map((index) => {
+    const stops: PlannedStop[] = [];
+    for (const index of indexes) {
+      // Bir durak başlangıçtan erişilebilir olsa bile tek yönlü yolda önceki duraktan erişilemeyebilir.
+      const meters = matrix.distances[previous]?.[index];
+      const seconds = matrix.durations[previous]?.[index];
+      if (meters == null || seconds == null || !Number.isFinite(meters + seconds)) continue;
       const stop = plan.stops[index - 1];
-      const km = (matrix.distances[previous]?.[index] ?? 0) / 1000;
-      const min = (matrix.durations[previous]?.[index] ?? 0) / 60 + (km > 0.3 ? speed.overheadMin : 0);
+      const km = meters / 1000;
+      const min = seconds / 60 + (km > 0.3 ? speed.overheadMin : 0);
       clock += min;
       const snap = matrix.snapMeters[index] ?? 0;
       const next: PlannedStop = { ...stop, travelMin: Math.round(min), arriveMin: Math.round(clock), legKm: km, walkMeters: snap > 400 ? Math.round(snap) : undefined };
       clock += stop.visitMin;
       totalKm += km;
       previous = index;
-      return next;
-    });
+      stops.push(next);
+    }
     return { ...plan, stops, totalMin: Math.round(clock), totalKm, roads: true };
   };
   let result = build(order);
-  while (options.trim && result.stops.length > 1 && result.totalMin > options.hours * 60 + 20) {
+  while (options.trim && order.length && result.totalMin > options.hours * 60) {
     const weakest = order.reduce((low, index) => ((plan.stops[index - 1].place.details?.sitelinks ?? 0) < (plan.stops[low - 1].place.details?.sitelinks ?? 0) ? index : low));
     order = bestStopOrder(matrix, order.filter((index) => index !== weakest));
     result = build(order);

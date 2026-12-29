@@ -189,6 +189,16 @@ const basePlaces: Place[] = [
 /** Başlangıç verisi: örnek bölgeler + Türkiye seçkisi. Canlı OpenStreetMap ve Wikidata kayıtları haritada bunlara eklenir. */
 export const places: Place[] = [...basePlaces, ...turkeyGems, ...geonamesPlaces, ...worldHeritagePlaces, ...cityMuseums];
 
+/** Elle seçilmiş, tanıtım yazısı ve süresi olan yerler: Vikipedi ölçüsü taşımazlar ama listede geriye düşmemeliler. */
+export const curatedPlaceIds: ReadonlySet<string> = new Set([...basePlaces, ...turkeyGems].map((place) => place.id));
+
+/** Seçkideki yerin gömülü veri setinde başka adla duran kaydı: listede ikisi birden çıkmaz (services/placeScope.ts). */
+export const catalogTwins: ReadonlyMap<string, string> = new Map([
+  ['sardes', 'wd-Q232615'], ['aigai', 'wd-Q404200'], ['herakleia', 'wd-Q1313279'], ['goreme', 'wd-Q115453100'], ['tr-ani', 'wd-Q546010'],
+  ['tr-dara', 'wd-Q585145'], ['tr-akdamar', 'wd-Q1281985'], ['tr-ahlat', 'wd-Q19610409'], ['tr-frig-midas', 'wd-Q110661070'],
+  ['tr-sanliurfa-museum', 'wd-Q28136210'], ['tr-karagol-artvin', 'wd-Q6100677'], ['tr-yedigoller', 'wd-Q6981621'], ['tr-babadag', 'wd-Q4837427'],
+]);
+
 function distanceKm(a: PlaceCoordinates, b: PlaceCoordinates) {
   const radians = (degrees: number) => degrees * Math.PI / 180;
   const dLat = radians(b.latitude - a.latitude);

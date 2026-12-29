@@ -5,6 +5,7 @@ import { Animated, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Pressable } from '../Pressable';
 import { TravelIconButton, TravelMaterial } from '../TravelUI';
+import { canFadeGlass } from '../Glass';
 import { useReduceMotion } from '../motion';
 import { fonts, springs } from '../../theme';
 import { haptics } from '../../services/haptics';
@@ -14,7 +15,7 @@ import { t, tx } from '../../i18n';
 
 /**
  * Sürükleyici görünümün üst katmanı (16 Aralık 2026). Harita arayüzü kaybolur; üstte ad ve kapat, altta ışık seçimi
- * (gündüz / gün batımı / gece) ve durdur-oynat. Rota uçuşu bitince "Tekrar izle". Harita dokunuşları alttaki haritaya
+ * (gündüz / gün batımı / gece) ve durdur-oynat. Harita dokunuşları alttaki haritaya
  * geçer (döndürme, eğme, yakınlaştırma); yalnız düğmeler dokunuş alır.
  */
 const lights: Array<{ id: MapImmersiveLight; label: string; icon: IconName }> = [
@@ -23,10 +24,10 @@ const lights: Array<{ id: MapImmersiveLight; label: string; icon: IconName }> = 
   { id: 'night', label: 'Gece', icon: 'moon-outline' },
 ];
 
-export const ImmersiveOverlay = memo(function ImmersiveOverlay({ visible, title, subtitle, kind, light, paused, ended,
-  onLight, onTogglePause, onReplay, onClose }: {
-  visible: boolean; title: string; subtitle?: string; kind: 'place' | 'route'; light: MapImmersiveLight; paused: boolean; ended: boolean;
-  onLight: (light: MapImmersiveLight) => void; onTogglePause: () => void; onReplay: () => void; onClose: () => void;
+export const ImmersiveOverlay = memo(function ImmersiveOverlay({ visible, title, subtitle, light, paused,
+  onLight, onTogglePause, onClose }: {
+  visible: boolean; title: string; subtitle?: string; light: MapImmersiveLight; paused: boolean;
+  onLight: (light: MapImmersiveLight) => void; onTogglePause: () => void; onClose: () => void;
 }) {
   const insets = useSafeAreaInsets();
   const reduce = useReduceMotion();
@@ -40,24 +41,25 @@ export const ImmersiveOverlay = memo(function ImmersiveOverlay({ visible, title,
   }, [visible, reduce, show]);
   const dark = light === 'night';
   const ink = dark ? '#FFFFFF' : '#15122B';
-  const slideTop = show.interpolate({ inputRange: [0, 1], outputRange: [-28, 0] });
-  const slideBottom = show.interpolate({ inputRange: [0, 1], outputRange: [36, 0] });
-  const replay = kind === 'route' && ended;
+  // iOS'ta cam, saydam ebeveynde ilk kez çizilirse görünmez kalır: orada solmak yerine ekranın dışına kayar.
+  const slideTop = show.interpolate({ inputRange: [0, 1], outputRange: [canFadeGlass ? -28 : -(insets.top + 170), 0] });
+  const slideBottom = show.interpolate({ inputRange: [0, 1], outputRange: [canFadeGlass ? 36 : Math.max(insets.bottom, 14) + 230, 0] });
+  const fade = canFadeGlass ? show : 1;
   return <View pointerEvents={visible ? 'box-none' : 'none'} style={StyleSheet.absoluteFill}
     accessibilityViewIsModal={visible} importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}>
     <Animated.View pointerEvents="none" style={[styles.shade, { opacity: show }]}>
       <LinearGradient colors={dark ? ['#020617B3', '#02061700'] : ['#0B102A66', '#0B102A00']} style={[styles.shadeTop, { height: insets.top + 140 }]} />
     </Animated.View>
-    <Animated.View pointerEvents="box-none" style={[styles.top, { paddingTop: insets.top + 10, opacity: show, transform: [{ translateY: slideTop }] }]}>
+    <Animated.View pointerEvents="box-none" style={[styles.top, { paddingTop: insets.top + 10, opacity: fade, transform: [{ translateY: slideTop }] }]}>
       <View style={styles.titleBlock} pointerEvents="none">
-        <Text style={styles.kicker} numberOfLines={1}>{kind === 'route' ? t('ROTA UÇUŞU') : t('SÜRÜKLEYİCİ GÖRÜNÜM')}</Text>
+        <Text style={styles.kicker} numberOfLines={1}>{t('SÜRÜKLEYİCİ GÖRÜNÜM')}</Text>
         <Text accessibilityRole="header" style={styles.title} numberOfLines={2}>{tx(title)}</Text>
         {subtitle ? <Text style={styles.subtitle} numberOfLines={1}>{tx(subtitle)}</Text> : null}
       </View>
       <TravelIconButton icon="close" label={t('Sürükleyici görünümü kapat')} floating dark={dark} size={46}
         onPress={() => { haptics.selection(); onClose(); }} />
     </Animated.View>
-    <Animated.View pointerEvents="box-none" style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, 14) + 10, opacity: show, transform: [{ translateY: slideBottom }] }]}>
+    <Animated.View pointerEvents="box-none" style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, 14) + 10, opacity: fade, transform: [{ translateY: slideBottom }] }]}>
       <Text style={styles.hint} pointerEvents="none">{t('İki parmakla döndür ve eğ')}</Text>
       <View style={styles.controls}>
         <View style={styles.lights} accessibilityRole="radiogroup">
@@ -72,9 +74,8 @@ export const ImmersiveOverlay = memo(function ImmersiveOverlay({ visible, title,
             </Pressable>;
           })}
         </View>
-        <TravelIconButton icon={replay ? 'refresh' : paused ? 'play' : 'pause'} floating dark={dark} size={52}
-          label={replay ? t('Uçuşu tekrar izle') : paused ? t('Devam et') : t('Durdur')}
-          onPress={() => { haptics.selection(); if (replay) onReplay(); else onTogglePause(); }} />
+        <TravelIconButton icon={paused ? 'play' : 'pause'} floating dark={dark} size={52} label={paused ? t('Devam et') : t('Durdur')}
+          onPress={() => { haptics.selection(); onTogglePause(); }} />
       </View>
     </Animated.View>
   </View>;

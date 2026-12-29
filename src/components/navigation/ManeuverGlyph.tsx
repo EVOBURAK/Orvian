@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { pin } from '../../appearance/darkColors';
 import { NavStroke as Stroke, NavSymbol } from './NavSymbol';
 import type { Glyph } from './navFormat';
 
@@ -14,9 +15,13 @@ const uTurn: readonly Point[] = [
   [0.44, 0.20], [0.35, 0.23], [0.29, 0.30], [0.27, 0.39], [0.27, 0.72],
 ];
 
-export const ManeuverGlyph = memo(function ManeuverGlyph({ glyph, size, color, ghostColor }: Props) {
+export const ManeuverGlyph = memo(function ManeuverGlyph({ glyph, size, ...tones }: Props) {
+  // Ok, View dolgusuyla çizilir: sabitlenmezse karanlık temada beyaz ok koyulaşır.
+  const color = pin(tones.color);
+  const ghostColor = pin(tones.ghostColor);
   const weight = Math.max(2.25, size * 0.105);
-  const box = [styles.box, { width: size, height: size }];
+  // Yolun gerçek yönü: Arapça düzende de aynalanmaz.
+  const box = [styles.box, { width: size, height: size, direction: 'ltr' as const }];
   // Sağdan akan trafikte çizim döner kavşağı ve çıkış sırasını gösterir. Yolun gerçek geometrisi çıkış sayısından çıkarılamaz.
   if (glyph.kind === 'roundabout') {
     const ring = size * 0.49;

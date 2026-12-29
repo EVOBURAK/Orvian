@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, apiToken, uploadPhoto } from './api';
 import type { RemoteComment, RemotePost } from './api';
+import { t } from '../../i18n';
 
 /*
  * Sunucudaki akış: sayfa sayfa (20'şer) yükleme, aşağı çekip yenileme, öndeyken dakikada bir tazeleme.
@@ -64,7 +65,7 @@ export function useRemoteFeed(scope: FeedScope, enabled: boolean, active: boolea
     } catch (problem) {
       if (!stillSelected()) return;
       setSnapshot((previous) => previous?.query !== selected ? previous : {
-        ...previous, loading: undefined, failedMode: mode, error: problem instanceof Error ? problem.message : 'Akış yüklenemedi',
+        ...previous, loading: undefined, failedMode: mode, error: problem instanceof Error ? problem.message : t('Akış yüklenemedi'),
       });
     } finally {
       if (request.current === started) request.current = undefined;
@@ -110,7 +111,7 @@ export function useRemoteFeed(scope: FeedScope, enabled: boolean, active: boolea
 
   const publish = useCallback(async (input: NewRemotePost) => {
     const photo = input.photoUri ? await uploadPhoto(input.photoUri) : undefined;
-    if (!query || apiToken() !== query.bearer) throw new Error('Oturum değişti. Tekrar giriş yap.');
+    if (!query || apiToken() !== query.bearer) throw new Error(t('Oturum değişti. Tekrar giriş yap.'));
     const result = await api<{ post: RemotePost }>('/v1/posts', { method: 'POST', timeoutMs: 20_000, bearer: query.bearer, body: {
       title: input.title, text: input.text, location: input.location, kind: input.kind, tags: input.tags,
       lat: input.point?.latitude, lon: input.point?.longitude, media: photo?.id, aspect: input.aspect,

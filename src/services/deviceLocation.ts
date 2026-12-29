@@ -1,4 +1,4 @@
-import { Accuracy, getCurrentPositionAsync, getLastKnownPositionAsync, watchPositionAsync } from 'expo-location';
+import { Accuracy, getCurrentPositionAsync, getForegroundPermissionsAsync, getLastKnownPositionAsync, requestForegroundPermissionsAsync, watchPositionAsync } from 'expo-location';
 import type {
   LocationCallback, LocationErrorCallback, LocationLastKnownOptions, LocationObject, LocationOptions, LocationSubscription,
 } from 'expo-location';
@@ -24,6 +24,20 @@ const LAST_KNOWN_MS = 1_500;
 
 const gps = (options: LocationOptions): LocationOptions =>
   android ? { ...options, accuracy: Math.max(options.accuracy ?? Accuracy.Balanced, Accuracy.High), mayShowUserSettingsDialog: false } : options;
+
+/*
+ * Android, izin verilmiş olsa bile istekte görünmez bir izin penceresi açar: uygulama bir an arka plana düşer, isteyen
+ * bileşen sökülüp yeniden kurulur ve yeniden isterdi (sonsuz döngü; Keşfet'in bütün hesapları yarıda kesiliyordu).
+ * Bu yüzden önce durum okunur; reddedilen izin de hemen ardından bir daha sorulmaz.
+ */
+let answeredAt = 0;
+/** Konum izni var mı? `ask`: yoksa ve sorulabiliyorsa pencere açılır. */
+export async function locationAllowed(ask: boolean) {
+  const current = await getForegroundPermissionsAsync();
+  if (current.granted) return true;
+  if (!ask || !current.canAskAgain || Date.now() - answeredAt < 10_000) return false;
+  try { return (await requestForegroundPermissionsAsync()).granted; } finally { answeredAt = Date.now(); }
+}
 
 /** Tek seferlik konum (Android'de GPS dahil, pencere yok). */
 export function currentPosition(options: LocationOptions): Promise<LocationObject> {

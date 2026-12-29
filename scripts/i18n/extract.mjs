@@ -22,7 +22,7 @@ const list = [...keys].sort((a, b) => a.localeCompare(b, 'tr'));
 const out = process.argv.indexOf('--keys');
 if (out > 0) writeFileSync(process.argv[out + 1], list.join('\n') + '\n');
 console.log('anahtar', list.length);
-for (const lang of ['en', 'de', 'fr', 'es', 'it', 'ru', 'az', 'ja', 'zh', 'ko']) {
+for (const lang of ['en', 'de', 'fr', 'es', 'it', 'ru', 'az', 'ja', 'zh', 'ko', 'ar']) {
   const dict = JSON.parse(readFileSync(join(root, 'src/i18n/locales', lang + '.json'), 'utf8'));
   console.log(lang, 'eksik', list.filter((key) => !dict[key]).length);
 }

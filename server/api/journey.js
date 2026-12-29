@@ -1,4 +1,6 @@
-import { storeEnabled, subscriber, customerId, plusExpiry, hasRoute } from './journeyStore.js';
+import { storeEnabled, subscriber, customerId, hasRoute } from './journeyStore.js';
+import { FREE_ASKS, freeTier } from './plus.js';
+import { clipQuery, videoUpload } from './video.js';
 const text = (v, max = 100) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const validPoint = (p) =>
   Number.isFinite(p?.lat) && Math.abs(p.lat) <= 90 && Number.isFinite(p?.lon) && Math.abs(p.lon) <= 180;
@@ -46,7 +48,7 @@ function payload(kind, body) {
   }
   return {};
 }
-export async function journey(request, env, { me, segments, method, now }, { fail, json, limited, readBody, newId }) {
+export async function journey(request, env, { me, segments, method, now }, { fail, json, limited, readBody, newId, offensive = () => false }) {
   const db = env.DB,
     id = me.id,
     [, , op, item] = segments;
@@ -58,6 +60,8 @@ export async function journey(request, env, { me, segments, method, now }, { fai
     del = method === 'DELETE';
   const sandbox = env.JOURNEY_TEST === '1';
   const query = new URL(request.url).searchParams;
+  // Parçalı video yükleme (kendi sınırlarıyla): video.js
+  if (op === 'video') return videoUpload(request, env, { me, segments, method, now }, { fail, json, limited, readBody, newId, offensive });
   if (!get && (await limited(env, 'journey-write', id, 32, 60000))) return fail(429, 'Biraz bekleyip tekrar dene.');
   let b = {};
   if (post) {
@@ -129,13 +133,9 @@ export async function journey(request, env, { me, segments, method, now }, { fai
   }
   if (op === 'planner' && post) {
     if (!env.AI) return fail(503, 'Planlama servisi hazır değil.');
-    if (!sandbox && !(await q('SELECT member FROM journey_plus WHERE member=? AND expires>?', id, now).first())) {
-      if (await limited(env, 'plus-proof', id, 8, 60000)) return denied();
-      const expires = plusExpiry(await subscriber(env, id), now);
-      if (!expires) return denied();
-      await q('INSERT OR REPLACE INTO journey_plus(member,expires) VALUES(?,?)', id, expires).run();
-    }
     if (!Array.isArray(b.stops) || !text(b.request, 260)) return bad();
+    // Ücretsiz hesapta Orvian'a sor ile aynı günlük haktan düşer.
+    if (freeTier(env, me) && await limited(env, 'ai-free', id, FREE_ASKS, 86_400_000)) return json({ error: 'Bugünlük ücretsiz soru hakkın doldu.', plus: true }, 429);
     if (await limited(env, 'journey-plan', id, 10, 3600000)) return fail(429, 'Saatlik plan sınırı doldu.');
     const data = { city: text(b.city), stops: b.stops.slice(0, 6).map((s) => text(s)), request: text(b.request, 260) };
     const result = await env.AI.run(env.JOURNEY_MODEL || '@cf/meta/llama-3.1-8b-instruct', {
@@ -151,18 +151,33 @@ export async function journey(request, env, { me, segments, method, now }, { fai
     });
     return result?.response ? json({ text: text(result.response, 1700) }) : fail(503, 'Yanıt alınamadı.');
   }
+  const allowedMember = alias => 'NOT EXISTS (SELECT 1 FROM blocks WHERE (user=?1 AND blocked='+alias+'.member) OR (blocked=?1 AND user='+alias+'.member)) AND NOT EXISTS(SELECT 1 FROM suspended_accounts WHERE member='+alias+'.member)';
+  // Şikâyet edilen video yorumu edenden hemen, 3 şikâyette herkesten gizlenir (App Store 1.2).
+  const shownReply = alias => allowedMember(alias) + " AND NOT EXISTS(SELECT 1 FROM flags WHERE target='reply:'||" + alias + ".id AND reporter=?1) AND (SELECT COUNT(*) FROM flags WHERE target='reply:'||" + alias + '.id)<3';
   if (op === 'cards' && get) {
     const city = text(query.get('city')),
       kind = query.get('kind');
-    if (!city || !kinds.includes(kind)) return bad();
+    // Anlar ve Topluluk ortak akıştır; il verilirse yalnız o il.
+    if ((!city && kind !== 'video' && kind !== 'club') || !kinds.includes(kind)) return bad();
+    const social = kind === 'video' ? `
+      (SELECT COUNT(*) FROM journey_replies r WHERE r.card=c.id AND ${shownReply('r')}) AS replies,
+      (SELECT COUNT(*) FROM journey_actions a WHERE a.card=c.id AND a.kind='heart' AND ${allowedMember('a')}) AS hearts,
+      EXISTS(SELECT 1 FROM journey_actions WHERE card=c.id AND member=?1 AND kind='heart') AS hearted,
+      EXISTS(SELECT 1 FROM journey_actions WHERE card=c.id AND member=?1 AND kind='save') AS saved,` : '';
+    const saved = kind === 'video' && query.get('saved') === '1';
+    const before = Number(query.get('before')) || 0;
+    const stream = kind === 'video' ? await clipQuery(env, now) : '';
     const rows = await q(
-      "SELECT c.*,u.name,u.handle,(SELECT COUNT(*) FROM journey_actions WHERE card=c.id AND kind='join') AS participants,EXISTS(SELECT 1 FROM journey_actions WHERE card=c.id AND member=?1 AND (kind IN ('join','redeem','purchase') OR (kind='trial' AND ?4=1))) AS mine FROM journey_cards c JOIN users u ON u.id=c.owner WHERE " +
+      "SELECT c.*,u.name,u.handle," + social + "(SELECT COUNT(*) FROM journey_actions WHERE card=c.id AND kind='join') AS participants,EXISTS(SELECT 1 FROM journey_actions WHERE card=c.id AND member=?1 AND (kind IN ('join','redeem','purchase') OR (kind='trial' AND ?4=1))) AS mine FROM journey_cards c JOIN users u ON u.id=c.owner WHERE " +
         visible +
-        ' AND c.city=?2 AND c.kind=?3 ORDER BY c.sponsored DESC,c.created DESC LIMIT 35',
+        (saved ? " AND ?2 IS NOT NULL AND EXISTS(SELECT 1 FROM journey_actions WHERE card=c.id AND member=?1 AND kind='save')" :
+          " AND (?2='' OR c.city=?2)") +
+        ' AND c.kind=?3 AND (?5=0 OR (c.created<?5 AND c.sponsored=0)) ORDER BY c.sponsored DESC,c.created DESC LIMIT ' + (saved ? '500' : '35'),
       id,
       city,
       kind,
       +sandbox,
+      before,
     ).all();
     return json({
       sandbox,
@@ -172,7 +187,7 @@ export async function journey(request, env, { me, segments, method, now }, { fai
         const payload = locked ? {} : JSON.parse(row.payload);
         if (kind === 'booking') delete payload.url;
         if (kind === 'coupon' && !row.mine && row.owner !== id) delete payload.code;
-        return { ...row, payload, locked };
+        return { ...row, payload, locked, ...(stream ? { stream: '/v1/clips/' + row.id + stream } : {}) };
       }),
     });
   }
@@ -182,6 +197,7 @@ export async function journey(request, env, { me, segments, method, now }, { fai
       title = text(b.title),
       detail = text(b.detail, 400);
     if (!kinds.includes(kind) || (op === 'upload') !== (kind === 'video') || !city || !title) return bad();
+    if (offensive(title) || offensive(detail)) return fail(400, 'Paylaşımda uygunsuz bir ifade var.');
     const price = kind === 'route' ? b.price || 0 : 0;
     if (!Number.isInteger(price) || price < 0 || price > 9999999) return bad();
     if (kind === 'video' && (await limited(env, 'journey-upload', id, 5, 86400000)))
@@ -219,11 +235,34 @@ export async function journey(request, env, { me, segments, method, now }, { fai
     await q('DELETE FROM journey_cards WHERE id=? AND owner=?', item, id).run();
     return json({ ok: true });
   }
-  if (item && (op === 'action' || op === 'clip')) {
+  if (item && (op === 'action' || op === 'clip' || op === 'replies' || op === 'reaction')) {
     const row = await q('SELECT * FROM journey_cards c WHERE ' + visible + ' AND c.id=?2', id, item).first();
     if (!row) return fail(404, 'İçerik bulunamadı.');
+    if (op === 'reaction' && row.kind === 'video' && (post || del)) {
+      const kind = query.get('kind');
+      if (kind !== 'save' && kind !== 'heart') return bad();
+      if (post) await q('INSERT OR IGNORE INTO journey_actions(member,card,kind,ref,created) VALUES(?,?,?,?,?)',id,item,kind,newId(),now).run();
+      else await q('DELETE FROM journey_actions WHERE member=? AND card=? AND kind=?',id,item,kind).run();
+      return json({ok:true});
+    }
+    if (op === 'replies' && row.kind === 'video') {
+      if (post) {
+        const message = text(b.text,501);
+        if (!message || message.length > 500) return bad();
+        if (offensive(message)) return fail(400, 'Yorumda uygunsuz bir ifade var.');
+        if (await limited(env,'video-comment',id,60,3600000)) return fail(429,'Çok sık yorum');
+        await q('INSERT INTO journey_replies(id,card,member,text,created) VALUES(?,?,?,?,?)',newId(),item,id,message,now).run();
+      } else if (del) {
+        if (!segments[4]) return bad();
+        await q('DELETE FROM journey_replies WHERE card=? AND id=? AND (member=? OR ?=?)',item,segments[4],id,id,row.owner).run();
+      } else if (!get) return bad();
+      const replies = await q('SELECT r.id,r.member,r.text,r.created,u.name,u.handle,COUNT(*) OVER() AS total FROM journey_replies r JOIN users u ON u.id=r.member WHERE r.card=?2 AND '+shownReply('r')+' ORDER BY r.created DESC,r.rowid DESC LIMIT 100',id,item).all();
+      return json({rows:replies.results, total:replies.results[0]?.total ?? 0});
+    }
+    // Eski uygulama sürümleri: video tek JSON içinde. Büyükler yalnız akışla (video.js).
     if (op === 'clip' && get && row.kind === 'video') {
-      const { results } = await q('SELECT data FROM journey_media WHERE card=? ORDER BY part', item).all();
+      if (JSON.parse(row.payload).size > 4_200_000) return fail(413, 'Bu videoyu izlemek için uygulamayı güncelle.');
+      const { results } = await q('SELECT data FROM journey_media WHERE card=? AND part>=0 ORDER BY part', item).all();
       return json({ data: results.map((v) => v.data).join('') });
     }
     if (!post || op !== 'action') return bad();

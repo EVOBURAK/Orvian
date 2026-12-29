@@ -1,16 +1,20 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Image, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert } from '../../services/appAlert';
 import { Pressable } from '../Pressable';
 import { profileInitials } from '../../context/DiscoveryContext';
 import { useSocial } from '../../context/SocialContext';
 import { haptics } from '../../services/haptics';
 import type { Relation, SocialPerson } from '../../services/social/api';
+import { SignInPrompt } from '../account/SignInPrompt';
 import { Sheet } from '../Sheet';
 import { useKeepMounted } from '../useKeepMounted';
 import { TravelMaterial, travel } from '../TravelUI';
+import { liquid } from '../liquid';
 
-import { t, tx } from '../../i18n';
+import { t, tx, tSplit } from '../../i18n';
+import { PersonName } from '../PlusBadge';
 /*
  * ARKADAŞLAR (8 Aralık 2026): kişi arama (ad ya da @kullanıcıadı), gelen istekler, arkadaşlar, gönderilen istekler.
  * Profil ekranındaki "Arkadaşlar" kartından ve Akış'taki kişi düğmesinden açılır. Sunucu yoksa açıklama gösterir.
@@ -31,10 +35,11 @@ export function PeopleSheet({ visible, onClose, onDismiss, startWithSearch, onCh
   const searchingNow = query.trim().length >= 2;
   return <Sheet title={t('Arkadaşlar')} visible={visible} onClose={onClose} onDismiss={onDismiss} appearance="minimal" swipeToClose>
     {!social.enabled ? <Notice icon="cloud-offline-outline" title={t('Topluluk henüz açılmadı')} detail={t('Arkadaş ekleme ve ortak akış, Orvian sunucusu açılınca çalışır.')} />
+      : social.status === 'guest' ? <SignInPrompt bare icon="people-outline" title={t('Arkadaşlarını bul')} detail={t('Arkadaş eklemek ve birlikte gezi planlamak için hesabınla giriş yap.')} />
       : social.status === 'connecting' ? <View style={styles.center}><ActivityIndicator color={travel.pine} /><Text style={styles.muted}>{t('Bağlanıyor…')}</Text></View>
-        : social.status === 'error' ? <Notice icon="wifi-outline" title={t('Bağlanılamadı')} detail={social.error ?? 'İnternet bağlantını kontrol et.'} action={['Tekrar dene', social.connect]} />
+        : social.status === 'error' ? <Notice icon="wifi-outline" title={t('Bağlanılamadı')} detail={social.error ?? t('İnternet bağlantını kontrol et.')} action={[t('Tekrar dene'), social.connect]} />
           : <View style={styles.section}>
-            {social.me ? <Text style={styles.me}>Senin kullanıcı adın <Text style={styles.handle}>@{social.me.handle}</Text></Text> : null}
+            {social.me ? <Text style={styles.me}>{tSplit('Senin kullanıcı adın {handle}', 'handle')[0]}<Text style={styles.handle}>@{social.me.handle}</Text>{tSplit('Senin kullanıcı adın {handle}', 'handle')[1]}</Text> : null}
             <View style={styles.searchBar}>
               <TravelMaterial radius={22} />
               <Ionicons name="search-outline" size={19} color={travel.pine} />
@@ -45,15 +50,15 @@ export function PeopleSheet({ visible, onClose, onDismiss, startWithSearch, onCh
                 onPress={() => setQuery('')} hitSlop={10} style={styles.clear}><Ionicons name="close-circle" size={19} color={travel.faint} /></Pressable> : null}
             </View>
 
-            {searchingNow ? <Group title={results.length ? 'Sonuçlar' : undefined}>
+            {searchingNow ? <Group title={results.length ? t('Sonuçlar') : undefined}>
               {failed ? <Text style={styles.empty}>{tx(failed)}</Text>
-                : !results.length && !searching ? <Text style={styles.empty}>“{query.trim()}” ile kimse bulunamadı.</Text>
+                : !results.length && !searching ? <Text style={styles.empty}>{t('“{query}” ile kimse bulunamadı.', { query: query.trim() })}</Text>
                   : results.map((person, index) => <PersonRow key={person.id} person={person} divider={index > 0} onChat={onChat} />)}
             </Group> : <>
-              {social.incoming.length ? <Group title={'İstekler · ' + social.incoming.length}>
+              {social.incoming.length ? <Group title={t('İstekler') + ' · ' + social.incoming.length}>
                 {social.incoming.map((person, index) => <PersonRow key={person.id} person={person} divider={index > 0} />)}
               </Group> : null}
-              <Group title={social.friends.length ? 'Arkadaşların · ' + social.friends.length : undefined}>
+              <Group title={social.friends.length ? t('Arkadaşların') + ' · ' + social.friends.length : undefined}>
                 {social.friends.length ? social.friends.map((person, index) => <PersonRow key={person.id} person={person} divider={index > 0} onChat={onChat} />)
                   : <View style={styles.emptyBlock}>
                     <Ionicons name="people-outline" size={26} color={travel.pine} />
@@ -83,7 +88,7 @@ export function usePeopleSearch(query: string) {
     const timer = setTimeout(() => {
       search(text, controller.signal)
         .then((found) => { if (!controller.signal.aborted) { setResults(found); setFailed(undefined); } })
-        .catch((problem: unknown) => { if (!controller.signal.aborted) setFailed(problem instanceof Error ? problem.message : 'Arama yapılamadı'); })
+        .catch((problem: unknown) => { if (!controller.signal.aborted) setFailed(problem instanceof Error ? problem.message : t('Arama yapılamadı')); })
         .finally(() => { if (!controller.signal.aborted) setSearching(false); });
     }, 300);
     return () => { clearTimeout(timer); controller.abort(); };
@@ -136,7 +141,7 @@ export function PersonRow({ person, divider, onChat }: { person: SocialPerson; d
       await social.setFriend(person, action);
       if (action === 'add') haptics.success(); else haptics.selection();
     } catch (problem) {
-      Alert.alert(t('Olmadı'), problem instanceof Error ? problem.message : 'Tekrar dene.');
+      Alert.alert(t('Olmadı'), problem instanceof Error ? tx(problem.message) : t('Tekrar dene.'));
     } finally {
       if (mounted.current) setBusy(false);
     }
@@ -144,43 +149,43 @@ export function PersonRow({ person, divider, onChat }: { person: SocialPerson; d
 
   function press() {
     if (relation === 'none' || relation === 'incoming') { void run('add'); return; }
-    const title = relation === 'friend' ? person.name + ' arkadaşlıktan çıkarılsın mı?' : 'İstek geri çekilsin mi?';
+    const title = relation === 'friend' ? t('{name} arkadaşlıktan çıkarılsın mı?', { name: person.name }) : t('İstek geri çekilsin mi?');
     Alert.alert(title, undefined, [
-      { text: 'Vazgeç', style: 'cancel' },
-      { text: relation === 'friend' ? 'Çıkar' : 'Geri çek', style: 'destructive', onPress: () => { void run('remove'); } },
+      { text: t('Vazgeç'), style: 'cancel' },
+      { text: relation === 'friend' ? t('Çıkar') : t('Geri çek'), style: 'destructive', onPress: () => { void run('remove'); } },
     ]);
   }
 
   function more() {
     Alert.alert(person.name, '@' + person.handle, [
-      ...(relation === 'incoming' ? [{ text: 'İsteği reddet', onPress: () => { void run('remove'); } }] : []),
-      ...(relation === 'friend' && onChat ? [{ text: 'Arkadaşlıktan çıkar', onPress: press }] : []),
-      { text: 'Şikâyet et', onPress: () => { void social.report('user:' + person.id, 'kişi').then(() => Alert.alert(t('Teşekkürler'), t('Şikâyetin incelenecek.'))).catch(() => undefined); } },
-      { text: 'Engelle', style: 'destructive', onPress: () => {
-        Alert.alert(person.name + ' engellensin mi?', 'Birbirinizin paylaşımlarını görmezsiniz ve arkadaşlığınız biter.', [
-          { text: 'Vazgeç', style: 'cancel' },
-          { text: 'Engelle', style: 'destructive', onPress: () => { void social.block(person.id).then(() => haptics.success()).catch(() => undefined); } },
+      ...(relation === 'incoming' ? [{ text: t('İsteği reddet'), onPress: () => { void run('remove'); } }] : []),
+      ...(relation === 'friend' && onChat ? [{ text: t('Arkadaşlıktan çıkar'), onPress: press }] : []),
+      { text: t('Şikâyet et'), onPress: () => { void social.report('user:' + person.id, 'kişi').then(() => Alert.alert(t('Teşekkürler'), t('Şikâyetin incelenecek.'))).catch(() => undefined); } },
+      { text: t('Engelle'), style: 'destructive', onPress: () => {
+        Alert.alert(t('{name} engellensin mi?', { name: person.name }), t('Birbirinizin paylaşımlarını görmezsiniz ve arkadaşlığınız biter.'), [
+          { text: t('Vazgeç'), style: 'cancel' },
+          { text: t('Engelle'), style: 'destructive', onPress: () => { void social.block(person.id).then(() => haptics.success()).catch(() => undefined); } },
         ]);
       } },
-      { text: 'Kapat', style: 'cancel' },
+      { text: t('Kapat'), style: 'cancel' },
     ]);
   }
 
   // Dokununca kişinin profili açılır; basılı tutunca eski seçenekler (reddet / şikâyet / engelle).
   return <View style={[styles.row, divider && styles.divider]}>
-    <Pressable accessibilityRole="button" accessibilityLabel={person.name + ' profilini aç'} onPress={() => { haptics.selection(); setProfileOpen(true); }}>
+    <Pressable accessibilityRole="button" accessibilityLabel={t('{name} profilini aç', { name: person.name })} onPress={() => { haptics.selection(); setProfileOpen(true); }}>
       <PersonAvatar name={person.name} avatar={person.avatar} />
     </Pressable>
-    <Pressable accessibilityRole="button" accessibilityLabel={person.name + ' profilini aç'} accessibilityHint={t('Seçenekler için basılı tut')}
+    <Pressable accessibilityRole="button" accessibilityLabel={t('{name} profilini aç', { name: person.name })} accessibilityHint={t('Seçenekler için basılı tut')}
       onPress={() => { haptics.selection(); setProfileOpen(true); }} onLongPress={more} style={styles.copy}>
-      <Text style={styles.name} numberOfLines={1}>{tx(person.name)}</Text>
-      <Text style={styles.muted} numberOfLines={1}>@{person.handle}{relation === 'incoming' ? ' · seni eklemek istiyor' : ''}</Text>
+      <PersonName style={styles.name} name={person.name} plus={person.plus} />
+      <Text style={styles.muted} numberOfLines={1}>@{person.handle}{relation === 'incoming' ? ' · ' + t('seni eklemek istiyor') : ''}</Text>
     </Pressable>
-    {onChat && relation === 'friend' ? <Pressable accessibilityRole="button" accessibilityLabel={person.name + ' ile mesajlaş'}
+    {onChat && relation === 'friend' ? <Pressable accessibilityRole="button" accessibilityLabel={t('{name} ile mesajlaş', { name: person.name })}
       onPress={() => onChat(person)} onLongPress={press}
       style={({ pressed }) => [styles.action, styles.actionQuiet, { minWidth: 44, minHeight: 44 }, pressed && styles.pressed]}>
       <Ionicons name="chatbubble-outline" size={19} color={travel.pine} />
-    </Pressable> : button ? <Pressable accessibilityRole="button" accessibilityLabel={person.name + ', ' + button.label} disabled={busy} onPress={press}
+    </Pressable> : button ? <Pressable accessibilityRole="button" accessibilityLabel={person.name + ', ' + t(button.label)} disabled={busy} onPress={press}
       style={({ pressed }) => [styles.action, button.primary ? styles.actionPrimary : styles.actionQuiet, pressed && styles.pressed]}>
       {busy ? <ActivityIndicator size="small" color={button.primary ? travel.inverse : travel.pine} />
         : <Ionicons name={button.icon} size={15} color={button.primary ? travel.inverse : travel.pine} />}
@@ -229,8 +234,8 @@ const styles = StyleSheet.create({
   name: { color: travel.ink, fontSize: 15, fontWeight: '700' },
   muted: { color: travel.muted, fontSize: 13, lineHeight: 18, textAlign: 'left' },
   action: { minHeight: 36, minWidth: 44, paddingHorizontal: 12, borderRadius: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
-  actionPrimary: { backgroundColor: travel.pine },
-  actionQuiet: { backgroundColor: travel.mint },
+  actionPrimary: { ...liquid.primary },
+  actionQuiet: { ...liquid.quiet },
   actionText: { color: travel.inverse, fontSize: 13, fontWeight: '700' },
   actionTextQuiet: { color: travel.pine },
   pressed: { opacity: 0.7 },

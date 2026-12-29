@@ -6,6 +6,7 @@ import { normalizeSearch } from '../data/searchCatalog';
 import type { GeoPoint } from './geocoding';
 import { overpassQuery, queryEuropeanOverpass } from './osmPlaces';
 import type { OverpassElement } from './osmPlaces';
+import { t, tType } from '../i18n';
 
 /*
  * TARİHÎ VE YÖRESEL LEZZETLER (10 Aralık 2026). Kaynak OpenStreetMap (restoran, kafe, büfe, dondurmacı, meyhane).
@@ -86,7 +87,7 @@ function evaluate(element: OverpassElement, dishes: RegionalDish[]): FoodSpot | 
     country: '',
     category: 'Lezzet',
     kind: 'Keşif adayı',
-    description: [label, ...reasons.map((reason) => reason.label)].join(' · ') + '.',
+    description: [tType(label), ...reasons.map(foodReasonText)].join(' · ') + '.',
     duration: '',
     coordinateLabel: lat.toFixed(6) + ', ' + lon.toFixed(6),
     verificationLabel: 'OpenStreetMap · ' + label,
@@ -103,6 +104,13 @@ function evaluate(element: OverpassElement, dishes: RegionalDish[]): FoodSpot | 
     },
   };
   return { place, point, reasons, score, dish: dish?.name, year };
+}
+
+/** Rozet metni seçili dilde; kuruluş yılı ve yemek adı kalıba yerleştirilir. */
+export function foodReasonText({ kind, label }: FoodReason) {
+  if (kind === 'year') return t('Kuruluş {year}', { year: label.replace(/\D+/g, '') });
+  if (kind === 'dish') return t('Yöresel: {dish}', { dish: label.slice(label.indexOf(': ') + 2) });
+  return t(label);
 }
 
 /** Bölgedeki tarihî ve yöresel lezzet durakları, puana göre (en çok 80). `dishes`: bölgenin yöresel yemekleri. */

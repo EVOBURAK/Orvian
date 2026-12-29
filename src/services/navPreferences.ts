@@ -44,6 +44,36 @@ export function useNavPreferences() {
   };
 }
 
+/**
+ * Rota çizgisinin rengi (28 Aralık 2026, kullanıcı isteği): standart mavi, Ayarlar › Rota ve navigasyon › Rota rengi'nden
+ * değişir. Navigasyonda koyu yeşildi; koyu yeşil arazinin içinde kayboluyordu. `day`: planlamadaki açık harita, `night`:
+ * navigasyonun koyu haritası. Turuncu ve kırmızı listede yok: rota üstünde trafik yoğunluğunu gösteriyorlar.
+ */
+export type RouteColorId = 'mavi' | 'mor' | 'turkuaz' | 'yesil' | 'pembe';
+export const routeColors: Record<RouteColorId, { label: string; day: string; night: string }> = {
+  mavi: { label: 'Mavi', day: '#0A6CFF', night: '#2F9BFF' },
+  mor: { label: 'Mor', day: '#7A2EFF', night: '#A06BFF' },
+  turkuaz: { label: 'Turkuaz', day: '#0086B3', night: '#14D3FF' },
+  yesil: { label: 'Yeşil', day: '#00934A', night: '#12E27C' },
+  pembe: { label: 'Pembe', day: '#D6247F', night: '#FF62BB' },
+};
+export function useRouteColor() {
+  const [stored, setStored] = useStored<RouteColorId>('nav.routeColor', 'mavi');
+  return [routeColors[stored] ? stored : 'mavi', setStored] as const;
+}
+
+/**
+ * Navigasyonun görünümü (28 Aralık 2026, kullanıcı isteği): koyu standarttır. Telefon iki kez sallanınca ya da Ayarlar'dan
+ * açık temaya geçer; son seçim hatırlanır. Yalnız navigasyonu etkiler, keşif ve planlama haritası aynı kalır.
+ */
+export type NavTheme = 'koyu' | 'acik';
+export function useNavTheme() {
+  const [stored, setStored] = useStored<NavTheme>('nav.theme', 'koyu');
+  return [stored === 'acik' ? 'acik' : 'koyu', setStored] as const;
+}
+/** Navigasyonda telefonu iki kez sallayınca tema değişsin mi. */
+export const useNavThemeShake = () => useStored('nav.themeShake', true);
+
 /** Haritadaki yer işareti yoğunluğu (Ayarlar › Harita ve Katmanlar paneli aynı anahtar). */
 export function useMapDensity() {
   return useStored<MapDensity>('map.density', 'normal');

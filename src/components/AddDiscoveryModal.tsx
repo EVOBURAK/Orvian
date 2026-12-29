@@ -56,7 +56,7 @@ export function AddDiscoveryModal({ visible, region, initialPoint, appearance, m
       const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.82 });
       if (!result.canceled) setPhoto(result.assets[0]);
     } catch {
-      setError('Fotoğraf arşivi açılamadı.');
+      setError(t('Fotoğraf arşivi açılamadı.'));
     } finally {
       setPicking(false);
     }
@@ -66,24 +66,24 @@ export function AddDiscoveryModal({ visible, region, initialPoint, appearance, m
     if (saving.current || picking) return;
     if (story && !photo) {
       haptics.warning();
-      setError('Hikâyene bir fotoğraf ekle.');
+      setError(t('Hikâyene bir fotoğraf ekle.'));
       return;
     }
     const coordinateInput = locationVisible ? coordinates.trim() : '';
     if ((initialPoint || coordinateInput) && !name.trim()) {
       haptics.warning();
-      setError('Haritada görünecek keşif noktasına bir ad ver.');
+      setError(t('Haritada görünecek keşif noktasına bir ad ver.'));
       return;
     }
     if (!name.trim() && !description.trim() && !photo) {
       haptics.warning();
-      setError('Bir fotoğraf ekle veya kısa bir not yaz.');
+      setError(t('Bir fotoğraf ekle veya kısa bir not yaz.'));
       return;
     }
     if ((initialPoint || coordinateInput)
       && (!/^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(coordinateInput) || !parsePlaceCoordinates(coordinateInput))) {
       haptics.warning();
-      setError('Koordinatı enlem, boylam biçiminde yaz. Örneğin 38.59, 27.42.');
+      setError(t('Koordinatı enlem, boylam biçiminde yaz. Örneğin 38.59, 27.42.'));
       return;
     }
     saving.current = true;
@@ -106,7 +106,7 @@ export function AddDiscoveryModal({ visible, region, initialPoint, appearance, m
       onClose();
     } catch {
       if (photoUri) deletePhoto(photoUri);
-      setError(photo ? 'Fotoğraf kaydedilemedi. Başka bir fotoğraf seçip tekrar dene.' : 'Not kaydedilemedi. Tekrar dene.');
+      setError(photo ? t('Fotoğraf kaydedilemedi. Başka bir fotoğraf seçip tekrar dene.') : t('Not kaydedilemedi. Tekrar dene.'));
     } finally {
       saving.current = false;
     }
@@ -114,12 +114,12 @@ export function AddDiscoveryModal({ visible, region, initialPoint, appearance, m
 
   const minimal = appearance === 'minimal';
   const RemoveButton = minimal ? TravelIconButton : IconButton;
-  const submitTitle = story ? 'Hikâyeyi ekle' : initialPoint ? 'Keşfi kaydet' : 'Notu kaydet';
-  return <Sheet title={story ? 'Yeni hikâye' : 'Yeni keşif notu'} visible={visible} onClose={onClose} appearance={appearance} swipeToClose>
+  const submitTitle = story ? t('Hikâyeyi ekle') : initialPoint ? t('Keşfi kaydet') : t('Notu kaydet');
+  return <Sheet title={story ? t('Yeni hikâye') : t('Yeni keşif notu')} visible={visible} onClose={onClose} appearance={appearance} swipeToClose>
     <View style={styles.form}>
       <View style={[styles.media, minimal && styles.glassMedia]}>
         {photo ? <Image source={{ uri: photo.uri }} style={styles.preview} accessibilityLabel={t('Seçili fotoğraf')} /> : null}
-        <Pressable accessibilityRole="button" accessibilityLabel={photo ? 'Fotoğrafı değiştir' : 'Fotoğraf ekle'}
+        <Pressable accessibilityRole="button" accessibilityLabel={photo ? t('Fotoğrafı değiştir') : t('Fotoğraf ekle')}
           accessibilityState={{ busy: picking, disabled: picking }} disabled={picking} onPress={() => { void choosePhoto(); }}
           style={({ pressed }) => [photo ? styles.replace : styles.photoButton, pressed && ui.pressed]}>
           {minimal ? <TravelMaterial radius={photo ? 22 : 27} /> : null}
@@ -130,7 +130,7 @@ export function AddDiscoveryModal({ visible, region, initialPoint, appearance, m
           <RemoveButton icon="close" label={t('Fotoğrafı kaldır')} onPress={() => setPhoto(undefined)} />
         </View> : null}
       </View>
-      <Field label={initialPoint || (locationVisible && coordinates.trim()) ? 'Nokta adı' : 'Başlık (isteğe bağlı)'} value={name}
+      <Field label={initialPoint || (locationVisible && coordinates.trim()) ? t('Nokta adı') : t('Başlık (isteğe bağlı)')} value={name}
         onChange={setName} placeholder={t('Göl kıyısında bir akşam')} max={80} minimal={minimal} />
       <Field label={t('Keşif notu')} value={description} onChange={setDescription} placeholder={t('Burada neyi keşfettin?')} max={420} multiline minimal={minimal} />
       {!initialPoint ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: locationVisible }}
@@ -142,20 +142,20 @@ export function AddDiscoveryModal({ visible, region, initialPoint, appearance, m
         style={({ pressed }) => [styles.locationToggle, minimal && styles.glassLocation, pressed && ui.pressed]}>
         {minimal ? <TravelMaterial radius={24} /> : null}
         <Ionicons name="location-outline" size={20} color={minimal ? travel.pine : brand.navy} />
-        <Text style={[styles.locationLabel, minimal && styles.minimalText]}>{locationVisible ? 'Konumu kaldır' : 'Konum ekle'}</Text>
+        <Text style={[styles.locationLabel, minimal && styles.minimalText]}>{locationVisible ? t('Konumu kaldır') : t('Konum ekle')}</Text>
         {locationVisible ? null : <Text style={styles.optional}>{t('İsteğe bağlı')}</Text>}
         <Ionicons name={locationVisible ? 'close' : 'add'} size={18} color={colors.muted} />
       </Pressable> : null}
       {locationVisible ? <View style={styles.locationFields}>
-        <Field label={t('Bölge')} value={area} onChange={setArea} placeholder={region || 'Şehir veya bölge'} max={75} minimal={minimal} />
-        <Field label={initialPoint ? 'Koordinat' : 'Koordinat (isteğe bağlı)'} value={coordinates} onChange={setCoordinates} placeholder="38.59, 27.42" max={45} minimal={minimal} />
+        <Field label={t('Bölge')} value={area} onChange={setArea} placeholder={region || t('Şehir veya bölge')} max={75} minimal={minimal} />
+        <Field label={initialPoint ? t('Koordinat') : t('Koordinat (isteğe bağlı)')} value={coordinates} onChange={setCoordinates} placeholder="38.59, 27.42" max={45} minimal={minimal} />
         {initialPoint || coordinates.trim() ? <View style={styles.row}>{(['Gizli seyir noktası', 'Keşif adayı'] as const).map((item) =>
           <Choice label={item} key={item} selected={kind === item} onPress={() => setKind(item)} />)}</View> : null}
       </View> : null}
       {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{tx(error)}</Text> : null}
       {minimal ? <TravelButton icon="checkmark" title={submitTitle} busy={picking} onPress={submit} />
         : <ActionButton icon="checkmark" title={submitTitle} busy={picking} onPress={submit} />}
-      <Text style={styles.privacy}>{story ? 'Hikâyen bu cihazda saklanır ve hikâye şeridinde 24 saat görünür.' : 'Not ve fotoğraf bu cihazda saklanır.'}</Text>
+      <Text style={styles.privacy}>{story ? t('Hikâyen bu cihazda saklanır ve hikâye şeridinde 24 saat görünür.') : t('Not ve fotoğraf bu cihazda saklanır.')}</Text>
     </View>
   </Sheet>;
 }
@@ -165,7 +165,7 @@ function Field({ label, value, onChange, placeholder, max, multiline, minimal }:
 }) {
   return <View style={styles.field}>
     <Text style={[styles.label, minimal && styles.minimalText]}>{tx(label)}</Text>
-    <TextInput accessibilityLabel={label} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={minimal ? travel.muted : colors.muted}
+    <TextInput accessibilityLabel={tx(label)} value={value} onChangeText={onChange} placeholder={tx(placeholder)} placeholderTextColor={minimal ? travel.muted : colors.muted}
       maxLength={max} multiline={multiline} style={[styles.input, minimal && styles.glassInput, multiline && styles.multiline]} />
   </View>;
 }

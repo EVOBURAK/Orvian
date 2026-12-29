@@ -19,22 +19,45 @@ private let nowOrange = Color(red: 238 / 255, green: 118 / 255, blue: 35 / 255)
 private let lockScreenBlue = Color(red: 36 / 255, green: 78 / 255, blue: 203 / 255)
 private let darkInk = Color(red: 27 / 255, green: 17 / 255, blue: 36 / 255)
 
+/// Navigasyon yazıları uygulamadan seçili dilde gelir. Uygulama askıdayken yazı gönderemez; o anın yazısı ve VoiceOver
+/// etiketleri telefonun diline göre burada.
+private struct Words {
+  let waiting: String
+  let arrival: String
+  let progress: String
+
+  static let current: Words = {
+    switch String((Locale.preferredLanguages.first ?? "en").prefix(2)) {
+    case "tr": return Words(waiting: "Güncel konum bekleniyor", arrival: "Tahmini varış", progress: "Yolculuk ilerlemesi")
+    case "de": return Words(waiting: "Warte auf aktuellen Standort", arrival: "Voraussichtliche Ankunft", progress: "Reisefortschritt")
+    case "fr": return Words(waiting: "En attente de la position actuelle", arrival: "Arrivée estimée", progress: "Progression du trajet")
+    case "es": return Words(waiting: "Esperando la ubicación actual", arrival: "Llegada estimada", progress: "Progreso del trayecto")
+    case "it": return Words(waiting: "In attesa della posizione attuale", arrival: "Arrivo previsto", progress: "Avanzamento del viaggio")
+    case "ru": return Words(waiting: "Ожидаем текущее местоположение", arrival: "Расчётное прибытие", progress: "Прогресс поездки")
+    case "az": return Words(waiting: "Cari məkan gözlənilir", arrival: "Təxmini çatma", progress: "Səfərin gedişi")
+    case "ja": return Words(waiting: "最新の現在地を待っています", arrival: "到着予定", progress: "移動の進み具合")
+    case "zh": return Words(waiting: "正在等待当前位置", arrival: "预计到达", progress: "行程进度")
+    case "ko": return Words(waiting: "현재 위치를 기다리는 중", arrival: "도착 예정", progress: "이동 진행률")
+    default: return Words(waiting: "Waiting for current location", arrival: "Estimated arrival", progress: "Trip progress")
+    }
+  }()
+}
+
 private extension VeyoraNavigationAttributes.ContentState {
   var accent: Color { now ? nowOrange : navBlue }
   var headline: String { status ?? distance }
-  var compactHeadline: String {
-    guard let status else { return distance }
-    return status == "Yeni rota" || status == "Rota dışında" ? "Rota" : "GPS"
-  }
 
+  /// Yeni rota ya da zayıf GPS: simge ve yazılar uygulamadan gelir (src/services/liveActivity.ts `troubleState`), eski varış bilgisi gizlenir.
   func forDisplay(isStale: Bool) -> Self {
     guard !arrived, isStale || status != nil else { return self }
     var shown = self
-    if isStale { shown.status = "GPS bekleniyor" }
-    let rerouting = shown.status == "Yeni rota" || shown.status == "Rota dışında"
+    if isStale {
+      shown.status = "GPS"
+      shown.distance = "GPS"
+      shown.symbol = "location.slash"
+      shown.street = Words.current.waiting
+    }
     shown.now = false
-    shown.symbol = rerouting ? "arrow.clockwise" : "location.slash"
-    shown.street = rerouting ? "Yol tarifi güncelleniyor" : "Güncel konum bekleniyor"
     shown.eta = "—"
     shown.remaining = ""
     shown.left = ""
@@ -67,7 +90,7 @@ struct NavigationLiveActivity: Widget {
             Text(state.eta)
               .font(.system(size: 20, weight: .semibold, design: .rounded))
               .monospacedDigit()
-              .accessibilityLabel("Tahmini varış \(state.eta)")
+              .accessibilityLabel(Words.current.arrival + " " + state.eta)
             Text(state.remaining)
               .font(.system(size: 13, weight: .medium))
               .foregroundStyle(.secondary)
@@ -100,7 +123,7 @@ struct NavigationLiveActivity: Widget {
         ManeuverIcon(symbol: state.symbol, size: 18, tint: state.accent)
           .accessibilityLabel(state.status ?? state.street)
       } compactTrailing: {
-        Text(state.compactHeadline)
+        Text(state.distance)
           .font(.system(size: 15, weight: .bold, design: .rounded))
           .monospacedDigit()
           .foregroundStyle(state.now ? nowOrange : .white)
@@ -149,7 +172,7 @@ struct TripProgress: View {
       }
     }
     .frame(height: 12)
-    .accessibilityLabel("Yolculuk ilerlemesi")
+    .accessibilityLabel(Words.current.progress)
     .accessibilityValue(value.formatted(.percent.precision(.fractionLength(0))))
   }
 }
@@ -186,7 +209,7 @@ struct LockScreenNavigation: View {
           Text(state.eta)
             .font(.system(size: 24, weight: .bold, design: .rounded))
             .monospacedDigit()
-            .accessibilityLabel("Tahmini varış \(state.eta)")
+            .accessibilityLabel(Words.current.arrival + " " + state.eta)
           Text(state.remaining).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white.opacity(0.7))
           Text(state.left).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white.opacity(0.7))
         }

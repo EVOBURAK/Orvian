@@ -1,18 +1,19 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Platform, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert } from '../services/appAlert';
 import { Pressable } from '../components/Pressable';
 import { TravelButton, TravelIconButton, TravelPanel, travel } from '../components/TravelUI';
 import type { GeoPoint } from '../services/geocoding';
 import { haptics } from '../services/haptics';
 import { distanceMeters } from '../services/mapGeometry';
 import { overpassQuery, selectWithCoordinates } from '../services/osmPlaces';
-import { formatDistance } from '../services/routing';
+import { formatDistance } from '../i18n/routeUnits';
 import { radius, spacing } from '../theme';
 import { useHerePoint } from './daylight';
 import { toolStyles, ToolChoice } from './ui';
 
-import { t, tx } from '../i18n';
+import { t, tLower, tx } from '../i18n';
 /** Yol tarifi: uygulama içi haritaya verilir; yoksa (araç başka bir yerde açıldıysa) cihazın haritası açılır. */
 function openDirections(point: GeoPoint, label: string, inApp?: (target: { name: string; latitude: number; longitude: number }) => void) {
   if (inApp) { inApp({ name: label, latitude: point.latitude, longitude: point.longitude }); return; }
@@ -35,7 +36,7 @@ const essentials = [
 type Essential = { id: string; name: string; point: GeoPoint; distance: number; hours?: string; phone?: string };
 
 export function NearbyEssentialsTool({ onDirections }: { onDirections?: (target: { name: string; latitude: number; longitude: number }) => void } = {}) {
-  const here = useHerePoint();
+  const here = useHerePoint(true);
   const [kind, setKind] = useState<typeof essentials[number]['id']>('pharmacy');
   const [items, setItems] = useState<Essential[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -62,18 +63,18 @@ export function NearbyEssentialsTool({ onDirections }: { onDirections?: (target:
 
   return <View style={toolStyles.stack}>
     <View style={toolStyles.chips}>{essentials.map((item) => <ToolChoice key={item.id} icon={item.icon} label={item.label} selected={kind === item.id} onPress={() => setKind(item.id)} />)}</View>
-    <Text style={toolStyles.muted}>{here.label} çevresinde 2,5 km · OpenStreetMap</Text>
+    <Text style={toolStyles.muted}>{t('{place} çevresinde 2,5 km · OpenStreetMap', { place: tx(here.label) })}</Text>
     {kind === 'pharmacy' ? <Text style={toolStyles.muted}>{t('Nöbetçi eczane bilgisi için il eczacı odasının sitesine veya e-Devlet’e bak; buradaki liste tüm eczaneleri gösterir.')}</Text> : null}
     {state === 'loading' ? <ActivityIndicator style={styles.spaced} color={travel.ink} /> : null}
     {state === 'error' ? <Text style={toolStyles.muted}>{t('Yakındaki yerler alınamadı. Tekrar dene.')}</Text> : null}
-    {state === 'ready' && !items.length ? <Text style={toolStyles.muted}>2,5 km içinde kayıtlı {meta.label.toLocaleLowerCase('tr-TR')} bulunamadı.</Text> : null}
+    {state === 'ready' && !items.length ? <Text style={toolStyles.muted}>{t('2,5 km içinde kayıtlı {type} bulunamadı.', { type: tLower(meta.label) })}</Text> : null}
     {items.map((item) => <Pressable key={item.id} accessibilityRole="button" onPress={() => openDirections(item.point, item.name, onDirections)} style={styles.row}>
       <View style={styles.icon}><Ionicons name={meta.icon} size={18} color={travel.ink} /></View>
       <View style={toolStyles.flex}>
         <Text style={toolStyles.itemTitle} numberOfLines={1}>{tx(item.name)}</Text>
         <Text style={toolStyles.muted} numberOfLines={1}>{formatDistance(item.distance)}{item.hours ? ' · ' + item.hours : ''}</Text>
       </View>
-      {item.phone ? <TravelIconButton icon="call-outline" label={item.name + ' ara'} onPress={() => Linking.openURL('tel:' + item.phone!.replace(/[^\d+]/g, '')).catch(() => undefined)} /> : null}
+      {item.phone ? <TravelIconButton icon="call-outline" label={t('{name} ara', { name: tx(item.name) })} onPress={() => Linking.openURL('tel:' + item.phone!.replace(/[^\d+]/g, '')).catch(() => undefined)} /> : null}
       <Ionicons name="navigate-outline" size={18} color={travel.ink} />
     </Pressable>)}
   </View>;
@@ -94,18 +95,18 @@ export function EmergencyTool() {
   const coords = here.point.latitude.toFixed(5) + ', ' + here.point.longitude.toFixed(5);
   function call(number: string) {
     haptics.medium();
-    Alert.alert(number + ' aransın mı?', undefined, [
-      { text: 'Vazgeç', style: 'cancel' },
-      { text: 'Ara', style: 'destructive', onPress: () => { Linking.openURL('tel:' + number).catch(() => undefined); } },
+    Alert.alert(t('{number} aransın mı?', { number }), undefined, [
+      { text: t('Vazgeç'), style: 'cancel' },
+      { text: t('Ara'), style: 'destructive', onPress: () => { Linking.openURL('tel:' + number).catch(() => undefined); } },
     ]);
   }
   return <View style={toolStyles.stack}>
     <TravelPanel style={[toolStyles.card, styles.coordsCard]}>
       <Text style={toolStyles.eyebrow}>{t('KONUMUN (ARAYANA SÖYLE)')}</Text>
       <Text selectable style={styles.coords}>{tx(coords)}</Text>
-      <Text style={toolStyles.muted}>{here.live ? 'Canlı konum' : 'Son seçilen bölge — haritada konumunu açınca güncellenir'}</Text>
+      <Text style={toolStyles.muted}>{here.live ? t('Canlı konum') : t('Son seçilen bölge — haritada konumunu açınca güncellenir')}</Text>
     </TravelPanel>
-    {emergencyNumbers.map((item) => <Pressable key={item.number} accessibilityRole="button" accessibilityLabel={item.label + ', ' + item.number + ' ara'}
+    {emergencyNumbers.map((item) => <Pressable key={item.number} accessibilityRole="button" accessibilityLabel={t('{name}, {number} ara', { name: t(item.label), number: item.number })}
       onPress={() => call(item.number)} style={styles.emergency}>
       <View style={[styles.badge, item.number === '112' && styles.emergencyPrimary]}><Ionicons name={item.icon} size={18} color={item.number === '112' ? travel.inverse : travel.ink} /></View>
       <View style={toolStyles.flex}><Text style={toolStyles.itemTitle}>{tx(item.label)}</Text><Text style={toolStyles.muted}>{tx(item.detail)}</Text></View>
@@ -121,7 +122,7 @@ export function ShareLocationTool() {
   const [note, setNote] = useState<'here' | 'safe' | 'meet'>('here');
   const { latitude, longitude } = here.point;
   const messages = { here: 'Şu an buradayım', safe: 'Güvendeyim, buradayım', meet: 'Burada buluşalım' } as const;
-  const text = messages[note] + ' 📍\nApple Haritalar: https://maps.apple.com/?ll=' + latitude.toFixed(5) + ',' + longitude.toFixed(5)
+  const text = t(messages[note]) + ' 📍\n' + t('Apple Haritalar') + ': https://maps.apple.com/?ll=' + latitude.toFixed(5) + ',' + longitude.toFixed(5)
     + '\nGoogle Maps: https://maps.google.com/?q=' + latitude.toFixed(5) + ',' + longitude.toFixed(5);
   return <View style={toolStyles.stack}>
     <View style={toolStyles.chips}>
@@ -131,7 +132,7 @@ export function ShareLocationTool() {
     </View>
     <TravelPanel style={toolStyles.card}><Text selectable style={styles.preview}>{tx(text)}</Text></TravelPanel>
     <TravelButton title={t('Paylaş (WhatsApp, Mesajlar…)')} icon="share-outline" onPress={() => { haptics.light(); void Share.share({ message: text }); }} />
-    <Text style={toolStyles.muted}>{here.live ? 'Canlı konumun paylaşılır.' : 'Canlı konum yok: haritada “Konumuma git”e dokunup tekrar aç, ya da seçili bölge paylaşılır.'} Konum yalnızca seçtiğin kişiye gider.</Text>
+    <Text style={toolStyles.muted}>{here.live ? t('Canlı konumun paylaşılır.') : t('Canlı konum yok: haritada “Konumuma git”e dokunup tekrar aç, ya da seçili bölge paylaşılır.')} {t('Konum yalnızca seçtiğin kişiye gider.')}</Text>
   </View>;
 }
 

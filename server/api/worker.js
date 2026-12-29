@@ -2,8 +2,13 @@ import voiceCommands from './voiceCommands.js';
 import { legalPages, legalPageAliases } from './legalPages.js';
 import { consoleRoute, voiceClipId } from './moderation.js';
 import { journey } from './journey.js';
+import { clearUploads, clipRoute } from './video.js';
 import { flushTripActivity, tripRoute, tripTables } from './trips.js';
 import { aiRoute } from './ai.js';
+import { FREE_VOICE_MS, freeTier, PLUS, plusHook, plusOf, syncPlus } from './plus.js';
+import { acceptedLanguage, dirOf, langOf, mailText, pageText, pushText } from './strings.js';
+import { profanityFilter } from './profanity.js';
+import { CHAT_LEVEL, chatExtras } from './messages.js';
 import mailHero from './mail/hero.jpg';
 import mailLogo from './mail/logo.png';
 import mailHeroes from './mail/heroes.js';
@@ -43,6 +48,7 @@ const mailIcons = {
 //   GET    /v1/auth/email · POST /v1/auth/email/verify {} → kod gönder · { code } → doğrula
 //   GET    /v1/backup/info · GET|PUT|DELETE /v1/backup (JSON, gzip'li saklanır) · PUT /v1/backup/photos/:ad · POST /v1/backup/photos/prune
 //   GET    /v1/me · PATCH /v1/me { name?, handle?, bio?, avatar? } · DELETE /v1/me (hesap ve bütün içerik silinir)
+//   POST   /v1/plus/sync → { plus } · POST /v1/plus/webhook (RevenueCat): plus.js
 //   GET    /v1/users/search?q=        kişi arama (ad / kullanıcı adı)
 //   GET    /v1/users/:id              profil + ilişki + sayılar
 //   GET    /v1/friends                { friends, incoming, outgoing }
@@ -53,16 +59,27 @@ const mailIcons = {
 //   POST   /v1/messages/:id            { text, clientId } → { message }
 //   POST   /v1/messages/:id/photo      { text, clientId, photo: { base64, mimeType, width, height } } → { message }
 //   GET    /v1/messages/:id/:messageId/photo   yetkili arkadaşlar için ham JPEG
-//   (GET /v1/messages/:id yanıtında ayrıca friendReadAt, friendTyping, hearts; ?read=1 okundu işaretler)
+//   POST   /v1/messages/:id/voice?clientId=&ms=&wave=&replyTo=   ham M4A gövde → { message } · GET /v1/messages/:id/:messageId/voice
+//   DELETE /v1/messages/:id/:messageId   kendi mesajını iki taraftan geri al
+//   (GET /v1/messages/:id yanıtında ayrıca friendReadAt, friendTyping, hearts; ?read=1 okundu işaretler.
+//    ?v=2: sesli mesaj, yanıt, geri alma ve tepkiler de gelir; eski sürümler onların yerine okunur bir metin görür.
+//    ?pulse=: tepki, geri alma ve düzeltmeler son istekten beri değişmediyse baştan gönderilmez.
+//    ?here=1: uygulama açık; çevrimiçi bilgisi bu istekle yazılır. friendOnline, friendSeenAt yalnız iki taraf da açık tutuyorsa.
+//    ?before=&until=<id>: uzaktaki bir mesaja tek istekte inmek için o mesaja kadar (en çok 300).)
+//   PATCH  /v1/messages/:id/:messageId { text }   kendi metnini 15 dk içinde düzelt
+//   POST   /v1/messages/:id/prefs { pinned?, mute? }   sabitle, sessize al (dakika; 0 kaldırır, -1 her zaman)
+//   POST   /v1/messages/settings { presence?, receipts? }   çevrimiçi ve okundu bilgisi (karşılıklı)
+//   GET    /v1/messages/search?q= · /v1/messages/:id/search?q=   mesajlarda arama
 //   POST   /v1/messages/:id/typing     "yazıyor…" (en çok 7 sn geçerli)
-//   POST   /v1/messages/:id/:messageId/heart   { on } mesaja kalp koy / kaldır
+//   POST   /v1/messages/:id/:messageId/heart   { on, emoji? } mesaja tepki koy / kaldır (emoji yoksa kalp)
 //   POST|DELETE /v1/blocks/:id        engelle / engeli kaldır
 //   POST   /v1/media                  ham JPEG/PNG/WebP (≤6 MB, 1,5 MB'lık parçalarla saklanır) → { id, url }      GET /m/:id
 //   GET    /v1/feed?scope=all|friends|mine|user&user=&before=&limit=
 //   POST   /v1/posts · GET|DELETE /v1/posts/:id · POST|DELETE /v1/posts/:id/like
 //   GET|POST /v1/posts/:id/comments { text, parent? } · DELETE /v1/comments/:id
 //   POST|DELETE /v1/comments/:id/pin (gönderi sahibi) · POST|DELETE /v1/comments/:id/like
-//   POST   /v1/flags { target: 'post:<id>'|'comment:<id>'|'user:<id>', reason }  (3 şikâyette gönderi gizlenir)
+//   POST   /v1/flags { target: 'post|comment|user|photo|message|reply|ai:<id>', reason, note? }  (3 şikâyette gönderi gizlenir;
+//                    note yalnız 'ai:' için: incelenecek soru ve yanıt)
 //   GET    /v1/traffic?cells=… · POST /v1/traffic (anonim hız örnekleri)
 //   POST   /v1/stays/rates           { latitude, longitude, checkin, checkout, adults, rooms, currency } → { offers } (Booking Demand API;
 //                                    BOOKING_DEMAND_TOKEN + BOOKING_AFFILIATE_ID sırları yoksa 503)
@@ -92,13 +109,20 @@ const MAX_DIRECT_PHOTO_BYTES = 900_000;
 const MAX_DIRECT_PHOTO_BASE64 = 4 * Math.ceil(MAX_DIRECT_PHOTO_BYTES / 3);
 const MAX_DIRECT_PHOTO_SIDE = 8_192;
 const MAX_DIRECT_PHOTO_PIXELS = 32_000_000;
+const MAX_DIRECT_VOICE_BYTES = 900_000;
+const MAX_DIRECT_VOICE_MS = 240_000;
+/** Aramadan ya da alıntıdan uzaktaki mesaja inerken tek istekte gelen mesaj. */
+const MAX_JUMP = 300;
+const UNSENT_TEXT = 'Bu mesaj geri alındı';
+/** Mesaja bırakılabilen tepkiler; ilki kalp (direct_message_hearts). */
+const REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🙏'];
 const REPORT_KINDS = {
   accident: 60, police: 90, roadwork: 360, damaged: 3 * 1440, ice: 360, snow: 240, fog: 120, hazard: 60,
   stopped: 45, jam: 30, flood: 240, animal: 45,
 };
 
 // ---------- yardımcılar
-const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE', 'Access-Control-Allow-Headers': 'Content-Type, Authorization' };
+const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Orvian-Lang' };
 // Güvenlik başlıkları (16 Aralık 2026): her yanıta eklenir (bkz. withSecurityHeaders). HTML paylaşım sayfaları ayrıca
 // sıkı bir CSP alır: betik yok, form yok, başka sitede çerçeve (clickjacking) yok.
 const SECURITY_HEADERS = {
@@ -146,11 +170,8 @@ function fold(text) {
     .normalize('NFD').replace(/[̀-ͯ]/g, '');
 }
 
-// Uygunsuz ifade süzgeci (kaba; App Store kullanıcı içeriği şartı). Kelime sınırıyla, sadeleştirilmiş metinde.
-const BANNED = ['amk', 'amq', 'aq', 'orospu', 'orosbu', 'pic', 'sikerim', 'sikim', 'siktir', 'yarrak', 'yarak', 'amcik', 'got veren',
-  'ibne', 'kahpe', 'fuck', 'fucking', 'shit', 'bitch', 'cunt', 'nigger', 'whore'];
-const bannedPattern = new RegExp('(^|[^a-z0-9])(' + BANNED.map((w) => w.replace(/ /g, '\\s+')).join('|') + ')($|[^a-z0-9])');
-const offensive = (text) => bannedPattern.test(fold(text));
+// Uygunsuz ifade süzgeci (App Store kullanıcı içeriği şartı), 11 dilde: profanity.js
+const offensive = profanityFilter(fold);
 
 function cleanText(value, max) {
   if (value === undefined || value === null) return null;
@@ -163,8 +184,9 @@ function cleanNumber(value, min, max) {
   return Number.isFinite(number) && number >= min && number <= max ? number : null;
 }
 
-async function readMessageBody(request, limit = MAX_DIRECT_MESSAGE_BODY) {
-  if (!request.body) return null;
+/** Gövdeyi en çok `limit` bayt okur; aşarsa RangeError. */
+async function readBytes(request, limit) {
+  if (!request.body) return new Uint8Array(0);
   if (Number(request.headers.get('content-length')) > limit) throw new RangeError('Mesaj çok uzun');
   const reader = request.body.getReader();
   const buffer = new Uint8Array(limit);
@@ -180,10 +202,14 @@ async function readMessageBody(request, limit = MAX_DIRECT_MESSAGE_BODY) {
       buffer.set(value, length);
       length += value.byteLength;
     }
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, length)));
+    return buffer.subarray(0, length);
   } finally {
     reader.releaseLock();
   }
+}
+async function readMessageBody(request, limit = MAX_DIRECT_MESSAGE_BODY) {
+  if (!request.body) return null;
+  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await readBytes(request, limit)));
 }
 
 const CHAT_ALLOWED = `SELECT 1 FROM friendships WHERE a = ?1 AND b = ?2 AND status = 'accepted'
@@ -193,12 +219,42 @@ const chatForbidden = () => fail(403, 'Yalnızca mevcut arkadaşlarınla mesajla
 const validChatUser = (member, other) => member !== other && /^[A-Za-z0-9-]{1,64}$/.test(other);
 const validMessageId = (id) => /^[a-f0-9]{20}$/.test(id);
 
-function messageView(row, includePhoto) {
-  const photo = includePhoto && row.width != null ? { width: row.width, height: row.height } : undefined;
-  return { id: row.id, senderId: row.sender, text: photo && !row.has_caption ? '' : row.body, createdAt: row.created_at,
-    ...(photo && { photo }) };
-}
+/** Mesajın yanında okunan ekler: fotoğraf, ses, yanıtlanan mesaj, geri alma. MESSAGE_JOINS'in `m`si direct_messages satırının takma adıdır. */
+const MESSAGE_EXTRAS = `p.width, p.height, p.has_caption, v.ms, v.wave, x.message_id AS unsent,
+    ed.at AS edited, r.reply_to, q.sender AS quote_sender, q.body AS quote_body, qp.has_caption AS quote_caption, qv.ms AS quote_ms, qx.message_id AS quote_unsent`;
+const MESSAGE_JOINS = (m) => `LEFT JOIN direct_message_photos p ON p.message_id = ${m}.id
+    LEFT JOIN direct_message_voices v ON v.message_id = ${m}.id
+    LEFT JOIN direct_message_unsent x ON x.message_id = ${m}.id
+    LEFT JOIN direct_message_edits ed ON ed.message_id = ${m}.id
+    LEFT JOIN direct_message_replies r ON r.message_id = ${m}.id
+    LEFT JOIN direct_messages q ON q.id = r.reply_to
+    LEFT JOIN direct_message_photos qp ON qp.message_id = q.id
+    LEFT JOIN direct_message_voices qv ON qv.message_id = q.id
+    LEFT JOIN direct_message_unsent qx ON qx.message_id = q.id`;
 
+/** `view.photos`: fotoğrafı tanıyan sürüm. `view.rich` (?v=2): ses, yanıt ve geri almayı da tanıyan sürüm. */
+function messageView(row, view) {
+  const base = { id: row.id, senderId: row.sender, createdAt: row.created_at };
+  if (row.unsent) return { ...base, text: view.rich ? '' : UNSENT_TEXT, ...(view.rich && { unsent: true }) };
+  const photo = view.photos && row.width != null ? { width: row.width, height: row.height } : undefined;
+  const voice = view.rich && row.ms != null ? { ms: row.ms, wave: row.wave } : undefined;
+  const replyTo = view.rich && row.reply_to ? row.quote_sender && !row.quote_unsent ? {
+    id: row.reply_to, senderId: row.quote_sender, text: row.quote_ms != null || row.quote_caption === 0 ? '' : clip(row.quote_body, 140),
+    ...(row.quote_caption != null && { photo: true }), ...(row.quote_ms != null && { voiceMs: row.quote_ms }),
+  } : { id: row.reply_to, senderId: row.quote_sender ?? '', text: '', unsent: true } : undefined;
+  return { ...base, text: voice || (photo && !row.has_caption) ? '' : row.body, ...(photo && { photo }), ...(voice && { voice }), ...(replyTo && { replyTo }),
+    ...(view.rich && row.edited && { edited: true }) };
+}
+const chatView = (url) => ({ photos: url.searchParams.get('photos') === '1', rich: url.searchParams.get('v') === '2' });
+/** Eski sürümlerin göreceği metin: "🎤 Sesli mesaj · 0:12". */
+const voiceText = (ms) => '🎤 Sesli mesaj · ' + Math.floor(ms / 60_000) + ':' + String(Math.round(ms / 1_000) % 60).padStart(2, '0');
+
+function encodeBase64(bytes) {
+  if (typeof bytes.toBase64 === 'function') return bytes.toBase64();
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 32_768) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 32_768));
+  return btoa(binary);
+}
 function decodePhoto(base64) {
   if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(base64);
   const binary = atob(base64);
@@ -231,121 +287,238 @@ async function readFriendMessages(db, url, a, b, meId, other, now) {
   const before = url.searchParams.get('before');
   const after = url.searchParams.get('after');
   const cursor = before ?? after;
-  if ((before !== null && after !== null) || (cursor !== null && !validMessageId(cursor))) return fail(400, 'Geçersiz mesaj sayfası');
-  const limit = Math.floor(cleanNumber(url.searchParams.get('limit'), 1, 50) ?? 40);
+  const until = url.searchParams.get('until');
+  if ((before !== null && after !== null) || (cursor !== null && !validMessageId(cursor)) || (until !== null && (before === null || !validMessageId(until)))) return fail(400, 'Geçersiz mesaj sayfası');
+  const limit = until ? MAX_JUMP : Math.floor(cleanNumber(url.searchParams.get('limit'), 1, 50) ?? 40);
   const order = after !== null ? 'ASC' : 'DESC';
   const compare = after !== null ? '>' : '<';
-  const includePhotos = url.searchParams.get('photos') === '1';
+  const view = chatView(url);
   // Erişim ve mesajlar aynı sorguda değerlendirilir. Boş geçerli konuşma için LEFT JOIN bir satır döndürür.
   const { results } = await db.prepare(`WITH allowed AS (${CHAT_ALLOWED}), page AS (
     SELECT seq, id, sender, body, created_at FROM direct_messages
     WHERE a = ?1 AND b = ?2 AND EXISTS (SELECT 1 FROM allowed)
       AND (?3 IS NULL OR seq ${compare} (SELECT seq FROM direct_messages WHERE id = ?3 AND a = ?1 AND b = ?2))
+      ${until ? `AND seq >= (SELECT min(seq) FROM (SELECT seq FROM direct_messages WHERE a = ?1 AND b = ?2
+        AND seq <= (SELECT seq FROM direct_messages WHERE id = ?5 AND a = ?1 AND b = ?2) ORDER BY seq DESC LIMIT 12))` : ''}
     ORDER BY seq ${order} LIMIT ?4
-  ) SELECT page.*, p.width, p.height, p.has_caption FROM allowed LEFT JOIN page ON TRUE
-    LEFT JOIN direct_message_photos p ON p.message_id = page.id ORDER BY page.seq ${order}`).bind(a, b, cursor, limit + 1).all();
+  ) SELECT page.*, ${MESSAGE_EXTRAS} FROM allowed LEFT JOIN page ON TRUE
+    ${MESSAGE_JOINS('page')} ORDER BY page.seq ${order}`).bind(a, b, cursor, limit + 1, ...(until ? [until] : [])).all();
   if (!results.length) return chatForbidden();
-  const messages = results[0].id ? results.slice(0, limit).map((row) => messageView(row, includePhotos)) : [];
-  // Sohbet durumu: arkadaşın en son okuduğu/yazdığı an ve son 200 mesajdaki kalpler. Tablolar yoksa (şema eski) boş geçer.
-  const [state, hearts] = await Promise.all([
+  const messages = results[0].id ? results.slice(0, limit).map((row) => messageView(row, view)) : [];
+  // Aranan mesaj bu sohbette yoksa sayfa boş gelir; bu, daha eski mesaj yok demek değildir.
+  const older = until && results.length <= limit
+    ? !results[0].id || Boolean(await db.prepare('SELECT 1 FROM direct_messages WHERE a = ?1 AND b = ?2 AND seq < ?3 LIMIT 1').bind(a, b, results.at(-1).seq).first()) : results.length > limit;
+  // Sohbet durumu: arkadaşın en son okuduğu/yazdığı an, benim önceki okumam, tepkilerin en son değiştiği an.
+  const known = Number(url.searchParams.get('pulse') ?? -1);
+  const opening = cursor === null || url.searchParams.get('open') === '1';
+  const [state, mine, beat, near, prefs] = await Promise.all([
     db.prepare('SELECT read_at, typing_at FROM chat_state WHERE member = ?1 AND other = ?2').bind(other, meId).first().catch(() => null),
-    db.prepare(`SELECT h.message_id, h.member FROM direct_message_hearts h JOIN direct_messages m ON m.id = h.message_id
-      WHERE m.a = ?1 AND m.b = ?2 AND m.seq > coalesce((SELECT seq FROM direct_messages WHERE a = ?1 AND b = ?2 ORDER BY seq DESC LIMIT 1 OFFSET 200), 0)`)
-      .bind(a, b).all().then((r) => r.results).catch(() => []),
+    opening ? db.prepare('SELECT read_at FROM chat_state WHERE member = ?1 AND other = ?2').bind(meId, other).first().catch(() => null) : null,
+    view.rich ? db.prepare('SELECT at FROM chat_pulse WHERE a = ?1 AND b = ?2').bind(a, b).first().catch(() => null) : null,
+    chat.presenceOf(db, meId, [other]),
+    view.rich && opening ? db.prepare('SELECT pinned_at, muted_until FROM chat_prefs WHERE member = ?1 AND other = ?2').bind(meId, other).first().catch(() => null) : null,
   ]);
+  const friend = near.of(other, now);
+  if (url.searchParams.get('here') === '1') await chat.markHere(db, meId, near.mine, now);
+  const pulse = beat?.at ?? 0;
+  const extra = view.rich && pulse === known ? { pulse } : await chatMarks(db, a, b, view.rich, pulse);
   if (url.searchParams.get('read') === '1') {
     await db.prepare(`INSERT INTO chat_state (member, other, read_at) VALUES (?1, ?2, ?3)
       ON CONFLICT(member, other) DO UPDATE SET read_at = excluded.read_at`).bind(meId, other, now).run().catch(() => null);
   }
-  const heartMap = {};
-  for (const row of hearts) (heartMap[row.message_id] ??= []).push(row.member);
-  return json({ messages: order === 'DESC' ? messages.reverse() : messages, hasMore: results.length > limit,
-    friendReadAt: state?.read_at ?? 0, friendTyping: Boolean(state && now - state.typing_at < 7_000), hearts: heartMap });
+  return json({ messages: order === 'DESC' ? messages.reverse() : messages, hasMore: older,
+    friendReadAt: friend.receipts ? state?.read_at ?? 0 : 0, friendTyping: Boolean(friend.typing && state && now - state.typing_at < 7_000),
+    ...(opening && { myReadAt: mine?.read_at ?? 0 }), ...extra,
+    ...(view.rich && { level: CHAT_LEVEL, now, friendOnline: friend.online, friendSeenAt: friend.seenAt, receipts: friend.receipts,
+      ...(opening && { pinned: (prefs?.pinned_at ?? 0) > 0, mutedUntil: prefs?.muted_until ?? 0 }) }) });
+}
+
+/** Son 200 mesajdaki tepkiler, geri alınan ve düzeltilen mesajlar. Tablolar yoksa (şema eski) boş geçer. */
+async function chatMarks(db, a, b, rich, pulse) {
+  const [hearts, removed, edits] = await Promise.all([
+    db.prepare(`SELECT h.message_id, h.member${rich ? ', e.emoji' : ''} FROM direct_message_hearts h JOIN direct_messages m ON m.id = h.message_id
+      ${rich ? 'LEFT JOIN direct_message_reactions e ON e.message_id = h.message_id AND e.member = h.member' : ''}
+      WHERE m.a = ?1 AND m.b = ?2 AND m.seq > coalesce((SELECT seq FROM direct_messages WHERE a = ?1 AND b = ?2 ORDER BY seq DESC LIMIT 1 OFFSET 200), 0)`)
+      .bind(a, b).all().then((r) => r.results).catch(() => []),
+    rich ? db.prepare('SELECT message_id FROM direct_message_unsent WHERE a = ?1 AND b = ?2 ORDER BY at DESC LIMIT 200')
+      .bind(a, b).all().then((r) => r.results).catch(() => []) : [],
+    rich ? chat.recentEdits(db, a, b) : [],
+  ]);
+  const heartMap = {}, emojis = {};
+  for (const row of hearts) {
+    (heartMap[row.message_id] ??= []).push(row.member);
+    if (row.emoji) (emojis[row.message_id] ??= {})[row.member] = row.emoji;
+  }
+  return { hearts: heartMap, ...(rich && { emojis, unsent: removed.map((row) => row.message_id), edits, pulse }) };
+}
+const touchChat = (db, a, b, now) => db.prepare(`INSERT INTO chat_pulse (a, b, at) VALUES (?1, ?2, ?3)
+  ON CONFLICT(a, b) DO UPDATE SET at = max(excluded.at, at + 1)`).bind(a, b, now);
+
+/** Mesaja tepki: kişi başına bir tane. Kalp dışındakiler ayrıca direct_message_reactions'ta durur. */
+async function reactToMessage(db, a, b, id, member, body, now) {
+  if (!validMessageId(id)) return fail(404, 'Mesaj bulunamadı.');
+  const emoji = body?.emoji ?? REACTIONS[0];
+  if (!REACTIONS.includes(emoji)) return fail(400, 'Bu tepki desteklenmiyor.');
+  const found = await db.prepare(`SELECT x.message_id AS unsent FROM direct_messages m LEFT JOIN direct_message_unsent x ON x.message_id = m.id
+    WHERE m.id = ?3 AND m.a = ?1 AND m.b = ?2 AND EXISTS (${CHAT_ALLOWED})`).bind(a, b, id).first();
+  if (!found || found.unsent) return fail(404, 'Mesaj bulunamadı.');
+  const plain = db.prepare('DELETE FROM direct_message_reactions WHERE message_id = ?1 AND member = ?2').bind(id, member);
+  await db.batch([
+    ...(body?.on === false ? [plain, db.prepare('DELETE FROM direct_message_hearts WHERE message_id = ?1 AND member = ?2').bind(id, member)] : [
+      db.prepare('INSERT OR IGNORE INTO direct_message_hearts (message_id, member, created_at) VALUES (?1, ?2, ?3)').bind(id, member, now),
+      emoji === REACTIONS[0] ? plain : db.prepare(`INSERT INTO direct_message_reactions (message_id, member, emoji) VALUES (?1, ?2, ?3)
+        ON CONFLICT(message_id, member) DO UPDATE SET emoji = excluded.emoji`).bind(id, member, emoji),
+    ]),
+    touchChat(db, a, b, now),
+  ]);
+  return json({ ok: true });
+}
+
+/**
+ * Kendi mesajını iki taraftan geri al. Satır kalır (sohbet sırası ve alıntılar bozulmasın), içeriği silinir.
+ * Şikâyet edilmiş mesajın metni ve ekleri inceleme bitene kadar saklanır; sohbette yine de kimse göremez.
+ */
+async function unsendMessage(db, a, b, id, member, now) {
+  if (!validMessageId(id)) return fail(404, 'Mesaj bulunamadı.');
+  const row = await db.prepare(`SELECT m.body, x.message_id AS unsent, EXISTS (SELECT 1 FROM flags WHERE target = 'message:' || m.id) AS flagged
+    FROM direct_messages m LEFT JOIN direct_message_unsent x ON x.message_id = m.id
+    WHERE m.id = ?3 AND m.a = ?1 AND m.b = ?2 AND m.sender = ?4`).bind(a, b, id, member).first();
+  if (!row) return fail(404, 'Mesaj bulunamadı.');
+  if (row.unsent) return json({ ok: true });
+  const drop = (table) => db.prepare(`DELETE FROM ${table} WHERE message_id = ?1`).bind(id);
+  await db.batch([
+    db.prepare('INSERT OR IGNORE INTO direct_message_unsent (a, b, message_id, at, kept) VALUES (?1, ?2, ?3, ?4, ?5)').bind(a, b, id, now, row.flagged ? row.body : null),
+    db.prepare('UPDATE direct_messages SET body = ?2 WHERE id = ?1').bind(id, UNSENT_TEXT),
+    ...(row.flagged ? [] : [drop('direct_message_photos'), drop('direct_message_voices')]),
+    drop('direct_message_hearts'), drop('direct_message_reactions'), drop('direct_message_replies'),
+    touchChat(db, a, b, now),
+  ]);
+  return json({ ok: true });
 }
 
 async function readFriendMessagePhoto(db, a, b, id) {
   if (!validMessageId(id)) return fail(404, 'Fotoğraf bulunamadı.');
   const row = await db.prepare(`SELECT p.data_base64 FROM direct_messages m JOIN direct_message_photos p ON p.message_id = m.id
-    WHERE m.a = ?1 AND m.b = ?2 AND m.id = ?3 AND EXISTS (${CHAT_ALLOWED})`).bind(a, b, id).first();
+    WHERE m.a = ?1 AND m.b = ?2 AND m.id = ?3 AND EXISTS (${CHAT_ALLOWED})
+      AND NOT EXISTS (SELECT 1 FROM direct_message_unsent WHERE message_id = m.id)`).bind(a, b, id).first();
   if (!row) return fail(404, 'Fotoğraf bulunamadı.');
   const bytes = decodePhoto(row.data_base64);
   return new Response(bytes, { headers: { ...cors, 'Content-Type': 'image/jpeg', 'Content-Length': String(bytes.length),
     'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', Vary: 'Authorization' } });
 }
 
-async function writeFriendMessage(request, env, a, b, member, now, withPhoto, includePhoto, ctx, sender) {
-  const db = env.DB;
-  if (withPhoto && !await db.prepare(CHAT_ALLOWED).bind(a, b).first()) return chatForbidden();
+async function readFriendMessageVoice(db, a, b, id) {
+  if (!validMessageId(id)) return fail(404, 'Ses bulunamadı.');
+  const row = await db.prepare(`SELECT v.data_base64 FROM direct_messages m JOIN direct_message_voices v ON v.message_id = m.id
+    WHERE m.a = ?1 AND m.b = ?2 AND m.id = ?3 AND EXISTS (${CHAT_ALLOWED})
+      AND NOT EXISTS (SELECT 1 FROM direct_message_unsent WHERE message_id = m.id)`).bind(a, b, id).first();
+  if (!row) return fail(404, 'Ses bulunamadı.');
+  const bytes = decodePhoto(row.data_base64);
+  return new Response(bytes, { headers: { ...cors, 'Content-Type': 'audio/mp4', 'Content-Length': String(bytes.length),
+    'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', Vary: 'Authorization' } });
+}
+
+/** Yazılı ve fotoğraflı mesajın gövdesi (JSON): { text, clientId, replyTo?, photo? }. Hatalıysa `error` yanıtı döner. */
+async function readTextMessage(request, withPhoto) {
   let data;
   try {
     data = await readMessageBody(request, (withPhoto ? MAX_DIRECT_PHOTO_BASE64 : 0) + MAX_DIRECT_MESSAGE_BODY);
   } catch (error) {
-    return error instanceof RangeError ? fail(413, withPhoto ? 'Fotoğraf en fazla 900 KB olabilir.' : 'Mesaj çok uzun.') : fail(400, 'Mesaj okunamadı.');
+    return { error: error instanceof RangeError ? fail(413, withPhoto ? 'Fotoğraf en fazla 900 KB olabilir.' : 'Mesaj çok uzun.') : fail(400, 'Mesaj okunamadı.') };
   }
   const text = withPhoto ? data?.text ?? '' : data?.text;
-  if (typeof text !== 'string' || text.length > MAX_DIRECT_MESSAGE) return fail(400, 'Mesaj en fazla 1000 karakter olabilir.');
+  if (typeof text !== 'string' || text.length > MAX_DIRECT_MESSAGE) return { error: fail(400, 'Mesaj en fazla 1000 karakter olabilir.') };
   const caption = cleanText(text, MAX_DIRECT_MESSAGE);
-  if (!caption && !withPhoto) return fail(400, 'Mesaj yaz.');
-  if (caption && offensive(caption)) return fail(400, 'Mesajda uygunsuz ifade var.');
-  const clientId = data?.clientId;
-  if (typeof clientId !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(clientId)) return fail(400, 'Geçersiz mesaj kimliği');
-
-  let photo = null;
-  if (withPhoto) {
-    const { base64, mimeType, width, height } = data.photo ?? {};
-    if (typeof base64 !== 'string' || !base64.length || mimeType !== 'image/jpeg') return fail(415, 'JPEG fotoğraf seç.');
-    if (base64.length > MAX_DIRECT_PHOTO_BASE64) return fail(413, 'Fotoğraf en fazla 900 KB olabilir.');
-    let bytes;
-    try { bytes = decodePhoto(base64); } catch { return fail(415, 'JPEG fotoğraf okunamadı.'); }
-    if (bytes.length > MAX_DIRECT_PHOTO_BYTES) return fail(413, 'Fotoğraf en fazla 900 KB olabilir.');
-    const size = jpegSize(bytes);
-    if (!size) return fail(415, 'JPEG fotoğraf okunamadı.');
-    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1
-        || Math.max(width, height) > MAX_DIRECT_PHOTO_SIDE || width * height > MAX_DIRECT_PHOTO_PIXELS) {
-      return fail(400, 'Fotoğrafın boyutları desteklenmiyor. Daha küçük bir fotoğraf seç.');
-    }
-    if (!(width === size.width && height === size.height) && !(height === size.width && width === size.height)) return fail(400, 'Fotoğrafın ölçüleri geçersiz.');
-    photo = { base64, width, height, content_hash: await sha256(bytes), has_caption: caption ? 1 : 0 };
+  if (!caption && !withPhoto) return { error: fail(400, 'Mesaj yaz.') };
+  if (caption && offensive(caption)) return { error: fail(400, 'Mesajda uygunsuz ifade var.') };
+  const message = { clientId: data?.clientId, replyTo: data?.replyTo, caption, body: caption ?? 'Fotoğraf' };
+  if (!withPhoto) return message;
+  const { base64, mimeType, width, height } = data.photo ?? {};
+  if (typeof base64 !== 'string' || !base64.length || mimeType !== 'image/jpeg') return { error: fail(415, 'JPEG fotoğraf seç.') };
+  if (base64.length > MAX_DIRECT_PHOTO_BASE64) return { error: fail(413, 'Fotoğraf en fazla 900 KB olabilir.') };
+  let bytes;
+  try { bytes = decodePhoto(base64); } catch { return { error: fail(415, 'JPEG fotoğraf okunamadı.') }; }
+  if (bytes.length > MAX_DIRECT_PHOTO_BYTES) return { error: fail(413, 'Fotoğraf en fazla 900 KB olabilir.') };
+  const size = jpegSize(bytes);
+  if (!size) return { error: fail(415, 'JPEG fotoğraf okunamadı.') };
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1
+      || Math.max(width, height) > MAX_DIRECT_PHOTO_SIDE || width * height > MAX_DIRECT_PHOTO_PIXELS) {
+    return { error: fail(400, 'Fotoğrafın boyutları desteklenmiyor. Daha küçük bir fotoğraf seç.') };
   }
+  if (!(width === size.width && height === size.height) && !(height === size.width && width === size.height)) return { error: fail(400, 'Fotoğrafın ölçüleri geçersiz.') };
+  return { ...message, photo: { base64, width, height, hash: await sha256(bytes), has_caption: caption ? 1 : 0 } };
+}
 
-  // Boş fotoğraf açıklaması eski istemcilerde de okunabilir bir mesaj olarak görünür.
-  const body = caption ?? 'Fotoğraf';
+/** Sesli mesaj: ham M4A gövde; süre ve ses yükseklikleri adreste. */
+async function readVoiceMessage(request, url) {
+  const ms = Math.round(cleanNumber(url.searchParams.get('ms'), 300, MAX_DIRECT_VOICE_MS) ?? 0);
+  if (!ms) return { error: fail(400, 'Sesli mesajın süresi geçersiz.') };
+  const wave = url.searchParams.get('wave') ?? '';
+  if (!/^[0-9a-z]{0,64}$/.test(wave)) return { error: fail(400, 'Sesli mesaj okunamadı.') };
+  if (!/^audio\/(mp4|m4a|x-m4a|aac)$/.test((request.headers.get('content-type') ?? '').split(';')[0].trim())) return { error: fail(415, 'Sesli mesaj okunamadı.') };
+  let bytes;
+  try { bytes = await readBytes(request, MAX_DIRECT_VOICE_BYTES); } catch (error) {
+    return { error: error instanceof RangeError ? fail(413, 'Sesli mesaj çok uzun.') : fail(400, 'Sesli mesaj okunamadı.') };
+  }
+  // MP4 kabı: ilk kutunun adı "ftyp".
+  if (bytes.length < 200 || String.fromCharCode(...bytes.subarray(4, 8)) !== 'ftyp') return { error: fail(415, 'Sesli mesaj okunamadı.') };
+  return { clientId: url.searchParams.get('clientId'), replyTo: url.searchParams.get('replyTo') ?? undefined, caption: null, body: voiceText(ms),
+    voice: { ms, wave, base64: encodeBase64(bytes), hash: await sha256(bytes) } };
+}
+
+/** `kind`: text, photo, voice. */
+async function writeFriendMessage(request, env, url, a, b, member, now, kind, ctx, sender) {
+  const db = env.DB;
+  const view = { ...chatView(url), ...(kind === 'photo' && { photos: true }) };
+  if (kind !== 'text' && !await db.prepare(CHAT_ALLOWED).bind(a, b).first()) return chatForbidden();
+  const { error, clientId, replyTo, caption, body, photo, voice } = kind === 'voice' ? await readVoiceMessage(request, url) : await readTextMessage(request, kind === 'photo');
+  if (error) return error;
+  if (typeof clientId !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(clientId)) return fail(400, 'Geçersiz mesaj kimliği');
+  if (replyTo !== undefined && replyTo !== null && !validMessageId(replyTo)) return fail(400, 'Yanıtlanan mesaj bulunamadı.');
+
+  // Fotoğraf ve sesin eski istemcilerde görünen metni de `body`dedir ("Fotoğraf", "🎤 Sesli mesaj · 0:12").
   const findPrevious = () => db.prepare(`WITH allowed AS (${CHAT_ALLOWED})
-    SELECT m.id, m.sender, m.body, m.created_at, p.width, p.height, p.content_hash, p.has_caption
+    SELECT m.id, m.sender, m.body, m.created_at, p.content_hash AS photo_hash, v.content_hash AS voice_hash, ${MESSAGE_EXTRAS}
     FROM allowed LEFT JOIN direct_messages m ON m.a = ?1 AND m.b = ?2 AND m.sender = ?3 AND m.client_id = ?4
-    LEFT JOIN direct_message_photos p ON p.message_id = m.id`).bind(a, b, member, clientId).first();
+    ${MESSAGE_JOINS('m')}`).bind(a, b, member, clientId).first();
   function duplicate(row) {
     if (!row) return chatForbidden();
-    const samePhoto = photo ? row.content_hash === photo.content_hash && row.width === photo.width
-      && row.height === photo.height && row.has_caption === photo.has_caption : row.content_hash == null;
-    if (!row.id || row.body !== body || !samePhoto) return fail(409, 'Mesaj kimliği daha önce kullanılmış.');
-    return json({ message: messageView(row, includePhoto) });
+    const same = row.id && (row.unsent || row.edited || (row.body === body && (row.photo_hash ?? null) === (photo?.hash ?? null) && (row.voice_hash ?? null) === (voice?.hash ?? null)
+      && (!photo || (row.width === photo.width && row.height === photo.height && row.has_caption === photo.has_caption))));
+    if (!same) return fail(409, 'Mesaj kimliği daha önce kullanılmış.');
+    return json({ message: messageView(row, view) });
   }
   const previous = await findPrevious();
   if (!previous) return chatForbidden();
   if (previous.id) return duplicate(previous);
   if (await limited(env, 'message', member, 30, 60_000)) return fail(429, 'Çok hızlı mesaj gönderdin. Biraz sonra tekrar dene.');
-  if (photo && await limited(env, 'message-photo', member, 20, 3_600_000)) return fail(429, 'Fotoğraf gönderme sınırına ulaştın. Daha sonra tekrar dene.');
+  if (photo && await limited(env, 'message-photo', member, 60, 3_600_000)) return fail(429, 'Fotoğraf gönderme sınırına ulaştın. Daha sonra tekrar dene.');
+  if (voice && voice.ms > FREE_VOICE_MS + 1_000 && freeTier(env, sender)) return json({ error: 'Ücretsiz hesapta sesli mesaj en çok 1 dakika.', plus: true }, 403);
+  if (voice && await limited(env, 'message-voice', member, 40, 3_600_000)) return fail(429, 'Sesli mesaj gönderme sınırına ulaştın. Daha sonra tekrar dene.');
 
   const id = newId();
-  const message = db.prepare(`INSERT INTO direct_messages (id, a, b, sender, client_id, body, created_at)
-    SELECT ?3, ?1, ?2, ?4, ?5, ?6, ?7 WHERE EXISTS (${CHAT_ALLOWED})
-    ON CONFLICT(sender, client_id) DO NOTHING`).bind(a, b, id, member, clientId, body, now);
-  const [sent] = photo ? await db.batch([message, db.prepare(`INSERT INTO direct_message_photos
-    (message_id, width, height, has_caption, content_hash, data_base64)
-    SELECT id, ?2, ?3, ?4, ?5, ?6 FROM direct_messages WHERE id = ?1`)
-    .bind(id, photo.width, photo.height, photo.has_caption, photo.content_hash, photo.base64)]) : [await message.run()];
-  if (sent.meta.changes) {
-    const other = member === a ? b : a;
-    // Gönderen yazmayı bitirdi; alıcıya bildirim (aynı kişiden dakikada en çok 4).
-    await db.prepare('UPDATE chat_state SET typing_at = 0 WHERE member = ?1 AND other = ?2').bind(member, other).run().catch(() => null);
-    if (sender && !await limited(env, 'push-message', member + ':' + other, 4, 60_000)) {
-      await notifyUser(env, ctx, { to: other, from: member, topic: 'message', title: sender.name,
-        body: clip(photo ? '📷 ' + (caption ?? 'Fotoğraf') : body, 140), data: { type: 'message', userId: member } });
-    }
-    return json({ message: messageView({ id, sender: member, body, created_at: now, ...photo }, includePhoto) }, 201);
+  const [sent] = await db.batch([
+    db.prepare(`INSERT INTO direct_messages (id, a, b, sender, client_id, body, created_at)
+      SELECT ?3, ?1, ?2, ?4, ?5, ?6, ?7 WHERE EXISTS (${CHAT_ALLOWED})
+      ON CONFLICT(sender, client_id) DO NOTHING`).bind(a, b, id, member, clientId, body, now),
+    ...(photo ? [db.prepare(`INSERT INTO direct_message_photos (message_id, width, height, has_caption, content_hash, data_base64)
+      SELECT id, ?2, ?3, ?4, ?5, ?6 FROM direct_messages WHERE id = ?1`).bind(id, photo.width, photo.height, photo.has_caption, photo.hash, photo.base64)] : []),
+    ...(voice ? [db.prepare(`INSERT INTO direct_message_voices (message_id, ms, wave, content_hash, data_base64)
+      SELECT id, ?2, ?3, ?4, ?5 FROM direct_messages WHERE id = ?1`).bind(id, voice.ms, voice.wave, voice.hash, voice.base64)] : []),
+    // Yalnız aynı sohbetteki bir mesaj yanıtlanabilir; başka bir kimlik gelirse mesaj alıntısız gider.
+    ...(replyTo ? [db.prepare(`INSERT INTO direct_message_replies (message_id, reply_to)
+      SELECT m.id, q.id FROM direct_messages m JOIN direct_messages q ON q.id = ?2 AND q.a = ?3 AND q.b = ?4 WHERE m.id = ?1`).bind(id, replyTo, a, b)] : []),
+  ]);
+  const saved = await findPrevious();
+  if (!sent.meta.changes || !saved?.id) return duplicate(saved);
+  const other = member === a ? b : a;
+  // Gönderen yazmayı bitirdi; alıcıya bildirim (aynı kişiden dakikada en çok 4).
+  await db.prepare('UPDATE chat_state SET typing_at = 0 WHERE member = ?1 AND other = ?2').bind(member, other).run().catch(() => null);
+  if (sender && !await chat.isMuted(db, other, member, now) && !await limited(env, 'push-message', member + ':' + other, 4, 60_000)) {
+    await notifyUser(env, ctx, { to: other, from: member, topic: 'message', kind: 'message',
+      vars: { name: sender.name, photo: Boolean(photo), voice: voice?.ms, text: clip(photo ? caption : body, 140) }, data: { type: 'message', userId: member } });
   }
-  return duplicate(await findPrevious());
+  return json({ message: messageView(saved, view) }, 201);
 }
 
 async function who(request, env) {
@@ -438,9 +611,9 @@ async function authenticate(request, env) {
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
   if (token.length < 20) return null;
   const hash = await sha256(token);
-  let user = await env.DB.prepare('SELECT * FROM users WHERE token_hash = ?1').bind(hash).first();
+  let user = await env.DB.prepare(`SELECT u.*, ${PLUS} FROM users u WHERE u.token_hash = ?1`).bind(hash).first();
   // Ek cihaz anahtarları (Google ile başka cihazdan giriş). Tablo henüz kurulmadıysa yok sayılır.
-  if (!user) user = await env.DB.prepare('SELECT u.* FROM tokens t JOIN users u ON u.id = t.user WHERE t.hash = ?1').bind(hash).first().catch(() => null);
+  if (!user) user = await env.DB.prepare(`SELECT u.*, ${PLUS} FROM tokens t JOIN users u ON u.id = t.user WHERE t.hash = ?1`).bind(hash).first().catch(() => null);
   if (user) await checkAccount(env, user.id);
   if (user && (!user.seen_at || Date.now() - user.seen_at > 3_600_000)) {
     await env.DB.prepare('UPDATE users SET seen_at = ?2 WHERE id = ?1').bind(user.id, Date.now()).run();
@@ -615,8 +788,13 @@ const hexOf = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).
 function accountDeletion(db,meId) {
   return [
     db.prepare("DELETE FROM flags WHERE target='user:'||?1 OR target IN (SELECT 'photo:'||id FROM place_photos WHERE owner=?1 UNION ALL SELECT 'post:'||id FROM posts WHERE author=?1 UNION ALL SELECT 'comment:'||id FROM comments WHERE author=?1 OR post IN (SELECT id FROM posts WHERE author=?1))").bind(meId),
+    db.prepare("DELETE FROM flags WHERE target IN (SELECT 'message:'||id FROM direct_messages WHERE a=?1 OR b=?1 UNION ALL SELECT 'reply:'||id FROM journey_replies WHERE member=?1 OR card IN (SELECT id FROM journey_cards WHERE owner=?1) UNION ALL SELECT 'journey:'||id FROM journey_cards WHERE owner=?1)").bind(meId),
     db.prepare('DELETE FROM chat_state WHERE member=?1 OR other=?1').bind(meId),
+    db.prepare('DELETE FROM chat_pulse WHERE a=?1 OR b=?1').bind(meId),
+    db.prepare('DELETE FROM chat_prefs WHERE member=?1 OR other=?1').bind(meId),
+    db.prepare('DELETE FROM chat_presence WHERE member=?1').bind(meId),
     db.prepare('DELETE FROM direct_message_hearts WHERE member=?1').bind(meId),
+    db.prepare('DELETE FROM direct_message_reactions WHERE member=?1').bind(meId),
     db.prepare('DELETE FROM direct_messages WHERE a=?1 OR b=?1').bind(meId),
     db.prepare('DELETE FROM likes WHERE user = ?1 OR post IN (SELECT id FROM posts WHERE author = ?1)').bind(meId),
     db.prepare('DELETE FROM comment_likes WHERE user = ?1 OR comment IN (SELECT id FROM comments WHERE author = ?1 OR post IN (SELECT id FROM posts WHERE author = ?1))').bind(meId),
@@ -682,34 +860,14 @@ async function sendMail(env, to, subject, text, html) {
 const MAIL_ORIGIN = 'https://orvian-api.burakhusta.workers.dev';
 const escapeMail = (text) => String(text ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-/** Kod postası. kind: welcome (yeni hesap), verify (yeniden doğrulama), reset (şifre sıfırlama).
- *  Her postada afişlerden biri rastgele seçilir; renkler afişin gökyüzüne göre (serin mavi ya da sıcak şeftali). */
-function codeMail(env, code, kind, name, pick = Math.random()) {
+/** Kod postası. kind: welcome (yeni hesap), verify (yeniden doğrulama), login (giriş), reset (şifre sıfırlama).
+ *  Metinler `lang` dilinde (strings.js). Her postada afişlerden biri rastgele seçilir; renkler afişin gökyüzüne göre
+ *  (serin mavi ya da sıcak şeftali). Yazılı afişte Türkçe "hoş geldin" var: öbür dillerde yazısız kırpım kullanılır. */
+function codeMail(env, code, kind, name, pick = Math.random(), lang = 'tr') {
   const origin = env.PUBLIC_URL ?? MAIL_ORIGIN;
-  const hello = name && name !== 'Gezgin' ? escapeMail(name.split(' ')[0]) : '';
   const welcome = kind === 'welcome';
-  const copy = {
-    welcome: {
-      subject: `Orvian'a hoş geldin! Kodun: ${code}`,
-      title: hello ? `Selam ${hello}, yolun açık olsun` : 'Yolun açık olsun',
-      lead: 'Hesabını açmak için son bir adım kaldı. Aşağıdaki kodu uygulamaya yaz, keşfe başla.',
-    },
-    verify: {
-      subject: `E-posta doğrulama kodun: ${code}`,
-      title: 'E-postanı doğrula',
-      lead: 'Orvian hesabındaki e-posta adresinin sana ait olduğunu doğrulamak için bu kodu uygulamaya yaz.',
-    },
-    login: {
-      subject: `Orvian giriş kodun: ${code}`,
-      title: hello ? `Selam ${hello}, giriş yapıyorsun` : 'Giriş yapıyorsun',
-      lead: 'Orvian hesabına girmek için bu kodu uygulamaya yaz. Giriş yapan sen değilsen şifreni hemen değiştir.',
-    },
-    reset: {
-      subject: `Şifre sıfırlama kodun: ${code}`,
-      title: 'Şifreni yenileyelim',
-      lead: 'Bu kodu uygulamaya yaz, ardından yeni şifreni belirle. Kayıtlı yerlerin ve gezilerin yerinde kalır.',
-    },
-  }[kind] ?? { subject: 'Orvian kodun: ' + code, title: 'Kodun', lead: 'Bu kodu uygulamaya yaz.' };
+  const copy = mailText(lang, kind, name && name !== 'Gezgin' ? name.split(' ')[0] : '', code);
+  const poster = welcome && lang === 'tr';
 
   const index = mailHeroes.length ? Math.floor(pick * mailHeroes.length) % mailHeroes.length : -1;
   const hero = index >= 0 ? mailHeroes[index] : null;
@@ -722,50 +880,46 @@ function codeMail(env, code, kind, name, pick = Math.random()) {
   const digits = code.split('').map((digit) =>
     `<td style="padding:0 4px"><div style="width:44px;height:58px;line-height:58px;border-radius:16px;background:${t.cell};border:1px solid ${t.line};box-shadow:0 2px 0 ${t.line};font-family:${font};font-size:28px;font-weight:700;color:${t.ink};text-align:center">${digit}</div></td>`).join('');
 
-  const top = welcome && hero
+  const top = poster && hero
     ? `<tr><td style="padding:0;font-size:0;line-height:0"><img src="${origin}/mail/w${index + 1}.jpg" width="560" alt="Orvian’a hoş geldin" style="display:block;border:0;width:100%;max-width:560px;height:auto"></td></tr>`
     : `<tr><td style="padding:26px 30px 0"><img src="${origin}/mail/logo.png" width="112" alt="Orvian" style="display:block;border:0;width:112px;height:auto"></td></tr>`
       + (hero ? `<tr><td align="center" style="padding:18px 30px 0"><img src="${origin}/mail/c${index + 1}.jpg" width="200" alt="" style="display:block;border:0;width:200px;height:auto;border-radius:28px"></td></tr>` : '');
 
   const perks = welcome ? `<tr><td style="padding:10px 26px 4px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${t.soft};border-radius:22px"><tr><td style="padding:18px 20px">
-${[
-    ['Türkiye’de 16.000’den fazla yer', 'Antik kentler, şelaleler, saklı koylar haritada seni bekliyor.'],
-    ['Rotanı çiz, sesle git', 'Duraklarını ekle, sesli navigasyonla yola çık.'],
-    ['Gittiğin her yer pasaportuna', 'Gezdiğin yerleri işaretle, damgaları topla.'],
-  ].map(([head, body], i) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+${copy.perks.map(([head, body], i) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
 <td width="62" valign="middle" style="padding:${i ? 14 : 0}px 0 0"><img src="${origin}/mail/i-${['pin', 'route', 'stamp'][i]}-${warm ? 'warm' : 'cool'}.gif" width="48" height="48" alt="" style="display:block;border:0;width:48px;height:48px;border-radius:14px"></td>
 <td valign="middle" style="padding:${i ? 14 : 0}px 0 0;font-family:${font}"><div style="font-size:15px;line-height:1.35;font-weight:700;color:${t.ink}">${head}</div><div style="font-size:13.5px;line-height:1.45;color:${t.body}">${body}</div></td></tr></table>`).join('\n')}
 </td></tr></table></td></tr>` : '';
 
   const spaced = code.slice(0, 3) + ' ' + code.slice(3);
-  const text = `${copy.title.replace(/’/g, "'")}\n\n${copy.lead}\n\nKodun: ${spaced}\n\nKod 15 dakika geçerli. Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin; hesabında bir şey değişmez.\n\nOrvian · Beyond the Known.\nEvo Corp`;
-  const html = `<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  const text = `${copy.title}\n\n${copy.lead}\n\n${copy.label}: ${spaced}\n\n${copy.validText} ${copy.ignore}\n\nOrvian · Beyond the Known.\nEvo Corp`;
+  const html = `<!doctype html><html lang="${lang}" dir="${dirOf(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only"><title>${escapeMail(copy.title)}</title></head>
 <body style="margin:0;padding:0;background:${t.page};-webkit-text-size-adjust:100%">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0">Kodun: ${spaced} · 15 dakika geçerli</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${t.page}"><tr><td align="center" style="padding:28px 12px 36px">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">${copy.label}: ${spaced} · ${copy.validText}</div>
+<table role="presentation" dir="${dirOf(lang)}" width="100%" cellpadding="0" cellspacing="0" style="background:${t.page}"><tr><td align="center" style="padding:28px 12px 36px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#FFFFFF;border-radius:32px;overflow:hidden;box-shadow:0 18px 50px rgba(15,30,61,0.08);font-family:${font}">
 ${top}
-<tr><td style="padding:${welcome ? 26 : 20}px 30px 0">
-<h1 style="margin:0 0 8px;font-family:${font};font-size:26px;line-height:1.2;font-weight:800;letter-spacing:-0.4px;color:${t.ink}">${copy.title}</h1>
+<tr><td style="padding:${poster ? 26 : 20}px 30px 0">
+<h1 style="margin:0 0 8px;font-family:${font};font-size:26px;line-height:1.2;font-weight:800;letter-spacing:-0.4px;color:${t.ink}">${escapeMail(copy.title)}</h1>
 <p style="margin:0;font-size:16px;line-height:1.55;color:${t.body}">${copy.lead}</p></td></tr>
 <tr><td style="padding:22px 26px 4px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${t.soft};border-radius:24px"><tr><td align="center" style="padding:20px 10px 18px">
-<div style="font-size:12px;letter-spacing:1.4px;text-transform:uppercase;font-weight:700;color:${t.accent};margin-bottom:12px">${kind === 'reset' ? 'Sıfırlama kodun' : 'Giriş kodun'}</div>
-<table role="presentation" cellpadding="0" cellspacing="0"><tr>${digits}</tr></table>
-<div style="margin-top:14px;font-size:13px;line-height:1.4;color:${t.mute}">15 dakika geçerli · Kimseyle paylaşma</div>
+<div style="font-size:12px;letter-spacing:1.4px;text-transform:uppercase;font-weight:700;color:${t.accent};margin-bottom:12px">${copy.label}</div>
+<table role="presentation" dir="ltr" cellpadding="0" cellspacing="0"><tr>${digits}</tr></table>
+<div style="margin-top:14px;font-size:13px;line-height:1.4;color:${t.mute}">${copy.valid}</div>
 </td></tr></table></td></tr>
 ${perks}
 <tr><td style="padding:22px 30px 28px">
 <div style="border-top:1px solid ${t.line};padding-top:18px;font-size:12.5px;line-height:1.6;color:${t.mute}">
-Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin; hesabında bir şey değişmez.<br>
+${copy.ignore}<br>
 <span style="color:${t.ink};font-weight:700">Orvian</span> · Beyond the Known. · Evo Corp</div></td></tr>
 </table></td></tr></table></body></html>`;
   return { subject: copy.subject, text, html };
 }
 
-/** 6 haneli kod üretir, özetini saklar ve gönderir. Aynı amaç için önceki kod geçersiz olur. */
+/** 6 haneli kod üretir, özetini saklar ve gönderir. Aynı amaç için önceki kod geçersiz olur. `options.lang`: posta dili. */
 async function sendCode(env, email, purpose, user, options = {}) {
   // App Store inceleme hesabı e-posta kutusuna erişemez: sabit kod (REVIEW_CODE) geçerlidir, posta gönderilmez.
   if (reviewAccount(env, email)) return true;
@@ -773,7 +927,7 @@ async function sendCode(env, email, purpose, user, options = {}) {
   const hash = await sha256((env.SALT ?? 'orvian') + ':' + purpose + ':' + email + ':' + code);
   await env.DB.prepare('INSERT INTO email_codes (email, purpose, hash, user, expires, tries) VALUES (?1, ?2, ?3, ?4, ?5, 0) ON CONFLICT(email, purpose) DO UPDATE SET hash = ?3, user = ?4, expires = ?5, tries = 0')
     .bind(email, purpose, hash, user ?? null, Date.now() + CODE_MS).run();
-  const mail = codeMail(env, code, options.welcome ? 'welcome' : purpose, options.name);
+  const mail = codeMail(env, code, options.welcome ? 'welcome' : purpose, options.name, undefined, options.lang);
   return sendMail(env, email, mail.subject, mail.text, mail.html);
 }
 
@@ -812,7 +966,7 @@ async function gunzip(bytes) {
 }
 
 const mediaUrl = (origin, id) => (id ? origin + '/m/' + id : null);
-const userView = (origin, row) => ({ id: row.id, name: row.name, handle: row.handle, avatar: mediaUrl(origin, row.avatar), bio: row.bio ?? null });
+const userView = (origin, row) => ({ id: row.id, name: row.name, handle: row.handle, avatar: mediaUrl(origin, row.avatar), bio: row.bio ?? null, ...plusOf(row) });
 
 function handleFrom(text) {
   const base = fold(text).replace(/[^a-z0-9_.]+/g, '').replace(/^[._]+|[._]+$/g, '').slice(0, 18);
@@ -845,7 +999,7 @@ async function relation(env, me, other) {
 function postView(origin, row) {
   return {
     id: row.id,
-    author: { id: row.author, name: row.name, handle: row.handle, avatar: mediaUrl(origin, row.avatar) },
+    author: { id: row.author, name: row.name, handle: row.handle, avatar: mediaUrl(origin, row.avatar), ...plusOf(row) },
     title: row.title, text: row.text ?? '', location: row.location, kind: row.kind,
     tags: row.tags ? JSON.parse(row.tags) : [],
     point: row.lat === null || row.lat === undefined ? null : { latitude: row.lat, longitude: row.lon },
@@ -855,7 +1009,7 @@ function postView(origin, row) {
   };
 }
 
-const POST_SELECT = `SELECT p.*, u.name, u.handle, u.avatar,
+const POST_SELECT = `SELECT p.*, u.name, u.handle, u.avatar, ${PLUS},
   (SELECT COUNT(*) FROM likes l WHERE l.post = p.id) AS like_count,
   (SELECT COUNT(*) FROM comments c WHERE c.post = p.id) AS comment_count,
   EXISTS (SELECT 1 FROM likes l WHERE l.post = p.id AND l.user = ?1) AS liked
@@ -875,18 +1029,19 @@ function parsePoint(text) {
   const [lat, lon] = String(text ?? '').split(',').map(Number);
   return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : null;
 }
-function page(env, { title, subtitle, body = '', image, buttons, url, noindex = false, eyebrow = 'ORVIAN İLE PAYLAŞILDI', openInApp = false }) {
-  const app = env.APP_URL ? `<a class="ghost" href="${escapeHtml(env.APP_URL)}">Orvian’ı edin</a>` : '';
+/** `words`: pageText(dil); sayfanın dili tarayıcınınki (Accept-Language). */
+function page(env, words, { title, subtitle, body = '', image, buttons, url, noindex = false, eyebrow = words.shared, openInApp = false }) {
+  const app = env.APP_URL ? `<a class="ghost" href="${escapeHtml(env.APP_URL)}">${escapeHtml(words.get)}</a>` : '';
   // Evrensel bağlantı çalışmadıysa (uygulama içi tarayıcı, adres çubuğuna yapıştırma) aynı yol orvian:// şemasıyla uygulamada açılır.
   let open = '';
   if (openInApp) {
     const target = new URL(url);
-    open = `<a class="primary" href="${escapeHtml('orvian://' + target.pathname.replace(/^\/+/, '') + target.search)}">Orvian’da aç</a>`;
+    open = `<a class="primary" href="${escapeHtml('orvian://' + target.pathname.replace(/^\/+/, '') + target.search)}">${escapeHtml(words.open)}</a>`;
   }
-  return new Response(`<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8">
+  return new Response(`<!DOCTYPE html><html lang="${words.lang}" dir="${words.dir}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>${escapeHtml(title)} · Orvian</title>
-<meta property="og:title" content="${escapeHtml(title)}"><meta property="og:description" content="${escapeHtml(subtitle || 'Orvian ile paylaşıldı')}">
+<title>${escapeHtml(title === 'Orvian' ? title : title + ' · Orvian')}</title>
+<meta property="og:title" content="${escapeHtml(title)}"><meta property="og:description" content="${escapeHtml(subtitle || words.shared)}">
 <meta property="og:site_name" content="Orvian"><meta property="og:url" content="${escapeHtml(url)}">
 ${image ? `<meta property="og:image" content="${escapeHtml(image)}"><meta name="twitter:card" content="summary_large_image">` : ''}
 ${noindex ? '<meta name="robots" content="noindex">' : ''}<meta name="theme-color" content="#1C1035">
@@ -899,7 +1054,7 @@ main{width:100%;max-width:480px;padding:28px 22px 40px}
 .card{margin-top:22px;border-radius:26px;background:#ffffff14;border:1px solid #ffffff2e;overflow:hidden}
 .card img{width:100%;display:block;max-height:340px;object-fit:cover}
 .inner{padding:20px}
-.eyebrow{color:#F4C577;font-size:12px;font-weight:700;letter-spacing:1.3px}
+.eyebrow{color:#F4C577;font-size:12px;font-weight:700;letter-spacing:1.3px;text-transform:uppercase}
 h1{font-family:Georgia,serif;font-size:30px;line-height:1.15;margin:8px 0 6px}
 p{color:#ffffffcc;line-height:1.45;margin:6px 0}
 .meta{color:#ffffffaa;font-size:14px}
@@ -912,14 +1067,14 @@ a{display:flex;align-items:center;justify-content:center;gap:8px;height:52px;bor
 <div class="eyebrow">${escapeHtml(eyebrow)}</div><h1>${escapeHtml(title)}</h1>${subtitle ? `<p class="meta">${escapeHtml(subtitle)}</p>` : ''}${body}
 </div></div>
 <div class="buttons">${open}${buttons.map(([label, href, kind]) => `<a class="${open && kind === 'primary' ? 'secondary' : kind}" href="${escapeHtml(href)}">${escapeHtml(label)}</a>`).join('')}${app}</div>
-</main></body></html>`, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
+</main></body></html>`, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'Content-Language': words.lang, Vary: 'Accept-Language' } });
 }
-function placeButtons(point, name) {
+function placeButtons(words, point, name) {
   const ll = point.lat + ',' + point.lon;
   return [
-    ['Yol tarifi al', 'https://maps.apple.com/?daddr=' + ll + '&dirflg=d', 'primary'],
-    ['Apple Haritalar’da aç', 'https://maps.apple.com/?ll=' + ll + '&q=' + encodeURIComponent(name || 'Konum'), 'secondary'],
-    ['Google Haritalar’da aç', 'https://www.google.com/maps/search/?api=1&query=' + ll, 'secondary'],
+    [words.directions, 'https://maps.apple.com/?daddr=' + ll + '&dirflg=d', 'primary'],
+    [words.apple, 'https://maps.apple.com/?ll=' + ll + '&q=' + encodeURIComponent(name || words.place), 'secondary'],
+    [words.google, 'https://www.google.com/maps/search/?api=1&query=' + ll, 'secondary'],
   ];
 }
 
@@ -1071,7 +1226,7 @@ async function resolvePhotos(env, origin, items) {
 
 function placePhotoView(origin, row, meId) {
   return { id: row.id, place: row.place, url: mediaUrl(origin, row.media), createdAt: row.created_at, mine: row.owner === meId,
-    author: { id: row.owner, name: row.name, handle: row.handle, avatar: mediaUrl(origin, row.avatar) } };
+    author: { id: row.owner, name: row.name, handle: row.handle, avatar: mediaUrl(origin, row.avatar), ...plusOf(row) } };
 }
 
 // ---------- push bildirimleri (Expo Push API → APNs / FCM)
@@ -1103,8 +1258,9 @@ async function sendPush(env, messages) {
 /**
  * `to` kullanıcısının bütün cihazlarına bildirim. `from` engelliyse ya da kendisiyse gönderilmez.
  * `topic`: kullanıcının Ayarlar'dan kapatabildiği tür (push_tokens.mute, virgüllü liste). Konusuz bildirim her zaman gider.
+ * `kind` + `vars`: metnin adı ve değişkenleri (strings.js); her cihaz kendi dilinde alır.
  */
-async function notifyUser(env, ctx, { to, from, title, body, data, topic }) {
+async function notifyUser(env, ctx, { to, from, kind, vars, data, topic }) {
   if (!to || to === from) return;
   const job = (async () => {
     if (from) {
@@ -1113,7 +1269,7 @@ async function notifyUser(env, ctx, { to, from, title, body, data, topic }) {
     }
     const { results } = await env.DB.prepare(`SELECT token, (SELECT lang FROM push_preferences WHERE token=push_tokens.token) AS lang FROM push_tokens WHERE user = ?1
       AND (?2 = '' OR mute IS NULL OR instr(',' || mute || ',', ',' || ?2 || ',') = 0) ORDER BY updated_at DESC LIMIT 10`).bind(to, topic ?? '').all();
-    await sendPush(env, results.map((row) => ({ to: row.token, title, body, data, sound: row.lang ? 'orvian.wav' : 'default', priority: 'high', channelId: row.lang ? 'social-v2' : 'social' })));
+    await sendPush(env, results.map((row) => ({ to: row.token, ...pushText(row.lang, kind, vars), data, sound: row.lang ? 'orvian.wav' : 'default', priority: 'high', channelId: row.lang ? 'social-v2' : 'social' })));
   })().catch((error) => console.error('push', String(error)));
   if (ctx?.waitUntil) ctx.waitUntil(job); else await job;
 }
@@ -1129,24 +1285,23 @@ async function eveningDigest(env, now) {
         WHERE p.created_at > ?2 AND p.flags < 3 AND p.author IN (${FRIENDS_OF}) GROUP BY p.author ORDER BY n DESC LIMIT 5`).bind(user, now - DAY).all();
       if (authors.length) {
         const total = authors.reduce((sum, row) => sum + row.n, 0);
-        const names = authors.map((row) => row.name.split(' ')[0]);
-        const who = names.length === 1 ? names[0] : names.length === 2 ? names[0] + ' ve ' + names[1] : names[0] + ', ' + names[1] + ' ve ' + (names.length - 2) + ' kişi daha';
-        await notifyUser(env, null, { to: user, topic: 'digest', title: 'Bugün arkadaşların ' + total + ' paylaşım yaptı',
-          body: who + ' yeni yerler paylaştı. Akışa bir göz at.', data: { type: 'digest' } });
+        await notifyUser(env, null, { to: user, topic: 'digest', kind: 'digest',
+          vars: { n: total, names: authors.map((row) => row.name.split(' ')[0]) }, data: { type: 'digest' } });
       }
       // İstek 20–44 saat önce geldiyse ve hâlâ bekliyorsa bir kez hatırlat.
-      const pending = await db.prepare(`SELECT u.name FROM friendships f JOIN users u ON u.id = f.requested_by
+      const pending = await db.prepare(`SELECT u.id, u.name FROM friendships f JOIN users u ON u.id = f.requested_by
         WHERE (f.a = ?1 OR f.b = ?1) AND f.requested_by != ?1 AND f.status = 'pending' AND f.created_at BETWEEN ?2 AND ?3 LIMIT 3`)
         .bind(user, now - 44 * 3_600_000, now - 20 * 3_600_000).all();
       if (pending.results.length) {
-        const first = pending.results[0].name;
-        await notifyUser(env, null, { to: user, topic: 'digest', title: 'Arkadaşlık isteği bekliyor',
-          body: pending.results.length === 1 ? first + ' seni arkadaş olarak eklemek istiyor.' : first + ' ve ' + (pending.results.length - 1) + ' kişi daha seni eklemek istiyor.',
-          data: { type: 'friend_request' } });
+        await notifyUser(env, null, { to: user, topic: 'digest', kind: 'pending',
+          vars: { name: pending.results[0].name, more: pending.results.length - 1 },
+          data: pending.results.length === 1 ? { type: 'friend_request', userId: pending.results[0].id } : { type: 'friend_request' } });
       }
     } catch (error) { console.error('digest', String(error)); }
   }
 }
+
+const chat = chatExtras({ json, fail, fold, limited, cleanText, offensive, validMessageId, touchChat, CHAT_ALLOWED, chatForbidden, notBlocked, maxLength: MAX_DIRECT_MESSAGE });
 
 // ---------- uç noktalar
 async function route(request, env, ctx) {
@@ -1157,6 +1312,8 @@ async function route(request, env, ctx) {
   const now = Date.now();
   const db = env.DB;
   const segments = path.split('/').filter(Boolean);
+  // E-postanın dili: uygulamada seçili dil. Başlığı göndermeyen eski sürümler Türkçe alır.
+  const lang = langOf(request.headers.get('X-Orvian-Lang')) ?? 'tr';
 
   if (method === 'OPTIONS') return new Response(null, { headers: cors });
 
@@ -1195,7 +1352,8 @@ async function route(request, env, ctx) {
   }
 
   // --- sayfalar
-  if (method === 'GET' && path === '/') return page(env, { title: 'Orvian', subtitle: 'Keşfet, yol bul, paylaş.', buttons: [], url: url.href });
+  const words = method === 'GET' ? pageText(acceptedLanguage(request.headers.get('Accept-Language'))) : null;
+  if (method === 'GET' && path === '/') return page(env, words, { title: 'Orvian', subtitle: words.tagline, eyebrow: 'Beyond the Known.', buttons: [], url: url.href });
   // Kullanım Koşulları, Gizlilik Politikası, KVKK Aydınlatma Metni, Destek (App Store Connect adresleri). Üretici: scripts/build-legal-pages.mjs
   if (method === 'GET') {
     const legal = legalPages[legalPageAliases[path] ?? path];
@@ -1232,21 +1390,21 @@ async function route(request, env, ctx) {
   if (method === 'GET' && path === '/p') {
     const point = parsePoint(url.searchParams.get('ll'));
     if (!point) return fail(400, 'konum');
-    const name = cleanText(url.searchParams.get('n'), 120) ?? 'Paylaşılan konum';
+    const name = cleanText(url.searchParams.get('n'), 120) ?? words.place;
     const image = url.searchParams.get('i');
-    return page(env, { title: name, subtitle: cleanText(url.searchParams.get('s'), 200) ?? point.lat.toFixed(5) + ', ' + point.lon.toFixed(5),
-      image: image && /^https:\/\//.test(image) ? image : undefined, buttons: placeButtons(point, name), url: url.href, openInApp: true });
+    return page(env, words, { title: name, subtitle: cleanText(url.searchParams.get('s'), 200) ?? point.lat.toFixed(5) + ', ' + point.lon.toFixed(5),
+      image: image && /^https:\/\//.test(image) ? image : undefined, buttons: placeButtons(words, point, name), url: url.href, openInApp: true });
   }
   if (method === 'GET' && path === '/r') {
     const to = parsePoint(url.searchParams.get('to'));
     if (!to) return fail(400, 'varış');
     const from = parsePoint(url.searchParams.get('from'));
-    const name = cleanText(url.searchParams.get('n'), 120) ?? 'Varış';
+    const name = cleanText(url.searchParams.get('n'), 120);
     const mode = url.searchParams.get('m') === 'Yaya' ? 'w' : 'd';
     const saddr = from ? '&saddr=' + from.lat + ',' + from.lon : '';
-    return page(env, { title: name + ' rotası', subtitle: cleanText(url.searchParams.get('s'), 200) ?? undefined, url: url.href, openInApp: true, buttons: [
-      ['Rotayı Apple Haritalar’da aç', 'https://maps.apple.com/?daddr=' + to.lat + ',' + to.lon + saddr + '&dirflg=' + mode, 'primary'],
-      ['Google Haritalar’da aç', 'https://www.google.com/maps/dir/?api=1&destination=' + to.lat + ',' + to.lon + (from ? '&origin=' + from.lat + ',' + from.lon : '') + '&travelmode=' + (mode === 'w' ? 'walking' : 'driving'), 'secondary'],
+    return page(env, words, { title: words.route(name), subtitle: cleanText(url.searchParams.get('s'), 200) ?? undefined, url: url.href, openInApp: true, buttons: [
+      [words.routeApple, 'https://maps.apple.com/?daddr=' + to.lat + ',' + to.lon + saddr + '&dirflg=' + mode, 'primary'],
+      [words.google, 'https://www.google.com/maps/dir/?api=1&destination=' + to.lat + ',' + to.lon + (from ? '&origin=' + from.lat + ',' + from.lon : '') + '&travelmode=' + (mode === 'w' ? 'walking' : 'driving'), 'secondary'],
     ] });
   }
   // Herkese açık profil (9 Aralık 2026): /u/<kullanıcı adı>. Yalnız uygulamada zaten herkese açık olanlar: ad, foto,
@@ -1254,7 +1412,7 @@ async function route(request, env, ctx) {
   if (method === 'GET' && segments[0] === 'u' && segments[1]) {
     const handle = fold(safeDecode(segments[1]) ?? '').replace(/^@/, '').slice(0, 24);
     const row = await db.prepare('SELECT * FROM users WHERE handle = ?1').bind(handle).first();
-    if (!row) return page(env, { title: 'Profil bulunamadı', subtitle: 'Kullanıcı adı değişmiş ya da hesap silinmiş olabilir.', buttons: [], url: url.href, noindex: true });
+    if (!row) return page(env, words, { title: words.noProfile, subtitle: words.noProfileText, buttons: [], url: url.href, noindex: true });
     const counts = await db.prepare(`SELECT (SELECT COUNT(*) FROM posts WHERE author = ?1 AND visibility = 'public' AND flags < 3 AND story = 0) AS posts,
       (SELECT COUNT(*) FROM friendships WHERE (a = ?1 OR b = ?1) AND status = 'accepted') AS friends`).bind(row.id).first();
     const { results } = await db.prepare(`SELECT id, media FROM posts WHERE author = ?1 AND visibility = 'public' AND flags < 3 AND story = 0 AND media IS NOT NULL
@@ -1263,18 +1421,18 @@ async function route(request, env, ctx) {
     const photos = results.map((post) => `<a href="${escapeHtml(origin + '/s/' + post.id)}" style="height:auto;border-radius:0"><img src="${escapeHtml(mediaUrl(origin, post.media))}" alt=""></a>`).join('');
     const body = (avatar ? `<img class="avatar" src="${escapeHtml(avatar)}" alt="">` : '')
       + (row.bio ? `<p>${escapeHtml(row.bio)}</p>` : '')
-      + `<div class="stats"><span><b>${counts.posts}</b>paylaşım</span><span><b>${counts.friends}</b>arkadaş</span></div>`
+      + `<div class="stats"><span><b>${counts.posts}</b>${words.count(counts.posts, 'posts')}</span><span><b>${counts.friends}</b>${words.count(counts.friends, 'friends')}</span></div>`
       + (photos ? `<div class="grid">${photos}</div>` : '');
-    return page(env, { title: row.name, subtitle: '@' + row.handle + ' · Orvian gezgini', eyebrow: 'ORVIAN PROFİLİ', body, url: url.href, noindex: true, openInApp: true,
+    return page(env, words, { title: row.name, subtitle: '@' + row.handle + ' · ' + words.traveller, eyebrow: words.profile, body, url: url.href, noindex: true, openInApp: true,
       image: avatar ?? (results[0] ? mediaUrl(origin, results[0].media) : undefined), buttons: [] });
   }
   if (method === 'GET' && segments[0] === 's' && segments[1]) {
     const row = await db.prepare('SELECT p.*, u.name FROM posts p JOIN users u ON u.id = p.author WHERE p.id = ?1').bind(segments[1]).first();
-    if (!row || row.visibility !== 'public' || row.flags >= 3) return page(env, { title: 'Paylaşım bulunamadı', subtitle: 'Silinmiş ya da yalnız arkadaşlara açık olabilir.', buttons: [], url: url.href });
+    if (!row || row.visibility !== 'public' || row.flags >= 3) return page(env, words, { title: words.noPost, subtitle: words.noPostText, buttons: [], url: url.href });
     const point = row.lat === null ? null : { lat: row.lat, lon: row.lon };
-    return page(env, { title: row.title || row.location || row.name + ' bir keşif paylaştı', subtitle: [row.name, row.location].filter(Boolean).join(' · '),
+    return page(env, words, { title: row.title || row.location || words.posted(row.name), subtitle: [row.name, row.location].filter(Boolean).join(' · '),
       body: row.text ? `<p>${escapeHtml(row.text)}</p>` : '', image: mediaUrl(origin, row.media) ?? undefined, url: url.href, openInApp: true,
-      buttons: point ? placeButtons(point, row.title || row.location) : [] });
+      buttons: point ? placeButtons(words, point, row.title || row.location) : [] });
   }
   if (method === 'GET' && segments[0] === 'm' && segments[1]) {
     const row = await db.prepare('SELECT type, size FROM media WHERE id = ?1').bind(segments[1]).first();
@@ -1294,6 +1452,11 @@ async function route(request, env, ctx) {
       'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", ...cors } });
   }
 
+  // --- Anlar videosu (imzalı adres, parça parça): video.js
+  if ((method === 'GET' || method === 'HEAD') && segments[0] === 'v1' && segments[1] === 'clips' && segments[2] && segments.length === 3) {
+    return clipRoute(request, env, ctx, { id: segments[2], query: url.searchParams, now, fail });
+  }
+
   // --- yol bildirimleri (anonim; IP özetiyle sınırlı)
   if (segments[0] === 'v1' && segments[1] === 'road-reports') {
     if (method === 'GET' && segments.length === 2) {
@@ -1311,7 +1474,7 @@ async function route(request, env, ctx) {
       const lat = cleanNumber(body?.lat, 35.5, 42.5), lon = cleanNumber(body?.lon, 25.5, 45);
       const life = typeof body?.kind === 'string' && Object.hasOwn(REPORT_KINDS, body.kind) ? REPORT_KINDS[body.kind] : undefined;
       if (!life || lat === null || lon === null) return fail(400, 'geçersiz bildirim');
-      if (await limited(env, 'report', ip, 12, 600_000)) return fail(429, 'çok sık');
+      if (await limited(env, 'report', ip, 12, 600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
       const heading = Number.isFinite(Number(body.heading)) ? ((Math.round(Number(body.heading)) % 360) + 360) % 360 : null;
       // 150 m içinde aynı türden canlı bildirim varsa yenisi açılmaz, o uzatılır.
       const twin = await db.prepare('SELECT * FROM road_reports WHERE kind = ?1 AND lat BETWEEN ?2 AND ?3 AND lon BETWEEN ?4 AND ?5 AND expires_at > ?6 AND no < 2 LIMIT 1')
@@ -1329,7 +1492,7 @@ async function route(request, env, ctx) {
     if (method === 'POST' && segments[3] === 'vote') {
       const body = await request.json().catch(() => null);
       if (typeof body?.still !== 'boolean') return fail(400, 'geçersiz oy');
-      if (await limited(env, 'vote', ip, 30, 600_000)) return fail(429, 'çok sık');
+      if (await limited(env, 'vote', ip, 30, 600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
       const row = await db.prepare('SELECT kind, expires_at FROM road_reports WHERE id = ?1').bind(segments[2]).first();
       // Aynı bağlantı bir bildirime bir kez oy verir: eskiden tek kişi iki "artık yok" oyuyla her bildirimi silebiliyordu.
       if (row && !(await limited(env, 'vote-once', ip + ':' + segments[2], 1, DAY))) {
@@ -1338,7 +1501,7 @@ async function route(request, env, ctx) {
       }
       return json({ ok: true });
     }
-    return fail(404, 'bulunamadı');
+    return fail(404, 'İçerik bulunamadı.');
   }
 
   // --- otel fiyatları (15 Aralık 2026): Booking.com Demand API (resmî ortaklık; fiyat kazıma YOK). scripts/stay-rates-server.mjs'in
@@ -1373,13 +1536,13 @@ async function route(request, env, ctx) {
       const body = await request.json().catch(() => null);
       const samples = Array.isArray(body?.samples) ? body.samples.slice(0, 40) : [];
       const ip = await who(request, env);
-      if (await limited(env, 'traffic', ip, 120, 3_600_000)) return fail(429, 'çok sık');
+      if (await limited(env, 'traffic', ip, 120, 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
       const minute = Math.floor(now / 60_000);
       const rows = samples.filter((s) => typeof s?.c === 'string' && cellPattern.test(s.c) && Number.isInteger(s.d) && s.d >= 0 && s.d < 8
         && Number.isFinite(s.s) && s.s >= 0 && s.s <= 200 && Number.isFinite(s.r) && s.r >= 10 && s.r <= 150);
       if (rows.length) await db.batch(rows.map((s) => db.prepare('INSERT INTO traffic (cell, dir, minute, speed, ref) VALUES (?1, ?2, ?3, ?4, ?5)')
         .bind(s.c, s.d, minute, Math.round(s.s * 10) / 10, Math.round(s.r))));
-      // Bir saatten eski örnekler arada bir silinir.
+      // Bir saatten eski örnekler arada bir burada, yarım saatte bir de `scheduled` içinde silinir (gizlilik metni: en geç iki saat).
       if (Math.random() < 0.05) ctx.waitUntil(db.prepare('DELETE FROM traffic WHERE minute < ?1').bind(minute - 60).run());
       return json({ ok: true, saved: rows.length });
     }
@@ -1416,18 +1579,18 @@ async function route(request, env, ctx) {
         wiki: cleanText(p.wiki, 260), type: cleanText(p.type, 60), lat: cleanNumber(p.lat, -90, 90) ?? undefined, lon: cleanNumber(p.lon, -180, 180) ?? undefined }];
     }) : [];
     if (!items.length) return json({ photos: {} });
-    if (await limited(env, 'photos', await who(request, env), 900, 3_600_000)) return fail(429, 'çok sık');
+    if (await limited(env, 'photos', await who(request, env), 900, 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
     return json({ photos: await resolvePhotos(env, origin, items) });
   }
   if (method === 'GET' && segments[0] === 'v1' && segments[1] === 'places' && segments[2] && segments[3] === 'photos') {
     const viewer = await authenticate(request, env);
-    const { results } = await db.prepare(`SELECT pp.*, u.name, u.handle, u.avatar FROM place_photos pp JOIN users u ON u.id = pp.owner
+    const { results } = await db.prepare(`SELECT pp.*, u.name, u.handle, u.avatar, ${PLUS} FROM place_photos pp JOIN users u ON u.id = pp.owner
       WHERE pp.place = ?1 AND pp.flags < 3 ${viewer ? 'AND ' + notBlocked('pp.owner').replaceAll('?1', '?2') : ''} ORDER BY pp.created_at DESC LIMIT 60`)
       .bind(safeDecode(segments[2]) ?? '', ...(viewer ? [viewer.id] : [])).all();
     return json({ photos: results.map((row) => placePhotoView(origin, row, viewer?.id)) });
   }
 
-  if (segments[0] !== 'v1') return fail(404, 'bulunamadı');
+  if (segments[0] !== 'v1') return fail(404, 'İçerik bulunamadı.');
 
   // --- hesap açma (kimliksiz)
   // --- Google ile giriş (Bearer isteğe bağlı)
@@ -1445,7 +1608,7 @@ async function route(request, env, ctx) {
     if (await limited(env, 'email', await sha256(email), 12, 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
     const code = body?.code;
     if (code === undefined || code === null || code === '') {
-      ctx.waitUntil(sendCode(env, email, 'login', null, { name: cleanText(claims.name, 40) }).catch((error) => console.error('google code mail', String(error))));
+      ctx.waitUntil(sendCode(env, email, 'login', null, { name: cleanText(claims.name, 40), lang }).catch((error) => console.error('google code mail', String(error))));
       return json({ codeRequired: true, email }, 202);
     }
     if (!(await useCode(env, email, 'login', code))) return fail(400, 'Kod hatalı ya da süresi geçmiş. Yeni kod iste.');
@@ -1456,7 +1619,7 @@ async function route(request, env, ctx) {
     const audiences = String(env.GOOGLE_CLIENT_IDS ?? '').split(',').map((value) => value.trim()).filter(Boolean);
     if (!audiences.length) return fail(503, 'Google ile giriş sunucuda ayarlanmadı.');
     const body = await request.json().catch(() => null);
-    if (await limited(env, 'google', await who(request, env), 40, 3_600_000)) return fail(429, 'çok sık');
+    if (await limited(env, 'google', await who(request, env), 40, 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
     const claims = await verifyGoogleToken(body?.idToken, audiences);
     if (!claims) return fail(401, 'Google kimliği doğrulanamadı.');
     const current = await authenticate(request, env);
@@ -1470,7 +1633,7 @@ async function route(request, env, ctx) {
       await db.prepare("INSERT INTO identities (provider, subject, user, created_at) VALUES ('google', ?1, ?2, ?3)").bind(claims.sub, current.id, now).run();
       return json({ user: userView(origin, current) });
     }
-    if (await limited(env, 'signup', await who(request, env), Number(env.SIGNUP_LIMIT ?? 6), 3_600_000)) return fail(429, 'çok sık');
+    if (await limited(env, 'signup', await who(request, env), Number(env.SIGNUP_LIMIT ?? 6), 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
     let name = cleanText(body?.name, 40) ?? cleanText(claims.name, 40);
     if (!name || name.length < 2 || offensive(name)) name = 'Gezgin';
     const token = randomToken();
@@ -1489,7 +1652,7 @@ async function route(request, env, ctx) {
     const body = await request.json().catch(() => null);
     const code = body?.authorizationCode;
     if (typeof code !== 'string' || code.length < 10 || code.length > 1024 || !/^[\w.-]+$/.test(code)) return fail(400, 'Geçersiz kod.');
-    if (await limited(env, 'apple-revoke', await who(request, env), 10, 3_600_000)) return fail(429, 'çok sık');
+    if (await limited(env, 'apple-revoke', await who(request, env), 10, 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
     const outcome = await revokeAppleAuthorization(env, code).catch((error) => { console.error('apple revoke', String(error)); return 'failed'; });
     if (outcome === 'unconfigured') return fail(501, 'Apple izni geri alma ayarlanmamış.');
     if (outcome === 'invalid') return fail(400, 'Apple kodu kabul etmedi.');
@@ -1501,7 +1664,7 @@ async function route(request, env, ctx) {
   if (method === 'POST' && path === '/v1/auth/apple') {
     const audiences = String(env.APPLE_AUDIENCES ?? 'dev.evocorp.orvian').split(',').map((value) => value.trim()).filter(Boolean);
     const body = await request.json().catch(() => null);
-    if (await limited(env, 'apple', await who(request, env), 40, 3_600_000)) return fail(429, 'çok sık');
+    if (await limited(env, 'apple', await who(request, env), 40, 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
     const claims = await verifyAppleToken(body?.identityToken, audiences);
     if (!claims) return fail(401, 'Apple kimliği doğrulanamadı.');
     const current = await authenticate(request, env);
@@ -1515,7 +1678,7 @@ async function route(request, env, ctx) {
       await db.prepare("INSERT INTO identities (provider, subject, user, created_at) VALUES ('apple', ?1, ?2, ?3)").bind(claims.sub, current.id, now).run();
       return json({ user: userView(origin, current) });
     }
-    if (await limited(env, 'signup', await who(request, env), Number(env.SIGNUP_LIMIT ?? 6), 3_600_000)) return fail(429, 'çok sık');
+    if (await limited(env, 'signup', await who(request, env), Number(env.SIGNUP_LIMIT ?? 6), 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
     let name = cleanText(body?.name, 40);
     if (!name || name.length < 2 || offensive(name)) name = 'Gezgin';
     const token = randomToken();
@@ -1544,7 +1707,7 @@ async function route(request, env, ctx) {
     const loginWithCode = async (user, restored) => {
       const code = body?.code;
       if (code === undefined || code === null || code === '') {
-        ctx.waitUntil(sendCode(env, email, 'login', user.id, { name: user.name }).catch((error) => console.error('login mail', String(error))));
+        ctx.waitUntil(sendCode(env, email, 'login', user.id, { name: user.name, lang }).catch((error) => console.error('login mail', String(error))));
         return json({ codeRequired: true }, 202);
       }
       if (!(await useCode(env, email, 'login', code))) return fail(400, 'Kod hatalı ya da süresi geçmiş. Yeni kod iste.');
@@ -1571,10 +1734,10 @@ async function route(request, env, ctx) {
           db.prepare('DELETE FROM email_logins WHERE user = ?1').bind(current.id),
           db.prepare('INSERT INTO email_logins (email, user, hash, salt, verified, created_at) VALUES (?1, ?2, ?3, ?4, 0, ?5)').bind(email, current.id, hash, salt, now),
         ]);
-        ctx.waitUntil(sendCode(env, email, 'verify', current.id, { welcome: true, name: current.name }).catch((error) => console.error('verify mail', String(error))));
+        ctx.waitUntil(sendCode(env, email, 'verify', current.id, { welcome: true, name: current.name, lang }).catch((error) => console.error('verify mail', String(error))));
         return json({ user: userView(origin, current), verified: false });
       }
-      if (await limited(env, 'signup', ip, Number(env.SIGNUP_LIMIT ?? 6), 3_600_000)) return fail(429, 'çok sık');
+      if (await limited(env, 'signup', ip, Number(env.SIGNUP_LIMIT ?? 6), 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
       let name = cleanText(body?.name, 40);
       if (!name || name.length < 2 || offensive(name)) name = 'Gezgin';
       const token = randomToken();
@@ -1585,7 +1748,7 @@ async function route(request, env, ctx) {
           .bind(id, await sha256(token), name, handle, fold(name + ' ' + handle), now),
         db.prepare('INSERT INTO email_logins (email, user, hash, salt, verified, created_at) VALUES (?1, ?2, ?3, ?4, 0, ?5)').bind(email, id, hash, salt, now),
       ]);
-      ctx.waitUntil(sendCode(env, email, 'verify', id, { welcome: true, name }).catch((error) => console.error('verify mail', String(error))));
+      ctx.waitUntil(sendCode(env, email, 'verify', id, { welcome: true, name, lang }).catch((error) => console.error('verify mail', String(error))));
       return json({ user: { id, name, handle, avatar: null, bio: null }, token, verified: false }, 201);
     }
 
@@ -1598,7 +1761,7 @@ async function route(request, env, ctx) {
 
     // reset: { email } → kod gönder · { email, code, password } → yeni şifre + oturum
     if (body?.code === undefined) {
-      if (login) ctx.waitUntil(sendCode(env, email, 'reset', login.user).catch((error) => console.error('reset mail', String(error))));
+      if (login) ctx.waitUntil(sendCode(env, email, 'reset', login.user, { lang }).catch((error) => console.error('reset mail', String(error))));
       return json({ ok: true });
     }
     if (!validPassword(body?.password)) return fail(400, 'Şifre en az 8 karakter olmalı.');
@@ -1620,10 +1783,17 @@ async function route(request, env, ctx) {
   // Retired: a revoked session must never silently create an anonymous account.
   if (method==='POST' && path==='/v1/users') return fail(410,'Lütfen yeniden giriş yapın.');
 
+  if (method === 'POST' && path === '/v1/plus/webhook') return plusHook(request, env, { json, fail, sha256, now });
+
   const me = await authenticate(request, env);
   if (!me) return fail(401, 'Oturum geçersiz');
   const meId = me.id;
-  if (segments[1] === 'journey') return journey(request,env,{me,segments,method,now},{json,fail,limited,readBody:readMessageBody,newId});
+  // Satın alma, geri yükleme ve uygulama açılışından sonra: üyelik mağazaya sorulur, mavi tik buna göre yanar.
+  if (method === 'POST' && path === '/v1/plus/sync') {
+    if (await limited(env, 'plus-sync', meId, 10, 60_000)) return fail(429, 'Biraz bekleyip tekrar dene.');
+    return json({ plus: await syncPlus(env, meId, now) });
+  }
+  if (segments[1] === 'journey') return journey(request,env,{me,segments,method,now},{json,fail,limited,readBody:readMessageBody,newId,offensive});
   // Ortak geziler (16 Aralık 2026): trips.js
   if (segments[1] === 'trips') {
     const handled = await tripRoute(request, env, ctx, { me, segments, method, now, origin },
@@ -1631,12 +1801,12 @@ async function route(request, env, ctx) {
     if (handled) return handled;
   }
   // Orvian asistanı (21 Aralık 2026): Workers AI ile yer hakkında soru-cevap. ai.js
-  if (segments[1] === 'ai') return await aiRoute(request, env, ctx, { me, method, path }, { json, fail, limited, readBody: readMessageBody, sha256 }) ?? fail(404, 'bulunamadı');
+  if (segments[1] === 'ai') return await aiRoute(request, env, ctx, { me, method, path }, { json, fail, limited, readBody: readMessageBody, sha256 }) ?? fail(404, 'İçerik bulunamadı.');
   if(path === '/v1/guidance' && method === 'POST'){
     const body=await request.json().catch(()=>null);
     const lang=body?.lang;
     if(!['tr','en'].includes(lang)||!Array.isArray(body?.texts)||body.texts.length>12)return fail(400,'Dil veya metin geçersiz');
-    if(await limited(env,'voice',meId,180,3600000))return fail(429,'çok sık');
+    if(await limited(env,'voice',meId,180,3600000))return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
     const words=voiceCommands[lang];
     const allowed=new Set(Object.values(words));
     for(let n=1;n<=12;n++)allowed.add(words.circle.replace('#',n));
@@ -1651,32 +1821,48 @@ async function route(request, env, ctx) {
   }
 
   if (path === '/v1/messages' && method === 'GET') {
-    const includePhotos = url.searchParams.get('photos') === '1';
-    const { results } = await db.prepare(`SELECT u.id, u.name, u.handle, u.avatar, u.bio,
-      m.id AS message_id, m.sender, m.body, m.created_at AS message_created_at, p.width, p.height, p.has_caption,
-      (SELECT count(*) FROM direct_messages d WHERE d.a = f.a AND d.b = f.b AND d.sender = u.id
-        AND d.created_at > coalesce((SELECT read_at FROM chat_state s WHERE s.member = ?1 AND s.other = u.id), 0)) AS unread
+    const view = chatView(url);
+    const { results } = await db.prepare(`SELECT u.id, u.name, u.handle, u.avatar, u.bio, ${PLUS},
+      m.id AS message_id, m.sender, m.body, m.created_at AS message_created_at, ${MESSAGE_EXTRAS},
+      coalesce(k.pinned_at, 0) AS pinned_at, coalesce(k.muted_until, 0) AS muted_until, coalesce(fs.read_at, 0) AS friend_read, coalesce(fs.typing_at, 0) AS friend_typing,
+      CASE WHEN m.created_at > coalesce(s.read_at, 0) THEN (SELECT count(*) FROM (SELECT id, sender, created_at FROM direct_messages WHERE a = f.a AND b = f.b ORDER BY seq DESC LIMIT 120) d
+        WHERE d.sender = u.id AND d.created_at > coalesce(s.read_at, 0) AND NOT EXISTS (SELECT 1 FROM direct_message_unsent WHERE message_id = d.id)) ELSE 0 END AS unread
       FROM friendships f JOIN users u ON u.id = CASE WHEN f.a = ?1 THEN f.b ELSE f.a END
       JOIN direct_messages m ON m.seq = (SELECT seq FROM direct_messages WHERE a = f.a AND b = f.b ORDER BY seq DESC LIMIT 1)
-      LEFT JOIN direct_message_photos p ON p.message_id = m.id
+      ${MESSAGE_JOINS('m')}
+      LEFT JOIN chat_state s ON s.member = ?1 AND s.other = u.id LEFT JOIN chat_state fs ON fs.member = u.id AND fs.other = ?1
+      LEFT JOIN chat_prefs k ON k.member = ?1 AND k.other = u.id
       WHERE (f.a = ?1 OR f.b = ?1) AND f.status = 'accepted' AND ${notBlocked('u.id')}
-      ORDER BY m.seq DESC LIMIT 60`).bind(meId).all();
-    return json({ conversations: results.map((row) => ({ friend: userView(origin, row), unread: Math.min(99, row.unread ?? 0), lastMessage: messageView({
-      ...row, id: row.message_id, created_at: row.message_created_at,
-    }, includePhotos) })) });
+      ORDER BY coalesce(k.pinned_at, 0) > 0 DESC, m.seq DESC LIMIT 60`).bind(meId).all();
+    const near = view.rich ? await chat.presenceOf(db, meId, results.map((row) => row.id)) : null;
+    if (near && url.searchParams.get('here') === '1') await chat.markHere(db, meId, near.mine, now);
+    return json({ conversations: results.map((row) => {
+      const friend = near?.of(row.id, now);
+      return { friend: userView(origin, row), unread: Math.min(99, row.unread ?? 0), lastMessage: messageView({ ...row, id: row.message_id, created_at: row.message_created_at }, view),
+        ...(friend && { pinned: row.pinned_at > 0, mutedUntil: row.muted_until, online: friend.online, typing: friend.typing && now - row.friend_typing < 7_000,
+          friendReadAt: friend.receipts ? row.friend_read : 0 }) };
+    }), ...(near && { level: CHAT_LEVEL, now, settings: near.settings }) });
   }
+  if (path === '/v1/messages/settings' && method === 'POST') return chat.saveSettings(env, meId, await readMessageBody(request).catch(() => null), now);
+  if (path === '/v1/messages/search' && method === 'GET') return chat.searchMessages(env, url, meId);
   if (segments[0] === 'v1' && segments[1] === 'messages' && segments.length >= 3) {
     const other = segments[2];
     if (!validChatUser(meId, other)) return fail(400, 'Geçersiz kişi');
     const [a, b] = pair(meId, other);
     if (segments.length === 3) {
       if (method === 'GET') return readFriendMessages(db, url, a, b, meId, other, now);
-      if (method === 'POST') return writeFriendMessage(request, env, a, b, meId, now, false, false, ctx, me);
+      if (method === 'POST') return writeFriendMessage(request, env, url, a, b, meId, now, 'text', ctx, me);
       return fail(405, 'Bu yöntem desteklenmiyor');
     }
-    if (segments.length === 4 && segments[3] === 'photo' && method === 'POST') {
-      return writeFriendMessage(request, env, a, b, meId, now, true, true, ctx, me);
+    if (segments.length === 4 && (segments[3] === 'photo' || segments[3] === 'voice') && method === 'POST') {
+      return writeFriendMessage(request, env, url, a, b, meId, now, segments[3], ctx, me);
     }
+    if (segments.length === 4 && segments[3] === 'search' && method === 'GET') return chat.searchMessages(env, url, meId, other);
+    if (segments.length === 4 && segments[3] === 'prefs' && method === 'POST') {
+      return chat.savePrefs(env, a, b, meId, other, await readMessageBody(request).catch(() => null), now);
+    }
+    if (segments.length === 4 && method === 'PATCH') return chat.editMessage(env, a, b, segments[3], meId, await readMessageBody(request).catch(() => null), now);
+    if (segments.length === 4 && method === 'DELETE') return unsendMessage(db, a, b, segments[3], meId, now);
     if (segments.length === 4 && segments[3] === 'typing' && method === 'POST') {
       if (!await db.prepare(CHAT_ALLOWED).bind(a, b).first()) return chatForbidden();
       await db.prepare(`INSERT INTO chat_state (member, other, typing_at) VALUES (?1, ?2, ?3)
@@ -1684,15 +1870,9 @@ async function route(request, env, ctx) {
       return json({ ok: true });
     }
     if (segments.length === 5 && segments[4] === 'heart' && method === 'POST') {
-      const messageId = segments[3];
-      if (!validMessageId(messageId)) return fail(404, 'Mesaj bulunamadı.');
-      const body = await request.json().catch(() => null);
-      const found = await db.prepare(`SELECT 1 FROM direct_messages WHERE id = ?3 AND a = ?1 AND b = ?2 AND EXISTS (${CHAT_ALLOWED})`).bind(a, b, messageId).first();
-      if (!found) return fail(404, 'Mesaj bulunamadı.');
-      if (body?.on === false) await db.prepare('DELETE FROM direct_message_hearts WHERE message_id = ?1 AND member = ?2').bind(messageId, meId).run();
-      else await db.prepare('INSERT OR IGNORE INTO direct_message_hearts (message_id, member, created_at) VALUES (?1, ?2, ?3)').bind(messageId, meId, now).run();
-      return json({ ok: true });
+      return reactToMessage(db, a, b, segments[3], meId, await request.json().catch(() => null), now);
     }
+    if (segments.length === 5 && segments[4] === 'voice' && method === 'GET') return readFriendMessageVoice(db, a, b, segments[3]);
     if (segments.length === 5 && segments[4] === 'photo' && method === 'GET') {
       return readFriendMessagePhoto(db, a, b, segments[3]);
     }
@@ -1731,7 +1911,7 @@ async function route(request, env, ctx) {
       const writes=[db.prepare('UPDATE users SET '+changes.join(',')+' WHERE id=?').bind(...values,meId)];
       if (body.handle !== undefined) writes.push(db.prepare('INSERT OR REPLACE INTO chosen_handles(member,handle) VALUES(?,?)').bind(meId,handle));
       if (body.name!==undefined || body.handle!==undefined) writes.push(db.prepare('UPDATE users SET search=? WHERE id=?').bind(fold(name+' '+handle),meId));
-      const read=db.prepare('SELECT u.id,u.name,u.handle,u.bio,u.avatar,h.handle AS picked FROM users u LEFT JOIN chosen_handles h ON u.id=h.member WHERE u.id=?').bind(meId);
+      const read=db.prepare(`SELECT u.id,u.name,u.handle,u.bio,u.avatar,h.handle AS picked,${PLUS} FROM users u LEFT JOIN chosen_handles h ON u.id=h.member WHERE u.id=?`).bind(meId);
       try {
         const result=await db.batch([...writes,read]);
         const user=result[result.length-1].results[0];
@@ -1752,7 +1932,7 @@ async function route(request, env, ctx) {
     const words = fold(url.searchParams.get('q') ?? '').replace(/^@/, '').split(/\s+/).filter(Boolean).slice(0, 4);
     if (!words.length || words.join('').length < 2) return json({ users: [] });
     const clauses = words.map((_, index) => 'u.search LIKE ?' + (index + 2));
-    const { results } = await db.prepare(`SELECT u.*, f.status, f.requested_by FROM users u
+    const { results } = await db.prepare(`SELECT u.*, ${PLUS}, f.status, f.requested_by FROM users u
       LEFT JOIN friendships f ON (f.a = MIN(u.id, ?1) AND f.b = MAX(u.id, ?1))
       WHERE u.id != ?1 AND ${clauses.join(' AND ')} AND ${notBlocked('u.id')}
       ORDER BY (f.status = 'accepted') DESC, u.seen_at DESC LIMIT 25`)
@@ -1766,8 +1946,8 @@ async function route(request, env, ctx) {
     const decoded = safeDecode(segments[2]) ?? '';
     const byHandle = decoded.startsWith('@');
     const row = byHandle
-      ? await db.prepare('SELECT * FROM users WHERE handle = ?1').bind(fold(decoded.slice(1)).slice(0, 24)).first()
-      : await db.prepare('SELECT * FROM users WHERE id = ?1').bind(segments[2]).first();
+      ? await db.prepare(`SELECT u.*, ${PLUS} FROM users u WHERE u.handle = ?1`).bind(fold(decoded.slice(1)).slice(0, 24)).first()
+      : await db.prepare(`SELECT u.*, ${PLUS} FROM users u WHERE u.id = ?1`).bind(segments[2]).first();
     const blocked = row && await db.prepare('SELECT 1 FROM blocks WHERE (user = ?1 AND blocked = ?2) OR (user = ?2 AND blocked = ?1)').bind(meId, row.id).first();
     if (!row || blocked) return fail(404, 'Kişi bulunamadı');
     const counts = await db.prepare(`SELECT (SELECT COUNT(*) FROM posts WHERE author = ?1 AND flags < 3) AS posts,
@@ -1777,7 +1957,7 @@ async function route(request, env, ctx) {
 
   // --- arkadaşlar
   if (path === '/v1/friends' && method === 'GET') {
-    const { results } = await db.prepare(`SELECT u.*, f.status, f.requested_by, f.created_at AS since FROM friendships f
+    const { results } = await db.prepare(`SELECT u.*, ${PLUS}, f.status, f.requested_by, f.created_at AS since FROM friendships f
       JOIN users u ON u.id = CASE WHEN f.a = ?1 THEN f.b ELSE f.a END WHERE (f.a = ?1 OR f.b = ?1) ORDER BY f.created_at DESC`).bind(meId).all();
     const view = (row) => ({ ...userView(origin, row), since: row.since });
     return json({
@@ -1788,7 +1968,7 @@ async function route(request, env, ctx) {
   }
   if (segments[1] === 'friends' && segments[2]) {
     const other = segments[2];
-    if (other === meId) return fail(400, 'kendin');
+    if (other === meId) return fail(400, 'Kendini arkadaş olarak ekleyemezsin.');
     const [a, b] = pair(meId, other);
     if (method === 'POST') {
       const exists = await db.prepare('SELECT 1 FROM users WHERE id = ?1').bind(other).first();
@@ -1797,14 +1977,14 @@ async function route(request, env, ctx) {
       const current = await relation(env, meId, other);
       if (current === 'incoming') {
         await db.prepare("UPDATE friendships SET status = 'accepted', created_at = ?3 WHERE a = ?1 AND b = ?2").bind(a, b, now).run();
-        await notifyUser(env, ctx, { to: other, from: meId, title: 'Yeni arkadaş', body: me.name + ' arkadaşlık isteğini kabul etti.',
+        await notifyUser(env, ctx, { to: other, from: meId, kind: 'accepted', vars: { name: me.name },
           data: { type: 'friend_accepted', userId: meId } });
       } else if (current === 'none') {
-        if (await limited(env, 'friend', meId, 60, 3_600_000)) return fail(429, 'çok sık');
+        if (await limited(env, 'friend', meId, 60, 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
         await db.prepare("INSERT INTO friendships (a, b, status, requested_by, created_at) VALUES (?1, ?2, 'pending', ?3, ?4)").bind(a, b, meId, now).run();
         // İstek geri çekilip yeniden gönderilirse aynı kişiye saatte bir bildirim.
         if (!(await limited(env, 'push-friend', meId + ':' + other, 1, 3_600_000))) {
-          await notifyUser(env, ctx, { to: other, from: meId, title: 'Arkadaşlık isteği', body: me.name + ' (@' + me.handle + ') sana arkadaşlık isteği gönderdi.',
+          await notifyUser(env, ctx, { to: other, from: meId, kind: 'request', vars: { name: me.name, handle: me.handle },
             data: { type: 'friend_request', userId: meId } });
         }
       }
@@ -1844,7 +2024,7 @@ async function route(request, env, ctx) {
     if (body?.code === undefined) {
       if (await limited(env, 'verify-mail', meId, 6, 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
       try {
-        const sent = await sendCode(env, login.email, 'verify', meId);
+        const sent = await sendCode(env, login.email, 'verify', meId, { lang });
         return json({ verified: false, sent });
       } catch (error) {
         console.error('verify mail', String(error));
@@ -1878,7 +2058,7 @@ async function route(request, env, ctx) {
       return new Response(head.slice(0, -1) + ',"data":' + text + '}', { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors } });
     }
     if (path === '/v1/backup' && method === 'PUT') {
-      if (await limited(env, 'backup', meId, 40, 3_600_000)) return fail(429, 'çok sık');
+      if (await limited(env, 'backup', meId, 40, 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
       const expected=request.headers.get('X-Revision');
       if (expected!=null) {
         const row=await db.prepare('SELECT updated_at FROM backups WHERE user=?').bind(meId).first();
@@ -1932,7 +2112,7 @@ async function route(request, env, ctx) {
       if (existing) return json({ name, url: mediaUrl(origin, existing.media) });
       const count = await db.prepare('SELECT COUNT(*) AS n FROM backup_photos WHERE user = ?1').bind(meId).first();
       if ((count?.n ?? 0) >= MAX_BACKUP_PHOTOS) return fail(507, 'Yedek fotoğraf sınırı doldu');
-      if (await limited(env, 'backup-photo', meId, 400, 3_600_000)) return fail(429, 'çok sık');
+      if (await limited(env, 'backup-photo', meId, 400, 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
       if (tooLarge(request, MAX_MEDIA)) return fail(413, 'Fotoğraf çok büyük');
       const data = await request.arrayBuffer();
       if (!data.byteLength || data.byteLength > MAX_MEDIA) return fail(413, 'Fotoğraf çok büyük');
@@ -1952,12 +2132,12 @@ async function route(request, env, ctx) {
       await db.batch(statements);
       return json({ name, url: mediaUrl(origin, id) }, 201);
     }
-    return fail(404, 'bulunamadı');
+    return fail(404, 'İçerik bulunamadı.');
   }
 
   // --- fotoğraflar
   if (method === 'POST' && path === '/v1/media') {
-    if (await limited(env, 'media', meId, 40, 3_600_000)) return fail(429, 'çok sık');
+    if (await limited(env, 'media', meId, 40, 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
     if (tooLarge(request, MAX_MEDIA)) return fail(413, 'Fotoğraf çok büyük');
     const data = await request.arrayBuffer();
     if (!data.byteLength || data.byteLength > MAX_MEDIA) return fail(413, 'Fotoğraf çok büyük');
@@ -2023,8 +2203,8 @@ async function route(request, env, ctx) {
         const to = Object.values(friend)[0];
         if (await limited(env, 'push-fpost', meId + ':' + to, 1, 3 * 3_600_000)) continue;
         await notifyUser(env, null, { to, from: meId, topic: 'friend_post',
-          title: body.story ? me.name + ' hikâye paylaştı' : me.name + ' yeni bir paylaşım yaptı',
-          body: subject ? clip(subject, 90) + (text ? ' · ' + clip(text, 60) : '') : text ? clip(text, 120) : 'Görmek için dokun.',
+          kind: body.story ? 'story' : 'post',
+          vars: { name: me.name, text: subject ? clip(subject, 90) + (text ? ' · ' + clip(text, 60) : '') : clip(text, 120) },
           data: { type: 'friend_post', postId: id } });
       }
     })().catch((error) => console.error('push', String(error))));
@@ -2033,7 +2213,7 @@ async function route(request, env, ctx) {
   if (segments[1] === 'posts' && segments[2]) {
     const post = await db.prepare('SELECT * FROM posts WHERE id = ?1').bind(segments[2]).first();
     if (method === 'DELETE' && segments.length === 3) {
-      if (!post || post.author !== meId) return fail(404, 'bulunamadı');
+      if (!post || post.author !== meId) return fail(404, 'İçerik bulunamadı.');
       await db.batch([
         db.prepare('DELETE FROM likes WHERE post = ?1').bind(post.id),
         db.prepare('DELETE FROM comment_likes WHERE comment IN (SELECT id FROM comments WHERE post = ?1)').bind(post.id),
@@ -2044,7 +2224,7 @@ async function route(request, env, ctx) {
       ]);
       return json({ ok: true });
     }
-    if (!(await canSee(env, meId, post))) return fail(404, 'bulunamadı');
+    if (!(await canSee(env, meId, post))) return fail(404, 'İçerik bulunamadı.');
     // Tek gönderi (bildirime dokununca uygulama açar).
     if (method === 'GET' && segments.length === 3) {
       const row = await db.prepare(POST_SELECT + ' WHERE p.id = ?2').bind(meId, post.id).first();
@@ -2056,22 +2236,20 @@ async function route(request, env, ctx) {
         // Beğen-geri al-beğen bildirimi yağdırmasın: aynı gönderi için kişi başına günde bir.
         if (added.meta.changes && post.author !== meId && !(await limited(env, 'push-like', meId + ':' + post.id, 1, DAY))) {
           const subject = post.title || post.location;
-          await notifyUser(env, ctx, { to: post.author, from: meId, title: me.name,
-            body: subject ? '“' + clip(subject, 60) + '” gönderini beğendi.' : 'Gönderini beğendi.', data: { type: 'like', postId: post.id } });
+          await notifyUser(env, ctx, { to: post.author, from: meId, kind: 'like', vars: { name: me.name, subject: clip(subject, 60) }, data: { type: 'like', postId: post.id } });
         }
       } else if (method === 'DELETE') await db.prepare('DELETE FROM likes WHERE post = ?1 AND user = ?2').bind(post.id, meId).run();
       const count = await db.prepare('SELECT COUNT(*) AS n FROM likes WHERE post = ?1').bind(post.id).first();
       // Eşik kutlaması (5, 10, 25, 50, 100 beğeni) gönderi başına bir kez.
       if (method === 'POST' && [5, 10, 25, 50, 100].includes(count.n) && !(await limited(env, 'push-milestone', post.id + ':' + count.n, 1, 365 * DAY))) {
         const subject = post.title || post.location;
-        await notifyUser(env, ctx, { to: post.author, topic: 'milestone', title: count.n + ' beğeni 🎉',
-          body: (subject ? '“' + clip(subject, 60) + '”' : 'Paylaşımın') + ' ' + count.n + ' kişinin beğenisini topladı.', data: { type: 'like', postId: post.id } });
+        await notifyUser(env, ctx, { to: post.author, topic: 'milestone', kind: 'milestone', vars: { n: count.n, subject: clip(subject, 60) }, data: { type: 'like', postId: post.id } });
       }
       return json({ likes: count.n, liked: method === 'POST' });
     }
     if (segments[3] === 'comments') {
       if (method === 'GET') {
-        const { results } = await db.prepare(`SELECT c.*, u.name, u.handle, u.avatar,
+        const { results } = await db.prepare(`SELECT c.*, u.name, u.handle, u.avatar, ${PLUS},
           (SELECT COUNT(*) FROM comment_likes k WHERE k.comment = c.id) AS like_count,
           EXISTS (SELECT 1 FROM comment_likes k WHERE k.comment = c.id AND k.user = ?1) AS liked
           FROM comments c JOIN users u ON u.id = c.author
@@ -2079,7 +2257,7 @@ async function route(request, env, ctx) {
           AND (SELECT count(*) FROM flags WHERE target='comment:'||c.id)<3 ORDER BY c.created_at LIMIT 300`).bind(meId, post.id).all();
         return json({ comments: results.map((row) => ({ id: row.id, text: row.text, createdAt: row.created_at, parent: row.parent ?? null,
           pinned: Boolean(row.pinned), likes: row.like_count ?? 0, liked: Boolean(row.liked),
-          author: { id: row.author, name: row.name, handle: row.handle, avatar: mediaUrl(origin, row.avatar) }, mine: row.author === meId })) });
+          author: { id: row.author, name: row.name, handle: row.handle, avatar: mediaUrl(origin, row.avatar), ...plusOf(row) }, mine: row.author === meId })) });
       }
       if (method === 'POST') {
         const body = await request.json().catch(() => null);
@@ -2094,14 +2272,14 @@ async function route(request, env, ctx) {
           if (!above) return fail(404, 'Yanıtlanan yorum silinmiş');
           parent = above.parent || above.id;
           if (above.author !== meId && above.author !== post.author) await notifyUser(env, ctx, { to: above.author, from: meId,
-            title: me.name + ' yorumunu yanıtladı', body: clip(text, 160), data: { type: 'comment', postId: post.id } });
+            kind: 'reply', vars: { name: me.name, text: clip(text, 160) }, data: { type: 'comment', postId: post.id } });
         }
         const id = newId();
         await db.prepare('INSERT INTO comments (id, post, author, text, created_at, parent) VALUES (?1, ?2, ?3, ?4, ?5, ?6)').bind(id, post.id, meId, text, now, parent).run();
-        await notifyUser(env, ctx, { to: post.author, from: meId, title: me.name + (parent ? ' yorumlara yanıt verdi' : ' yorum yaptı'), body: clip(text, 160),
+        await notifyUser(env, ctx, { to: post.author, from: meId, kind: parent ? 'commentReply' : 'comment', vars: { name: me.name, text: clip(text, 160) },
           data: { type: 'comment', postId: post.id } });
         return json({ comment: { id, text, createdAt: now, parent, pinned: false, likes: 0, liked: false,
-          author: { id: meId, name: me.name, handle: me.handle, avatar: mediaUrl(origin, me.avatar) }, mine: true } }, 201);
+          author: { id: meId, name: me.name, handle: me.handle, avatar: mediaUrl(origin, me.avatar), ...plusOf(me) }, mine: true } }, 201);
       }
     }
   }
@@ -2128,7 +2306,7 @@ async function route(request, env, ctx) {
   }
   if (method === 'DELETE' && segments[1] === 'comments' && segments[2]) {
     const row = await db.prepare('SELECT c.id, c.author, p.author AS owner FROM comments c JOIN posts p ON p.id = c.post WHERE c.id = ?1').bind(segments[2]).first();
-    if (!row || (row.author !== meId && row.owner !== meId)) return fail(404, 'bulunamadı');
+    if (!row || (row.author !== meId && row.owner !== meId)) return fail(404, 'İçerik bulunamadı.');
     // Yanıtlarıyla birlikte silinir.
     await db.batch([
       db.prepare('DELETE FROM comment_likes WHERE comment = ?1 OR comment IN (SELECT id FROM comments WHERE parent = ?1)').bind(row.id),
@@ -2148,12 +2326,12 @@ async function route(request, env, ctx) {
     const id = newId();
     await db.prepare('INSERT INTO place_photos (id, place, owner, media, name, lat, lon, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)')
       .bind(id, place, meId, media, cleanText(body.name, 160), cleanNumber(body.lat, -90, 90), cleanNumber(body.lon, -180, 180), now).run();
-    const row = await db.prepare('SELECT pp.*, u.name, u.handle, u.avatar FROM place_photos pp JOIN users u ON u.id = pp.owner WHERE pp.id = ?1').bind(id).first();
+    const row = await db.prepare(`SELECT pp.*, u.name, u.handle, u.avatar, ${PLUS} FROM place_photos pp JOIN users u ON u.id = pp.owner WHERE pp.id = ?1`).bind(id).first();
     return json({ photo: placePhotoView(origin, row, meId) }, 201);
   }
   if (method === 'DELETE' && segments[1] === 'place-photos' && segments[2]) {
     const row = await db.prepare('SELECT * FROM place_photos WHERE id = ?1 AND owner = ?2').bind(segments[2], meId).first();
-    if (!row) return fail(404, 'bulunamadı');
+    if (!row) return fail(404, 'İçerik bulunamadı.');
     await db.batch([
       db.prepare('DELETE FROM place_photos WHERE id = ?1').bind(row.id),
       db.prepare('DELETE FROM media_parts WHERE id = ?1').bind(row.media),
@@ -2168,7 +2346,7 @@ async function route(request, env, ctx) {
     if (method === 'POST') {
       const token = String(body?.token ?? '').trim();
       if (!PUSH_TOKEN.test(token)) return fail(400, 'Geçersiz bildirim anahtarı');
-      if (await limited(env, 'push-token', meId, 30, 3_600_000)) return fail(429, 'çok sık');
+      if (await limited(env, 'push-token', meId, 30, 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
       const platform = body.platform === 'ios' || body.platform === 'android' ? body.platform : null;
       const mute = Array.isArray(body.mute) ? body.mute.filter((topic) => PUSH_TOPICS.includes(topic)).join(',') || null : null;
       // Cihaz başka bir hesaba bağlıysa (aynı telefonda hesap değişti) bu hesaba geçer.
@@ -2192,26 +2370,25 @@ async function route(request, env, ctx) {
     if (await limited(env, 'push-test', meId, 5, 3_600_000)) return fail(429, 'Çok sık deneme');
     const row = await db.prepare('SELECT COUNT(*) AS n FROM push_tokens WHERE user = ?1').bind(meId).first();
     if (!row?.n) return fail(404, 'Bu hesapta kayıtlı cihaz yok');
-    await notifyUser(env, ctx, { to: meId, title: 'Orvian', body: 'Bildirimler açık. Arkadaşlık istekleri, beğeniler ve yorumlar buraya gelecek.',
-      data: { type: 'test' } });
+    await notifyUser(env, ctx, { to: meId, kind: 'test', data: { type: 'test' } });
     return json({ ok: true, devices: row.n });
   }
 
   // --- bildirimler: arkadaşlık istekleri, kabuller, beğeniler, yorumlar, fotoğraflarına gelenler (son 30 gün)
   if (method === 'GET' && path === '/v1/notifications') {
     const since = now - 30 * DAY;
-    const person = (row) => ({ id: row.uid, name: row.name, handle: row.handle, avatar: mediaUrl(origin, row.avatar) });
+    const person = (row) => ({ id: row.uid, name: row.name, handle: row.handle, avatar: mediaUrl(origin, row.avatar), ...plusOf(row) });
     const postInfo = (row) => ({ id: row.pid, title: row.title || row.location || null, photo: mediaUrl(origin, row.media) });
     const [requests, accepted, liked, commented] = await Promise.all([
-      db.prepare(`SELECT u.id AS uid, u.name, u.handle, u.avatar, f.created_at AS at FROM friendships f JOIN users u ON u.id = f.requested_by
+      db.prepare(`SELECT u.id AS uid, u.name, u.handle, u.avatar, ${PLUS}, f.created_at AS at FROM friendships f JOIN users u ON u.id = f.requested_by
         WHERE (f.a = ?1 OR f.b = ?1) AND f.status = 'pending' AND f.requested_by != ?1 ORDER BY f.created_at DESC LIMIT 50`).bind(meId).all(),
-      db.prepare(`SELECT u.id AS uid, u.name, u.handle, u.avatar, f.created_at AS at FROM friendships f
+      db.prepare(`SELECT u.id AS uid, u.name, u.handle, u.avatar, ${PLUS}, f.created_at AS at FROM friendships f
         JOIN users u ON u.id = CASE WHEN f.a = ?1 THEN f.b ELSE f.a END
         WHERE (f.a = ?1 OR f.b = ?1) AND f.status = 'accepted' AND f.requested_by = ?1 AND f.created_at > ?2 ORDER BY f.created_at DESC LIMIT 30`).bind(meId, since).all(),
-      db.prepare(`SELECT u.id AS uid, u.name, u.handle, u.avatar, l.created_at AS at, p.id AS pid, p.title, p.location, p.media FROM likes l
+      db.prepare(`SELECT u.id AS uid, u.name, u.handle, u.avatar, ${PLUS}, l.created_at AS at, p.id AS pid, p.title, p.location, p.media FROM likes l
         JOIN posts p ON p.id = l.post JOIN users u ON u.id = l.user
         WHERE p.author = ?1 AND l.user != ?1 AND l.created_at > ?2 AND ${notBlocked('l.user')} ORDER BY l.created_at DESC LIMIT 60`).bind(meId, since).all(),
-      db.prepare(`SELECT u.id AS uid, u.name, u.handle, u.avatar, c.created_at AS at, c.text, c.id AS cid, p.id AS pid, p.title, p.location, p.media FROM comments c
+      db.prepare(`SELECT u.id AS uid, u.name, u.handle, u.avatar, ${PLUS}, c.created_at AS at, c.text, c.id AS cid, p.id AS pid, p.title, p.location, p.media FROM comments c
         JOIN posts p ON p.id = c.post JOIN users u ON u.id = c.author
         WHERE p.author = ?1 AND c.author != ?1 AND c.created_at > ?2 AND ${notBlocked('c.author')} ORDER BY c.created_at DESC LIMIT 60`).bind(meId, since).all(),
     ]);
@@ -2228,17 +2405,23 @@ async function route(request, env, ctx) {
   if (method === 'POST' && path === '/v1/flags') {
     const body = await request.json().catch(() => null);
     const target = String(body?.target ?? '');
-    if (!/^(post|comment|user|photo):[A-Za-z0-9]{1,64}$/.test(target)) return fail(400, 'hedef');
+    if (!/^(post|comment|user|photo|message|reply|ai):[A-Za-z0-9]{1,64}$/.test(target)) return fail(400, 'hedef');
     // Sahte hesaplarla toplu şikâyet (içerik 3 şikâyette gizlenir) yavaşlasın: kişi başına saatte 20.
     if (await limited(env, 'flag', meId, 20, 3_600_000)) return fail(429, 'Çok sık şikâyet. Biraz sonra tekrar dene.');
+    // Özel mesajı yalnız o sohbetin alıcısı şikâyet edebilir; ancak o zaman incelemeye açılır.
+    if (target.startsWith('message:') && !await db.prepare('SELECT 1 FROM direct_messages WHERE id = ?1 AND ?2 IN (a, b) AND sender <> ?2')
+      .bind(target.slice(8), meId).first()) return fail(404, 'İçerik bulunamadı.');
+    // Yapay zekâ yanıtı sunucuda saklanmaz: incelenecek metin şikâyetle gelir.
+    const note = target.startsWith('ai:') ? cleanText(body.note, 4_500) : null;
+    const reason = [cleanText(body.reason, 200), note].filter(Boolean).join('\n') || null;
     const inserted = await db.prepare('INSERT OR IGNORE INTO flags (target, reporter, reason, created_at) VALUES (?1, ?2, ?3, ?4)')
-      .bind(target, meId, cleanText(body.reason, 200), now).run();
+      .bind(target, meId, reason, now).run();
     if (inserted.meta.changes && target.startsWith('post:')) await db.prepare('UPDATE posts SET flags = flags + 1 WHERE id = ?1').bind(target.slice(5)).run();
     if (inserted.meta.changes && target.startsWith('photo:')) await db.prepare('UPDATE place_photos SET flags = flags + 1 WHERE id = ?1').bind(target.slice(6)).run();
     return json({ ok: true });
   }
 
-  return fail(404, 'bulunamadı');
+  return fail(404, 'İçerik bulunamadı.');
 }
 
 export default {
@@ -2258,10 +2441,12 @@ export default {
     await env.DB.batch([
       env.DB.prepare('DELETE FROM road_reports WHERE expires_at < ?1 OR no >= 2').bind(now),
       env.DB.prepare("DELETE FROM rate WHERE until < ?1 AND key NOT LIKE 'push-milestone:%'").bind(now),
+      env.DB.prepare('DELETE FROM traffic WHERE minute < ?1').bind(Math.floor(now / 60_000) - 60),
     ]);
     const at = new Date(event?.scheduledTime ?? now);
     if (at.getUTCHours() === 15 && at.getUTCMinutes() < 30) await eveningDigest(env, now);
     await env.DB.prepare('DELETE FROM journey_shares WHERE expires<=? OR (updated IS NOT NULL AND updated<?)').bind(now,now-90000).run().catch(()=>{});
+    await clearUploads(env, now).catch((error) => console.error('video', String(error)));
     await flushTripActivity(env, now, notifyUser).catch((error) => console.error('trip activity', String(error)));
   },
 };

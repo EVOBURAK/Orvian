@@ -1,12 +1,14 @@
 import type { Trip } from '../context/DiscoveryContext';
 import { getPlaceCoordinates } from '../data/places';
 import type { Place } from '../data/places';
-import { addDays, dateRange, parseISODate, shortDate } from './dates';
+import { t } from '../i18n';
+import { dateRange, shortDate } from '../i18n/dates';
+import { addDays, parseISODate } from './dates';
 
-export function tripDatesLabel(trip: Trip) {
+export function tripDatesLabel(trip: Trip, withYear = true) {
   const start = parseISODate(trip.startDate);
-  if (!start) return 'Tarih belirtilmedi';
-  return dateRange(start, trip.days.length, true);
+  if (!start) return t('Tarih belirtilmedi');
+  return dateRange(start, trip.days.length, withYear);
 }
 
 export function tripPlanText(trip: Trip, places: ReadonlyMap<string, Place>) {
@@ -14,9 +16,9 @@ export function tripPlanText(trip: Trip, places: ReadonlyMap<string, Place>) {
   const note = trip.notes?.trim();
   const days = trip.days.map((day, index) => {
     const date = start ? ' · ' + shortDate(addDays(start, index)) : '';
-    const stops = day.placeIds.map((id) => places.get(id)?.name ?? 'Kayıtlı durak bulunamadı');
-    return [(index + 1) + '. gün' + date,
-      ...(stops.length ? stops.map((stop) => '• ' + stop) : ['Serbest gün']),
+    const stops = day.placeIds.map((id) => places.get(id)?.name ?? t('Kayıtlı durak bulunamadı'));
+    return [t('{n}. gün', { n: index + 1 }) + date,
+      ...(stops.length ? stops.map((stop) => '• ' + stop) : [t('Serbest gün')]),
       ...(day.note.trim() ? [day.note.trim()] : []),
     ].join('\n');
   });
@@ -24,7 +26,7 @@ export function tripPlanText(trip: Trip, places: ReadonlyMap<string, Place>) {
     [trip.title, trip.destination, tripDatesLabel(trip)].filter(Boolean).join('\n'),
     ...(note ? [note] : []),
     ...days,
-    'Orvian ile hazırlandı',
+    t('Orvian ile hazırlandı'),
   ].join('\n\n') + '\n';
 }
 
@@ -40,7 +42,7 @@ export function tripWaypointsGpx(trip: Trip, places: ReadonlyMap<string, Place>)
     if (!place || !point || !Number.isFinite(point.latitude) || !Number.isFinite(point.longitude)
       || Math.abs(point.latitude) > 90 || point.longitude < -180 || point.longitude >= 180) return [];
     return '  <wpt lat="' + point.latitude.toFixed(6) + '" lon="' + point.longitude.toFixed(6) + '"><name>'
-      + xmlText(place.name) + '</name><desc>' + (index + 1) + '. gün</desc></wpt>';
+      + xmlText(place.name) + '</name><desc>' + xmlText(t('{n}. gün', { n: index + 1 })) + '</desc></wpt>';
   }));
   if (!items.length) return undefined;
   return [

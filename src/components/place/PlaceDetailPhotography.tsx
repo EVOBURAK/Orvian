@@ -9,7 +9,8 @@ import type { IconName } from '../../icons';
 import { PhotoCredit } from '../PhotoCredit';
 import { TravelIconButton, travel } from '../TravelUI';
 
-import { t, tx } from '../../i18n';
+import { t, tType, tx } from '../../i18n';
+import { railX } from '../../i18n/direction';
 export type GalleryPhoto = { id: string; source: ImageSourcePropType; credit?: PlacePhoto; attribution?: string };
 
 type PhotosProps = {
@@ -37,7 +38,7 @@ export function PlaceDetailHero({ title, photos, activeId, onSelect, onOpen, ico
       {count ? <>
         {covered ? null : <PhotoPager title={title} photos={photos} activeId={activeId} onSelect={onSelect} />}
         <View style={styles.expand}><TravelIconButton icon="expand-outline" label={t('Fotoğrafı tam ekran aç')} onPress={onOpen} dark floating /></View>
-        <Text style={styles.count} accessibilityLabel={`${index + 1}. fotoğraf, toplam ${count}`}>
+        <Text style={styles.count} accessibilityLabel={t('{n}. fotoğraf, toplam {count}', { n: index + 1, count })}>
           {index + 1} / {count}
         </Text>
       </> : <>
@@ -60,7 +61,7 @@ export function PlaceDetailThumbnails({ title, photos, activeId, onSelect, all =
   const activeIndex = photoIndex(photos, activeId);
   const thumbnail = (photo: GalleryPhoto, index: number) => (
     <Pressable key={photo.id} accessibilityRole="button"
-      accessibilityLabel={`${title}, ${index + 1}. fotoğraf`} accessibilityState={{ selected: index === activeIndex }}
+      accessibilityLabel={title + ', ' + t('{n}. fotoğraf', { n: index + 1 })} accessibilityState={{ selected: index === activeIndex }}
       onPress={() => onSelect(photo.id)} style={({ pressed }) => [styles.thumb, all && styles.filmThumb,
         index === activeIndex && (dark ? styles.darkSelected : styles.thumbSelected), pressed && styles.pressed]}>
       <GalleryImage source={photo.source} />
@@ -130,19 +131,19 @@ function PhotoPager({ title, photos, activeId, onSelect, fullscreen = false }: P
   useEffect(() => {
     if (!width || (position.current.index === index && position.current.width === width)) return;
     position.current = { index, width };
-    pager.current?.scrollTo({ x: width * index, animated: false });
-  }, [index, width]);
+    pager.current?.scrollTo({ x: railX(width * index, width * photos.length, width), animated: false });
+  }, [index, photos.length, width]);
 
   function settle(event: NativeSyntheticEvent<NativeScrollEvent>) {
     if (!width) return;
-    const index = Math.max(0, Math.min(photos.length - 1, Math.round(event.nativeEvent.contentOffset.x / width)));
+    const index = Math.max(0, Math.min(photos.length - 1, Math.round(railX(event.nativeEvent.contentOffset.x, width * photos.length, width) / width)));
     position.current = { index, width };
     const photo = photos[index];
     if (photo && photo.id !== activeId) onSelect(photo.id);
   }
 
   if (photos.length === 1) {
-    return <View key="photo" style={styles.pager} accessible accessibilityRole="image" accessibilityLabel={`${title}, 1. fotoğraf`}>
+    return <View key="photo" style={styles.pager} accessible accessibilityRole="image" accessibilityLabel={title + ', ' + t('{n}. fotoğraf', { n: 1 })}>
       <GalleryImage key={photos[0].id} source={photos[0].source} fullscreen={fullscreen} />
     </View>;
   }
@@ -151,9 +152,9 @@ function PhotoPager({ title, photos, activeId, onSelect, fullscreen = false }: P
     {width > 0 ? <ScrollView horizontal pagingEnabled disableIntervalMomentum ref={pager} scrollEnabled={photos.length > 1} directionalLockEnabled
       contentContainerStyle={styles.slides}
       showsHorizontalScrollIndicator={false} onMomentumScrollEnd={settle} onScrollEndDrag={settle}
-      accessibilityLabel={`${title} fotoğraf galerisi`}>
+      accessibilityLabel={t('{name} fotoğraf galerisi', { name: title })}>
       {photos.map((photo, offset) => <View key={photo.id} style={[styles.slide, { width }]}
-        accessible accessibilityRole="image" accessibilityLabel={`${title}, ${offset + 1}. fotoğraf`}>
+        accessible accessibilityRole="image" accessibilityLabel={title + ', ' + t('{n}. fotoğraf', { n: offset + 1 })}>
         {Math.abs(offset - index) <= 1 ? <GalleryImage source={photo.source} fullscreen={fullscreen} /> : null}
       </View>)}
     </ScrollView> : null}
@@ -162,7 +163,7 @@ function PhotoPager({ title, photos, activeId, onSelect, fullscreen = false }: P
 
 function GalleryImage({ source, fullscreen }: { source: ImageSourcePropType; fullscreen?: boolean }) {
   const [failed, setFailed] = useState(false);
-  if (failed) return <View style={styles.imageFallback} accessible accessibilityLabel={t('Fotoğraf yüklenemedi')}>
+  if (failed) return <View style={styles.imageFallback} accessible accessibilityLabel={tType('Fotoğraf yüklenemedi')}>
     <Ionicons name="image-outline" size={24} color={travel.pine} />
   </View>;
   return <Image source={source} style={styles.image} resizeMode={fullscreen ? 'contain' : 'cover'} accessible={false} onError={() => setFailed(true)} />;

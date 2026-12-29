@@ -1,6 +1,8 @@
 import type { Place } from '../data/places';
 import type { GeoPoint } from './geocoding';
 import { requestJson } from './request';
+import { t } from '../i18n';
+import { weekdayName } from '../i18n/dates';
 
 export type PlaceSummary = { extract: string; imageUrl?: string; pageUrl: string };
 type WikiSummaryResponse = { extract?: string; thumbnail?: { source?: string }; content_urls?: { mobile?: { page?: string } } };
@@ -41,7 +43,7 @@ export async function getSunTimes(point: GeoPoint, signal?: AbortSignal): Promis
 
 /** OpenStreetMap açılış saati metnini okunur hale getirir (temel kalıplar). */
 export function readableHours(value: string) {
-  const days: Record<string, string> = { Mo: 'Pzt', Tu: 'Sal', We: 'Çar', Th: 'Per', Fr: 'Cum', Sa: 'Cmt', Su: 'Paz', PH: 'Resmî tatil' };
-  if (value.trim() === '24/7') return 'Her gün, 24 saat';
-  return value.replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH)\b/g, (day) => days[day] ?? day).replace(/\boff\b/g, 'kapalı').replace(/;\s*/g, ' · ');
+  const days = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+  if (value.trim() === '24/7') return t('Her gün, 24 saat');
+  return value.replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH)\b/g, (day) => day === 'PH' ? t('Resmî tatil') : weekdayName(days.indexOf(day))).replace(/\boff\b/g, t('kapalı')).replace(/;\s*/g, ' · ');
 }

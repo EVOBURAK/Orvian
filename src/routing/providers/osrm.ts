@@ -5,6 +5,7 @@ import { keepSideOf, navigationPhrases, osrmManeuverCue } from '../maneuvers';
 import type { NavigationCue } from '../maneuvers';
 import { requestRoutes } from '../queue';
 import { avoidsUnpaved, estimateFromSpeeds, withRoads } from '../roads';
+import { osrmService } from './endpoint';
 
 /** FOSSGIS OSRM (routing.openstreetmap.de): araç, bisiklet, yürüyüş profilleri. Şerit + tabela + çıkış bilgisi verir. */
 
@@ -108,7 +109,7 @@ function readGeometry(route: OSRMRoute) {
 
 async function fetchRoutes(path: string, bearings: string, mode: RouteMode, alternatives: boolean, signal: AbortSignal, timeoutMs: number) {
   const profile = mode === 'Araç' ? 'routed-car' : mode === 'Bisiklet' ? 'routed-bike' : 'routed-foot';
-  const url = 'https://routing.openstreetmap.de/' + profile + '/route/v1/driving/' + path
+  const url = osrmService(profile, 'route') + path
     + 'alternatives=' + (alternatives ? '3' : 'false') + '&steps=true&overview=false&geometries=polyline6' + (mode === 'Araç' ? '&annotations=speed' : '') + bearings;
   const body = await requestJson<OSRMResponse>(url, { signal, headers: { Accept: 'application/json', 'User-Agent': 'Roamly-Discovery/1.0' } }, timeoutMs, 'osrm');
   if (signal?.aborted) throw new Error('İptal edildi');

@@ -1,3 +1,5 @@
+import { PLUS } from './plus.js';
+
 /*
  * ORTAK GEZİLER (16 Aralık 2026, 1. aşama): arkadaşlarla birlikte planlanan gezi.
  *
@@ -196,7 +198,7 @@ async function loadTrip(db, id, meId) {
 
 async function tripView(db, origin, userView, row, data, role) {
   const [{ results: members }, { results: votes }] = await Promise.all([
-    db.prepare(`SELECT u.id, u.name, u.handle, u.avatar, u.bio, m.role, m.created_at AS since FROM trip_members m JOIN users u ON u.id = m.user
+    db.prepare(`SELECT u.id, u.name, u.handle, u.avatar, u.bio, ${PLUS}, m.role, m.created_at AS since FROM trip_members m JOIN users u ON u.id = m.user
       WHERE m.trip = ?1 ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'editor' THEN 1 ELSE 2 END, m.created_at`).bind(row.id).all(),
     db.prepare('SELECT place, user FROM trip_votes WHERE trip = ?1 ORDER BY created_at').bind(row.id).all(),
   ]);
@@ -308,8 +310,7 @@ export async function tripRoute(request, env, ctx, { me, segments, method, now, 
         db.prepare('DELETE FROM shared_trips WHERE id = ?1').bind(id),
       ]);
       for (const { user } of members) {
-        await notifyUser(env, ctx, { to: user, from: meId, topic: 'trip', title: 'Ortak gezi silindi',
-          body: me.name + ', “' + title + '” gezisini sildi.', data: { type: 'shared_trip', tripId: id } });
+        await notifyUser(env, ctx, { to: user, from: meId, topic: 'trip', kind: 'tripDeleted', vars: { name: me.name, trip: title }, data: { type: 'shared_trip', tripId: id } });
       }
       return json({ ok: true });
     }
@@ -317,7 +318,7 @@ export async function tripRoute(request, env, ctx, { me, segments, method, now, 
     // Plan değişikliği: tek tek işlemler.
     if (segments[3] === 'ops' && segments.length === 4 && method === 'POST') {
       if (!canEdit) return fail(403, 'Bu gezide yalnız bakabilirsin.');
-      if (await limited(env, 'trip-ops', meId, 900, 3_600_000)) return fail(429, 'çok sık');
+      if (await limited(env, 'trip-ops', meId, 900, 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
       const input = await body();
       const result = await writeOps(db, id, meId, input?.ops, now);
       if (result.missing) return fail(404, 'Gezi bulunamadı');
@@ -335,7 +336,7 @@ export async function tripRoute(request, env, ctx, { me, segments, method, now, 
       const input = await body();
       const placeId = typeof input?.placeId === 'string' ? input.placeId : '';
       if (!placeIn(trip.data, placeId)) return fail(404, 'Durak bulunamadı');
-      if (await limited(env, 'trip-vote', meId, 600, 3_600_000)) return fail(429, 'çok sık');
+      if (await limited(env, 'trip-vote', meId, 600, 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
       await db.batch([
         input?.on === false
           ? db.prepare('DELETE FROM trip_votes WHERE trip = ?1 AND place = ?2 AND user = ?3').bind(id, placeId, meId)
@@ -348,7 +349,7 @@ export async function tripRoute(request, env, ctx, { me, segments, method, now, 
     // Üyeler: sahip ekler, rolünü değiştirir, çıkarır; üye kendisi ayrılabilir.
     if (segments[3] === 'members' && segments.length === 4 && method === 'POST') {
       if (!owner) return fail(403, 'Üyeleri yalnız gezinin sahibi ekleyebilir.');
-      if (await limited(env, 'trip-member', meId, 60, 3_600_000)) return fail(429, 'çok sık');
+      if (await limited(env, 'trip-member', meId, 60, 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
       const input = await body();
       const other = typeof input?.userId === 'string' ? input.userId : '';
       const role = input?.role === 'viewer' ? 'viewer' : 'editor';
@@ -368,8 +369,7 @@ export async function tripRoute(request, env, ctx, { me, segments, method, now, 
         bump(db, id, now),
       ]);
       if (!existing) {
-        await notifyUser(env, ctx, { to: other, from: meId, topic: 'trip', title: 'Ortak gezi',
-          body: me.name + ' seni “' + title + '” gezisine ekledi.', data: { type: 'shared_trip', tripId: id } });
+        await notifyUser(env, ctx, { to: other, from: meId, topic: 'trip', kind: 'tripAdded', vars: { name: me.name, trip: title }, data: { type: 'shared_trip', tripId: id } });
       }
       return view({ ...trip, row: { ...trip.row, revision: trip.row.revision + 1, updated_at: now } });
     }
@@ -420,12 +420,9 @@ export async function flushTripActivity(env, now, notifyUser) {
       if (!info) continue;
       const row = { ...item, ...info };
       const { results: members } = await db.prepare('SELECT user FROM trip_members WHERE trip = ?1 AND user != ?2').bind(row.trip, row.actor).all();
-      const first = String(row.name ?? '').split(' ')[0] || 'Bir arkadaşın';
-      const body = row.added > 0
-        ? first + ' “' + row.title + '” gezisine ' + row.added + ' yer ekledi' + (row.changed > 0 ? ' ve planı güncelledi.' : '.')
-        : first + ' “' + row.title + '” gezisinin planını güncelledi.';
+      const vars = { name: String(row.name ?? '').split(' ')[0], trip: row.title, added: row.added, changed: row.changed > 0 };
       for (const { user } of members) {
-        await notifyUser(env, null, { to: user, from: row.actor, topic: 'trip', title: 'Ortak gezi', body, data: { type: 'shared_trip', tripId: row.trip } });
+        await notifyUser(env, null, { to: user, from: row.actor, topic: 'trip', kind: 'tripActivity', vars, data: { type: 'shared_trip', tripId: row.trip } });
       }
     } catch (error) { console.error('trip activity', String(error)); }
   }

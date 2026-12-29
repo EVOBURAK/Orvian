@@ -1,6 +1,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { Platform, TurboModuleRegistry } from 'react-native';
 import type * as GoogleSignInModule from '@react-native-google-signin/google-signin';
+import { t } from '../i18n';
 
 /*
  * GOOGLE İLE GİRİŞ (8 Aralık 2026) — @react-native-google-signin/google-signin (ücretsiz "Original" modül).
@@ -44,7 +45,7 @@ export const googleSignInAvailable = (Platform.OS === 'ios' || Platform.OS === '
 
 let library: Library | undefined;
 function google(): Library {
-  if (!googleSignInAvailable) throw new Error('Google ile giriş bu sürümde hazır değil.');
+  if (!googleSignInAvailable) throw new Error(t('Google ile giriş bu sürümde hazır değil.'));
   if (!library) {
     // Yalnız yerel modül varken yüklenir; aksi halde paket açılışta hata fırlatırdı.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -91,7 +92,7 @@ async function authorize(): Promise<GoogleIdentity | null> {
     if (!isSuccessResponse(response)) return null;
     const { idToken, user } = response.data;
     const subject = text(user.id);
-    if (!subject || !idToken) throw new Error('Google kimliği eksik');
+    if (!subject || !idToken) throw new Error(t('Google kimliği eksik'));
     remember(idToken);
     const claims = claimsOf(idToken);
     const name = text(user.name) ?? [text(user.givenName), text(user.familyName)].filter(Boolean).join(' ');
@@ -106,21 +107,21 @@ async function authorize(): Promise<GoogleIdentity | null> {
     if (isErrorWithCode(error)) {
       if (error.code === statusCodes.SIGN_IN_CANCELLED || error.code === statusCodes.IN_PROGRESS) return null;
       if (error.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
-        throw new Error('Google ile giriş için Google Play Hizmetleri gerekli. Güncelleyip tekrar dene.');
+        throw new Error(t('Google ile giriş için Google Play Hizmetleri gerekli. Güncelleyip tekrar dene.'));
       }
       // 10 = DEVELOPER_ERROR: bu APK'nın imzası (paket adı + SHA-1) Google Cloud'da Android istemcisi olarak kayıtlı
       // değil. Bağlantı sorunu değildir; tekrar denemek işe yaramaz.
       if (Platform.OS === 'android' && String(error.code) === '10') {
-        throw new Error('Google ile giriş bu sürümde henüz açık değil. E-postanla devam edebilirsin.');
+        throw new Error(t('Google ile giriş bu sürümde henüz açık değil. E-postanla devam edebilirsin.'));
       }
     }
-    throw new Error('Google ile giriş tamamlanamadı. Bağlantını kontrol edip tekrar dene.');
+    throw new Error(t('Google ile giriş tamamlanamadı. Bağlantını kontrol edip tekrar dene.'));
   }
 }
 
 /** Google hesap seçiciyi açar. Vazgeçilirse null. */
 export function signInWithGoogle(): Promise<GoogleIdentity | null> {
-  if (!googleSignInAvailable) return Promise.reject(new Error('Google ile giriş bu sürümde hazır değil.'));
+  if (!googleSignInAvailable) return Promise.reject(new Error(t('Google ile giriş bu sürümde hazır değil.')));
   pending ??= authorize().finally(() => { pending = undefined; });
   return pending;
 }

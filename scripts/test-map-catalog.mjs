@@ -32,7 +32,8 @@ function fixture() {
   const scratch = new Uint32Array(120);
   const core = {
     datasetOrder(rows, area) {
-      assert.equal(rows.length, packed.count);
+      // Her blok tam bir kez işlenmiş olmalı: listelenen sayı kadar satır.
+      assert.equal(rows.length, exports.offlineDatasetSize());
       for (let i = 0; i < scratch.length; i++) scratch[i] = area.latitude === 38 ? i : 500 + i;
       return scratch;
     },
@@ -45,7 +46,7 @@ function fixture() {
   }, signal);
   const modules = {
     './catalogSlices': { runCatalogSlices: sliced }, './turkeyPlaces.json': packed, './turkishCase': { lowerTr },
-    './provinces': { provinces: [] }, '../core': core, '../services/coordinateRefine': { nearSettlementCenter: () => false },
+    './provinces': { provinces: [] }, '../core': core, '../services/coordinateRefine': { isModernCity: () => false },
     '../services/wikidataPlaces': {
       types: Object.fromEntries(packed.types.map((type) => [type, { label: 'Müze' }])),
       toPlace: ({ qid }) => ({ id: 'wd-' + qid }),
@@ -67,7 +68,9 @@ test('cancelled imports resume once and concurrent map queries keep independent 
   const pending = places.offlinePlacesForMap(a, 'Manisa', abort.signal);
   abort.abort();
   assert.deepEqual(await pending, []);
-  assert.equal(places.offlineDatasetSize(), packed.count);
+  // Gidilecek nokta olmayan birkaç kayıt (notDestinations) sayılmaz ama kimliğiyle bulunur.
+  const hidden = packed.count - places.offlineDatasetSize();
+  assert.ok(hidden > 0 && hidden < 60, 'ayıklanan kayıt ' + hidden);
   const expected = places.offlinePlacesIn(a, 'Manisa', 70);
   assert.equal(expected.length, 70);
   const signal = new AbortController().signal;

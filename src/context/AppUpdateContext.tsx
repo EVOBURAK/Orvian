@@ -106,7 +106,7 @@ export function AppUpdateProvider({ children }: PropsWithChildren) {
   }, [ota]);
 
   const canPresent = status !== 'loading' && foreground && !navigationRunning;
-  const showReleaseNotes = status === 'signedIn' && canPresent;
+  const showReleaseNotes = (status === 'signedIn' || status === 'guest') && canPresent;
   const kind: UpdateScreenKind | null = !canPresent ? null
     : ota !== 'idle' ? 'update'
       : store ? 'store'

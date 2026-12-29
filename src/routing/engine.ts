@@ -42,6 +42,8 @@ export type NavProgress = {
   arrivalCue?: NavigationCue;
   waypoint?: number;
   offRoute?: boolean;
+  /** Konum rota çizgisinin üstünde gösterilebilir. false: rotadan ayrılıyor ya da uzakta, gerçek konum gösterilir. */
+  matched?: boolean;
   /** Rota servisinin ham kalan süresi (s); `remainingSeconds` buna göre sürüşünden öğrenilerek düzeltilir (eta.ts). */
   routeSeconds?: number;
   /** GPS yokken (tünel) son hızla tahmin edilen konum. */

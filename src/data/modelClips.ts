@@ -598,7 +598,6 @@ export const modelClips: Readonly<Record<string, string | undefined>> = {
   "tr|İleride akaryakıt istasyonu": '6699914494e4ad5974eaceff1e4df20b',
   "tr|İleride kaza": '3e26e2917d4edf7116399a75ad5a8224',
   "tr|İleride mola yeri": '62f87dc990d6284877ee0b54c60b17a2',
-  "tr|İleride polis kontrolü": '4f9c362b5c646b0b663bf92e249024a5',
   "tr|İleride radar": 'aec652dcc966efbd089800fc8a7fb445',
   "tr|İleride radar, hız sınırı 100": '795cc6f28d34d1c05ecb8106c31f9101',
   "tr|İleride radar, hız sınırı 110": 'b2402d7350a51a000c2e6c6586fb5fb2',

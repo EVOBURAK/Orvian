@@ -145,11 +145,89 @@ const clip = await send('upload', {
 });
 assert.ok(clip.data.id);
 assert.ok((await read('clip/' + clip.data.id, 'can')).data.data.length > 480000);
+const action = 'reaction/'+clip.data.id+'?kind=';
+const replies = 'replies/'+clip.data.id;
+for (const kind of ['heart','heart','save']) assert.equal((await send(action+kind,{},'can')).status,200);
+assert.equal((await send(action+'purchase',{},'can')).status,400);
+assert.equal((await send(replies,{text:'  '},'can')).status,400);
+const comment = (await send(replies,{text:'Süper!'},'can')).data.rows[0];
+assert.equal((await read(replies)).data.rows[0].text,'Süper!');
+const saved = (await read('cards?kind=video&saved=1','can')).data.rows[0];
+assert.deepEqual([saved.hearts,saved.replies,saved.saved,saved.hearted],[1,1,1,1]);
+assert.equal((await read('cards?kind=video&saved=1')).data.rows.length,0);
+assert.equal((await drop(replies+'/'+comment.id)).data.total,0);
+await drop(action+'save','can');
+assert.equal((await read('cards?kind=video&saved=1','can')).data.rows.length,0);
 await drop('cards/' + clip.data.id);
 assert.equal((await read('clip/' + clip.data.id, 'can')).status, 404);
 assert.equal(sql.prepare('SELECT count(*) n FROM journey_media').get().n, 0);
 console.log('Booking, approval, duplicate conversion, commission and clip access passed.');
-const { plusExpiry, hasRoute } = await import('./journeyStore.js');
+// ── Parçalı video yükleme ve akış (video.js)
+const raw = (path, init = {}, as = 'ayse') => worker.fetch(new Request('https://local' + path, { ...init, headers: { ...init.headers, ...(as ? { Authorization: 'Bearer ' + tokens[as] } : {}), 'cf-connecting-ip': '203.0.113.9' } }), env, { waitUntil: () => undefined });
+const film = Buffer.alloc(2_500_123, 7);
+film.write('ftypisom', 4, 'latin1');
+for (let at = 16; at < film.length; at += 997) film[at] = at % 251;
+const limits = (await read('video')).data;
+assert.deepEqual([limits.max, limits.part, limits.left], [24_000_000, 1_080_000, 9], 'eski yükleme de günlük sınırdan sayılır');
+assert.equal((await send('video', { size: 25_000_000 })).status, 413);
+assert.equal((await send('video', { size: film.length, duration: 120_000 })).status, 413);
+const upload = (await send('video', { size: film.length, duration: 8_000, width: 720, height: 1280 })).data.id;
+const put = (n, body, as) => raw('/v1/journey/video/' + upload + '/' + n, { method: 'PUT', body }, as);
+const slice = (n) => film.subarray(n * limits.part, (n + 1) * limits.part);
+assert.equal((await put(0, slice(0), 'mert')).status, 404, 'başkasının yüklemesine yazılamaz');
+assert.equal((await put(0, Buffer.alloc(limits.part, 1))).status, 415, 'video olmayan dosya');
+assert.equal((await put(1, slice(0).subarray(9))).status, 400, 'eksik parça');
+assert.equal((await put(3, slice(0))).status, 400);
+assert.equal((await put(2, slice(2))).status, 200);
+const poster = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(900, 5)]);
+assert.equal((await put('poster', Buffer.alloc(900, 5))).status, 400);
+assert.equal((await put('poster', Buffer.concat([poster, Buffer.alloc(95_000)]))).status, 413);
+assert.equal((await put('poster', poster)).status, 200);
+assert.equal((await send('video/' + upload, { title: 'Yeni an' })).status, 409, 'parçalar tamamlanmadan yayınlanmaz');
+assert.deepEqual([(await put(0, slice(0))).status, (await put(1, slice(1))).status, (await put(1, slice(1))).status], [200, 200, 200]);
+assert.ok(!(await read('cards?kind=video')).data.rows.some((row) => row.id === upload), 'yüklenirken sahibine de görünmez');
+assert.ok(!(await operator('journey')).rows.some((row) => row.id === upload));
+assert.equal((await send('video/' + upload, { title: 'Yeni an', city: '' })).status, 200);
+const shown = (await read('cards?kind=video', 'can')).data.rows.find((row) => row.id === upload);
+assert.deepEqual([shown.payload.size, shown.payload.duration, shown.city], [film.length, 8_000, '']);
+const clipBytes = async (range, path = shown.stream) => { const response = await raw(path, { headers: range ? { Range: range } : {} }, null); return { status: response.status, range: response.headers.get('Content-Range'), body: Buffer.from(await response.arrayBuffer()) }; };
+assert.deepEqual((await clipBytes()).body, film, 'bütün dosya');
+assert.equal(shown.payload.poster, 1);
+assert.ok((await clipBytes(undefined, shown.stream + '&p=1')).body.equals(poster));
+for (const [from, to] of [[0, 1], [359_999, 360_000], [100, 1_500_000], [2_500_000, 2_500_122], [719_990, 2_500_122]]) {
+  const part = await clipBytes('bytes=' + from + '-' + to);
+  assert.deepEqual([part.status, part.range], [206, 'bytes ' + from + '-' + to + '/' + film.length]);
+  assert.ok(part.body.equals(film.subarray(from, to + 1)), from + '-' + to);
+}
+assert.equal((await clipBytes('bytes=0-', shown.stream + '&w=1')).range, 'bytes 0-1079999/' + film.length);
+assert.equal((await clipBytes('bytes=1080005-', shown.stream + '&w=1')).body.length, 1_079_995);
+assert.equal((await clipBytes('bytes=0-')).body.length, film.length);
+assert.ok((await clipBytes('bytes=-100')).body.equals(film.subarray(-100)));
+assert.equal((await clipBytes('bytes=9999999-')).status, 416);
+assert.equal((await clipBytes(undefined, shown.stream.replace(/s=../, 's=zz'))).status, 403);
+assert.equal((await clipBytes(undefined, shown.stream.replace(/e=\d+/, 'e=' + (Date.now() - 1)))).status, 403);
+assert.equal((await read('clip/' + upload, 'can')).status, 200);
+// Eski kayıt (boyu yazılı değil) da akar.
+const old = (await send('upload', { kind: 'video', city: 'Manisa', title: 'Eski', mime: 'video/mp4', data: film.subarray(0, 800_001).toString('base64') })).data.id;
+const oldRow = (await read('cards?kind=video')).data.rows.find((row) => row.id === old);
+assert.ok((await clipBytes('bytes=700000-900000', oldRow.stream)).body.equals(film.subarray(700_000, 800_001)));
+// Sayfalama ve ortak Topluluk
+assert.ok(!(await read('cards?kind=video&before=' + shown.created)).data.rows.some((row) => row.created >= shown.created));
+assert.equal((await send('cards', { kind: 'club', city: 'Türkiye', title: 'Türkiye', detail: 'Merhaba' })).status, 200);
+assert.equal((await read('cards?kind=club&city=')).data.rows[0].detail, 'Merhaba');
+assert.equal((await read('cards?kind=route&city=')).status, 400);
+// Yarım kalan yükleme temizlenir, yayınlanan kalır.
+const half = (await send('video', { size: 5_000 })).data.id;
+sql.prepare('UPDATE journey_cards SET created=created-4000000 WHERE id IN (?,?)').run(half, upload);
+await worker.scheduled({ scheduledTime: Date.now() }, env);
+assert.deepEqual(sql.prepare('SELECT id FROM journey_cards WHERE id IN (?,?)').all(half, upload).map((row) => row.id), [upload]);
+env.VIDEO_STORE_LIMIT = '3000000';
+assert.equal((await send('video', { size: 5_000 }, 'mert')).status, 507);
+delete env.VIDEO_STORE_LIMIT;
+await drop('cards/' + upload);
+assert.equal((await clipBytes()).status, 404);
+console.log('Parçalı video yükleme, imzalı akış, aralık istekleri ve temizlik geçti.');
+const { hasRoute } = await import('./journeyStore.js');
 const now = Date.now();
 const expires = new Date(now + 600000).toISOString();
 const info = {
@@ -157,13 +235,10 @@ const info = {
   subscriptions: { monthly: { expires_date: expires, is_sandbox: false } },
   non_subscriptions: { orvian_route_abc: [{ id: 'xyz', is_sandbox: false }] },
 };
-assert.equal(plusExpiry(info, now), now + 300000);
-assert.equal(plusExpiry(info, now + 800000), 0);
 assert.equal(hasRoute(info, 'abc'), true);
 assert.equal(hasRoute(info, 'something-else'), false);
 info.subscriptions.monthly.is_sandbox = true;
 info.non_subscriptions.orvian_route_abc[0].refunded_at = 'expired';
-assert.equal(plusExpiry(info, now), 0);
 assert.equal(hasRoute(info, 'abc'), false);
 assert.equal((await send('action/' + id, { kind: 'purchase' }, 'can')).status, 403);
 console.log('Store evidence passed.');

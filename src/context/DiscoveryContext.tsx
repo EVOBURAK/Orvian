@@ -13,6 +13,8 @@ import type { GeoPoint } from '../services/geocoding';
 import { deletePhoto, relinkPhotoUris } from '../services/localPhotos';
 import { clearUserPlacePhotos, removeUserPlaceGallery } from '../services/placePhotoCollection';
 import { applyCoordinateFixes, fetchCoordinateFixes, loadStoredFixes } from '../services/coordinateFix';
+import { accountNeeded } from '../services/accountGate';
+import { DISCOVERY_KEY, GUEST_DATA_ID } from '../services/guestData';
 import { clearPlaceCache, pruneMapRegionCache } from '../services/placeCache';
 import type { TravelPoint } from '../services/timelineImport';
 import { emptyTravelMemory, normalizeTravelMemory, rememberRoute } from '../services/travelMemory';
@@ -53,7 +55,7 @@ export type Trip = {
   shared?: SharedTripInfo;
 };
 export type TripRole = 'owner' | 'editor' | 'viewer';
-export type TripMember = { id: string; name: string; handle: string; avatar: string | null; role: TripRole };
+export type TripMember = { id: string; name: string; handle: string; avatar: string | null; role: TripRole; plus?: boolean };
 export type SharedTripInfo = {
   /** Sunucudaki gezi kimliği (yerel `Trip.id` ondan farklı olabilir: gezi önce bu cihazda açıldıysa). */
   id: string;
@@ -182,12 +184,15 @@ type DiscoveryContextValue = Omit<PersistedState, 'catalogPlaces'> & {
 const DiscoveryContext = createContext<DiscoveryContextValue | null>(null);
 const DiscoveryStartupContext = createContext<{ hydrated: boolean; onboarded: boolean }>({ hydrated: false, onboarded: false });
 const PlannedStopCountContext = createContext(0);
+/** Alt çubuktaki portre: yalnız ad, fotoğraf ve renk değişince yeniler. */
+export type ProfileFace = { name: string; uri?: string; accent: string };
+const ProfileFaceContext = createContext<ProfileFace>({ name: '', accent: '#6B44C9' });
 /*
  * HESABA ÖZEL VERİ (11 Aralık 2026). Eskiden bütün veri tek anahtardaydı: aynı telefonda başka hesap açılınca
  * önceki hesabın gezileri, ziyaretleri ve profiliyle devam ediyordu. Artık her hesap kendi anahtarında; eski ortak
  * kayıt, bu telefonda giriş yapan İLK hesaba bir kez aktarılır (sahibi `LEGACY_OWNER_KEY`'de), diğer hesaplar boş başlar.
  */
-export const LEGACY_DISCOVERY_KEY = 'roamly.discovery.v1';
+export const LEGACY_DISCOVERY_KEY = DISCOVERY_KEY;
 const LEGACY_OWNER_KEY = 'roamly.discovery.owner.v1';
 export const discoveryStorageKey = (accountId: string) => LEGACY_DISCOVERY_KEY + ':' + accountId;
 
@@ -195,7 +200,8 @@ export const discoveryStorageKey = (accountId: string) => LEGACY_DISCOVERY_KEY +
 async function readAccountState(accountId: string) {
   const key = discoveryStorageKey(accountId);
   const own = await AsyncStorage.getItem(key);
-  if (own) return own;
+  // Misafir eski ortak kaydı sahiplenmez: o kayıt giriş yapan ilk hesabındır.
+  if (own || accountId === GUEST_DATA_ID) return own;
   const owner = await AsyncStorage.getItem(LEGACY_OWNER_KEY);
   if (owner) return null;
   const legacy = await AsyncStorage.getItem(LEGACY_DISCOVERY_KEY);
@@ -222,8 +228,9 @@ function serializeDiscovery(state: PersistedState, stored: StoredFields) {
   return '{' + fields.join(',') + '}';
 }
 const defaults: PersistedState = {
-  region: 'Manisa',
-  regionPoint: { latitude: 38.62, longitude: 27.43 },
+  // Konum vermeyen yeni kullanıcı İstanbul ile başlar (data/provinces'teki nokta).
+  region: 'İstanbul',
+  regionPoint: { latitude: 41.01, longitude: 28.98 },
   savedPlaceIds: [],
   plannedPlaceIds: [],
   savedRouteIds: [],
@@ -233,7 +240,7 @@ const defaults: PersistedState = {
   userPosts: [],
   profileName: 'Gezgin',
   profileBio: '',
-  profileAccent: '#146957',
+  profileAccent: '#522AA2',
   profileInterests: [],
   profileShowcaseIds: [],
   passportStyle: defaultPassportStyle,
@@ -377,6 +384,28 @@ export function DiscoveryProvider({ children, accountId, accountName }: PropsWit
     return () => { cancelled = true; };
   }, [writer, accountId]);
 
+  // KAYIP YER ONARIMI (27 Aralık 2026): yoğun şehirde katalog 600 yeri aşınca haritadaki karttan kaydedilen yerin yalnız
+  // kimliği saklanıyor, Profil'de ve gezide görünmüyordu. Eksik kalanlar açılışta gömülü veri setinden tamamlanır.
+  useEffect(() => {
+    if (!hydrated || !accountId) return undefined;
+    const known = new Set([...seedPlaces, ...state.userPlaces, ...state.catalogPlaces].map(({ id }) => id));
+    const missing = [...new Set([...state.savedPlaceIds, ...state.visitedPlaceIds, ...state.plannedPlaceIds,
+      ...state.trips.flatMap((trip) => trip.days.flatMap((day) => day.placeIds))])].filter((id) => !known.has(id));
+    if (!missing.length) return undefined;
+    const timer = setTimeout(() => {
+      const { offlinePlaceById } = require('../data/turkeyPlaces') as typeof import('../data/turkeyPlaces');
+      const { retiredPlaceById } = require('../data/retiredPlaces') as typeof import('../data/retiredPlaces');
+      const found = missing.flatMap((id) => offlinePlaceById(id) ?? retiredPlaceById(id) ?? []);
+      if (found.length) setState((current) => {
+        const kept = new Set(current.catalogPlaces.map(({ id }) => id));
+        return { ...current, catalogPlaces: [...current.catalogPlaces, ...found.filter(({ id }) => !kept.has(id))] };
+      });
+    }, STARTUP_MAINTENANCE_MS);
+    return () => clearTimeout(timer);
+    // Yalnız açılışta.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated, accountId]);
+
   const catalogPlaces = useMemo(() => {
     if (!state.catalogPlaces.length) return catalog;
     const merged = new Map(state.catalogPlaces.map((place) => [place.id, place]));
@@ -477,8 +506,11 @@ export function DiscoveryProvider({ children, accountId, accountName }: PropsWit
     for (const uri of photoUris) if (uri) deletePhoto(uri);
   }
 
+  // Üye olmadan eklenemez, önceden eklenen her zaman çıkarılabilir (services/accountGate.ts).
   const fresh: DiscoveryContextValue = {
     ...state,
+    // Ad yazılmadıysa boş verilir; ekranlar o dildeki "Gezgin"i gösterir.
+    profileName: state.profileName === defaults.profileName ? '' : state.profileName,
     catalogPlaces,
     coordsVersion,
     routeRequest,
@@ -488,23 +520,33 @@ export function DiscoveryProvider({ children, accountId, accountName }: PropsWit
         && current.regionPoint.longitude === regionPoint.longitude && current.regionSelection?.kind === regionSelection?.kind
         && current.regionSelection?.subtitle === regionSelection?.subtitle ? current : { ...current, region, regionPoint, regionSelection });
     },
-    toggleSaved: (id) => setState((current) => {
-      const savedPlaceIds = toggle(current.savedPlaceIds, id);
-      return { ...current, savedPlaceIds, catalogPlaces: retainPlaces(current, savedPlaceIds, current.plannedPlaceIds) };
-    }),
-    togglePlanned: (id) => setState((current) => {
-      const plannedPlaceIds = toggle(current.plannedPlaceIds, id);
-      return { ...current, plannedPlaceIds, catalogPlaces: retainPlaces(current, current.savedPlaceIds, plannedPlaceIds) };
-    }),
+    toggleSaved: (id) => {
+      if (!state.savedPlaceIds.includes(id) && accountNeeded('save')) return;
+      setState((current) => {
+        const savedPlaceIds = toggle(current.savedPlaceIds, id);
+        return { ...current, savedPlaceIds, catalogPlaces: retainPlaces(current, savedPlaceIds, current.plannedPlaceIds) };
+      });
+    },
+    togglePlanned: (id) => {
+      if (!state.plannedPlaceIds.includes(id) && accountNeeded('plan')) return;
+      setState((current) => {
+        const plannedPlaceIds = toggle(current.plannedPlaceIds, id);
+        return { ...current, plannedPlaceIds, catalogPlaces: retainPlaces(current, current.savedPlaceIds, plannedPlaceIds) };
+      });
+    },
     setPlannedPlaceIds: (plannedPlaceIds) => setState((current) => {
       const catalogPlaces = retainPlaces(current, current.savedPlaceIds, plannedPlaceIds);
       return catalogPlaces === current.catalogPlaces && sameItems(plannedPlaceIds, current.plannedPlaceIds)
         ? current : { ...current, plannedPlaceIds, catalogPlaces };
     }),
-    toggleSavedRoute: (id) => setState((current) => ({ ...current, savedRouteIds: toggle(current.savedRouteIds, id) })),
-    addSavedRoute: (route) => setState((current) => ({
-      ...current, savedUserRoutes: [route, ...current.savedUserRoutes.filter((item) => item.id !== route.id)],
-    })),
+    toggleSavedRoute: (id) => {
+      if (!state.savedRouteIds.includes(id) && accountNeeded('save')) return;
+      setState((current) => ({ ...current, savedRouteIds: toggle(current.savedRouteIds, id) }));
+    },
+    addSavedRoute: (route) => {
+      if (accountNeeded('save')) return;
+      setState((current) => ({ ...current, savedUserRoutes: [route, ...current.savedUserRoutes.filter((item) => item.id !== route.id)] }));
+    },
     removeSavedRoute: (id) => setState((current) => ({ ...current, savedUserRoutes: current.savedUserRoutes.filter((item) => item.id !== id) })),
     requestRoutePlan: (presetId) => setRouteRequest((current) => ({ version: current.version + 1, presetId })),
     requestSavedRoutePlan: (saved) => setRouteRequest((current) => ({ version: current.version + 1, saved })),
@@ -555,12 +597,15 @@ export function DiscoveryProvider({ children, accountId, accountName }: PropsWit
       setState((current) => ({ ...current, feedComments: [...current.feedComments, { id, postId, author: current.profileName, text, createdAt }] }));
     },
     removeFeedComment: (id) => setState((current) => ({ ...current, feedComments: current.feedComments.filter((comment) => comment.id !== id) })),
-    toggleVisited: (id) => setState((current) => {
-      const visitedPlaceIds = toggle(current.visitedPlaceIds, id);
-      const visits = { ...current.travelMemory.visits };
-      if (visitedPlaceIds.includes(id)) visits[id] = Date.now(); else delete visits[id];
-      return { ...current, visitedPlaceIds, travelMemory: { ...current.travelMemory, visits }, catalogPlaces: retainPlaces(current, current.savedPlaceIds, current.plannedPlaceIds, current.trips, visitedPlaceIds) };
-    }),
+    toggleVisited: (id) => {
+      if (!state.visitedPlaceIds.includes(id) && accountNeeded('visited')) return;
+      setState((current) => {
+        const visitedPlaceIds = toggle(current.visitedPlaceIds, id);
+        const visits = { ...current.travelMemory.visits };
+        if (visitedPlaceIds.includes(id)) visits[id] = Date.now(); else delete visits[id];
+        return { ...current, visitedPlaceIds, travelMemory: { ...current.travelMemory, visits }, catalogPlaces: retainPlaces(current, current.savedPlaceIds, current.plannedPlaceIds, current.trips, visitedPlaceIds) };
+      });
+    },
     addRecentSearch: (item) => setState((current) => ({
       ...current,
       recentSearches: [item, ...current.recentSearches.filter((entry) => entry.name !== item.name)].slice(0, 6),
@@ -582,12 +627,15 @@ export function DiscoveryProvider({ children, accountId, accountName }: PropsWit
       };
     }),
     clearTravel: () => setState((current) => ({ ...current, travelPoints: [] })),
-    markVisited: (id) => setState((current) => {
-      if (current.visitedPlaceIds.includes(id)) return current;
-      const visitedPlaceIds = [...current.visitedPlaceIds, id];
-      const travelMemory = { ...current.travelMemory, visits: { ...current.travelMemory.visits, [id]: Date.now() } };
-      return { ...current, visitedPlaceIds, travelMemory, catalogPlaces: retainPlaces(current, current.savedPlaceIds, current.plannedPlaceIds, current.trips, visitedPlaceIds) };
-    }),
+    markVisited: (id) => {
+      if (!state.visitedPlaceIds.includes(id) && accountNeeded('visited')) return;
+      setState((current) => {
+        if (current.visitedPlaceIds.includes(id)) return current;
+        const visitedPlaceIds = [...current.visitedPlaceIds, id];
+        const travelMemory = { ...current.travelMemory, visits: { ...current.travelMemory.visits, [id]: Date.now() } };
+        return { ...current, visitedPlaceIds, travelMemory, catalogPlaces: retainPlaces(current, current.savedPlaceIds, current.plannedPlaceIds, current.trips, visitedPlaceIds) };
+      });
+    },
     setAutoCheckIn: (autoCheckIn) => setState((current) => ({ ...current, autoCheckIn })),
     exportData: () => JSON.stringify({
       app: 'Orvian', exportedAt: new Date().toISOString(), version: 1,
@@ -749,14 +797,20 @@ export function DiscoveryProvider({ children, accountId, accountName }: PropsWit
   }
 
   const startup = useMemo(() => ({ hydrated, onboarded: state.onboarded }), [hydrated, state.onboarded]);
+  const face = useMemo(() => ({ name: state.profileName, uri: state.profilePhotoUri, accent: state.profileAccent }), [state.profileName, state.profilePhotoUri, state.profileAccent]);
+
   return <DiscoveryStartupContext.Provider value={startup}>
     <PlannedStopCountContext.Provider value={state.plannedPlaceIds.length}>
-      <DiscoveryContext.Provider value={value}>{children}</DiscoveryContext.Provider>
+      <ProfileFaceContext.Provider value={face}>
+        <DiscoveryContext.Provider value={value}>{children}</DiscoveryContext.Provider>
+      </ProfileFaceContext.Provider>
     </PlannedStopCountContext.Provider>
   </DiscoveryStartupContext.Provider>;
 }
 
 export function useDiscoveryStartup() { return useContext(DiscoveryStartupContext); }
+
+export function useProfileFace() { return useContext(ProfileFaceContext); }
 
 export function usePlannedStopCount() { return useContext(PlannedStopCountContext); }
 

@@ -1,3 +1,4 @@
+import { t, tx } from '../../i18n';
 import { useState } from 'react';
 import { provinces } from '../../data/provinces';
 import type { ComponentProps, ReactNode } from 'react';
@@ -109,7 +110,7 @@ export function Tabs({
       data={items}
       keyExtractor={(s, i) => s + i}
       extraData={value}
-      renderItem={({ item }) => <Button title={item} onPress={() => onChange(item)} light={item !== value} />}
+      renderItem={({ item }) => <Button title={tx(item)} onPress={() => onChange(item)} light={item !== value} />}
     />
   );
 }
@@ -121,10 +122,10 @@ export function CityPicker({ city, onChange }: { city: string; onChange: (city: 
     .filter((n) => n.toLocaleLowerCase('tr').includes(q.trim().toLocaleLowerCase('tr')));
   return (
     <View style={{ gap: 9 }}>
-      <Field placeholder={'Şehir ara · ' + city} value={q} onChangeText={set} clearButtonMode="while-editing" />
+      <Field placeholder={city ? t('Şehir ara') + ' · ' + city : t('Şehir ara')} value={q} onChangeText={set} clearButtonMode="while-editing" />
       {names.length ? (
         <Tabs
-          items={[...new Set([city, ...names])]}
+          items={city && !q.trim() ? [...new Set([city, ...names])] : names}
           value={city}
           onChange={(v) => {
             onChange(v);
@@ -132,7 +133,7 @@ export function CityPicker({ city, onChange }: { city: string; onChange: (city: 
           }}
         />
       ) : (
-        <Copy>Bu isimde bir il bulunamadı.</Copy>
+        <Copy>{t('Bu isimde bir il bulunamadı.')}</Copy>
       )}
     </View>
   );

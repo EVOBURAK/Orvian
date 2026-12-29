@@ -1,27 +1,30 @@
 import { TravelOrb } from '../components/OrvianMotion';
 import { preloadNavigationSponsor } from '../data/houseAds';
 import { preloadVoice, warmVoice } from '../services/modelSpeech';
-import { formatDistance,formatDuration } from '../i18n/routeUnits';
+import { arrivalTime, durationDelta, formatDistance, formatDuration, routeLabel } from '../i18n/routeUnits';
+import { physicalIcon, railX } from '../i18n/direction';
+import { shortDate, weekday } from '../i18n/dates';
 import { navText } from '../i18n/navigation';
 import { latitudeIndex } from '../services/latitudeIndex';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
-import { useIsFocused } from '@react-navigation/native';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
-import { StatusBar } from 'expo-status-bar';
+import { holdTheme, isDark } from '../appearance/appearance';
+import { PinnedStatusBar as StatusBar } from '../appearance/pinned';
 import { Children, cloneElement, isValidElement, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, startTransition } from 'react';
 import type { ComponentProps, ComponentRef, ReactElement, ReactNode } from 'react';
 import {
-  ActivityIndicator, Alert, Animated, BackHandler, FlatList, Image, Linking, PanResponder, PermissionsAndroid, Platform, ScrollView, Share, StyleSheet, Switch, Text, useWindowDimensions, View,
+  ActivityIndicator,Animated, BackHandler, FlatList, Image, Linking, PanResponder, PermissionsAndroid, Platform, ScrollView, Share, StyleSheet, Switch, Text, useWindowDimensions, View,
 } from 'react-native';
+import { Alert } from '../services/appAlert';
 import { Pressable } from '../components/Pressable';
 import type { GestureResponderEvent, StyleProp, ViewStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import MapView, { Polygon, PROVIDER_GOOGLE, type MKPointOfInterestCategoryType, type Region } from 'react-native-maps';
 import { Accuracy, getForegroundPermissionsAsync, requestForegroundPermissionsAsync, watchHeadingAsync, type LocationSubscription } from 'expo-location';
 import { useRouteTraffic } from '../services/traffic';
-import { maneuverArrow, routeFitCoordinates, routeOverview, shouldUpdateDisplayProgress, simplifyForDisplay, travelledLines } from '../services/routeDisplay';
-import { AdaptiveMarker as Marker, AdaptivePolyline as Polyline, AdaptiveTile as UrlTile, OpenMapSurface, setSnapshotMarkers, type MapArrow, type MapCamera, type MapFocus, type MapImmersive, type MapImmersiveLight } from '../components/OpenMapSurface';
+import { maneuverArrow, routeFitCoordinates, routeOverview, simplifyForDisplay } from '../services/routeDisplay';
+import { AdaptiveMarker as Marker, AdaptivePolyline as Polyline, AdaptiveTile as UrlTile, OpenMapSurface, setSnapshotMarkers, type LineSpan, type MapArrow, type MapCamera, type MapFocus, type MapImmersive, type MapImmersiveLight } from '../components/OpenMapSurface';
 import { ImmersiveOverlay } from '../components/map/ImmersiveOverlay';
 import { CityStaysSheet } from '../components/map/CityStaysSheet';
 import { HistoricFoodSheet } from '../components/map/HistoricFoodSheet';
@@ -36,11 +39,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AddDiscoveryModal } from '../components/AddDiscoveryModal';
 import { DayPlanSheet } from '../components/DayPlanSheet';
 import { CityBadgeNotice } from '../components/CityBadge';
-import { Glass } from '../components/Glass';
+import { ButtonMaterial, useGlassMode } from '../components/Glass';
+import { liquid } from '../components/liquid';
 import { EmptyGlass, GlassButton, GlassCapsule, GlassIconButton, ListRow, PlaceImage } from '../components/glass/GlassKit';
 import { SpringPressable, useReduceMotion } from '../components/motion';
 import { useVisitCelebration } from '../components/PassportStamp';
-import { offlinePlacesForMap, prepareMapCatalog, withOfflinePlaceDetails } from '../data/turkeyPlaces';
+import { useVisitToggle } from '../components/useVisit';
+import { offlinePlacesForMap, prepareMapCatalog, reconcileLivePlaces } from '../data/turkeyPlaces';
 import { PhotoCredit } from '../components/PhotoCredit';
 import { PlaceBadges } from '../components/PlaceBadges';
 import { CartoonIcon, cartoonIcons, type CartoonIconName } from '../components/CartoonIcon';
@@ -49,6 +54,7 @@ import { PlaceInsights, usePlaceSummary } from '../components/PlaceInsights';
 import { SearchResultRow, SearchSheet } from '../components/SearchSheet';
 import { Sheet } from '../components/Sheet';
 import { TravelButton, TravelIconButton, TravelMaterial, travel } from '../components/TravelUI';
+import { useAuth } from '../context/AuthContext';
 import { useDiscovery } from '../context/DiscoveryContext';
 import { useUndo } from '../context/UndoContext';
 import { spotAge, spotKinds, spotMeta, useSavedSpots } from '../services/savedSpots';
@@ -75,19 +81,21 @@ import { DECLUTTER, declutterMask, filterInTurkey, stickyPinIndexes } from '../c
 import { currentPosition as deviceFix, lastKnownPosition, watchPosition } from '../services/deviceLocation';
 import { MapDock, animateDock, dockHeight } from '../components/map/MapDock';
 import { MapPlaceList } from '../components/map/MapPlaceList';
-import { MapExploreHeader } from '../components/map/MapExploreHeader';
+import { MapExploreHeader, MapSideStack, sideStackHeight } from '../components/map/MapExploreHeader';
+import type { MapSideAction } from '../components/map/MapExploreHeader';
 import type { RouteTown } from '../services/routeTowns';
-import { setNavigationRunning, setMapDockMounted } from '../navigation/chrome';
-import { getLastLocation, isFresh, isUsableFix, nearestProvince, reportLocation, subscribeLocation } from '../services/currentLocation';
+import { nativeTabs, setMapBarHidden, setMapDockMounted, setNavigationRunning } from '../navigation/chrome';
+import { getLastLocation, getLocationInTurkey, isAbroad, isFresh, isUsableFix, nearestProvince, reportLocation, subscribeLocation } from '../services/currentLocation';
 import type { LocationFix } from '../services/currentLocation';
 import { startNavigationActivity, watchBackgroundNavigationLocation } from '../services/liveActivity';
 import type { NavigationActivitySession } from '../services/liveActivity';
 import { buildNav, followZoom, locate } from '../services/navigation';
 import type { NavProgress } from '../services/navigation';
-import { camerasAlongRoute, chooseArrival, isArrivalCue, learnPace, NavigationSession, orderStops } from '../routing';
+import { camerasAlongRoute, chooseArrival, isArrivalCue, learnPace, NavigationSession, orderStops, previewStep } from '../routing';
 import type { RouteHazard, SessionState } from '../routing';
 import { getRoadServices, mergeServices, onDrivingSide, pickHighlights, reprojectServices, serviceMeta, servicesForMap, upcoming } from '../services/roadServices';
 import type { RoadService, ServiceKind } from '../services/roadServices';
+import { navDay, navNight } from '../components/navigation/navTheme';
 import { ServiceCard } from '../components/navigation/ServiceCard';
 import { usePlacePhoto } from '../components/usePlacePhoto';
 import { getPlaceCoordinates, places as allSeedPlaces } from '../data/places';
@@ -95,10 +103,13 @@ import type { Place, PlaceCategory } from '../data/places';
 import { getBundledNearbyPhoto } from '../data/placeGalleryPhotos';
 import { routeExamples } from '../data/routes';
 import type { IconName } from '../icons';
-import type { RootTabParamList } from '../navigation/types';
-import { addDays, parseISODate, shortDate, toISODate, weekday } from '../services/dates';
+import { useSceneFocused } from '../navigation/sceneFocus';
+import type { RootTabParamList, DayPlanRequest } from '../navigation/types';
+import { placeMatches, placesNear, resolvePlanOrigin, type PlanOrigin } from '../services/placeScope';
+import { addDays, parseISODate, toISODate } from '../services/dates';
 import { PlaceDetailSheet } from '../components/place/PlaceDetailSheet';
 import { reverseAddress, searchGlobalLocations } from '../services/geocoding';
+import type { SearchLocation } from '../services/searchIndex';
 import type { GeoPoint } from '../services/geocoding';
 import { searchLocations } from '../services/searchIndex';
 import { normalizeSearch } from '../data/searchCatalog';
@@ -109,9 +120,13 @@ import { downloadArea, forgetOfflineArea, listOfflineAreas, MAX_OFFLINE_SPAN } f
 import type { OfflineArea } from '../services/offlineArea';
 import { containsArea, useAreaLoader } from '../services/scanAreas';
 import type { ScanArea } from '../services/scanAreas';
-import { arrivalTime, calculateRoutes, durationDelta, stepIcon, findMoreRoutes, labelRoutes, mergeRoutes, recommendedRouteIndex } from '../services/routing';
+import { calculateRoutes, stepIcon, findMoreRoutes, labelRoutes, mergeRoutes, recommendedRouteIndex } from '../services/routing';
 import type { CalculatedRoute } from '../services/routing';
 import { parkingNear } from '../services/arrivalAccess';
+import { useStored } from '../features/storage';
+import { accountNeeded, canDriveAsGuest, guestDrivesLeft, isGuest, withGuestDrive } from '../services/accountGate';
+import { countPlus, plusNeeded, plusNeededFor } from '../services/plusGate';
+import type { GuestDrive } from '../services/accountGate';
 import { useDriveLog, usePersonalPace } from '../services/driveLog';
 import { haptics } from '../services/haptics';
 import { openWebUrl } from '../services/safeUrl';
@@ -120,11 +135,13 @@ import { tripDatesLabel } from '../services/tripExport';
 import { useAppForeground } from '../services/appForeground';
 import { useRenderReasons } from '../services/perfProbe';
 import { useKeepMounted } from '../components/useKeepMounted';
-import { pinLimitFor, useMapDensity, useNavPreferences } from '../services/navPreferences';
+import { pinLimitFor, routeColors, useMapDensity, useNavPreferences, useNavTheme, useNavThemeShake, useRouteColor } from '../services/navPreferences';
+import { useDoubleShake } from '../services/useDoubleShake';
 import { isNightDriving } from '../services/drivingAdvisories';
 import { colors, spacing, systemFont } from '../theme';
 
-import { t, tx, currentLanguage } from '../i18n';
+import { t, tArea, tx, currentLanguage, tn, tType, tParts } from '../i18n';
+import { placeDescription } from '../i18n/places';
 // Harita dünyaya kadar uzaklaşabiliyor ama yer işaretleri yalnız Türkiye'de: hazır listede yurt dışı yerler de var
 // (İtalya, İsviçre, Norveç); onlar haritaya hiç girmez. Bir kez, açılışta süzülür.
 const seedPlaces = filterInTurkey(allSeedPlaces.filter((place) => getPlaceCoordinates(place) || place.country === 'Türkiye'),
@@ -168,9 +185,10 @@ function shade(hex: string, factor = 0.62) {
   return '#' + channel(16) + channel(8) + channel(0);
 }
 
-type MapFilter = 'Tümü' | 'Az bilinen' | 'Tarih' | 'İbadet' | 'Doğa' | 'Manzara' | 'Kaydedilen' | 'Gittiğim' | 'Notlarım';
+type MapFilter = 'Müze' | 'Tümü' | 'Az bilinen' | 'Tarih' | 'İbadet' | 'Doğa' | 'Manzara' | 'Kaydedilen' | 'Gittiğim' | 'Notlarım';
 const mapFilters: Array<{ value: MapFilter; label: string; icon: IconName }> = [
   { value: 'Tümü', label: 'Öne çıkanlar', icon: 'star-outline' },
+  { value: 'Müze', label: 'Müze', icon: 'library-outline' },
   { value: 'Tarih', label: 'Tarih', icon: 'business-outline' },
   { value: 'Doğa', label: 'Doğa', icon: 'leaf-outline' },
   { value: 'Manzara', label: 'Manzara', icon: 'eye-outline' },
@@ -196,28 +214,14 @@ function isFamous(place: Place) {
 }
 
 function matchesPlaceFilter(place: Place, filter: MapFilter, saved: boolean, visited: boolean, selected = false) {
-  if (filter === 'Tarih' && place.category !== 'Tarih' && place.category !== 'Mimari miras') return false;
-  if (filter === 'Doğa' && place.category !== 'Doğa' && place.category !== 'Yürüyüş') return false;
-  if (filter === 'Manzara' && place.category !== 'Manzara') return false;
+  if (filter === 'Tarih' || filter === 'Doğa' || filter === 'Manzara' || filter === 'Müze') return placeMatches(place, filter);
   if (filter === 'Az bilinen' && !place.lesserKnown) return false;
   if (filter === 'Kaydedilen') return saved;
   if (filter === 'Gittiğim') return visited;
   if (filter === 'Notlarım') return Boolean(place.author);
   if (filter === 'İbadet') return isReligious(place);
-  return selected || saved || visited || (filter !== 'Tümü' && filter !== 'Tarih' && filter !== 'Az bilinen')
+  return selected || saved || visited || (filter !== 'Tümü' && filter !== 'Az bilinen')
     || !isReligious(place) || isFamous(place);
-}
-
-function placesNearPreview(selected: Place, candidates: Place[]) {
-  const center = getPlaceCoordinates(selected);
-  if (!center) return [];
-  return candidates.flatMap((place) => {
-    if (place.id === selected.id) return [];
-    const point = getPlaceCoordinates(place);
-    if (!point || Math.abs(point.latitude - center.latitude) > 0.136) return [];
-    const distance = distanceMeters(center, point);
-    return distance < 15_000 ? [{ place, distance }] : [];
-  }).sort((a, b) => a.distance - b.distance).slice(0, 8).map(({ place }) => place);
 }
 
 // Harita işaretleriyle (assets/pins) aynı renkler.
@@ -246,9 +250,11 @@ const navigationPoi: MKPointOfInterestCategoryType[] = ['gasStation', 'evCharger
 
 const worshipLabel = /cami|mescit|kilise|sinagog|tekke/i;
 const CARD_WIDTH = 272;
-/** Rota mavisi: iOS systemBlue (koyu), navigasyon renkleriyle aynı (components/navigation/navTheme). */
-const NAV_ROUTE_BLUE = '#0A84FF';
-const NAV_ROUTE_GREEN = '#16A34A';
+/** Navigasyonda rotanın iç çizgisi (beyaz kenarın içi) ve geride kalan kısmın rengi. */
+const ROUTE_CORE = 8.5;
+const TRAVELLED = { night: '#8C95AB', light: '#A7ABB3' };
+/** Navigasyonda çizilen çizginin yoldan en çok sapması (m): virajlar yolun üstünde kalsın. */
+const NAV_LINE_M = 1.2;
 // Yürüyüş: kısa sık kesikler (eskiden [2, 8]: çizginin %80'i boşluktu, gri alternatiflerin altında kayboluyordu).
 const WALK_ROUTE_DASH = [3, 3];
 const TREK_ROUTE_DASH = [10, 6];
@@ -286,11 +292,16 @@ export function MapScreen({ navigation, route }: {
 }) {
   const {
     region, regionPoint, userPlaces, catalogPlaces, registerPlaces, plannedPlaceIds, togglePlanned, setPlannedPlaceIds,
-    savedPlaceIds, toggleSaved, visitedPlaceIds, toggleVisited, routePreferences, setRoutePreferences, mapProvider, addSavedRoute, removeSavedRoute,
-    savedUserRoutes, routeRequest, addDiscovery, trips, updateTrip, coordsVersion, autoCheckIn, markVisited, toggleVisited: undoVisited, importTravel,
+    savedPlaceIds, toggleSaved, visitedPlaceIds, routePreferences, setRoutePreferences, mapProvider, addSavedRoute, removeSavedRoute,
+    savedUserRoutes, routeRequest, addDiscovery, trips, updateTrip, coordsVersion, autoCheckIn: checkInWanted, markVisited, toggleVisited: undoVisited, importTravel,
   } = useDiscovery();
+  // Üye olmadan: harita, rota ve üç yolculuk (services/accountGate.ts).
+  const guest = useAuth().status === 'guest';
+  const autoCheckIn = checkInWanted && !guest;
+  const [guestDrives, setGuestDrives] = useStored<GuestDrive[]>('guest.drives', []);
   // "Gittim" anında pasaport damgası (etkiden çağrılabilsin diye ref ile).
   const celebrateVisit = useVisitCelebration();
+  const toggleVisit = useVisitToggle();
   const celebrateRef = useRef(celebrateVisit);
   celebrateRef.current = celebrateVisit;
   const { showUndo } = useUndo();
@@ -301,7 +312,7 @@ export function MapScreen({ navigation, route }: {
   const { paces, learn: learnPersonalPace } = usePersonalPace();
   // Tünel modu: GPS susunca konum rota boyunca tahmin ediliyor (routing/session.estimate).
   const [navEstimated, setNavEstimated] = useState(false);
-  const focused = useIsFocused();
+  const focused = useSceneFocused();
   // Stop the renderer and scans as soon as we leave. Guidance uses its own
   // watcher and continues while the map is hidden.
   const onScreen = focused;
@@ -321,6 +332,8 @@ export function MapScreen({ navigation, route }: {
   const map = useRef<MapCamera>(null);
   const attachMap = useCallback((instance: MapCamera | null) => { map.current = instance; }, []);
   const mapReady = useRef(false);
+  /** Harita ili kendisi sığdırıyor: harita sonradan hazır olursa ilk kamera bunu ezmesin. */
+  const focusFits = useRef(false);
   const pendingPerspective = useRef<(GeoPoint & { zoom?: number }) | null>(null);
   const carouselLock = useRef(false);
   const routeTask = useRef<AbortController | null>(null);
@@ -377,7 +390,6 @@ export function MapScreen({ navigation, route }: {
   }, []);
   const goToTab = useCallback((name: keyof RootTabParamList) => navigation.navigate(name as never), [navigation]);
   const openPlaceSearch = useCallback(() => { haptics.selection(); setPlaceSearch(true); }, []);
-  const openDayPlan = useCallback(() => { haptics.selection(); setDayPlanOpen(true); }, []);
   const [filter, setFilter] = useState<MapFilter>('Tümü');
   const [selected, setSelected] = useState<Place | null>(null);
   const markerPressCutoff = useRef(0);
@@ -389,7 +401,8 @@ export function MapScreen({ navigation, route }: {
   }, []);
   const [fullPlace, setFullPlace] = useState<Place | null>(null);
   // Sürükleyici görünüm (16 Aralık 2026): yalnız Orvian haritasında; harita arayüzü kaybolur, kamera yeri döner ya da rotada uçar.
-  const [immersive, setImmersive] = useState<(MapImmersive & { title: string; subtitle?: string; ended: boolean }) | null>(null);
+  const [immersive, setImmersive] = useState<(MapImmersive & { title: string; subtitle?: string }) | null>(null);
+  const liquidChrome = useGlassMode() === 'liquid';
   const chromeFade = useRef(new Animated.Value(1)).current;
   useEffect(() => { if (!onScreen) setFullPlace(null); }, [onScreen]);
   const [focusedId, setFocusedId] = useState<string | null>(null);
@@ -548,6 +561,9 @@ export function MapScreen({ navigation, route }: {
     return () => { setNavigationRunning(false); };
   }, [navigating]);
   const [following, setFollowing] = useState(true);
+  // Navigasyonda "genel bakış" açık mı; açıkken aynı düğme araca döndürür.
+  const [overview, setOverview] = useState(false);
+  const overviewTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [rerouting, setRerouting] = useState(false);
   const [routeRevision, setRouteRevision] = useState(0);
   // Navigasyon oturumu (src/routing/session.ts): oturtma, rotadan çıkış, yeniden rota, varış, radar, daha hızlı yol.
@@ -566,7 +582,6 @@ export function MapScreen({ navigation, route }: {
   const [routeHazards, setRouteHazards] = useState<RouteHazard[]>([]);
   const [fasterRoute, setFasterRoute] = useState<SessionState['fasterRoute']>();
   const [progress, setProgress] = useState<NavProgress | null>(null);
-  const [displayProgress, setDisplayProgress] = useState<{ route: CalculatedRoute; progress: NavProgress; latest: NavProgress }>();
   const [walkingArOpen, setWalkingArOpen] = useState(false);
   const walkingArAvailable = Platform.OS !== 'web' && focused && navigating && routePreferences.mode === 'Yaya' && !progress?.arrived;
   const walkingArActive = walkingArOpen && walkingArAvailable;
@@ -581,11 +596,16 @@ export function MapScreen({ navigation, route }: {
   const arrivedOnce = useRef(false);
   const navigatingRef = useRef(false);
   navigatingRef.current = navigating;
+  // ROTA ÖNİZLEMESİ (27 Aralık 2026): navigasyon ekranı rotayı GPS olmadan, kendi üstünde ilerleyerek gösterir (routing/preview).
+  // Gerçek yolculuk sayılmaz: check-in, sürüş günlüğü, park yeri, tempo, bildirim ve trafik örneği çalışmaz.
+  const [previewing, setPreviewing] = useState(false);
+  const previewRef = useRef(false);
+  const beforePreview = useRef<GeoPoint | undefined>(undefined);
   const [activeIndex, setActiveIndex] = useState(0);
   const [routePhase, setRoutePhase] = useState<RoutePhase | null>(null);
   const routeBusy = routePhase !== null;
-  const routeBusyLabel = routePhase === 'verifying' ? 'Varış noktası doğrulanıyor…'
-    : routePhase === 'location' ? 'Başlangıç konumu alınıyor…' : 'Rota hesaplanıyor…';
+  const routeBusyLabel = routePhase === 'verifying' ? t('Varış noktası doğrulanıyor…')
+    : routePhase === 'location' ? t('Başlangıç konumu alınıyor…') : t('Rota hesaplanıyor…');
   const routePreparing = useRef(false);
   const [moreRoutesBusy, setMoreRoutesBusy] = useState(false);
   // Alternatif yolların adı ve ücret bilgisi ayrı tutulur: mevcut rota nesnesi değişmez, ona bağlı
@@ -620,6 +640,8 @@ export function MapScreen({ navigation, route }: {
   // Kendi harita (MapLibre, WebView) ya da Android'de anahtarsız Leaflet: ikisi de "web" yüzeyi (konum ayrı izlenir).
   const veyora = mapType === 'veyora';
   const webMap = openTiles || veyora;
+  /** Yedek raster harita (Leaflet): eğim ve akıcı araç yok. Orvian haritası Android'de de bu kipe düşmez. */
+  const flatMap = openTiles && !veyora;
   setSnapshotMarkers(google);
   // Navigasyon dışında konum olayları seyreltilir: Apple haritası dururken bile sık konum gönderir ve her olay
   // bu büyük ekranı baştan çizdiriyordu. Yalnızca 15 m'den fazla hareket ya da 4 sn'de bir güncelle.
@@ -649,10 +671,17 @@ export function MapScreen({ navigation, route }: {
     return Math.min(70, meters / seconds);
   }
   function receiveMapLocation(coordinate?: GeoPoint & { speed?: number | null; accuracy?: number | null; heading?: number | null; at?: number }) {
-    if (!coordinate || !isUsableFix(coordinate)) return;
+    if (!coordinate || !isUsableFix(coordinate) || previewRef.current) return;
     const point = { latitude: coordinate.latitude, longitude: coordinate.longitude };
     const now = Date.now();
     const at = coordinate.at !== undefined && Number.isFinite(coordinate.at) ? Math.min(now, coordinate.at) : now;
+    // Türkiye'den uzaktaki konum haritada kullanılmaz: rota ve yerler oraya kadar uzanmıyor.
+    if (isAbroad(point)) {
+      reportLocation({ ...point, accuracy: coordinate.accuracy ?? undefined, at });
+      if (navigatingRef.current) { stopNavigation({ skipFit: true }); setTimeout(() => startPreviewRef.current(), 80); }
+      if (pendingLocate.current) { pendingLocate.current = false; tellAbroad(); }
+      return;
+    }
     const last = lastAcceptedFix.current;
     if (!navigatingRef.current && !pendingLocate.current && last && now - last.at < 4_000 && distanceMeters(last.point, point) < 15) return;
     const accuracy = coordinate.accuracy ?? undefined;
@@ -680,7 +709,7 @@ export function MapScreen({ navigation, route }: {
   // Navigasyonda harita bileşeninin konum olayları kullanılmaz: iOS araç dururken olay göndermiyor, kırmızı ışıkta
   // 15 sn beklemek "GPS sinyali zayıf" uyarısına yol açıyordu; iki kaynak birden de konumları sırasız getiriyordu.
   const navWatch = useRef(false);
-  const trackNavigation = navigating && !progress?.arrived;
+  const trackNavigation = navigating && !previewing && !progress?.arrived;
   // Rota planlarken başlangıç "Konumun" ise konum da dinlenir (hafif akış): eskiden yalnız cihazın son bilinen konumu
   // (2 dk'ya kadar eski) kullanılıyor, uygulama yeniden açılınca rota yüzlerce metre geriden çiziliyordu (9 Aralık).
   const trackExploration = !navigating && webMap && mapVisible && (showsUser || (scope === 'Rota' && Boolean(origin.current)));
@@ -725,6 +754,13 @@ export function MapScreen({ navigation, route }: {
   const dockBottom = Math.max(insets.bottom - 8, 10);
   const compactMap = scope === 'Keşif' && tabCompact && !layersOpen;
   const bottomOffset = dockBottom + dockHeight(compactMap) + 10;
+  // iOS 26+: alttaki çubuk Apple'ın kendisi. Harita küçülünce, navigasyonda ve sürükleyici görünümde çekilir.
+  const barAway = navigating || compactMap || Boolean(immersive);
+  useLayoutEffect(() => {
+    if (!nativeTabs) return;
+    setMapBarHidden(barAway);
+    return () => setMapBarHidden(false);
+  }, [barAway]);
   // Rota paneli kademeleri ekrana göre; durum değişince (başka yerden açılıp kapanınca da) panel yaylanarak oturur.
   const panelCap = Math.max(90, screenHeight - bottomOffset - headerHeight - 154);
   useEffect(() => {
@@ -737,12 +773,31 @@ export function MapScreen({ navigation, route }: {
   const explorePadding = scope === 'Keşif' && !pin && !fixing;
   // Fotoğraf ve kart boyutu değişse de dokunulabilen harita hedefleri yerinde kalır.
   const cameraBottom = explorePadding ? bottomOffset + (compactMap || zoomedOut ? 0 : 100) : bottomHeight;
-  const locateButtonTop = Math.max(headerHeight + 8, screenHeight - Math.max(bottomHeight, cameraBottom) - 58);
+  // Haritanın sağındaki cam sütun: gün planı, katmanlar, konum. Açık kart yüzünden yer daralınca üstten eksilir, konum hep kalır.
+  const sideBottom = screenHeight - Math.max(bottomHeight, cameraBottom) - 10;
+  const sideCount = [3, 2].find((count) => sideBottom - sideStackHeight(count) >= headerHeight + 8) ?? 1;
+  const sideTop = Math.max(headerHeight + 8, sideBottom - sideStackHeight(sideCount));
+  const sideHandlers = useRef<{ plan: () => void; locate: () => void }>(undefined);
+  const located = Boolean(userPoint);
+  const sideActions = useMemo<MapSideAction[]>(() => ([
+    { id: 'plan', icon: 'calendar-outline', label: t('Bugün ne gezeyim? Gün planı'), onPress: () => sideHandlers.current?.plan() },
+    { id: 'layers', icon: 'layers-outline', label: t('Harita katmanları'), onPress: () => { haptics.selection(); setLayersOpen(true); } },
+    { id: 'locate', icon: located ? 'locate' : 'locate-outline', label: t('Konumuma git'), onPress: () => sideHandlers.current?.locate() },
+  ] satisfies MapSideAction[]).slice(-sideCount), [located, sideCount]);
   const settingsBottom = dockBottom + dockHeight(false) + 10;
   const settingsInset = Math.max(14, (screenWidth - 560) / 2);
   const settingsBodyMaxHeight = Math.max(108, Math.min(336, Math.round(screenHeight * 0.46),
     screenHeight - settingsBottom - headerHeight - 122));
-  const darkMap = (!openTiles && (mapType === 'hybrid' || mapType === 'satellite')) || (!openTiles && navigating);
+  // Navigasyon haritası koyudur (2 Aralık 2026: gündüz de); telefon iki kez sallanınca açık temaya geçer ve geri döner.
+  const [navTheme, setNavTheme] = useNavTheme();
+  const [themeShake] = useNavThemeShake();
+  const nightNavigation = navigating && navTheme === 'koyu';
+  // Uygulama karanlıkken keşif haritası da koyudur. Navigasyon sürerken telefonun teması değişse de arayüz baştan kurulmaz.
+  const nightMap = nightNavigation || (!navigating && isDark());
+  useEffect(() => { holdTheme(navigating); return () => holdTheme(false); }, [navigating]);
+  const switchNavTheme = useCallback(() => { haptics.medium(); setNavTheme((theme) => theme === 'acik' ? 'koyu' : 'acik'); }, [setNavTheme]);
+  useDoubleShake(navigating && themeShake && mapRendering, switchNavTheme);
+  const darkMap = (!openTiles && (mapType === 'hybrid' || mapType === 'satellite')) || (!flatMap && nightMap);
   // Apple Haritalar: klasik renkli "Standart" stil ("Sade" soluk stili kaldırıldı), uydu ve uydu + yollar.
   const appleMap = !google && !openTiles;
   const nativeMapType = google ? (mapType === 'vivid' || mapType === 'veyora' ? 'standard' : mapType)
@@ -781,8 +836,10 @@ export function MapScreen({ navigation, route }: {
     return () => clearInterval(timer);
   }, [autoCheckIn, showsUser, focused]);
   useEffect(() => {
-    if (!mapVisible || !checkInBand || !userPoint) return;
-    if (!lastTravelPoint.current || distanceMeters(lastTravelPoint.current, userPoint) > 5_000) {
+    if (!mapVisible || !checkInBand || !userPoint || previewing) return;
+    // Yoldan geçilen il sayılmaz: navigasyon sürerken ve araçla giderken nokta işlenmez, durunca işlenir.
+    const passing = navigatingRef.current || (getLastLocation()?.speed ?? 0) > 4;
+    if (!passing && (!lastTravelPoint.current || distanceMeters(lastTravelPoint.current, userPoint) > 5_000)) {
       lastTravelPoint.current = userPoint;
       importTravel([{ latitude: Number(userPoint.latitude.toFixed(4)), longitude: Number(userPoint.longitude.toFixed(4)), at: new Date().toISOString() }], []);
     }
@@ -807,8 +864,8 @@ export function MapScreen({ navigation, route }: {
     registerPlaces([place]);
     celebrateRef.current(place);
     markVisited(place.id);
-    showUndo(place.name + ' pasaportuna eklendi', () => undoVisited(place.id));
-  }, [mapVisible, userPoint, dwellTick, checkInBand, visitedMapPlaces, importTravel, markVisited, registerPlaces, showUndo, undoVisited]);
+    showUndo(t('{name} pasaportuna eklendi', { name: place.name }), () => undoVisited(place.id));
+  }, [mapVisible, userPoint, previewing, dwellTick, checkInBand, visitedMapPlaces, importTravel, markVisited, registerPlaces, showUndo, undoVisited]);
   const plannedStops = useMemo(() => plannedPlaceIds.flatMap((id) => {
     const place = placesById.get(id);
     const point = place && getPlaceCoordinates(place);
@@ -821,7 +878,15 @@ export function MapScreen({ navigation, route }: {
   // "Bugün ne gezeyim" planının ara durakları: kullanıcının kalıcı planına (plannedPlaceIds) dokunmadan rotaya girer.
   const [dayStops, setDayStops] = useState<Place[]>([]);
   const [dayPlanOpen, setDayPlanOpen] = useState(false);
-  const [dayPlanPreset, setDayPlanPreset] = useState<{ interest: 'Karışık' | 'Tarih' | 'Doğa'; mode?: 'Araç' | 'Yaya'; request: number }>();
+  const [dayPlanPreset, setDayPlanPreset] = useState<DayPlanRequest>();
+  const openDayPlan = useCallback(() => {
+    if (accountNeeded('plan') || plusNeeded('dayPlan')) return;
+    haptics.selection();
+    const interest = filter === 'Tarih' || filter === 'Doğa' || filter === 'Manzara' || filter === 'Müze' ? filter : 'Karışık';
+    setDayPlanPreset({interest, request: Date.now()});
+    setLayersOpen(false);
+    setDayPlanOpen(true);
+  }, [filter]);
   const dayStopPoints = useMemo(() => dayStops.flatMap((place) => {
     const point = getPlaceCoordinates(place);
     return point ? [{ place, point }] : [];
@@ -935,14 +1000,16 @@ export function MapScreen({ navigation, route }: {
     warmVoice(['start','walk-start','bike-start','left','right',...current.steps.map(step=>step.cue||'continue')]);
     if(current.coordinates[0])preloadNavigationSponsor(nearestProvince(current.coordinates[0])?.name);
   },[current]);
-  // Navigasyonda harita HER ZAMAN koyu (gri/lacivert gece teması; 2 Aralık 2026, kullanıcı isteği: gündüz de koyu kalsın).
-  const nightNavigation = navigating;
-  // Black glass HUD and a white-edged route on both daylight and dark maps.
-  // 15 Aralık 2026: navigasyonda rota çizgisi yeşil (kullanıcı isteği; eskiden siyah #101012).
-  const routeTone = navigating ? NAV_ROUTE_GREEN : routePreferences.mode === 'Araç' || routePreferences.mode === 'Yaya' ? NAV_ROUTE_BLUE : routePreferences.mode === 'Bisiklet' ? colors.coral : '#B5522F';
+  // Rota çizgisi her ulaşım türünde ayarlardaki renkte (standart mavi; services/navPreferences routeColors).
+  const [routeColor] = useRouteColor();
+  const routeTone = routeColors[routeColor][nightMap ? 'night' : 'day'];
+  const travelled = nightNavigation ? TRAVELLED.night : TRAVELLED.light;
   const routeDash = routePreferences.mode === 'Yaya' ? WALK_ROUTE_DASH : routePreferences.mode === 'Trekking' ? TREK_ROUTE_DASH : undefined;
   // Rota akışı (16 Aralık 2026): yeni rota, seçilen alternatif ve navigasyonun başlaması çizgiyi baştan akıtır.
-  const routeReveal = current && (scope === 'Rota' || navigating) ? current.id + ':' + (navigating ? 'nav' : 'plan') : '';
+  // Navigasyonda yalnız ilk rota akar. Yeniden rotada çizgi baştan akmaz: yenisi eskisinin üstünde belirir (veyoraMapHtml startSwap).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const navFlow = useMemo(() => (navigating && current ? current.id + ':nav' : ''), [navigating]);
+  const routeReveal = navigating ? navFlow : current && scope === 'Rota' ? current.id + ':plan' : '';
   const routeMarkerKey = plannedPlaceIds.join('|') + ':' + (current?.id ?? '') + ':' + scope;
   const currentKey = current ? [current.id, current.coordinates.length, current.coordinates[0]?.latitude,
     current.coordinates[0]?.longitude, current.coordinates.at(-1)?.latitude, current.coordinates.at(-1)?.longitude].join(':') : '';
@@ -963,6 +1030,7 @@ export function MapScreen({ navigation, route }: {
   }, [clusterKey, routeMarkerKey]);
 
   function center(target: Region) {
+    focusFits.current = false;
     setPendingCamera(target);
     if (mapReady.current) map.current?.animateToRegion(target, 420);
   }
@@ -1070,7 +1138,7 @@ export function MapScreen({ navigation, route }: {
     // Rota silinince keşfe dön (10 Aralık 2026): rota kipinde kalınca bir yere dokunmak "Varış yap / Rotaya durak
     // ekle" soruyordu, sanki rota hâlâ varmış gibi. Geri alınırsa rota ekranı da geri gelir.
     changeScope('Keşif');
-    showUndo('Rota silindi', () => {
+    showUndo(t('Rota silindi'), () => {
       changeScope('Rota');
       setDestination(previous.destination);
       setDayStops(previous.dayStops);
@@ -1168,11 +1236,12 @@ export function MapScreen({ navigation, route }: {
     setLayersOpen(false);
     setCityFocus({ plate: province.plate, name: province.name, center: province.point, tripId: request.tripId, shape });
     // Orvian haritası ili kendisi sığdırır; Apple/Google'da bölgeye git.
+    focusFits.current = veyora;
     const [west, south, east, north] = shape.bounds;
     if (!veyora) center({ latitude: (south + north) / 2, longitude: (west + east) / 2, latitudeDelta: (north - south) * 1.15, longitudeDelta: (east - west) * 1.15 });
     if (request.stays) {
       // Gezinin varış yeri ildeyse harita da oraya iner (Bodrum gezisinde Muğla'nın tamamı değil).
-      const destination = trips.find((item) => item.id === request.tripId)?.destinationPoint;
+      const destination = request.center ?? trips.find((item) => item.id === request.tripId)?.destinationPoint;
       setTimeout(() => {
         if (destination && insideProvince(destination, province.plate)) center({ ...destination, latitudeDelta: 0.12, longitudeDelta: 0.12 });
         openCityStays(true);
@@ -1213,6 +1282,8 @@ export function MapScreen({ navigation, route }: {
     const point = place && getPlaceCoordinates(place);
     if (!focused || !place || !point) return;
     setScope('Keşif');
+    setCityFocus(null);
+    setOverlays(prev => prev.lodging ? {...prev, lodging:false} : prev);
     setFilter('Tümü');
     setSelected(place);
     if (route.params?.focusIn3D) {
@@ -1236,12 +1307,29 @@ export function MapScreen({ navigation, route }: {
     const request = route.params?.dayPlan;
     if (!focused || !request) return;
     navigation.setParams({ dayPlan: undefined });
-    if (navigatingRef.current) return;
+    if (navigatingRef.current || accountNeeded('plan') || plusNeeded('dayPlan')) return;
     setScope('Keşif');
     setSelected(null);
+    setLayersOpen(false);
+    setPin(null);
+    setCityFocus(null);
     setDayPlanPreset(request);
     setDayPlanOpen(true);
   }, [focused, navigation, route.params?.dayPlan]);
+
+  // Keşfet'teki arama: bulunan şehir, ilçe ya da adres haritada açılır; Keşfet'in konumu değişmez.
+  useEffect(() => {
+    const found = route.params?.showLocation;
+    if (!focused || !found) return;
+    navigation.setParams({ showLocation: undefined });
+    if (navigatingRef.current) return;
+    pendingPerspective.current = null;
+    setScope('Keşif');
+    setCityFocus(null);
+    setFilter('Tümü');
+    showFound(found);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focused, route.params?.showLocation]);
 
   // Paylaşım linki (orvian…/p?ll=…): nokta raptiye olarak açılır; ad linkte varsa başlık o olur.
   useEffect(() => {
@@ -1266,17 +1354,18 @@ export function MapScreen({ navigation, route }: {
 
   useEffect(() => {
     if (!focused || !route.params?.browseNearby) return;
-    navigation.setParams({ browseNearby: undefined });
+    navigation.setParams({ browseNearby: undefined, browseLens: undefined });
     if (navigatingRef.current) return;
     pendingPerspective.current = null;
     setScope('Keşif');
-    setFilter('Tümü');
+    setCityFocus(null);
+    chooseFilter(route.params.browseLens ?? 'Tümü');
     setSelected(null);
     setPin(null);
     setFixing(null);
     setLayersOpen(false);
     center(regionCamera(region, regionPoint));
-  }, [focused, navigation, region, regionPoint, route.params?.browseNearby]);
+  }, [focused, navigation, region, regionPoint, route.params?.browseNearby, route.params?.browseLens, chooseFilter]);
 
   useEffect(() => {
     if (!focused || !routeRequest.version || handledRoute.current === routeRequest.version) return;
@@ -1310,7 +1399,7 @@ export function MapScreen({ navigation, route }: {
       setRoutePreferences({ mode: savedRoute.mode, avoidTolls: savedRoute.avoidTolls ?? false, scenic: savedRoute.scenic ?? true });
     } else {
       // Hazır rota da mevcut konumdan başlar (Bafa: eskiden hep İzmir'den çıkıyordu). Konum yoksa rotanın kendi başlangıcı.
-      setOrigin(preset && !getLastLocation() ? { name: preset.origin } : currentEndpoint);
+      setOrigin(preset && !getLocationInTurkey() ? { name: preset.origin } : currentEndpoint);
       setDestination(preset ? { name: preset.destination } : emptyEndpoint);
       // Hazır rotanın ara durakları da yüklenir (3 Aralık 2026): eskiden yalnız uçlar alınıyordu; "Manisa · dağ ve
       // miras döngüsü" Manisa → Manisa (0 km) açılıyordu. Rota da kendiliğinden hesaplanır.
@@ -1340,7 +1429,7 @@ export function MapScreen({ navigation, route }: {
   const lastFetchedFlush = useRef(0);
   const placeScan = useRef<AbortController | null>(null);
   const scanPlaces = mapVisible && !zoomedOut && !navigating;
-  const pauseNewScans = Boolean(selected || fullPlace || pin || placeSearch);
+  const pauseNewScans = Boolean(dayPlanOpen || selected || fullPlace || pin || placeSearch);
   const publishScannedPlaces = scanPlaces && !pauseNewScans;
   const publishScannedPlacesRef = useRef(publishScannedPlaces);
   publishScannedPlacesRef.current = publishScannedPlaces;
@@ -1475,12 +1564,12 @@ export function MapScreen({ navigation, route }: {
         // İlk cevap veren kaynağın sonuçları hemen haritaya düşer.
         onPartial: (partial) => {
           if (signal.aborted) return;
-          latest = partial.map(withOfflinePlaceDetails);
+          latest = reconcileLivePlaces(partial);
           addFetched(latest);
           if (partial.length) gotResults?.();
         },
         onSource: (source, ok) => { if (source === 'osm') { if (!ok) osmOk = false; osmSettled = true; osmDone?.(); } },
-      }).then((items) => signal.aborted ? [] : items.map(withOfflinePlaceDetails));
+      }).then((items) => signal.aborted ? [] : reconcileLivePlaces(items));
       void full.then(finishScan, finishScan);
       // Tarama durumu yavaş/çökük bir sunucuyu beklemesin: OpenStreetMap bittiğinde YA DA elde yer varsa 3 sn sonra
       // "bitti" sayılır. Geç gelen sonuçlar arka planda haritaya eklenmeye devam eder.
@@ -1519,7 +1608,7 @@ export function MapScreen({ navigation, route }: {
   // Aynı noktadan tekrar tekrar hesaplanmasın diye son yenilemenin yapıldığı konum hatırlanır (yolu uzak yerler).
   const staleRecalcAt = useRef<GeoPoint | null>(null);
   useEffect(() => {
-    if (navigating || scope !== 'Rota' || !origin.current || !current || !userPoint || routePreparing.current) return undefined;
+    if (navigating || previewing || scope !== 'Rota' || !origin.current || !current || !userPoint || routePreparing.current) return undefined;
     if (distanceMeters(userPoint, current.coordinates[0]) < 300) return undefined;
     if (staleRecalcAt.current && distanceMeters(userPoint, staleRecalcAt.current) < 300) return undefined;
     const timer = setTimeout(() => {
@@ -1527,7 +1616,7 @@ export function MapScreen({ navigation, route }: {
       setRecalcRequest((value) => value + 1);
     }, 1_200);
     return () => clearTimeout(timer);
-  }, [userPoint, navigating, scope, origin.current, current]);
+  }, [userPoint, navigating, previewing, scope, origin.current, current]);
 
   // Rota üzerindeki öneriden durak eklenince rota silinip kalmasın, yeni durakla yeniden hesaplansın.
   useEffect(() => {
@@ -1608,11 +1697,11 @@ export function MapScreen({ navigation, route }: {
   // görünür, başlık otel durumunu söyler.
   const hotelMode = overlays.lodging && scope === 'Keşif' && !navigating;
   const hotelStatus = !hotelMode ? undefined
-    : viewport.latitudeDelta > 0.6 ? 'Otelleri görmek için yakınlaş'
-      : lodgingInView ? lodgingInView + ' konaklama yeri bu alanda'
+    : viewport.latitudeDelta > 0.6 ? t('Otelleri görmek için yakınlaş')
+      : lodgingInView ? tn('{n} konaklama yeri bu alanda', lodgingInView)
         : lodgingStatus === 'loading' || (lodgingOn && !lodging.length && lodgingStatus === 'idle') ? 'Oteller aranıyor…'
-          : lodgingStatus === 'error' ? 'Otellere ulaşılamadı · biraz sonra yeniden dene'
-            : 'Bu alanda kayıtlı otel yok · başka bir yere kaydır';
+          : lodgingStatus === 'error' ? t('Otellere ulaşılamadı · biraz sonra yeniden dene')
+            : t('Bu alanda kayıtlı otel yok · başka bir yere kaydır');
 
   // Çevrimdışı indirme (services/offlineArea.ts): ekrandaki bölgenin yer karoları + fotoğrafları.
   const [offlineJob, setOfflineJob] = useState<{ busy: boolean; text: string } | null>(null);
@@ -1622,39 +1711,42 @@ export function MapScreen({ navigation, route }: {
   useEffect(() => () => offlineTask.current?.abort(), []);
 
   function downloadVisibleArea() {
+    if (accountNeeded('offline')) return;
     if (offlineTask.current) {
       offlineTask.current.abort();
       offlineTask.current = null;
-      setOfflineJob({ busy: false, text: 'İndirme durduruldu.' });
+      setOfflineJob({ busy: false, text: t('İndirme durduruldu.') });
       return;
     }
     const span = Math.max(viewport.latitudeDelta, viewport.longitudeDelta);
     if (span > MAX_OFFLINE_SPAN) {
       haptics.warning();
-      setOfflineJob({ busy: false, text: 'Bölge çok büyük: bir ilçe ya da şehir görünecek kadar yakınlaş.' });
+      setOfflineJob({ busy: false, text: t('Bölge çok büyük: bir ilçe ya da şehir görünecek kadar yakınlaş.') });
       return;
     }
+    // Aynı bölgeyi tazelemek yeni bölge sayılmaz.
+    if (plusNeededFor('offline', offlineAreas.filter(({ area }) => Math.hypot(area.latitude - viewport.latitude, area.longitude - viewport.longitude) > 0.05).length)) return;
     haptics.medium();
     const center = { latitude: viewport.latitude, longitude: viewport.longitude };
-    const name = nearestProvince(center)?.name ?? 'Harita bölgesi';
+    const name = nearestProvince(center)?.name ?? t('Harita bölgesi');
     const controller = new AbortController();
     offlineTask.current = controller;
-    setOfflineJob({ busy: true, text: 'Hazırlanıyor…' });
+    setOfflineJob({ busy: true, text: t('Hazırlanıyor…') });
     downloadArea(name, { ...center, latitudeDelta: viewport.latitudeDelta, longitudeDelta: viewport.longitudeDelta }, {
       signal: controller.signal,
       onProgress: ({ phase, done, total }) => {
         if (controller.signal.aborted || phase === 'done') return;
-        setOfflineJob({ busy: true, text: (phase === 'places' ? 'Yerler iniyor' : 'Fotoğraflar iniyor') + ' · ' + done + '/' + total });
+        setOfflineJob({ busy: true, text: (phase === 'places' ? t('Yerler iniyor') : t('Fotoğraflar iniyor')) + ' · ' + done + '/' + total });
       },
     }).then((entry) => {
       if (controller.signal.aborted) return;
       haptics.success();
-      setOfflineJob({ busy: false, text: entry.name + ' hazır: ' + entry.places + ' yer, ' + entry.photos + ' fotoğraf' });
+      setOfflineJob({ busy: false, text: t('{name} hazır: {places} yer, {photos} fotoğraf', { name: entry.name, places: entry.places, photos: entry.photos }) });
       void listOfflineAreas().then(setOfflineAreas);
     }).catch((error: unknown) => {
       if (controller.signal.aborted) return;
       haptics.error();
-      setOfflineJob({ busy: false, text: error instanceof Error ? error.message : 'İndirilemedi. Tekrar dene.' });
+      setOfflineJob({ busy: false, text: error instanceof Error ? tx(error.message) : t('İndirilemedi. Tekrar dene.') });
     }).finally(() => { if (offlineTask.current === controller) offlineTask.current = null; });
   }
 
@@ -1680,8 +1772,8 @@ export function MapScreen({ navigation, route }: {
       if (signal?.aborted) return false;
       if (permission.granted) return true;
       Alert.alert(t('Konum izni kapalı'), t('Konumunu haritada göstermek ve oradan rota çizmek için Ayarlar’dan konum iznini aç.'), [
-        { text: 'Vazgeç', style: 'cancel' },
-        { text: 'Ayarları aç', onPress: () => { void Linking.openSettings().catch(() => undefined); } },
+        { text: t('Vazgeç'), style: 'cancel' },
+        { text: t('Ayarları aç'), onPress: () => { void Linking.openSettings().catch(() => undefined); } },
       ]);
     } catch { /* izin penceresi açılamadı */ }
     return false;
@@ -1705,6 +1797,12 @@ export function MapScreen({ navigation, route }: {
     }
   }
 
+  function tellAbroad() {
+    center(regionCamera(region, regionPoint));
+    Alert.alert(t('Şu an Türkiye dışındasın'), t('Orvian haritası şimdilik Türkiye’yi kapsıyor. Üstteki aramadan istediğin yere gidebilirsin.'));
+  }
+
+  sideHandlers.current = { plan: openDayPlan, locate: () => { void locateMe(); } };
   async function locateMe() {
     haptics.selection();
     if (userPoint) {
@@ -1731,7 +1829,7 @@ export function MapScreen({ navigation, route }: {
   async function currentPosition(signal: AbortSignal): Promise<GeoPoint> {
     const known = getLastLocation();
     if (isFresh(known, routeLocationMaxAge)) return { latitude: known.latitude, longitude: known.longitude };
-    if (!(await ensureLocationPermission(signal))) throw new Error('Mevcut konumdan rota için konum izni gerekli. Ayarlar’dan izin verebilir ya da başlangıcı elle seçebilirsin.');
+    if (!(await ensureLocationPermission(signal))) throw new Error(t('Mevcut konumdan rota için konum izni gerekli. Ayarlar’dan izin verebilir ya da başlangıcı elle seçebilirsin.'));
     if (signal.aborted) throw new Error('İptal edildi');
     setShowsUser(true);
     // Tek bekleme süresi içinde hem haritanın konum olayı hem cihaz konumu denenir.
@@ -1757,7 +1855,7 @@ export function MapScreen({ navigation, route }: {
       }
       const timer = setTimeout(() => {
         cleanUp();
-        reject(new Error('Konumun alınamadı. Başlangıcı elle seçebilir ya da tekrar deneyebilirsin.'));
+        reject(new Error(t('Konumun alınamadı. Başlangıcı elle seçebilir ya da tekrar deneyebilirsin.')));
       }, 14_000);
       const unsubscribe = subscribeLocation(onLocation);
       signal.addEventListener('abort', cancel, { once: true });
@@ -1775,7 +1873,20 @@ export function MapScreen({ navigation, route }: {
   }
 
   async function resolve(endpoint: Endpoint, signal: AbortSignal) {
-    if (endpoint.current) return currentPosition(signal);
+    if (endpoint.current) {
+      const here = await currentPosition(signal);
+      if (!isAbroad(here)) return here;
+      // Türkiye dışından planlanan rota, varışın bulunduğu ilin merkezinden başlar; başlangıç elle değiştirilebilir.
+      const city = nearestProvince(destination.point ?? regionPoint);
+      const start = city && (!destination.point || distanceMeters(city.point, destination.point) > 1_000) ? city : { name: region, point: regionPoint };
+      if (!signal.aborted) {
+        // Başlangıç değişince süren hesap silinir (aşağıdaki etki); aynı çizimde yenisi başlar.
+        setOrigin({ name: start.name, point: start.point });
+        setRecalcRequest((value) => value + 1);
+        routeTask.current?.abort();
+      }
+      throw new Error('İptal edildi');
+    }
     if (endpoint.place && endpoint.point && !signal.aborted && needsRefinement(endpoint.place)) {
       return waitForRouteCoordinate(endpoint.place, endpoint.point, signal);
     }
@@ -1784,7 +1895,7 @@ export function MapScreen({ navigation, route }: {
     const local = searchLocations(endpoint.name).find((item) => normalizeSearch(item.name) === key || normalizeSearch(item.fullName) === key);
     if (local && local.kind === 'city') return local.point;
     const found = await searchGlobalLocations(endpoint.name, signal);
-    if (!found[0]) throw new Error(endpoint.name + ' bulunamadı. Aramada bir sonuç seç.');
+    if (!found[0]) throw new Error(t('{name} bulunamadı. Aramada bir sonuç seç.', { name: endpoint.name }));
     return found[0].point;
   }
 
@@ -1806,11 +1917,11 @@ export function MapScreen({ navigation, route }: {
     const previous = current;
     clearRoute();
     if (!origin.name || !destination.name) {
-      setRouteError('Başlangıç ve varış noktalarını seç.');
+      setRouteError(t('Başlangıç ve varış noktalarını seç.'));
       return;
     }
     if (useStops && plannedStops.length !== plannedPlaceIds.length) {
-      setRouteError('Bazı kayıtlı durakların konumu eksik. Eksik durakları çıkarıp yeniden dene.');
+      setRouteError(t('Bazı kayıtlı durakların konumu eksik. Eksik durakları çıkarıp yeniden dene.'));
       return;
     }
     const controller = new AbortController();
@@ -1828,7 +1939,7 @@ export function MapScreen({ navigation, route }: {
       const [start, finish] = await Promise.all([startResult, finishResult]);
       if (controller.signal.aborted) return;
       setRoutePhase('routing');
-      if (!stops.length && distanceMeters(start, finish) < 10) throw new Error('Başlangıç ve varış birbirine çok yakın.');
+      if (!stops.length && distanceMeters(start, finish) < 10) throw new Error(t('Başlangıç ve varış birbirine çok yakın.'));
       // Duraklar eklendiği sırayla değil, gerçek yol süresine göre en kısa sırayla (OSRM süre tablosu, ~0,3 sn).
       // Hizmet durağı eklenmişse önceki rota zaten sıralıdır, o rota boyunca dizilir.
       const via = serviceStops.length ? orderedVia(previous)
@@ -1859,7 +1970,7 @@ export function MapScreen({ navigation, route }: {
         if (choice) {
           results = labelRoutes(choice.routes);
           arrival = choice.point;
-          setLayerNotice(choice.kind === 'otopark' ? 'Varış: yere en yakın otopark' : 'Varış: yere en uygun yol');
+          setLayerNotice(choice.kind === 'otopark' ? t('Varış: yere en yakın otopark') : t('Varış: yere en uygun yol'));
         }
       }
       resolvedEndpoints.current = { start, finish, arrival };
@@ -1905,7 +2016,7 @@ export function MapScreen({ navigation, route }: {
     } catch (error) {
       if (!controller.signal.aborted) haptics.error();
       if (!controller.signal.aborted) setRouteError(error instanceof Error && !/abort|network|servis yanıtı/i.test(error.message)
-        ? error.message : 'Rota servisine ulaşılamadı. Tekrar deneyebilirsin.');
+        ? error.message : t('Rota servisine ulaşılamadı. Tekrar deneyebilirsin.'));
     } finally {
       if (routeTask.current === controller) {
         routePreparing.current = false;
@@ -2040,20 +2151,21 @@ export function MapScreen({ navigation, route }: {
 
   /** Rotaya durak ekle (konaklama, haritadaki yer): gün planı varsa ona, yoksa planlı duraklara; rota yeniden hesaplanır. */
   function addRouteStop(place: Place) {
+    if (accountNeeded('plan')) return;
     registerPlaces([place]);
     haptics.light();
     if (dayStops.length) {
       if (dayStops.some((item) => item.id === place.id)) return;
       setDayStops((list) => [...list, place]);
       setRecalcRequest((value) => value + 1);
-      showUndo(place.name + ' rotaya durak olarak eklendi', () => { setDayStops((list) => list.filter((item) => item.id !== place.id)); setRecalcRequest((value) => value + 1); });
+      showUndo(t('{name} rotaya durak olarak eklendi', { name: place.name }), () => { setDayStops((list) => list.filter((item) => item.id !== place.id)); setRecalcRequest((value) => value + 1); });
       return;
     }
     const wasUsing = useStops;
     setUseStops(true);
     if (!plannedPlaceIds.includes(place.id)) togglePlanned(place.id);
     setRecalcRequest((value) => value + 1);
-    showUndo(place.name + ' rotaya durak olarak eklendi', () => { togglePlanned(place.id); setUseStops(wasUsing); setRecalcRequest((value) => value + 1); });
+    showUndo(t('{name} rotaya durak olarak eklendi', { name: place.name }), () => { togglePlanned(place.id); setUseStops(wasUsing); setRecalcRequest((value) => value + 1); });
   }
 
   /** Rota ekranında haritadaki bir yere dokununca: varış yap, durak ekle ya da ayrıntılara bak. */
@@ -2062,17 +2174,17 @@ export function MapScreen({ navigation, route }: {
     const point = getPlaceCoordinates(place);
     if (!point) return;
     const hasDestination = Boolean(current || destination.point || destination.name);
-    Alert.alert(place.name, [place.typeLabel ?? place.category, place.district].filter(Boolean).join(' · '), [
-      { text: hasDestination ? 'Yeni varış yap' : 'Varış yap', onPress: () => {
+    Alert.alert(place.name, [tType(place.typeLabel ?? place.category), tArea(place.district)].filter(Boolean).join(' · '), [
+      { text: hasDestination ? t('Yeni varış yap') : t('Varış yap'), onPress: () => {
         registerPlaces([place]);
         clearRoute();
         setDestination({ name: place.name, point, place });
         setPanelOpen(true);
         setRecalcRequest((value) => value + 1);
       } },
-      ...(hasDestination ? [{ text: 'Rotaya durak ekle', onPress: () => addRouteStop(place) }] : []),
-      { text: 'Ayrıntılar', onPress: () => { changeScope('Keşif'); select(place, { pan: true }); } },
-      { text: 'Vazgeç', style: 'cancel' as const },
+      ...(hasDestination ? [{ text: t('Rotaya durak ekle'), onPress: () => addRouteStop(place) }] : []),
+      { text: t('Ayrıntılar'), onPress: () => { changeScope('Keşif'); select(place, { pan: true }); } },
+      { text: t('Vazgeç'), style: 'cancel' as const },
     ]);
   }
 
@@ -2096,7 +2208,7 @@ export function MapScreen({ navigation, route }: {
     setServiceStops((list) => [...list, item]);
     if (navigating) void sessionRef.current?.addStops([item.point]);
     else setRecalcRequest((value) => value + 1);
-    showUndo(item.name + ' durak olarak eklendi', () => { setServiceStops((list) => list.filter((stop) => stop.id !== item.id)); if (!navigating) setRecalcRequest((value) => value + 1); });
+    showUndo(t('{name} durak olarak eklendi', { name: item.name }), () => { setServiceStops((list) => list.filter((stop) => stop.id !== item.id)); if (!navigating) setRecalcRequest((value) => value + 1); });
   }
 
   // Navigasyon başlayınca/bitince açık hizmet kartı kapanır.
@@ -2130,14 +2242,14 @@ export function MapScreen({ navigation, route }: {
     setNavSkipped((list) => [...list, item.id]);
     if (service) setServiceStops((list) => list.filter((stop) => stop.id !== service.id));
     void sessionRef.current?.removeStop(item.point);
-    showUndo(item.name + ' rotadan çıkarıldı', () => {
+    showUndo(t('{name} rotadan çıkarıldı', { name: item.name }), () => {
       setNavSkipped((list) => list.filter((id) => id !== item.id));
       if (service) setServiceStops((list) => list.some((stop) => stop.id === service.id) ? list : [...list, service]);
       void sessionRef.current?.addStops([item.point]);
     });
   }
   // Önündeki 5 km (sinyal giderse diye): her 1 km'de pencere kayar; harita karoları ve hız sınırları önceden indirilir.
-  const aheadKm = progress ? aheadBucket(progress.along) : 0;
+  const aheadKm = progress && !previewing ? aheadBucket(progress.along) : 0;
   const ahead = useMemo(() => (navModel ? aheadSlice(navModel, aheadKm, routeRevision) : undefined), [navModel, aheadKm, routeRevision]);
   // Rota hazırken (Başlat'a basılmadan) yolun ilk 4 km'sinin karoları indirilir: navigasyon açılınca harita hemen dolu.
   const startAhead = useMemo(() => {
@@ -2150,15 +2262,9 @@ export function MapScreen({ navigation, route }: {
   }, [navigating, current]);
   // Çizim için sadeleştirilmiş çizgiler (navigasyon hesapları tam geometriyle yapılır): harita hafifler.
   const overviewLines = useMemo(() => new Map(routes.map((item) => [item.id, routeOverview(item.coordinates)])), [routes]);
-  const navLine = useMemo(() => (current && navigating ? simplifyForDisplay(current.coordinates, 3) : null), [current, navigating]);
-  const shownProgress = navigating && displayProgress && displayProgress.route === current ? displayProgress.progress : undefined;
-  const routeSplit = shownProgress?.segment ?? 0;
-  const routeSnap = shownProgress && shownProgress.offset < 40 ? shownProgress.snapped : undefined;
-  // Rota çizgisi sürüş boyunca değişmez; geçilen kısım üstüne gri çizilir (bkz. travelledLines: harita baştan yüklenmesin).
+  const navLine = useMemo(() => (current && navigating ? simplifyForDisplay(current.coordinates, NAV_LINE_M) : null), [current, navigating]);
+  // Rota çizgisi sürüş boyunca değişmez; geride kalan kısmı harita kendi boyar (veyoraMapHtml "ROTA BOYASI").
   const routeLine = navLine?.points ?? (current ? overviewLines.get(current.id)?.points ?? current.coordinates : []);
-  const travelledLine = useMemo(() => (navLine && (routeSplit > 0 || routeSnap) ? travelledLines(navLine, routeSplit, routeSnap) : undefined),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [navLine, routeSplit, routeSnap?.latitude, routeSnap?.longitude]);
   // Sıradaki dönüşün oku: araçta 650 m, yürürken 120 m kala belirir; dönüş geçilince bir sonrakine geçer.
   const arrowCue = progress?.next?.cue;
   const arrowWalking = routePreferences.mode === 'Yaya' || routePreferences.mode === 'Trekking';
@@ -2178,19 +2284,9 @@ export function MapScreen({ navigation, route }: {
   /** Oturumdan gelen durumu ekrana yansıt (yeni rota, ilerleme, radar, daha hızlı yol, varış). */
   function applySession(state: SessionState) {
     const gpsWeak = (lastNavigationFix.current?.accuracy ?? 0) > 80;
-    navigationActivity.current?.update(state.progress, gpsWeak ? 'GPS zayıf' : state.estimated ? 'Tünel' : state.rerouting ? 'Yeni rota' : state.offRoute ? 'Rota dışında' : undefined, state.route.coordinates);
+    navigationActivity.current?.update(state.progress, gpsWeak ? 'gps' : state.estimated ? 'tunnel' : state.rerouting ? 'reroute' : state.offRoute ? 'offRoute' : undefined, state.route.coordinates);
     progressRef.current = state.progress;
     setProgress(state.progress);
-    const fix = state.progress;
-    setDisplayProgress((previous) => {
-      if (!fix) return undefined;
-      const walking = routePreferences.mode === 'Yaya' || routePreferences.mode === 'Trekking';
-      const before = previous?.route === state.route ? previous.latest : undefined;
-      if (previous && before && !shouldUpdateDisplayProgress(before, fix, walking)) return previous;
-      // Araç simgesi yeni konuma ~1 sn'de kayar. Gri çizgi kaymanın BAŞLADIĞI yere kadar gelir, aracın önüne geçmez.
-      const step = before ? fix.along - before.along : 0;
-      return { route: state.route, progress: before && !fix.arrived && step > 0 && step < 120 ? before : fix, latest: fix };
-    });
     setRerouting(state.rerouting);
     setTrip((value) => value.startedAt === state.startedAt && value.travelledMeters === state.travelledMeters ? value
       : { startedAt: state.startedAt, travelledMeters: state.travelledMeters });
@@ -2213,16 +2309,17 @@ export function MapScreen({ navigation, route }: {
     if (state.arrived && !arrivedOnce.current) {
       arrivedOnce.current = true;
       haptics.success();
+      if (previewRef.current) { setArrivalNote(undefined); return; }
       recordDrive({ to: destination.name, mode: routePreferences.mode, startedAt: state.startedAt, endedAt: Date.now(), meters: state.travelledMeters });
       // Kişisel tempo: bu yolculuğun ölçülen temposuyla (en az ~10 dk'lık tahmini yol) yavaşça güncellenir.
       const tripPace = sessionRef.current?.tripPace;
       if (tripPace) learnPersonalPace(routePreferences.mode, learnPace(paces[routePreferences.mode], tripPace));
       // Araçla varınca park yeri kendiliğinden kaydedilir (haritada "P"; dönüşte "Aracıma yürü").
       const parkedAt = lastNavigationFix.current ?? state.progress?.snapped;
-      if (routePreferences.mode === 'Araç' && parkedAt) {
+      if (routePreferences.mode === 'Araç' && parkedAt && !isGuest()) {
         const { latitude, longitude } = parkedAt;
-        saveSpot('car', { point: { latitude, longitude }, name: destination.name + ' yakını', at: Date.now() });
-        setArrivalNote('Park yerin kaydedildi: dönüşte haritadaki P işaretine dokun.');
+        saveSpot('car', { point: { latitude, longitude }, name: t('{name} yakını', { name: destination.name }), at: Date.now() });
+        setArrivalNote(t('Park yerin kaydedildi: dönüşte haritadaki P işaretine dokun.'));
       } else setArrivalNote(undefined);
     }
   }
@@ -2235,15 +2332,20 @@ export function MapScreen({ navigation, route }: {
     lastNavigationFix.current = undefined;
     sessionRef.current?.stop();
     sessionRef.current = null;
-    setDisplayProgress(undefined);
     setRerouting(false);
     setNavCamera(undefined);
     setRouteCameras([]);
     setFasterRoute(undefined);
   }
 
-  async function startNavigation() {
+  /** `continued`: aynı yolculuğun son yürüyüşü; üyesizken yeni yolculuk sayılmaz. */
+  async function startNavigation(continued = false) {
     if (!current || current.coordinates.length < 2 || navigatingRef.current) return;
+    // Türkiye dışındayken sürülecek yol yok: Başlat, rotanın önizlemesini açar.
+    const known = getLastLocation();
+    if (known && isAbroad(known)) { startPreview(); return; }
+    const finish = points?.finish ?? current.coordinates[current.coordinates.length - 1];
+    if (!continued && guest && !canDriveAsGuest(guestDrives, finish) && accountNeeded('navigation')) return;
     if (Platform.OS === 'android') {
       try {
         const permissions = await PermissionsAndroid.requestMultiple([
@@ -2256,41 +2358,9 @@ export function MapScreen({ navigation, route }: {
       } catch { return; }
     } else if (!(await ensureLocationPermission())) return;
     if (navigatingRef.current) return;
-    routeTask.current?.abort();
-    routeTask.current = null;
-    setMoreRoutesBusy(false);
-    haptics.success();
-    lastFollowCamera.current = undefined;
-    arrivedOnce.current = false;
-    sessionRevision.current = 0;
-    endSession();
-    const session = new NavigationSession({
-      route: current,
-      destination: current.endsAt ?? resolvedEndpoints.current?.arrival ?? resolvedEndpoints.current?.finish ?? current.coordinates[current.coordinates.length - 1],
-      stops: orderedVia(current),
-      mode: routePreferences.mode,
-      avoidTolls: routePreferences.avoidTolls,
-      pacePrior: paces[routePreferences.mode],
-      checkFasterRoutes: routePreferences.mode === 'Araç' && navPrefs.fasterRoutes,
-      autoArrive: navPrefs.autoArrive,
-    });
-    if (routePreferences.mode === 'Araç') session.setCameras(camerasAlongRoute(current));
-    setRouteCameras(session.cameraList);
-    setNavSkipped([]);
-    session.subscribe((state) => applySessionRef.current(state));
-    sessionRef.current = session;
-    pavedEnd.current = current.endsAt;
-    navigationActivity.current = startNavigationActivity(destination.name, routePreferences.mode === 'Yaya' || routePreferences.mode === 'Trekking', routePreferences.mode === 'Araç');
-    setTrip({ startedAt: session.snapshot.startedAt, travelledMeters: 0 });
-    setNorthUp(navPrefs.northUpDefault);
-    setRouteRevision(0);
-    setProgress(null);
-    setFollowing(true);
+    beginSession(current);
+    if (!continued && guest) setGuestDrives((drives) => withGuestDrive(drives, finish));
     setShowsUser(true);
-    setSelected(null);
-    setLayersOpen(false);
-    navigatingRef.current = true;
-    setNavigating(true);
     const fix = getLastLocation();
     if (isFresh(fix, 10_000)) {
       receiveMapLocation(fix);
@@ -2302,7 +2372,88 @@ export function MapScreen({ navigation, route }: {
     }
   }
 
-  const advice = useDestinationAdvice(focused && navigating && !progress?.arrived && !destination.afterParking ?
+  function startPreview() {
+    if (!current || current.coordinates.length < 2 || navigatingRef.current) return;
+    previewRef.current = true;
+    beforePreview.current = userPoint;
+    beginSession(current, true);
+    setPreviewing(true);
+  }
+  const startPreviewRef = useRef(startPreview);
+  startPreviewRef.current = startPreview;
+
+  /** Navigasyon oturumunu ve ekranını açar; önizlemede arka plan konumu ve kilit ekranı bildirimi başlamaz. */
+  function beginSession(route: CalculatedRoute, preview = false) {
+    routeTask.current?.abort();
+    routeTask.current = null;
+    setMoreRoutesBusy(false);
+    haptics.success();
+    lastFollowCamera.current = undefined;
+    arrivedOnce.current = false;
+    sessionRevision.current = 0;
+    endSession();
+    const session = new NavigationSession({
+      route,
+      destination: route.endsAt ?? resolvedEndpoints.current?.arrival ?? resolvedEndpoints.current?.finish ?? route.coordinates[route.coordinates.length - 1],
+      stops: orderedVia(route),
+      mode: routePreferences.mode,
+      avoidTolls: routePreferences.avoidTolls,
+      pacePrior: paces[routePreferences.mode],
+      checkFasterRoutes: !preview && routePreferences.mode === 'Araç' && navPrefs.fasterRoutes,
+      autoArrive: navPrefs.autoArrive,
+    });
+    if (routePreferences.mode === 'Araç') session.setCameras(camerasAlongRoute(route));
+    setRouteCameras(session.cameraList);
+    setNavSkipped([]);
+    session.subscribe((state) => applySessionRef.current(state));
+    sessionRef.current = session;
+    pavedEnd.current = route.endsAt;
+    if (!preview) navigationActivity.current = startNavigationActivity(destination.name, routePreferences.mode === 'Yaya' || routePreferences.mode === 'Trekking', routePreferences.mode === 'Araç');
+    setTrip({ startedAt: session.snapshot.startedAt, travelledMeters: 0 });
+    setNorthUp(navPrefs.northUpDefault);
+    setRouteRevision(0);
+    setProgress(null);
+    setFollowing(true);
+    setSelected(null);
+    setLayersOpen(false);
+    navigatingRef.current = true;
+    setNavigating(true);
+  }
+
+  // Önizleme saniyede bir ilerler: araç simgesi, kamera, manevra kartı ve anonslar gerçek sürüşteki yoldan geçer.
+  useEffect(() => {
+    if (!previewing) return undefined;
+    const mode = routePreferences.mode;
+    let along = 0;
+    let speed = 0;
+    let ticks = 0;
+    let finish: ReturnType<typeof setTimeout> | undefined;
+    const advance = () => {
+      const session = sessionRef.current;
+      if (!session || !navigatingRef.current) return;
+      // İlk iki saniye başlangıçta durur: kamera yerine otursun.
+      if ((ticks += 1) > 2) ({ along, speed } = previewStep(session.snapshot.model, along, mode));
+      const pose = session.preview(along);
+      if (!pose) return;
+      setUserPoint(pose.point);
+      setUserFix({ ...pose.point, speed, heading: pose.heading, accuracy: 5, at: Date.now() });
+      if (session.snapshot.arrived) { clearInterval(timer); finish = setTimeout(() => stopNavigationRef.current(), 4_000); }
+    };
+    const timer = setInterval(advance, 1_000);
+    advance();
+    return () => { clearInterval(timer); clearTimeout(finish); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewing]);
+  // Önizleme bitince gerçek konuma dönülür.
+  useEffect(() => {
+    if (!previewing || navigating) return;
+    previewRef.current = false;
+    setUserPoint(beforePreview.current);
+    setUserFix(undefined);
+    setPreviewing(false);
+  }, [previewing, navigating]);
+
+  const advice = useDestinationAdvice(focused && navigating && !previewing && !progress?.arrived && !destination.afterParking ?
     destination.point ?? resolvedEndpoints.current?.finish : undefined, destination.place, region, progress?.remainingSeconds ?? 0);
   const alternative = advice?.alternative;
   const pendingWalk = useRef<Endpoint | null>(null);
@@ -2312,7 +2463,7 @@ export function MapScreen({ navigation, route }: {
       pendingWalk.current = null;
     } else if (current && !navigating && !routePreparing.current) {
       pendingWalk.current = null;
-      void startNavigation();
+      void startNavigation(true);
     }
   });
   function stopNavigation(options?: { skipFit?: boolean }) {
@@ -2325,6 +2476,8 @@ export function MapScreen({ navigation, route }: {
     map.current?.animateCamera({ pitch: 0, heading: 0 }, { duration: 400 });
     if (current && !pendingWalk.current && !options?.skipFit) setTimeout(() => fitRoute(current), 420);
   }
+  const stopNavigationRef = useRef(stopNavigation);
+  stopNavigationRef.current = stopNavigation;
 
   useLayoutEffect(() => {
     setMapDockMounted(true);
@@ -2350,7 +2503,7 @@ export function MapScreen({ navigation, route }: {
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signalsWanted, current]);
-  // ---- Sürücü bildirimleri (kaza, çevirme): rota üstündekiler haritada ve HUD'da; navigasyonda 2 dk'da bir tazelenir.
+  // ---- Sürücü bildirimleri (kaza, hız kontrolü): rota üstündekiler haritada ve HUD'da; navigasyonda 2 dk'da bir tazelenir.
   const [roadReports, setRoadReports] = useState<RoadReport[]>([]);
   useEffect(() => subscribeReports(setRoadReports), []);
   useEffect(() => {
@@ -2376,13 +2529,17 @@ export function MapScreen({ navigation, route }: {
   // Trafik: navigasyonda önündeki 12 km, rota önizlemesinde baştan 12 km (services/traffic).
   const previewModel = useMemo(() => (current && !navigating && scope === 'Rota' ? buildNav(current) : null), [current, navigating, scope]);
   const jamAlongs = useMemo(() => reportsOnRoute.filter((item) => item.report.kind === 'jam').map((item) => item.along), [reportsOnRoute]);
-  const trafficSpans = useRouteTraffic(navModel ?? previewModel, navigating && progress ? progress.along : 0, jamAlongs);
+  const trafficSpans = useRouteTraffic(navModel ?? previewModel, navigating && !previewing && progress ? progress.along : 0, jamAlongs);
   const trafficStep = navigating && progress ? Math.round(progress.along / 50) : -1;
   const trafficAhead = useMemo(() => {
     if (trafficStep < 0) return undefined;
     const span = trafficSpans.find((item) => item.level === 2 && item.from > trafficStep * 50 - 60);
     return span ? { key: span.key, distance: Math.max(0, span.from - trafficStep * 50) } : undefined;
   }, [trafficSpans, trafficStep]);
+  const spanModel = navModel ?? previewModel;
+  const routeSpans = useMemo<LineSpan[] | undefined>(() => (spanModel && trafficSpans.length ? trafficSpans.map(({ level, from, to, start, end }) => ({
+    from: from / spanModel.total, to: to / spanModel.total, start: [start.longitude, start.latitude], end: [end.longitude, end.latitude],
+    color: level === 2 ? '#F0443A' : '#FF9F1C' })) : undefined), [spanModel, trafficSpans]);
   const reportStep = navigating && progress ? Math.round(progress.along / 25) : -1;
   const nextReport = useMemo(() => {
     if (reportStep < 0) return undefined;
@@ -2426,7 +2583,7 @@ export function MapScreen({ navigation, route }: {
   // boyunca son hızla ilerler, manevra kartı ve anonslar sürer. Gerçek konum gelince (receiveMapLocation) ona döner.
   // Tahmini konum oturuma geri verilmez (yalnız ekrana); son gerçek konum kaydı da değişmez.
   useEffect(() => {
-    if (!navigating || !drivingMode || !navPrefs.tunnelMode) { setNavEstimated(false); return undefined; }
+    if (!navigating || previewing || !drivingMode || !navPrefs.tunnelMode) { setNavEstimated(false); return undefined; }
     const timer = setInterval(() => {
       const guess = sessionRef.current?.estimate();
       if (!guess || !navigatingRef.current) return;
@@ -2435,7 +2592,7 @@ export function MapScreen({ navigation, route }: {
     }, 1_000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [navigating, drivingMode, navPrefs.tunnelMode]);
+  }, [navigating, previewing, drivingMode, navPrefs.tunnelMode]);
 
   // YAYA / BİSİKLET KAMERASI (1 Aralık 2026): eskiden her modda araç ayarı (55° eğik, hıza göre uzak) kullanılıyordu.
   // Yürüyüşte yakın ve az eğik (sokak, merdiven, geçit seçilsin), bisiklette ikisinin arası.
@@ -2484,7 +2641,7 @@ export function MapScreen({ navigation, route }: {
     // Kuzey yukarı: harita dönmez, yalnızca araç simgesi döner. Yavaş yürürken yön pusuladan.
     const slow = (userFix.speed ?? 0) < 1.4;
     const heading = northUp ? 0 : walking && slow && compassRef.current !== undefined ? compassRef.current : state.heading;
-    const point = next.offset < 40 ? next.snapped : userPoint;
+    const point = next.matched ? next.snapped : userPoint;
     // Kavşağa yaklaşırken kamera kendiliğinden yakınlaşır (routing/engine.followZoom); "+ / −" ile seçilen fark korunur.
     const base = followCamera(userFix.speed, next.next ? next.toManeuver : undefined);
     const offset = navZoomOffset.current;
@@ -2519,17 +2676,65 @@ export function MapScreen({ navigation, route }: {
     setNavReveal((value) => value + 1);
   }, []);
   useEffect(() => { navZoomOffset.current = 0; if (navigating) setCreditOpen(false); }, [navigating]);
+  // Art arda basışta kamera daha yoldadır: ölçülen anlık değere değil, varacağı değere eklenir (yoksa basışlar kayboluyordu).
+  const zoomGoal = useRef<{ zoom?: number; altitude?: number; at: number } | null>(null);
   const zoomNav = useCallback((delta: number) => {
-    const before = navZoomOffset.current;
-    navZoomOffset.current = Math.max(-4, Math.min(2, before + delta));
-    const step = navZoomOffset.current - before;
+    let step = delta;
+    // Takipteyken fark korunur ve sınırlıdır; genel bakışta ya da harita elle gezdirilirken yakınlaştırma serbesttir (eskiden
+    // iki basıştan sonra düğme hiçbir şey yapmıyordu).
+    if (followingRef.current) {
+      const before = navZoomOffset.current;
+      navZoomOffset.current = Math.max(-5, Math.min(3, before + delta));
+      step = navZoomOffset.current - before;
+    }
     if (!step) return;
-    void map.current?.getCamera().then((camera) => {
-      const zoom = typeof camera?.zoom === 'number' ? { zoom: camera.zoom + step } : null;
-      const altitude = typeof camera?.altitude === 'number' ? { altitude: camera.altitude * Math.pow(2, -step) } : null;
-      if (zoom || altitude) map.current?.animateCamera({ ...zoom, ...altitude }, { duration: 260 });
-    }).catch(() => undefined);
+    const go = (from: { zoom?: number; altitude?: number }) => {
+      const zoom = typeof from.zoom === 'number' ? { zoom: Math.max(4, Math.min(20, from.zoom + step)) } : null;
+      const altitude = typeof from.altitude === 'number' ? { altitude: from.altitude * Math.pow(2, -step) } : null;
+      if (!zoom && !altitude) return;
+      zoomGoal.current = { ...zoom, ...altitude, at: Date.now() };
+      if (lastFollowCamera.current && zoom && followingRef.current) lastFollowCamera.current = { ...lastFollowCamera.current, zoom: zoom.zoom };
+      map.current?.animateCamera({ ...zoom, ...altitude }, { duration: 260 });
+    };
+    const goal = zoomGoal.current;
+    if (goal && Date.now() - goal.at < 700) { go(goal); return; }
+    void map.current?.getCamera().then((camera) => go(camera ?? {})).catch(() => undefined);
   }, []);
+  const followingRef = useRef(following);
+  followingRef.current = following;
+
+  /** Kamera araca döner ve onu izler. */
+  function recenterNav() {
+    clearTimeout(overviewTimer.current);
+    setOverview(false);
+    lastFollowCamera.current = undefined;
+    setFollowing(true);
+    const next = progressRef.current;
+    const point = next?.matched ? next.snapped : userPoint;
+    const base = followCamera(userFix?.speed, next?.next ? next.toManeuver : undefined);
+    const offset = navZoomOffset.current;
+    if (point) map.current?.animateCamera({ center: point, heading: northUp ? 0 : vehicleHeading, pitch: northUp ? 0 : navPitch,
+      zoom: base.zoom + offset, altitude: base.altitude * Math.pow(2, -offset) }, { duration: 500 });
+  }
+
+  /** Rotanın kalan kısmı, manevra kartı ile alt panel arasında bütün görünür. */
+  function overviewNav(edges: { top: number; bottom: number }) {
+    if (overview && !following) { recenterNav(); return; }
+    const line = sessionRef.current?.snapshot.route.coordinates ?? current?.coordinates;
+    if (!line || line.length < 2) return;
+    const next = progressRef.current;
+    const ahead = next ? [next.matched ? next.snapped : userPoint ?? next.snapped, ...line.slice(next.segment + 1)] : line;
+    setFollowing(false);
+    setOverview(true);
+    setCameraHeading(0);
+    map.current?.animateCamera({ pitch: 0, heading: 0 }, { duration: 300 });
+    clearTimeout(overviewTimer.current);
+    // Araca dön düğmesine hemen basılırsa bu sığdırma iptal edilir (yoksa kamera takip ederken geri uzaklaşıyordu).
+    overviewTimer.current = setTimeout(() => map.current?.fitToCoordinates(routeFitCoordinates(ahead.length > 1 ? ahead : line), {
+      edgePadding: { top: edges.top + 36, right: 48, bottom: edges.bottom + 36, left: 40 }, animated: true,
+    }), 320);
+  }
+  useEffect(() => { if (!navigating) { clearTimeout(overviewTimer.current); setOverview(false); } }, [navigating]);
 
   // Varılan yer keşif noktalarından biriyse varış kartında "Gittim" olarak işaretlenebilir.
   const arrivalPlace = useMemo(() => {
@@ -2547,22 +2752,28 @@ export function MapScreen({ navigation, route }: {
   function toggleNorthUp() {
     const next = !northUp;
     setNorthUp(next);
+    // Pusula her zaman araca döndürür: genel bakıştayken kamera aracın üstüne gelip takip etmiyor, araç ekrandan çıkıyordu.
+    clearTimeout(overviewTimer.current);
+    setOverview(false);
+    setFollowing(true);
     lastFollowCamera.current = undefined;
-    const point = progressRef.current && progressRef.current.offset < 40 ? progressRef.current.snapped : userPoint;
+    const point = progressRef.current?.matched ? progressRef.current.snapped : userPoint;
     const heading = next ? 0 : vehicleHeading;
     setCameraHeading(heading);
-    if (point) map.current?.animateCamera({ center: point, heading, pitch: next ? 0 : 55 }, { duration: 450 });
+    const base = followCamera(userFix?.speed, progressRef.current?.next ? progressRef.current.toManeuver : undefined);
+    if (point) map.current?.animateCamera({ center: point, heading, pitch: next ? 0 : navPitch, zoom: base.zoom + navZoomOffset.current,
+      altitude: base.altitude * Math.pow(2, -navZoomOffset.current) }, { duration: 450 });
   }
 
   function shareEta() {
     if (!progress) return;
     const eta = arrivalTime(progress.remainingSeconds);
     // Link: şu anki konumdan varışa rota sayfası (alan kişi haritada görür); not satırında tahmini varış.
-    const note = destination.name + ' yolundayım. Tahmini varış ' + eta + ' (' + formatDistance(progress.remainingMeters) + ' kaldı).';
+    const note = t('{name} yolundayım. Tahmini varış {eta} ({distance} kaldı).', { name: destination.name, eta, distance: formatDistance(progress.remainingMeters) });
     if (!destination.point) return;
     const link = routeLink({ to: destination.point, from: userPoint ?? undefined, name: destination.name,
-      subtitle: 'Tahmini varış ' + eta + ' · ' + formatDistance(progress.remainingMeters) + ' kaldı', walking: routePreferences.mode === 'Yaya' });
-    void shareLink(link, { title: 'Tahmini varış', note });
+      subtitle: t('Tahmini varış {eta} · {distance} kaldı', { eta, distance: formatDistance(progress.remainingMeters) }), walking: routePreferences.mode === 'Yaya' });
+    void shareLink(link, { title: t('Tahmini varış'), note });
   }
 
   // Rota çıkınca panel büyüyor (alternatifler, şehirler): ilk sığdırma eski alt boşlukla yapılıp rota panelin altında
@@ -2593,10 +2804,11 @@ export function MapScreen({ navigation, route }: {
 
   function saveRoute() {
     if (!current || !currentId || !points) return;
+    if (!isSaved && accountNeeded('save')) return;
     haptics.light();
     if (isSaved) { removeSavedRoute(currentId); return; }
     // "Mevcut konum" kayıtta sabit bir noktaya dönüşür: o noktanın il adıyla saklanır.
-    const originName = origin.current ? nearestProvince(points.start)?.name ?? 'Başlangıç' : origin.name;
+    const originName = origin.current ? nearestProvince(points.start)?.name ?? t('Başlangıç') : origin.name;
     addSavedRoute({
       id: currentId,
       title: originName + ' → ' + destination.name,
@@ -2641,31 +2853,44 @@ export function MapScreen({ navigation, route }: {
   async function shareRoute() {
     if (!current || !points) return;
     const subtitle = [origin.name + ' → ' + destination.name,
-      formatDuration(current.durationSeconds) + ' · ' + formatDistance(current.distanceMeters) + ' · ' + routePreferences.mode,
-      stops.length ? 'Duraklar: ' + stops.map(({ place }) => place.name).join(' → ') : ''].filter(Boolean).join(' · ');
+      formatDuration(current.durationSeconds) + ' · ' + formatDistance(current.distanceMeters) + ' · ' + t(routePreferences.mode),
+      stops.length ? t('Duraklar: {list}', { list: stops.map(({ place }) => place.name).join(' → ') }) : ''].filter(Boolean).join(' · ');
     await shareLink(routeLink({ from: points.start, to: points.finish, name: destination.name, subtitle,
-      walking: routePreferences.mode === 'Yaya' || routePreferences.mode === 'Trekking' }), { title: destination.name + ' rotası' });
+      walking: routePreferences.mode === 'Yaya' || routePreferences.mode === 'Trekking' }), { title: t('{name} rotası', { name: destination.name }) });
   }
 
-  // Gün planının başlangıcı: konumun varsa orası, yoksa haritanın ortası.
-  const dayPlanStart = useMemo(() => userPoint ?? { latitude: viewport.latitude, longitude: viewport.longitude },
-    // Plan sayfası açıkken harita kımıldasa da plan yeniden kurulmasın (yalnız açılışta alınır).
+  // Plan açıldığı andaki başlangıcı sabitle. Ekran açıkken GPS ve harita değişse de önizleme aynı kalır.
+  const planner = useMemo(() => {
+    if (!dayPlanOpen) return;
+    const fix = getLastLocation();
+    const here = isFresh(fix, routeLocationMaxAge) ? { latitude:fix.latitude, longitude:fix.longitude } : undefined;
+    const fallback = region === 'Türkiye' || region === 'Tüm dünya'
+      ? { name:t('Harita merkezi'), point:{ latitude:viewport.latitude, longitude:viewport.longitude } }
+      : { name:region, point:regionPoint };
+    return {
+      initial: resolvePlanOrigin({selected:dayPlanPreset?.origin, focus:cityFocus ?? undefined, current:here, fallback}),
+      current: here ? {name:t('Konumum'), point:here, current:true} : undefined,
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [dayPlanOpen]);
+  }, [dayPlanOpen, dayPlanPreset]);
 
-  /** Gün planını rotaya çevir: son durak varış, diğerleri sırayla ara durak; başlangıç konumun (ya da harita ortası). */
-  function startDayPlan(plan: { stops: Array<{ place: Place; point: GeoPoint }> }, mode: 'Araç' | 'Yaya') {
+  function startDayPlan(plan: { stops: Array<{ place: Place; point: GeoPoint }> }, mode: 'Araç' | 'Yaya', start: PlanOrigin) {
     const last = plan.stops.at(-1);
-    if (!last) return;
+    if (!last || navigatingRef.current) return;
+    countPlus('dayPlan');
     haptics.success();
+    clearRoute();
+    setPin(null);
+    setCityFocus(null);
+    setEndpointsOpen(false);
     registerPlaces(plan.stops.map(({ place }) => place));
     setDayStops(plan.stops.slice(0, -1).map(({ place }) => place));
     setUseStops(false);
     setServiceStops([]);
     preferredAlternative.current = -1;
     setRoutePreferences({ mode });
-    setOrigin(userPoint ? currentEndpoint : { name: 'Harita merkezi', point: dayPlanStart });
-    setDestination({ name: last.place.name, point: last.point });
+    setOrigin(start.current ? currentEndpoint : { name: start.name, point: start.point });
+    setDestination({ name: last.place.name, point: last.point, place: last.place });
     setSelected(null);
     setDayPlanOpen(false);
     setScope('Rota');
@@ -2723,7 +2948,7 @@ export function MapScreen({ navigation, route }: {
 
   function distanceLabel(point?: GeoPoint) {
     if (!point) return undefined;
-    if (userPoint) return formatDistance(distanceMeters(userPoint, point)) + ' uzakta';
+    if (userPoint) return t('{d} uzakta', { d: formatDistance(distanceMeters(userPoint, point)) });
     return undefined;
   }
 
@@ -2731,7 +2956,7 @@ export function MapScreen({ navigation, route }: {
   const fullPlacePoint = fullPlace ? getPlaceCoordinates(fullPlace) : undefined;
   const deferredFullPlace = useDeferredValue(fullPlace);
   const nearbyFullPlace = useMemo(() => deferredFullPlace && deferredFullPlace === fullPlace
-    ? placesNearPreview(deferredFullPlace, places) : undefined, [deferredFullPlace, fullPlace, places]);
+    ? placesNear(deferredFullPlace, places) : undefined, [deferredFullPlace, fullPlace, places]);
 
   // Kart değiştirmek, çevredeki pinleri yeniden dağıtmaz. Yalnız odaklanan veya dışarıdan açılan pin eklenir.
   const visibleMarkers = useMemo(() => {
@@ -2811,6 +3036,9 @@ export function MapScreen({ navigation, route }: {
   const scanning = scanPlaces && !pauseNewScans && loadStatus === 'loading';
   // Kapalı sayfalar ağaçta durmaz (kapanma animasyonu bitince çıkar): her harita çiziminde boşuna çiziliyorlardı.
   const dayPlanMounted = useKeepMounted(dayPlanOpen);
+  const lastPlanner = useRef(planner);
+  if (planner) lastPlanner.current = planner;
+  const shownPlanner = planner ?? lastPlanner.current;
   const placeSearchMounted = useKeepMounted(placeSearch);
   const tripPickerMounted = useKeepMounted(Boolean(tripPicker));
   const needsSearchIndex = Boolean(searchField) || placeSearchMounted;
@@ -2830,7 +3058,7 @@ export function MapScreen({ navigation, route }: {
     const point = pendingPerspective.current;
     pendingPerspective.current = null;
     if (point) showPerspective(point);
-    else map.current?.animateToRegion(pendingCamera, 0);
+    else if (!focusFits.current) map.current?.animateToRegion(pendingCamera, 0);
   }
 
   // Rota/navigasyon başlayınca kamera yönünü bir kez oku (keşifte döndürülmüş harita için araç işareti doğru dönsün).
@@ -2864,14 +3092,14 @@ export function MapScreen({ navigation, route }: {
     setManualLocation(place.id, point);
     setFixing(null);
     haptics.success();
-    showUndo(place.name + ' konumu düzeltildi', () => clearManualLocation(place.id, previous));
+    showUndo(t('{name} konumu düzeltildi', { name: place.name }), () => clearManualLocation(place.id, previous));
   }
 
   function onMapLongPress(point: GeoPoint) {
     if (fixing) { applyLocationFix(point); return; }
     if (navigating) return;
     // Şimdilik yalnız Türkiye: sınır dışına raptiye bırakılmaz.
-    if (!isInTurkey(point)) { haptics.light(); setLayerNotice('Şimdilik yalnız Türkiye'); return; }
+    if (!isInTurkey(point)) { haptics.light(); setLayerNotice(t('Şimdilik yalnız Türkiye')); return; }
     haptics.medium();
     setSelected(null);
     dropPin(point);
@@ -2894,14 +3122,23 @@ export function MapScreen({ navigation, route }: {
     setPin(null);
   }
 
+  /** Aramada seçilen yer. Adres ve işletme (lokanta, market) raptiye kartıyla açılır: eskiden harita oraya kayıyor, yer işaretsiz kalıyordu. */
+  function showFound({ kind, name, subtitle, point, span }: SearchLocation) {
+    clearPin();
+    setSelected(null);
+    center({ ...point, latitudeDelta: span, longitudeDelta: span });
+    if (kind === 'coordinate') dropPin(point);
+    else if (kind === 'address') setPin({ point, title: tx(name), subtitle: subtitle ? tParts(subtitle) : undefined, loading: false });
+  }
+
   /** Raptiyeyi Ev / İş / Aracım olarak kaydet (öncekinin üzerine yazar; geri alınabilir). */
   function pinAsSpot(kind: SpotKind) {
-    if (!pin) return;
+    if (!pin || accountNeeded('spots')) return;
     const previous = spots[kind];
-    saveSpot(kind, { point: pin.point, name: pin.title || (kind === 'car' ? 'Park yeri' : spotMeta[kind].label), at: Date.now() });
+    saveSpot(kind, { point: pin.point, name: pin.title || (kind === 'car' ? t('Park yeri') : t(spotMeta[kind].label)), at: Date.now() });
     haptics.success();
     clearPin();
-    showUndo(spotMeta[kind].label + ' kaydedildi', () => { if (previous) saveSpot(kind, previous); else clearSpot(kind); });
+    showUndo(t('{label} kaydedildi', { label: t(spotMeta[kind].label) }), () => { if (previous) saveSpot(kind, previous); else clearSpot(kind); });
   }
 
   /** Haritadaki Ev / İş / P işaretine dokununca: o noktanın kartı. */
@@ -2911,8 +3148,8 @@ export function MapScreen({ navigation, route }: {
     haptics.selection();
     pinTask.current?.abort();
     setSelected(null);
-    setPin({ point: spot.point, title: spotMeta[kind].label, loading: false, spot: kind,
-      subtitle: kind === 'car' ? 'Park edildi · ' + spotAge(spot.at) : spot.name });
+    setPin({ point: spot.point, title: t(spotMeta[kind].label), loading: false, spot: kind,
+      subtitle: kind === 'car' ? t('Park edildi · {when}', { when: spotAge(spot.at) }) : spot.name });
   }
 
   function forgetSpot(kind: SpotKind) {
@@ -2921,7 +3158,7 @@ export function MapScreen({ navigation, route }: {
     haptics.selection();
     clearSpot(kind);
     clearPin();
-    showUndo(spotMeta[kind].label + ' kaydı silindi', () => saveSpot(kind, previous));
+    showUndo(t('{label} kaydı silindi', { label: t(spotMeta[kind].label) }), () => saveSpot(kind, previous));
   }
 
   /** Park yerine rota: yakınsa (≤ 3 km) yaya; uzaktaysan yürümek anlamsız, seçili ulaşım moduyla. */
@@ -2932,7 +3169,7 @@ export function MapScreen({ navigation, route }: {
     haptics.light();
     clearPin();
     if (carNearby) setRoutePreferences({ mode: 'Yaya' });
-    routeInApp({ name: 'Aracım', point: spot.point });
+    routeInApp({ name: t('Aracım'), point: spot.point });
   }
 
   /** İğnenin adı: bulunan adres ya da koordinat. */
@@ -2973,6 +3210,7 @@ export function MapScreen({ navigation, route }: {
   function pinDiscovery() {
     if (!pin) return;
     haptics.selection();
+    if (accountNeeded('share')) return;
     setDraftPoint(pin.point);
     clearPin();
   }
@@ -2987,6 +3225,7 @@ export function MapScreen({ navigation, route }: {
     carouselLock.current = false;
     if (!navigating && scope === 'Keşif' && !layersOpen && !fixing) setCompact(true);
     if (navigating && following) setFollowing(false);
+    if (navigating && overview) setOverview(false);
     revealNav();
   }
 
@@ -2998,31 +3237,21 @@ export function MapScreen({ navigation, route }: {
     haptics.medium();
     // Doğa yerleri geniş açıyla (dağ, vadi görünsün); yapılar 3B binaların göründüğü ama kırsalda boş kalmayan yakınlıkta.
     const zoom = place.category === 'Doğa' || place.category === 'Yürüyüş' ? 13.3 : place.category === 'Manzara' ? 14.2 : 15.6;
-    setImmersive({ key: 'place:' + place.id + ':' + Date.now(), kind: 'place', center: [point.longitude, point.latitude], zoom,
-      light: immersive?.light ?? 'day', paused: false, replay: 0, title: place.name,
-      subtitle: [place.typeLabel ?? place.category, place.district || place.region].filter(Boolean).join(' · '), ended: false });
-  }
-  function openImmersiveRoute() {
-    if (!current || current.coordinates.length < 2 || !veyora || navigating) return;
-    haptics.medium();
-    // Uçuş için kaba çizgi yeter (kamera yumuşatılıyor); köprüden geçen veri küçük kalsın.
-    const line = simplifyForDisplay(current.coordinates, current.distanceMeters > 60_000 ? 60 : 15).points;
-    const step = Math.max(1, Math.ceil(line.length / 900));
-    const points = line.filter((_, index) => index % step === 0 || index === line.length - 1).map((p) => [p.longitude, p.latitude] as [number, number]);
-    const km = current.distanceMeters / 1000;
-    setImmersive({ key: 'route:' + current.id + ':' + Date.now(), kind: 'route', points, light: immersive?.light ?? 'day', paused: false, replay: 0,
-      title: destination.name || t('Rota'), subtitle: (km < 10 ? km.toFixed(1) : Math.round(km)) + ' km', ended: false });
+    setImmersive({ key: place.id + ':' + Date.now(), center: [point.longitude, point.latitude], zoom,
+      light: immersive?.light ?? 'day', paused: false, title: place.name,
+      subtitle: [tType(place.typeLabel ?? place.category), place.district || place.region].filter(Boolean).join(' · ') });
   }
   function closeImmersive() { setImmersive(null); }
   useEffect(() => {
+    if (liquidChrome) return;
     Animated.timing(chromeFade, { toValue: immersive ? 0 : 1, duration: immersive ? 220 : 320, useNativeDriver: true }).start();
-  }, [Boolean(immersive), chromeFade]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [Boolean(immersive), chromeFade, liquidChrome]); // eslint-disable-line react-hooks/exhaustive-deps
   // Sekmeden çıkınca, navigasyon başlayınca ya da harita değişince sürükleyici görünüm kapanır.
   useEffect(() => { if (immersive && (!onScreen || navigating || !veyora)) setImmersive(null); }, [immersive, onScreen, navigating, veyora]);
 
   const backRef = useRef<() => boolean>(() => false);
   backRef.current = () => {
-    if (navigatingRef.current) return true;
+    if (navigatingRef.current) { if (previewRef.current) stopNavigationRef.current(); return true; }
     if (immersive) { closeImmersive(); return true; }
     if (layersOpen) { setLayersOpen(false); return true; }
     if (pin) { clearPin(); return true; }
@@ -3109,19 +3338,21 @@ export function MapScreen({ navigation, route }: {
         {current ? <>
           {navigating ? null : routes.map((item, index) => index === activeIndex ? null : <Polyline key={'alt-' + item.id} coordinates={overviewLines.get(item.id)?.points ?? item.coordinates}
             strokeColor={routeDash ? '#8A969066' : '#8A9690AA'} strokeWidth={routeDash ? 4 : 5}
-            tappable onPress={() => { haptics.selection(); setActiveIndex(index); preferredAlternative.current = index; }} zIndex={5} />)}
+            tappable onPress={() => { haptics.selection(); setActiveIndex(index); preferredAlternative.current = index; fitRoute(item); }} zIndex={5} />)}
           {/* İnce, koyu kenarlık (rotanın kendi renginin koyusu): eskiden kalın beyaz kenarlık mavi çizginin iki yanında
               beyaz şerit gibi görünüyordu; kesikli yürüyüş rotasında kesik aralarından beyaz çıkıyordu. */}
           {/* Kesikli rotada (yaya/trekking) altta açık tonlu düz şerit: rota kesik aralarında da kesintisiz okunur ve
               aynı yoldan geçen gri alternatifleri örter (11 Aralık 2026). */}
-          {routeDash ? <Polyline coordinates={routeLine} strokeColor={navigating ? '#FFFFFFCB' : routeTone + '47'} strokeWidth={navigating ? 11 : 9} zIndex={6} />
-            : <Polyline coordinates={routeLine} strokeColor={navigating ? '#FFFFFF' : shade(routeTone)} strokeWidth={navigating ? 12 : 7} zIndex={6} />}
-          <Polyline coordinates={routeLine}
-            strokeColor={routeDash ? shade(routeTone, 0.85) : routeTone} strokeWidth={navigating ? 7 : routeDash ? 6 : 5} lineDashPattern={routeDash} zIndex={7} />
-          {routeDash ? null : trafficSpans.map((span) => <Polyline key={'traffic-' + span.key} coordinates={span.points}
-            strokeColor={span.level === 2 ? '#D8342A' : '#F09A1C'} strokeWidth={navigating ? 7 : 5} zIndex={7.2} />)}
-          {travelledLine && travelledLine.old.length > 1 ? <Polyline coordinates={travelledLine.old} strokeColor="#9AA39F" strokeWidth={7.6} zIndex={7.05} /> : null}
-          {travelledLine && travelledLine.recent.length > 1 ? <Polyline coordinates={travelledLine.recent} strokeColor="#9AA39F" strokeWidth={7.6} zIndex={7.05} /> : null}
+          {/* Kenar koyu haritada beyaz, açık haritada rotanın koyu tonu. Aracın geride bıraktığı yol soluklaşır (`passed`),
+              trafik aynı çizginin içinde renk değiştirir (`spans`). */}
+          {routeDash ? <Polyline coordinates={routeLine} strokeColor={nightMap ? '#FFFFFFCB' : routeTone + '47'}
+            passed={navigating ? (nightNavigation ? '#FFFFFF' : travelled) + '38' : undefined} strokeWidth={navigating ? 12 : 9} zIndex={6} />
+            : <Polyline coordinates={routeLine} strokeColor={nightMap ? '#FFFFFF' : shade(routeTone)}
+              passed={navigating ? nightNavigation ? '#FFFFFF5C' : travelled + '66' : undefined} strokeWidth={navigating ? 13 : 7} zIndex={6} />}
+          <Polyline coordinates={routeLine} strokeColor={routeDash ? shade(routeTone, 0.85) : routeTone} passed={navigating && !routeDash ? travelled : undefined}
+            spans={routeDash ? undefined : routeSpans} strokeWidth={navigating ? ROUTE_CORE : routeDash ? 6 : 5} lineDashPattern={routeDash} zIndex={7} />
+          {/* Kesikli çizgi renk geçişi taşıyamaz: yürünen kısmı üstündeki düz şerit örter. */}
+          {navigating && routeDash ? <Polyline coordinates={routeLine} strokeColor={travelled + '00'} passed={travelled} strokeWidth={ROUTE_CORE} zIndex={7.05} /> : null}
         </> : null}
         {scope === 'Rota' && (current || destination.point || destination.name) ? stops.map(({ place, point }, index) => routePinImages['stop-' + (index + 1)]
           ? <Marker key={'stop-' + place.id} coordinate={point} title={place.name} webGlyph={String(index + 1)} webColor={colors.coral}
@@ -3131,7 +3362,7 @@ export function MapScreen({ navigation, route }: {
           </Marker>) : null}
         {scope === 'Rota' && points ? <>
           {/* Navigasyonda başlangıç işareti gizli: yeniden rotadan sonra aracın hemen arkasında mor nokta kalıyordu. */}
-          {navigating ? null : <Marker coordinate={points.start} title={origin.name} webColor={colors.greenDark} image={routePinImages['route-start']} anchor={{ x: 0.5, y: 0.5 }} tracksViewChanges={false} zIndex={8} />}
+          {navigating ? null : <Marker coordinate={points.start} title={origin.name} webGlyph="●" webColor={colors.greenDark} image={routePinImages['route-start']} anchor={{ x: 0.5, y: 0.5 }} tracksViewChanges={false} zIndex={8} />}
           <Marker coordinate={points.finish} title={destination.name} webGlyph="⚑" webColor={colors.greenDark} image={routePinImages['route-finish']} {...PIN_TIP} tracksViewChanges={false} zIndex={9} />
         </> : null}
         {scope === 'Rota' && current ? [...serviceStops, ...(navigating
@@ -3143,7 +3374,7 @@ export function MapScreen({ navigation, route }: {
         {/* Kayıtlı noktalar: Ev, İş, Aracım (P). Navigasyonda gizli. */}
         {navigating ? null : spotKinds.map((kind) => {
           const spot = spots[kind];
-          return spot ? <Marker key={'spot-' + kind} coordinate={spot.point} title={spotMeta[kind].label} webGlyph={spotMeta[kind].glyph}
+          return spot ? <Marker key={'spot-' + kind} coordinate={spot.point} title={t(spotMeta[kind].label)} webGlyph={currentLanguage() === 'tr' ? spotMeta[kind].glyph : spotMeta[kind].symbol}
             webColor={spotMeta[kind].color} anchor={{ x: 0.5, y: 0.5 }} tracksViewChanges={trackMarkers} zIndex={7}
             onPress={(event) => { event.stopPropagation?.(); openSpot(kind); }}>
             <View style={[styles.spotPin, { backgroundColor: spotMeta[kind].color }]}>
@@ -3152,7 +3383,7 @@ export function MapScreen({ navigation, route }: {
           </Marker> : null;
         })}
         {reportsOnRoute.map(({ report }) => <Marker key={'report-' + report.id} coordinate={report.point} webGlyph={reportMeta[report.kind].glyph}
-          webColor={reportMeta[report.kind].color} anchor={{ x: 0.5, y: 0.5 }} tracksViewChanges={false} tappable={false} zIndex={9} title={reportMeta[report.kind].label}>
+          webColor={reportMeta[report.kind].color} anchor={{ x: 0.5, y: 0.5 }} tracksViewChanges={false} tappable={false} zIndex={9} title={t(reportMeta[report.kind].label)}>
           <View style={[styles.reportPin, { backgroundColor: reportMeta[report.kind].color }]}><Ionicons name={reportMeta[report.kind].icon} size={15} color={colors.onDark} /></View>
         </Marker>)}
         {signalMarkers.map((item) => <Marker key={item.key} coordinate={item.point} webGlyph={veyora ? 'signal' : '•'} anchor={{ x: 0.5, y: 0.5 }}
@@ -3172,15 +3403,15 @@ export function MapScreen({ navigation, route }: {
         </Marker>) : null}
         {placePins}
         {userPoint && (navigating || (scope === 'Rota' && current)) ? <VehicleMarker kind={vehicleKind}
-          point={navigating && progress && progress.offset < 40 ? progress.snapped : userPoint}
+          point={navigating && progress?.matched ? progress.snapped : userPoint}
           heading={navigating ? vehicleHeading : userFix?.heading !== undefined && userFix.heading >= 0 ? userFix.heading : vehicleHeading}
-          mapHeading={cameraHeading} mapPitch={openTiles ? 0 : navigating && following ? (northUp ? 0 : navPitch) : cameraPitch}
-          night={nightNavigation} smooth={!openTiles} /> : null}
+          mapHeading={cameraHeading} mapPitch={flatMap ? 0 : navigating && following ? (northUp ? 0 : navPitch) : cameraPitch}
+          night={nightNavigation} smooth={!flatMap} rail={navigating && Boolean(progress?.matched)} /> : null}
         {webMap && showsUser && userPoint && !navigating && !(scope === 'Rota' && current) ? <Marker coordinate={userPoint} title={t('Konumun')} webGlyph={veyora ? 'me' : undefined}
           webColor={colors.blue} tappable={false} zIndex={20} /> : null}
         {draftPoint ? <Marker coordinate={draftPoint} anchor={{ x: 0.5, y: 1 }} tracksViewChanges={false} pinColor={colors.coral} /> : null}
         {pin ? <Marker key={'pin-' + pin.point.latitude + ',' + pin.point.longitude} coordinate={pin.point} pinColor={colors.coral}
-          title={pin.title || 'İşaretli konum'} onPress={() => haptics.selection()} /> : null}
+          title={pin.title || t('İşaretli konum')} onPress={() => haptics.selection()} /> : null}
   </>;
   useLayoutEffect(() => {
     if (mapRendering) lastMapLayers.current = mapContent;
@@ -3207,20 +3438,20 @@ export function MapScreen({ navigation, route }: {
   }, [listItems, hotelMode, userPoint, viewport]);
   return (
     <View style={styles.root}>
-      {focused ? <StatusBar style={darkMap || nightNavigation ? 'light' : 'dark'} /> : null}
+      {focused ? <StatusBar style={darkMap ? 'light' : 'dark'} /> : null}
       {webMap ? <OpenMapSurface key={veyora ? 'veyora' : 'leaflet'} ref={attachMap} initialRegion={pendingCamera} engine={veyora ? 'veyora' : 'leaflet'}
         renderingEnabled={mapRendering} navigating={navigating} arrow={veyora ? mapArrow : null} reveal={routeReveal}
-        theme={nightNavigation ? 'night' : 'day'} prefetch={veyora ? ahead ?? startAhead : undefined} focus={veyora ? mapFocus : null}
+        theme={nightMap ? 'night' : navigating ? 'drive' : 'day'} prefetch={veyora ? ahead ?? startAhead : undefined} focus={veyora ? mapFocus : null}
         padding={navigating ? { top: insets.top + 200, right: 0, bottom: 150, left: 0 } : { top: headerHeight, right: 0, bottom: Math.max(0, cameraBottom - insets.bottom), left: 0 }}
         onMapReady={onMapReady} onRegionChange={onRegionChange} onPress={() => { revealNav(); if (pin) clearPin(); else if (selected && !fixing) setSelected(null); }}
         onLongPress={onMapLongPress} onDrag={onMapDrag} markerPressCutoff={markerPressCutoff}
-        immersive={veyora ? immersive : null} onImmersiveEnd={() => setImmersive((value) => (value ? { ...value, ended: true } : value))}>{mapContent}</OpenMapSurface> : <MapView
+        immersive={veyora ? immersive : null}>{mapContent}</OpenMapSurface> : <MapView
         ref={attachMap}
         style={StyleSheet.absoluteFill}
         provider={provider}
         initialRegion={pendingCamera}
         mapType={nativeMapType}
-        userInterfaceStyle={nightNavigation ? 'dark' : 'light'}
+        userInterfaceStyle={nightMap ? 'dark' : 'light'}
         pointsOfInterestFilter={appleMap ? poiFilter : undefined}
         mapPadding={navigating ? { top: insets.top + 200, right: 0, bottom: 150, left: 0 } : { top: headerHeight, right: 0, bottom: Math.max(0, cameraBottom - insets.bottom), left: 0 }}
         onMapReady={onMapReady}
@@ -3252,7 +3483,7 @@ export function MapScreen({ navigation, route }: {
       >
         {mapContent}
       </MapView>}
-      <Animated.View pointerEvents={immersive ? 'none' : 'box-none'} style={[StyleSheet.absoluteFill, { opacity: chromeFade }]}
+      <Animated.View pointerEvents={immersive ? 'none' : 'box-none'} style={[StyleSheet.absoluteFill, liquidChrome ? (immersive ? {display:'none'} : null) : { opacity: chromeFade }]}
         importantForAccessibility={immersive ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={Boolean(immersive)}>
 
       {/* Navigasyonda hiç gösterilmez (10 Aralık 2026, ekran görüntüsü: açılan kart hız göstergesi ve levhanın üstüne
@@ -3262,7 +3493,7 @@ export function MapScreen({ navigation, route }: {
       }]}>
         {creditOpen ? <Pressable accessibilityRole="link" onPress={() => { void Linking.openURL('https://www.openstreetmap.org/copyright').catch(() => undefined); }}
           style={styles.mapAttributionCard}>
-          <Text style={styles.mapAttributionText}>{veyora ? '© OpenFreeMap © OpenMapTiles © OpenStreetMap katkıcıları' : '© OpenStreetMap katkıcıları'}</Text>
+          <Text style={styles.mapAttributionText}>{veyora ? t('© OpenFreeMap © OpenMapTiles © OpenStreetMap katkıcıları') : t('© OpenStreetMap katkıcıları')}</Text>
         </Pressable> : null}
         <Pressable accessibilityRole="button" accessibilityLabel={t('Harita kaynağı')} accessibilityState={{ expanded: creditOpen }}
           onPress={() => { haptics.selection(); setCreditOpen((value) => !value); }} style={styles.mapAttributionButton}>
@@ -3280,27 +3511,33 @@ export function MapScreen({ navigation, route }: {
         servicesError={servicesStatus === 'error'} onRetryServices={() => { servicesAttempt.current = 0; setServicesRetry((value) => value + 1); }}
         driving={routePreferences.mode === 'Araç'} routeRevision={routeRevision} fixAt={userFix?.at} estimated={navEstimated}
         onExit={stopNavigation}
-        onOpenWalkingAr={walkingArAvailable ? () => setWalkingArOpen(true) : undefined}
-        onRecenter={() => { haptics.selection(); lastFollowCamera.current = undefined; setFollowing(true); if (userPoint) map.current?.animateCamera({ center: userPoint, pitch: northUp ? 0 : navPitch, ...(northUp ? { heading: 0 } : null), ...followCamera(userFix?.speed) }, { duration: 500 }); }}
-        onOverview={() => { haptics.selection(); setFollowing(false); map.current?.animateCamera({ pitch: 0, heading: 0 }, { duration: 300 }); if (current) setTimeout(() => fitRoute(current), 320); }}
-        onFocusService={focusService} onAddService={addServiceStop} onPanelChange={setNavServiceKind}
-        stops={navStopItems} onRemoveStop={removeNavStop}
-        report={nextReport} traffic={trafficAhead} onReport={drivingMode ? reportHere : undefined} onVoteReport={(id, still) => { void voteReport(id, still); }}
+        preview={previewing} onOpenWalkingAr={walkingArAvailable && !previewing ? () => { if (!accountNeeded('ar')) setWalkingArOpen(true); } : undefined}
+        onRecenter={() => { haptics.selection(); recenterNav(); }}
+        onOverview={overviewNav} overview={overview && !following}
+        onFocusService={focusService} onPanelChange={setNavServiceKind}
+        onAddService={previewing ? (item) => {
+          // Önizlemede durak eklenince rota durakla yeniden çizilir.
+          stopNavigation({ skipFit: true });
+          setServiceStops((list) => list.some((stop) => stop.id === item.id) ? list : [...list, item]);
+          setRecalcRequest((value) => value + 1);
+        } : addServiceStop}
+        stops={navStopItems} onRemoveStop={previewing ? undefined : removeNavStop}
+        report={nextReport} traffic={trafficAhead} onReport={drivingMode && !previewing && !guest ? reportHere : undefined} onVoteReport={previewing ? undefined : (id, still) => { void voteReport(id, still); }}
         walking={routePreferences.mode === 'Yaya' || routePreferences.mode === 'Trekking'}
-        model={navModel} northUp={northUp} onToggleNorthUp={toggleNorthUp} onShareEta={shareEta} trip={trip}
+        model={navModel} northUp={northUp} onToggleNorthUp={toggleNorthUp} onShareEta={previewing ? () => { void shareRoute(); } : shareEta} trip={trip}
         camera={navCamera} fasterRoute={fasterRoute} onAcceptFaster={() => sessionRef.current?.acceptFasterRoute()}
         onDismissFaster={() => sessionRef.current?.dismissFasterRoute()} onZoom={zoomNav} revealRequest={navReveal}
         visited={arrivalPlace ? visitedPlaceIds.includes(arrivalPlace.id) : false}
-        onMarkVisited={arrivalPlace ? () => { if (!visitedPlaceIds.includes(arrivalPlace.id)) { celebrateVisit(arrivalPlace); markVisited(arrivalPlace.id); } } : undefined}
-        night={nightNavigation} towns={routeTowns} cameras={routeCameras} signals={countedSignals} hazards={routeHazards}
+        onMarkVisited={arrivalPlace && !previewing ? () => { if (!visitedPlaceIds.includes(arrivalPlace.id)) void toggleVisit(arrivalPlace, { arrived: true }); } : undefined}
+        night={nightNavigation} onToggleTheme={switchNavTheme} towns={routeTowns} cameras={routeCameras} signals={countedSignals} hazards={routeHazards}
         alternative={alternative && advice ? {why:advice.why,place:alternative,accept:()=>{
-          Alert.alert(alternative.name,'Mevcut navigasyon kapanacak ve yeni rota önizlemesi açılacak.',[
-            {text:'Vazgeç',style:'cancel'},{text:'Rotayı göster',onPress:()=>{
+          Alert.alert(alternative.name,t('Mevcut navigasyon kapanacak ve yeni rota önizlemesi açılacak.'),[
+            {text:t('Vazgeç'),style:'cancel'},{text:t('Rotayı göster'),onPress:()=>{
               stopNavigation({ skipFit:true }); routeInApp({name:alternative.name,point:getPlaceCoordinates(alternative),place:alternative});
             }}
           ]);
         }}:undefined}
-        onWalkLastLeg={routePreferences.mode === 'Araç' && (destination.afterParking || resolvedEndpoints.current?.arrival || pavedEnd.current) ? () => {
+        onWalkLastLeg={!previewing && routePreferences.mode === 'Araç' && (destination.afterParking || resolvedEndpoints.current?.arrival || pavedEnd.current) ? () => {
           const target = destination.afterParking ?? { ...destination, point: resolvedEndpoints.current?.finish ?? destination.point };
           if (!target.point) return;
           pendingWalk.current = target;
@@ -3319,38 +3556,36 @@ export function MapScreen({ navigation, route }: {
       <View pointerEvents="box-none" style={[styles.top, {
         paddingTop: insets.top + (Platform.OS === 'android' ? 15 : 7), paddingLeft: insets.left + 14, paddingRight: insets.right + 14,
       }]} onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}>
-        <LinearGradient pointerEvents="none" style={styles.topFade} locations={[0, 0.62, 1]}
-          colors={darkMap ? ['#251C37F0', '#2F244373', '#2F244300'] : ['#F2ECFFF5', '#F5F0FFAC', '#F5F0FF00']} />
-        {scope === 'Keşif' ? <ScanStatusHeader scanning={scanning} loadStatus={loadStatus} zoomedOut={zoomedOut} markerCount={markers.length}
-          visibleCount={visibleAll.length} notice={layerNotice} hotelStatus={hotelStatus} regionLabel={areaName}
-          compact={compactMap} layersOpen={layersOpen} plannedStopCount={plannedPlaceIds.length}
-          areaActionLabel={loadStatus === 'error' ? 'Yerleri yeniden yükler' : 'Haritayı seçili bölgeye döndürür'}
+        {/* Yalnız durum çubuğu okunsun diye: harita üst kenara kadar görünür. */}
+        <LinearGradient pointerEvents="none" style={[styles.topFade, { height: insets.top + (scope === 'Rota' ? 108 : 34) }]} locations={[0, 0.55, 1]}
+          colors={darkMap ? ['#251C37E6', '#2F244373', '#2F244300'] : ['#F4EFFFE6', '#F5F0FF8C', '#F5F0FF00']} />
+        {scope === 'Keşif' ? <ScanStatusHeader scanning={scanning} loadStatus={loadStatus} zoomedOut={zoomedOut && !cityFocus} markerCount={markers.length}
+          visibleCount={cityFocus && zoomedOut ? filteredPlaces.length : visibleAll.length} notice={layerNotice} hotelStatus={hotelStatus} regionLabel={cityFocus && zoomedOut ? cityFocus.name : areaName}
+          compact={compactMap} plannedStopCount={plannedPlaceIds.length}
           lenses={mapFilters} selectedLens={filter} onLens={chooseFilter} hotelsOn={overlays.lodging} onHotels={toggleHotels}
-          onRegion={() => {
-            haptics.selection();
-            if (loadStatus === 'error') setRefresh((value) => value + 1);
-            else center(regionCamera(region, regionPoint));
-          }} onSearch={openPlaceSearch} onDayPlan={openDayPlan} onRoute={routeScope}
-          onLayers={() => { haptics.selection(); setLayersOpen((value) => !value); }} /> : <View pointerEvents="box-none" style={styles.routeTop}>
+          onRetry={() => { haptics.selection(); setRefresh((value) => value + 1); }} onSearch={openPlaceSearch}
+          onRoute={routeScope} /> : <View pointerEvents="box-none" style={styles.routeTop}>
           <View pointerEvents="box-none" style={styles.routeToolbar}>
             <TravelIconButton icon="chevron-back" label={t('Keşfe dön')} floating color={travel.pine} onPress={() => changeScope('Keşif')} />
             <View pointerEvents="none" style={styles.routeHeading}>
               <Text accessibilityRole="header" style={[styles.routeHeadingText, darkMap && styles.routeHeadingDark]} numberOfLines={1}>{navText(current ? 'route' : 'plan')}</Text>
             </View>
             <TravelIconButton icon={userPoint ? 'locate' : 'locate-outline'} label={t('Konumuma git')} floating color={travel.pine} onPress={() => { void locateMe(); }} />
-            <TravelIconButton icon={layersOpen ? 'close' : 'layers-outline'} label={layersOpen ? 'Harita katmanlarını kapat' : 'Harita katmanları'}
+            <TravelIconButton icon={layersOpen ? 'close' : 'layers-outline'} label={layersOpen ? t('Harita katmanlarını kapat') : t('Harita katmanları')}
               floating color={travel.pine} selected={layersOpen} onPress={() => { haptics.selection(); setLayersOpen((value) => !value); }} />
           </View>
           {current && !endpointsOpen ? <View style={styles.endpointsPill}>
-            <Pressable accessibilityRole="button" accessibilityLabel={(origin.name || 'Başlangıç') + ' – ' + (destination.name || 'Varış') + '. Düzenlemek için dokun'}
+            <TravelMaterial radius={24} floating />
+            <Pressable accessibilityRole="button" accessibilityLabel={t('{from} – {to}. Düzenlemek için dokun', { from: tx(origin.name) || t('Başlangıç'), to: tx(destination.name) || t('Varış') })}
               onPress={() => { haptics.selection(); setEndpointsOpen(true); }} style={({ pressed }) => [styles.endpointsPillHit, pressed && styles.pressed]}>
               <View style={[styles.compactDot, { borderColor: routeTone }]} />
-              <Text style={styles.compactText} numberOfLines={1}>{origin.current ? 'Konumun' : origin.name}</Text>
+              <Text style={styles.compactText} numberOfLines={1}>{origin.current ? t('Konumun') : tx(origin.name)}</Text>
               <Ionicons name="arrow-forward" size={14} color={travel.muted} />
               <Text style={[styles.compactText, styles.flex]} numberOfLines={1}>{tx(destination.name)}</Text>
               <Ionicons name="create-outline" size={17} color={travel.pine} />
             </Pressable>
           </View> : <View style={styles.endpointsCard}>
+            <TravelMaterial radius={24} floating />
             <View style={styles.flex}>
               <View pointerEvents="none" style={styles.timeline} />
               <EndpointRow kind="origin" label={t('Nereden')} value={origin.name} onPress={() => setSearchField('origin')}
@@ -3367,28 +3602,27 @@ export function MapScreen({ navigation, route }: {
         </View>}
         {/* Şehir odağı çubuğu: hangi il, kaç yer, oteller, odaktan çık. */}
         {scope === 'Keşif' && cityFocus ? <View style={styles.cityBar}>
+          <TravelMaterial radius={26} floating />
           <View style={styles.cityBadge}><Ionicons name="business" size={18} color={travel.pine} /></View>
           <View style={styles.flex}>
             <Text accessibilityRole="header" style={styles.cityTitle} numberOfLines={1}>{tx(cityFocus.name)}</Text>
             <Text style={styles.citySubtitle} numberOfLines={1}>{[focusTrip && focusTrip.title.toLocaleLowerCase('tr-TR') !== cityFocus.name.toLocaleLowerCase('tr-TR')
-              ? focusTrip.title : focusTrip ? tripDatesLabel(focusTrip) : undefined, filteredPlaces.length + ' yer'].filter(Boolean).join(' · ')}</Text>
+              ? focusTrip.title : focusTrip ? tripDatesLabel(focusTrip, false) : undefined, tn('{n} yer', filteredPlaces.length)].filter(Boolean).join(' · ')}</Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel={cityFocus.name + ' konaklama yerleri ve karşılaştırma'} onPress={() => openCityStays()}
-            style={({ pressed }) => [styles.cityStays, pressed && styles.pressed]}>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('{name} konaklama yerleri ve karşılaştırma', { name: cityFocus.name })} onPress={() => openCityStays()}
+            style={[styles.cityStays, liquid.selected]}>
             <Ionicons name="bed-outline" size={16} color={travel.pine} />
             <Text style={styles.cityStaysText}>{t('Oteller')}</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel={cityFocus.name + ' tarihî ve yöresel lezzetler'} onPress={openHistoricFood}
-            style={({ pressed }) => [styles.cityStays, styles.cityFood, pressed && styles.pressed]}>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('{name} tarihî ve yöresel lezzetler', { name: cityFocus.name })} onPress={openHistoricFood}
+            style={[styles.cityStays, liquid.quiet, styles.cityFood]}>
             <Ionicons name="restaurant-outline" size={16} color="#863C29" />
           </Pressable>
           <TravelIconButton icon="close" label={t('Şehir odağını kapat')} color={travel.pine} onPress={exitCityFocus} />
         </View> : null}
       </View>
 
-      {scope === 'Keşif' && !layersOpen ? <TravelIconButton icon={userPoint ? 'locate' : 'locate-outline'} label={t('Konumuma git')}
-        floating size={48} color={travel.pine} style={[styles.locateControl, { top: locateButtonTop, right: insets.right + 14 }]}
-        onPress={() => { void locateMe(); }} /> : null}
+      {scope === 'Keşif' && !layersOpen ? <MapSideStack top={sideTop} right={insets.right + 14} actions={sideActions} /> : null}
 
       {layersOpen ? <View accessibilityViewIsModal style={[styles.layersSheet, { bottom: settingsBottom, left: settingsInset, right: settingsInset }]}>
         <TravelMaterial radius={30} floating />
@@ -3401,9 +3635,9 @@ export function MapScreen({ navigation, route }: {
         <View accessibilityRole="tablist" style={styles.settingsTabs}>
           {mapSettingsTabs.map(({ id, label, icon }) => {
             const selected = mapSettingsTab === id;
-            return <Pressable key={id} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected }}
+            return <Pressable key={id} accessibilityRole="tab" accessibilityLabel={tx(label)} accessibilityState={{ selected }}
               onPress={() => { if (!selected) { haptics.selection(); setMapSettingsTab(id); } }}
-              style={({ pressed }) => [styles.settingsTab, selected && styles.settingsTabActive, pressed && styles.pressed]}>
+              style={({ pressed }) => [styles.settingsTab, selected && liquid.selected, selected && styles.flat, pressed && styles.pressed]}>
               <Ionicons name={icon} size={16} color={selected ? travel.pine : travel.muted} />
               <Text style={[styles.settingsTabText, selected && styles.settingsTabTextActive]}>{tx(label)}</Text>
             </Pressable>;
@@ -3413,12 +3647,12 @@ export function MapScreen({ navigation, route }: {
           contentContainerStyle={styles.layersBody} showsVerticalScrollIndicator={false} nestedScrollEnabled>
           {mapSettingsTab === 'appearance' ? <>
             <View style={styles.viewRow}>
-              <MapAreaButton icon="home-outline" title={current && scope === 'Rota' ? 'Rotaya sığdır' : 'Bölgem'}
+              <MapAreaButton icon="home-outline" title={current && scope === 'Rota' ? t('Rotaya sığdır') : t('Bölgem')}
                 onPress={() => { haptics.selection(); setLayersOpen(false); if (current && scope === 'Rota') fitRoute(current); else center(regionCamera(region, regionPoint)); }} />
               <MapAreaButton icon="earth-outline" title={t('Dünya')} onPress={() => { haptics.selection(); setLayersOpen(false); setSelected(null); center(worldRegion); }} />
               <MapAreaButton icon="flag-outline" title={t('Türkiye')} onPress={() => { haptics.selection(); setLayersOpen(false); setSelected(null); center(turkeyRegion); }} />
             </View>
-            <Text style={styles.layersCredit}>{mapLabel} haritası</Text>
+            <Text style={styles.layersCredit}>{t('{name} haritası', { name: mapLabel })}</Text>
           </> : null}
 
           {mapSettingsTab === 'layers' ? <>
@@ -3432,7 +3666,7 @@ export function MapScreen({ navigation, route }: {
               <Ionicons name="chevron-forward" size={18} color="#B4462B" />
             </Pressable>
             <RowGroup style={styles.settingsGroup}>
-              <LayerToggle icon="apps" color={colors.greenDark} label={t('Yoğun gösterim')} detail={dense ? 'Haritada ' + pinLimit + ' işarete kadar' : (density === 'sade' ? 'Sade' : 'Normal') + ': en önemli ' + pinLimit + ' işaret · Ayarlar › Harita'}
+              <LayerToggle icon="apps" color={colors.greenDark} label={t('Yoğun gösterim')} detail={dense ? t('Haritada {n} işarete kadar', { n: pinLimit }) : t('{mode}: en önemli {n} işaret · Ayarlar › Harita', { mode: t(density === 'sade' ? 'Sade' : 'Normal'), n: pinLimit })}
                 value={dense} onPress={() => { haptics.selection(); setDensity(dense ? 'normal' : 'yogun'); }} />
               <LayerToggle icon="trail-sign" color={pathStyle['hiking-route'].color} label={t('Patikalar')} detail={t('İşaretli yürüyüş rotaları ve yakın patikalar')} value={overlays.trails} onPress={() => toggleOverlay('trails')} />
               <LayerToggle icon="bicycle" color={pathStyle.cycleway.color} label={t('Bisiklet')} detail={t('Bisiklet yolları, şeritleri ve rotaları')} value={overlays.cycling} onPress={() => toggleOverlay('cycling')} />
@@ -3442,7 +3676,7 @@ export function MapScreen({ navigation, route }: {
             {overlays.trails || overlays.cycling ? <View style={styles.legend}>
               {([...(overlays.trails ? ['hiking-route', 'trail', 'track'] : []), ...(overlays.cycling ? ['cycleway'] : [])] as Array<keyof typeof pathStyle>).map((kind) => <View key={kind} style={styles.legendItem}>
                 <View style={[styles.legendLine, { backgroundColor: pathStyle[kind].color }, pathStyle[kind].dash ? styles.legendDashed : null]} />
-                <Text style={styles.legendText}>{tx(pathStyle[kind].label)}</Text>
+                <Text style={styles.legendText}>{tType(pathStyle[kind].label)}</Text>
               </View>)}
               {pathStatus === 'error' ? <View>
                 {bundledPaths.length ? <Text style={styles.legendNote}>{t('Kayıtlı yürüyüş rotaları gösteriliyor.')}</Text> : null}
@@ -3450,14 +3684,14 @@ export function MapScreen({ navigation, route }: {
                   <Text style={styles.layersLink}>{t('Canlı patikaları yeniden yükle')}</Text>
                 </Pressable>
               </View> : <Text accessibilityLiveRegion="polite" style={styles.legendNote}>
-                {pathStatus === 'loading' ? bundledPaths.length ? 'Kayıtlı rotalar gösteriliyor. Çevredeki patikalar yükleniyor…' : 'Yürüyüş yolları yükleniyor…'
-                  : !pathsOn ? 'Yerel yollar için yakınlaş.'
-                    : detailedPaths ? visiblePaths.length + ' yol parçası' : 'Tekil patikaları görmek için yakınlaş.'}
+                {pathStatus === 'loading' ? bundledPaths.length ? t('Kayıtlı rotalar gösteriliyor. Çevredeki patikalar yükleniyor…') : t('Yürüyüş yolları yükleniyor…')
+                  : !pathsOn ? t('Yerel yollar için yakınlaş.')
+                    : detailedPaths ? tn('{n} yol parçası', visiblePaths.length) : t('Tekil patikaları görmek için yakınlaş.')}
               </Text>}
             </View> : null}
             {overlays.lodging && viewport.latitudeDelta > 0.6 ? <Text style={styles.legendNote}>{t('Otelleri görmek için yakınlaş.')}</Text> : null}
             {overlays.trails || overlays.cycling ? <Text style={styles.layersCredit}>
-              {['OpenStreetMap katkıcıları (ODbL)', overlays.trails ? tileLayers.hikingRoutes.credit : '', overlays.cycling ? tileLayers.cycleInfra.credit : ''].filter(Boolean).join(' · ')}
+              {[t('OpenStreetMap katkıcıları (ODbL)'), overlays.trails ? t(tileLayers.hikingRoutes.credit) : '', overlays.cycling ? t(tileLayers.cycleInfra.credit) : ''].filter(Boolean).join(' · ')}
             </Text> : null}
             {overlays.trails ? <Pressable accessibilityRole="link" style={styles.layersAction} onPress={() => { void Linking.openURL(peakVisorTurkeyGuide).catch(() => undefined); }}>
               <Text style={styles.layersLink}>{t('PeakVisor Türkiye yürüyüş rehberi')}</Text>
@@ -3471,12 +3705,12 @@ export function MapScreen({ navigation, route }: {
                 <View style={styles.flex}>
                   <Text accessibilityRole="header" style={styles.offlineTitle}>{tx(areaName)}</Text>
                   <Text accessibilityLiveRegion="polite" style={styles.offlineCopy}>
-                    {offlineJob?.text ?? 'Ekrandaki yerleri ve fotoğrafları çevrimdışı kullanmak için kaydet. Harita zemini bağlantı gerektirir.'}
+                    {offlineJob?.text ?? t('Ekrandaki yerleri ve fotoğrafları çevrimdışı kullanmak için kaydet. Harita zemini bağlantı gerektirir.')}
                   </Text>
                 </View>
               </View>
               <TravelButton icon={offlineJob?.busy ? 'pause-outline' : 'download-outline'}
-                title={offlineJob?.busy ? 'İndirmeyi durdur' : 'Bu bölgeyi indir'} secondary={Boolean(offlineJob?.busy)} onPress={downloadVisibleArea} />
+                title={offlineJob?.busy ? t('İndirmeyi durdur') : t('Bu bölgeyi indir')} secondary={Boolean(offlineJob?.busy)} onPress={downloadVisibleArea} />
             </View>
             {offlineAreas.length ? <>
               <Text accessibilityRole="header" style={styles.layersSub}>{t('İndirilen bölgeler')}</Text>
@@ -3488,10 +3722,10 @@ export function MapScreen({ navigation, route }: {
                   <View style={styles.settingsRowIcon}><Ionicons name="checkmark-circle-outline" size={19} color={travel.pine} /></View>
                   <View style={styles.flex}>
                     <Text style={styles.settingsRowTitle}>{tx(item.name)}</Text>
-                    <Text style={styles.settingsRowText}>{item.places + ' yer · ' + item.photos + ' fotoğraf · ' + shortDate(new Date(item.at))}</Text>
+                    <Text style={styles.settingsRowText}>{t('{places} yer · {photos} fotoğraf · {date}', { places: item.places, photos: item.photos, date: shortDate(new Date(item.at)) })}</Text>
                   </View>
                 </Pressable>
-                <Pressable accessibilityRole="button" accessibilityLabel={item.name + ' kaydını listeden kaldır'}
+                <Pressable accessibilityRole="button" accessibilityLabel={t('{name} kaydını listeden kaldır', { name: item.name })}
                   onPress={() => { haptics.selection(); void forgetOfflineArea(item.id).then(listOfflineAreas).then(setOfflineAreas); }}
                   style={({ pressed }) => [styles.rowRemove, pressed && styles.pressed]}>
                   <Ionicons name="close" size={18} color={travel.muted} />
@@ -3516,7 +3750,7 @@ export function MapScreen({ navigation, route }: {
           <View style={styles.pinBadge}><Ionicons name="locate-outline" size={21} color={travel.pine} /></View>
           <View style={styles.flex}>
             <Text accessibilityRole="header" style={styles.pinTitle} numberOfLines={2}>{tx(fixing.name)}</Text>
-            <Text style={styles.pinSubtitle}>{openTiles ? 'Doğru konuma basılı tut' : 'Haritada doğru konuma dokun'}</Text>
+            <Text style={styles.pinSubtitle}>{openTiles ? t('Doğru konuma basılı tut') : t('Haritada doğru konuma dokun')}</Text>
           </View>
           <TravelButton title={t('Vazgeç')} secondary onPress={() => { haptics.selection(); setFixing(null); }} />
         </View> : null}
@@ -3526,7 +3760,7 @@ export function MapScreen({ navigation, route }: {
           <View style={styles.pinHead}>
             <View style={styles.pinBadge}><Ionicons name={pin.spot ? spotMeta[pin.spot].icon : 'location'} size={21} color={travel.pine} /></View>
             <View style={styles.flex}>
-              <Text accessibilityRole="header" style={styles.pinTitle} numberOfLines={2}>{pin.loading ? 'Adres bulunuyor…' : pin.title || 'İşaretli konum'}</Text>
+              <Text accessibilityRole="header" style={styles.pinTitle} numberOfLines={2}>{pin.loading ? t('Adres bulunuyor…') : pin.title || t('İşaretli konum')}</Text>
               <Text style={styles.pinSubtitle} numberOfLines={2}>{[pin.subtitle || pin.point.latitude.toFixed(5) + ', ' + pin.point.longitude.toFixed(5),
                 distanceLabel(pin.point)].filter(Boolean).join(' · ')}</Text>
             </View>
@@ -3542,7 +3776,7 @@ export function MapScreen({ navigation, route }: {
               <TravelButton icon="radio-button-on" title={t('Başlangıç yap')} secondary style={styles.pinAction}
                 onPress={() => { haptics.selection(); pinAsOrigin(); }} />
             </> : <>
-              {pin.spot === 'car' ? <TravelButton icon={carNearby ? 'walk-outline' : 'navigate-outline'} title={carNearby ? 'Aracıma yürü' : 'Aracıma git'}
+              {pin.spot === 'car' ? <TravelButton icon={carNearby ? 'walk-outline' : 'navigate-outline'} title={carNearby ? t('Aracıma yürü') : t('Aracıma git')}
                 style={styles.pinAction} onPress={walkToCar} />
                 : <TravelButton icon="navigate-outline" title={t('Yol tarifi')} style={styles.pinAction}
                   onPress={() => { haptics.light(); pinDirections(); }} />}
@@ -3554,10 +3788,10 @@ export function MapScreen({ navigation, route }: {
           {/* Ev / İş / Park yerim olarak kaydet; kayıtlı noktanın kartında "kaydı sil". */}
           {pin.spot ? <Pressable accessibilityRole="button" onPress={() => forgetSpot(pin.spot!)} style={({ pressed }) => [styles.spotForget, pressed && styles.pressed]}>
             <Ionicons name="trash-outline" size={16} color={travel.muted} />
-            <Text style={styles.spotForgetText}>{spotMeta[pin.spot].label} kaydını sil</Text>
+            <Text style={styles.spotForgetText}>{t('{label} kaydını sil', { label: t(spotMeta[pin.spot].label) })}</Text>
           </Pressable> : pin.loading ? null : <View style={styles.spotRow}>
             {spotKinds.map((kind) => <Pressable key={kind} accessibilityRole="button"
-              accessibilityLabel={spotMeta[kind].label + ' olarak kaydet' + (spots[kind] ? ' (öncekinin yerine)' : '')}
+              accessibilityLabel={t(spots[kind] ? '{label} olarak kaydet (öncekinin yerine)' : '{label} olarak kaydet', { label: t(spotMeta[kind].label) })}
               onPress={() => pinAsSpot(kind)} style={({ pressed }) => [styles.spotChip, pressed && styles.pressed]}>
               <Ionicons name={(spotMeta[kind].icon + '-outline') as IconName} size={16} color={travel.pine} />
               <Text style={styles.spotChipText} numberOfLines={1}>{tx(spotMeta[kind].saveLabel)}</Text>
@@ -3571,12 +3805,9 @@ export function MapScreen({ navigation, route }: {
           saved={savedPlaceIds.includes(selected.id)} visited={visitedPlaceIds.includes(selected.id)} planned={plannedPlaceIds.includes(selected.id)}
           onOpenDetails={() => { haptics.selection(); setFullPlace(selected); }}
           onImmersive={veyora && selectedPoint ? () => openImmersivePlace(selected, selectedPoint) : undefined}
-          onClose={closePlacePreview} onSave={() => { haptics.light(); toggleSaved(selected.id); }} onVisited={() => {
-            if (visitedPlaceIds.includes(selected.id)) haptics.light(); else celebrateVisit(selected);
-            toggleVisited(selected.id);
-          }}
-          onPlan={() => { haptics.light(); togglePlanned(selected.id); }} onDirections={() => { void directionsTo(selected); }}
-          onShare={() => { void sharePlace(selected); }} onTrip={() => setTripPicker(selected)}
+          onClose={closePlacePreview} onSave={() => { haptics.light(); registerPlaces([selected]); toggleSaved(selected.id); }} onVisited={() => { void toggleVisit(selected, { onDirections: () => { void directionsTo(selected); } }); }}
+          onPlan={() => { haptics.light(); registerPlaces([selected]); togglePlanned(selected.id); }} onDirections={() => { void directionsTo(selected); }}
+          onShare={() => { void sharePlace(selected); }} onTrip={() => { if (!accountNeeded('trips')) setTripPicker(selected); }}
           places={places} onNearby={(place) => select(place, { pan: true })} /> : null}
 
         {scope === 'Keşif' && !compactMap && !selected && !pin && !zoomedOut && carouselItems.length ? <PlaceCarousel
@@ -3590,7 +3821,7 @@ export function MapScreen({ navigation, route }: {
           <View style={styles.routePanelHeader} {...panelPan.panHandlers}>
             <View pointerEvents="none" style={styles.routeGrabber} />
             <Pressable accessibilityRole="button" accessibilityState={{ expanded: panelOpen }}
-              accessibilityHint={panelOpen ? (panelTall ? 'Paneli küçültür' : 'Paneli kapatır') : 'Paneli açar'}
+              accessibilityHint={panelOpen ? (panelTall ? t('Paneli küçültür') : t('Paneli kapatır')) : t('Paneli açar')}
               onPress={() => { haptics.selection(); settlePanel(!panelOpen ? 1 : panelTall ? 1 : 0); }}
               style={({ pressed }) => [styles.panelHead, pressed && styles.pressed]}>
               {current ? null : <View style={styles.routePanelIcon}>
@@ -3598,12 +3829,12 @@ export function MapScreen({ navigation, route }: {
               </View>}
               <View style={styles.flex}>
                 <Text style={current ? styles.duration : styles.panelTitle}>{current ? (currentLanguage()==='tr' ? formatDuration(current.durationSeconds) : formatDuration(current.durationSeconds).replace(' sa',' h').replace(' dk',' min')) : navText('options')}</Text>
-                {current ? <Text style={styles.routePanelSub} numberOfLines={2}>{formatDistance(current.distanceMeters)} · {navText('eta')} {arrivalTime(current.durationSeconds)} · {tx(routePreferences.mode === 'Trekking' ? 'Patika' : routePreferences.mode)}{stops.length ? ' · ' + stops.length + ' ' + navText('stops') : ''}</Text>
+                {current ? <Text style={styles.routePanelSub} numberOfLines={2}>{formatDistance(current.distanceMeters)} · {navText('eta')} {arrivalTime(current.durationSeconds)} · {tx(routePreferences.mode === 'Trekking' ? 'Patika' : routePreferences.mode)}{stops.length || serviceStops.length ? ' · ' + t('{n} durak', {n: String(stops.length + serviceStops.length + 1)}) : ''}</Text>
                   : <Text accessibilityLiveRegion="polite" style={styles.routePanelSub} numberOfLines={1}>{routeBusy ? tx(routeBusyLabel) : navText(destination.name ? 'selectMode' : 'selectEnd')}</Text>}
               </View>
               <Ionicons name={panelOpen ? 'chevron-down' : 'chevron-up'} size={19} color={travel.muted} />
             </Pressable>
-            {current ? <TravelIconButton icon={isSaved ? 'bookmark' : 'bookmark-outline'} label={isSaved ? 'Rotayı kayıtlardan çıkar' : 'Rotayı kaydet'}
+            {current ? <TravelIconButton icon={isSaved ? 'bookmark' : 'bookmark-outline'} label={isSaved ? t('Rotayı kayıtlardan çıkar') : t('Rotayı kaydet')}
               color={travel.pine} selected={isSaved} onPress={() => { haptics.selection(); saveRoute(); }} /> : null}
           </View>
           <>
@@ -3621,14 +3852,14 @@ export function MapScreen({ navigation, route }: {
                 <ModeSegment items={modes.map(({ label, icon }) => ({ value: label, label: label === 'Trekking' ? 'Patika' : label, icon }))}
                   value={routePreferences.mode} onChange={(label) => { preferredAlternative.current = -1; setRoutePreferences({ mode: label }); }} />
                 <RowGroup style={styles.routeGroup}>
-                  {dayStops.length ? <ListRow icon="sparkles" color={routeTone} title={t('Gün planı')} subtitle={dayStops.length + ' ara durak bu rotada'}
+                  {dayStops.length ? <ListRow icon="sparkles" color={routeTone} title={t('Gün planı')} subtitle={t('{n} durak', {n: String(dayStops.length + 1)}) + ' · ' + destination.name}
                     trailing={<TextAction label={t('Çıkar')} onPress={() => setDayStops([])} />} /> : null}
                   {plannedPlaceIds.length > 0 && !dayStops.length ? <ListRow icon="flag" color={useStops ? routeTone : '#675C80'}
-                    title={useStops ? plannedPlaceIds.length + ' planlı durak dahil' : plannedPlaceIds.length + ' planlı durağın var'}
-                    subtitle={useStops ? 'Rota bu duraklardan geçer' : 'Rota doğrudan hesaplanır'}
-                    trailing={<TextAction label={useStops ? 'Çıkar' : 'Rotaya ekle'} onPress={() => setUseStops((value) => !value)} />} /> : null}
+                    title={useStops ? tn('{n} planlı durak dahil', plannedPlaceIds.length) : tn('{n} planlı durağın var', plannedPlaceIds.length)}
+                    subtitle={useStops ? t('Rota bu duraklardan geçer') : t('Rota doğrudan hesaplanır')}
+                    trailing={<TextAction label={useStops ? t('Çıkar') : t('Rotaya ekle')} onPress={() => setUseStops((value) => !value)} />} /> : null}
                   {(useStops ? plannedPlaceIds : []).map((id, index) => <ListRow key={id} icon="location" color={colors.coral}
-                    title={stops.find(({ place }) => place.id === id)?.place.name ?? 'Konumu eksik durak'} subtitle={(index + 1) + '. durak'}
+                    title={stops.find(({ place }) => place.id === id)?.place.name ?? t('Konumu eksik durak')} subtitle={t('{n}. durak', { n: index + 1 })}
                     trailing={<View style={styles.rowTools}>
                       {index > 0 ? <SmallIcon icon="chevron-up" label={t('Durağı yukarı taşı')} onPress={() => moveStop(index)} /> : null}
                       <SmallIcon icon="close" label={t('Durağı çıkar')} onPress={() => togglePlanned(id)} />
@@ -3661,34 +3892,34 @@ export function MapScreen({ navigation, route }: {
                     onPress={() => { haptics.selection(); setActiveIndex(index); preferredAlternative.current = index; fitRoute(item); }}
                     style={({ pressed }) => [styles.altCard, active && styles.altCardActive, pressed && styles.pressed]}>
                     <View style={styles.altCardHead}>
-                      <Text style={[styles.altLabel, active && styles.routeAccent]} numberOfLines={1}>{tx(item.endsAt ? 'Asfalt yol' : routeMeta[item.id]?.label ?? item.label ?? (index === 0 ? 'Önerilen' : 'Alternatif ' + index))}</Text>
+                      <Text style={[styles.altLabel, active && styles.routeAccent]} numberOfLines={1}>{routeLabel(item.endsAt ? 'Asfalt yol' : routeMeta[item.id]?.label ?? item.label ?? (index === 0 ? 'Önerilen' : 'Alternatif ' + index))}</Text>
                       {active ? <Ionicons name="checkmark-circle" size={16} color={travel.pine} /> : null}
                     </View>
                     <Text style={styles.altTime}>{formatDuration(item.durationSeconds)}</Text>
                     <Text style={styles.altMeta}>{formatDistance(item.distanceMeters)}{index ? ' · ' + durationDelta(item.durationSeconds, routes[0].durationSeconds) : ''}</Text>
-                    {toll !== undefined && routePreferences.mode === 'Araç' ? <Text style={[styles.altMeta, { color: toll ? colors.coral : colors.greenDark }]}>{toll ? 'Ücretli kesim var' : 'Ücretsiz'}</Text> : null}
+                    {toll !== undefined && routePreferences.mode === 'Araç' ? <Text style={[styles.altMeta, { color: toll ? colors.coral : colors.greenDark }]}>{toll ? t('Ücretli kesim var') : currentLanguage() === 'tr' ? 'Ücretsiz' : t('Ücretsiz yol')}</Text> : null}
                     {(item.roads?.unpavedMeters ?? 0) >= 300 ? <Text style={[styles.altMeta, { color: colors.coral }]}>{t('{d} toprak yol', { d: formatDistance(item.roads!.unpavedMeters) })}</Text> : null}
                     {item.endsAt && resolvedEndpoints.current ? <Text style={[styles.altMeta, { color: colors.coral }]}>{t('son {d} yürüyerek', { d: formatDistance(distanceMeters(item.endsAt, resolvedEndpoints.current.finish)) })}</Text> : null}
                     {index === recommendedIndex ? <Text style={[styles.altMeta, { color: colors.greenDark, fontWeight: '700' }]} numberOfLines={1}>{tx(recommendedLabel)}</Text> : null}
                   </Pressable>;
                 })}</ScrollView> : null}
                 <RowGroup style={styles.routeGroup}>
-                  {stops.length + serviceStops.length ? <ListRow icon="flag" color={routeTone} title={(stops.length + serviceStops.length) + ' ara durak dahil'} subtitle={formatDistance(current.distanceMeters) + ' toplam'}
+                  {stops.length + serviceStops.length ? <ListRow icon="flag" color={routeTone} title={t('{n} durak', {n: String(stops.length + serviceStops.length + 1)})} subtitle={t('Varış') + ' · ' + destination.name}
                     trailing={<TextAction label={t('Duraksız')} onPress={() => { setUseStops(false); setDayStops([]); setServiceStops([]); setRecalcRequest((value) => value + 1); }} />} /> : null}
-                  {stopsInRouteOrder.map(({ place }, index) => <ListRow key={place.id} icon="location" color={colors.coral} title={place.name} subtitle={(index + 1) + '. durak'}
-                    trailing={<SmallIcon icon="close" label={place.name + ' durağını çıkar'} onPress={() => removeRouteStop({ place })} />} />)}
+                  {stopsInRouteOrder.map(({ place }, index) => <ListRow key={place.id} icon="location" color={colors.coral} title={place.name} subtitle={t('{n}. durak', { n: index + 1 })}
+                    trailing={<SmallIcon icon="close" label={t('{name} durağını çıkar', { name: place.name })} onPress={() => removeRouteStop({ place })} />} />)}
                   {serviceStops.map((item) => <ListRow key={item.id} icon={serviceMeta[item.kind].icon} color={serviceMeta[item.kind].color} title={item.name}
-                    subtitle={serviceMeta[item.kind].short} trailing={<SmallIcon icon="close" label={item.name + ' durağını çıkar'} onPress={() => removeRouteStop({ service: item })} />} />)}
+                    subtitle={serviceMeta[item.kind].short} trailing={<SmallIcon icon="close" label={t('{name} durağını çıkar', { name: item.name })} onPress={() => removeRouteStop({ service: item })} />} />)}
                   {(current.roads?.unpavedMeters ?? 0) >= 300 ? <ListRow icon="trail-sign" color={colors.coral} title={t('{d} toprak yol', { d: formatDistance(current.roads!.unpavedMeters) })}
                     subtitle={t('Daha düzgün ve makul bir yol bulunamadı; yavaş git.')} /> : null}
-                  {finishWalkMeters >= 250 ? <ListRow icon="walk" color={colors.coral} title={'Son ' + formatDistance(finishWalkMeters) + ' yürüyerek'}
+                  {finishWalkMeters >= 250 ? <ListRow icon="walk" color={colors.coral} title={t('Son {distance} yürüyerek', { distance: formatDistance(finishWalkMeters) })}
                     subtitle={t(current.endsAt ? 'Buradan sonrası toprak yol; rota asfaltın bittiği yerde biter.' : 'Araç yolu yere kadar gitmiyor; rota en yakın yolda biter.')} /> : null}
                   {routePreferences.mode === 'Araç' ? <ListRow icon="shield-checkmark" color={colors.greenDark}
                     title={isNightDriving(new Date(), current.coordinates[0]) ? navText('nightTitle') : navText('route')}
                     subtitle={navText('caution')} /> : null}
                 </RowGroup>
                 {routePreferences.mode === 'Araç' ? <Text style={styles.note}>{routePreferences.avoidTolls
-                  ? 'Bilinen ücretli kesimler dışlandı. Ücret bilgisi harita kayıtlarına bağlıdır.'
+                  ? t('Bilinen ücretli kesimler dışlandı. Ücret bilgisi harita kayıtlarına bağlıdır.')
                   : navText('previewNote')}</Text> : null}
                 {allowRouteEnrichment ? <TripPlanCard route={current} mode={routePreferences.mode} towns={routeTowns} tone={routeTone}
                   onShowPoint={focusRoutePoint} /> : null}
@@ -3696,7 +3927,7 @@ export function MapScreen({ navigation, route }: {
                   tone={routeTone} avoid={routePreferences.avoidTolls} target={destination.place} finish={resolvedEndpoints.current?.finish}
                   via={() => orderedVia(current)} onAdd={addRouteStop}
                   onAlternative={place => routeInApp({name:place.name, place, point:getPlaceCoordinates(place)})}
-                  onPark={point => routeInApp({name:'Otopark · '+destination.name,point,afterParking:{...destination,point:resolvedEndpoints.current?.finish ?? destination.point}})} />}
+                  onPark={point => routeInApp({name:t('Otopark · {name}', { name: destination.name }),point,afterParking:{...destination,point:resolvedEndpoints.current?.finish ?? destination.point}})} />}
                 {routeTowns.length > 1 ? <RouteTowns towns={routeTowns} durationSeconds={current.durationSeconds} distanceMeters={current.distanceMeters} timeAt={routeTimeAt} tone={routeTone}
                   onShowTown={showTown} onShowPlace={showStay} onAddStay={addStay} /> : null}
 
@@ -3718,7 +3949,7 @@ export function MapScreen({ navigation, route }: {
                         onPress={() => { haptics.selection(); setServiceKind(kind); }}
                         style={({ pressed }) => [styles.serviceTab, active && styles.serviceTabActive, pressed && styles.pressed]}>
                         <Ionicons name={serviceMeta[kind].icon} size={16} color={active ? travel.pine : travel.muted} />
-                        <Text style={[styles.serviceTabText, active && styles.routeAccent]}>{serviceMeta[kind].short}{count ? ' · ' + count : ''}</Text>
+                        <Text style={[styles.serviceTabText, active && styles.routeAccent]}>{t(serviceMeta[kind].short)}{count ? ' · ' + count : ''}</Text>
                       </Pressable>;
                     })}
                   </ScrollView>
@@ -3727,17 +3958,17 @@ export function MapScreen({ navigation, route }: {
                       const added = serviceStops.some((stop) => stop.id === item.id);
                       return <ListRow key={item.id} icon={serviceMeta[item.kind].icon} color={serviceMeta[item.kind].color}
                         title={item.name + (item.brand ? ' · ' + item.brand : '')} onPress={() => focusService(item)}
-                        subtitle={[formatDistance(item.alongMeters) + ' sonra', item.offsetMeters < 120 ? 'yol kenarında' : 'rotadan ' + formatDistance(item.offsetMeters),
-                          item.local ? 'yöresel' : item.cuisine, item.fuels?.join('/')].filter(Boolean).join(' · ')}
-                        trailing={<SmallIcon icon={added ? 'checkmark' : 'add'} label={added ? item.name + ' eklendi' : item.name + ' durağını ekle'} tone={added ? colors.green : routeTone}
+                        subtitle={[t('{distance} sonra', { distance: formatDistance(item.alongMeters) }), item.offsetMeters < 120 ? t('yol kenarında') : t('rotadan {distance}', { distance: formatDistance(item.offsetMeters) }),
+                          item.local ? t('yöresel') : item.cuisine, item.fuels?.join('/')].filter(Boolean).join(' · ')}
+                        trailing={<SmallIcon icon={added ? 'checkmark' : 'add'} label={added ? t('{name} eklendi', { name: item.name }) : t('{name} durağını ekle', { name: item.name })} tone={added ? colors.green : routeTone}
                           filled={added} onPress={() => { if (!added) addServiceStop(item); }} />} />;
                     })}
                   </RowGroup>
-                  {shownServices.length > 6 ? <TextAction label={servicesExpanded ? 'Daha az göster' : 'Rota boyunca tümü (' + shownServices.length + ')'}
+                  {shownServices.length > 6 ? <TextAction label={servicesExpanded ? t('Daha az göster') : t('Rota boyunca tümü ({n})', { n: shownServices.length })}
                     onPress={() => setServicesExpanded((value) => !value)} /> : null}
                   {servicesStatus === 'error' ? <TravelButton secondary icon="refresh-outline" title={t('Yol üstü hizmetleri yeniden yükle')}
                     onPress={() => { haptics.selection(); servicesAttempt.current = 0; setServicesRetry((value) => value + 1); }} /> : null}
-                    {allowRouteEnrichment && !shownServices.length && servicesStatus === 'idle' ? <Text style={styles.note}>Bu rota çevresinde kayıtlı {serviceMeta[serviceKind].short.toLocaleLowerCase('tr-TR')} noktası bulunamadı.</Text> : null}
+                    {allowRouteEnrichment && !shownServices.length && servicesStatus === 'idle' ? <Text style={styles.note}>{t('Bu rota çevresinde kayıtlı ' + serviceMeta[serviceKind].short.toLocaleLowerCase('tr-TR') + ' noktası bulunamadı.')}</Text> : null}
                   </>}
                 </> : null}
 
@@ -3746,7 +3977,7 @@ export function MapScreen({ navigation, route }: {
                     onPress={() => setShowSteps((value) => !value)} />
                 </RowGroup>
                 {showSteps ? <View style={styles.routeGroup}>{current.steps.slice(0, stepLimit).map((step, index) => <View key={index} style={styles.stepRow}>
-                  <View style={styles.stepIcon}><Ionicons name={stepIcon(step.instruction)} size={16} color={travel.pine} /></View>
+                  <View style={styles.stepIcon}><Ionicons name={physicalIcon(stepIcon(step.instruction))} size={16} color={travel.pine} /></View>
                   <View style={[styles.stepBody, index < Math.min(stepLimit, current.steps.length) - 1 && styles.stepDivider]}>
                     <Text style={styles.stepText}>{step.cue && navText(step.cue) ? [navText(step.cue),step.road].filter(Boolean).join(' · ') : tx(step.instruction)}</Text>
                     {step.distanceMeters > 0 ? <Text style={styles.stepMeta}>{formatDistance(step.distanceMeters)}{step.durationSeconds >= 60 ? ' · ' + formatDuration(step.durationSeconds) : ''}</Text> : null}
@@ -3755,15 +3986,16 @@ export function MapScreen({ navigation, route }: {
                 {showSteps && current.steps.length > stepLimit ? <TravelButton secondary title={t('Sonraki adımlar')} icon="chevron-down"
                   onPress={() => { haptics.selection(); setStepLimit(stepLimit + 12); }} /> : null}
                 {approximateFinish ? <Text style={styles.note}>{t('Rota yaklaşık varış noktasına çizildi.')}</Text> : null}
-                <Text style={styles.routeCredit}>Rota · {current.source ?? 'OSRM'} · {mapLabel}</Text>
+                <Text style={styles.routeCredit}>{t('Rota')} · {current.source ?? 'OSRM'} · {mapLabel}</Text>
               </>}
             </ScrollView>
             </Animated.View>
             <View style={styles.routeFooter}>
               {routeError ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.routeError}>{tx(routeError)}</Text> : null}
-              {current ? <RouteReadyActions key={currentKey} apple={apple} onStart={() => { void startNavigation(); }}
-                onFly={veyora ? openImmersiveRoute : undefined}
-                onOpenMaps={() => { void openNavigation(); }} onShare={() => { void shareRoute(); }} onEdit={clearRoute} onDelete={deleteRoute} />
+              {current ? <RouteReadyActions key={currentKey} apple={apple} onStart={() => { void startNavigation(); }} onPreview={startPreview}
+                onOpenMaps={() => { void openNavigation(); }} onShare={() => { void shareRoute(); }} onEdit={clearRoute} onDelete={deleteRoute}
+                note={guest ? guestDrivesLeft(guestDrives) ? tn('Üye olmadan {n} yolculuk daha yapabilirsin.', guestDrivesLeft(guestDrives))
+                  : t('Üye olmadan üç yolculuk hakkın doldu.') : undefined} />
                 : routeBusy ? <View style={styles.routeActions}>
                 <TravelButton icon="navigate" title={routeBusyLabel} busy onPress={() => undefined} style={styles.routeStart} />
                 <TravelIconButton icon="close" label={t('Rota hesaplamayı iptal et')} onPress={clearRoute} />
@@ -3785,7 +4017,7 @@ export function MapScreen({ navigation, route }: {
       {/* Yol üstü hizmet kartı: navigasyonda alt panelin üstünü kaplar, planlamada kartların yerinde. */}
       {serviceCard && (navigating || scope === 'Rota') ? <View pointerEvents="box-none" style={[styles.serviceOverlay, { bottom: navigating ? insets.bottom + 8 : bottomOffset }]}>
         <ServiceCard service={serviceCard} added={serviceStops.some((stop) => stop.id === serviceCard.id)} along={navigating ? progress?.along : undefined}
-          night={nightNavigation} onAdd={() => addServiceStop(serviceCard)} onClose={() => setServiceCard(null)}
+          palette={navigating ? nightNavigation ? navNight : navDay : undefined} onAdd={() => addServiceStop(serviceCard)} onClose={() => setServiceCard(null)}
           onDestination={navigating ? undefined : () => {
             setDestination({ name: serviceCard.brand ?? serviceCard.name, point: serviceCard.point });
             setServiceCard(null);
@@ -3801,13 +4033,13 @@ export function MapScreen({ navigation, route }: {
         onPlace={(place) => { const point = getPlaceCoordinates(place); if (point) setEndpoint(searchField, { name: place.name, point }); }}
         onLocation={(result) => setEndpoint(searchField, { name: result.name, point: result.point })}
         leadingAction={<>
-          {searchField === 'origin' ? <SearchResultRow title={t('Mevcut konum')} detail={origin.current ? 'Başlangıç noktası seçili' : 'Buradan yola çık'}
+          {searchField === 'origin' ? <SearchResultRow title={t('Mevcut konum')} detail={origin.current ? t('Başlangıç noktası seçili') : t('Buradan yola çık')}
             icon="navigate-outline" onPress={() => setEndpoint('origin', currentEndpoint)} /> : null}
           {spotKinds.some((kind) => spots[kind]) ? <View style={styles.spotRow}>
             {spotKinds.map((kind) => {
               const spot = spots[kind];
-              return spot ? <Pressable key={kind} accessibilityRole="button" accessibilityLabel={spotMeta[kind].label + ', ' + spot.name}
-                onPress={() => { haptics.selection(); setEndpoint(searchField, { name: spotMeta[kind].label, point: spot.point }); }}
+              return spot ? <Pressable key={kind} accessibilityRole="button" accessibilityLabel={t(spotMeta[kind].label) + ', ' + spot.name}
+                onPress={() => { haptics.selection(); setEndpoint(searchField, { name: t(spotMeta[kind].label), point: spot.point }); }}
                 style={({ pressed }) => [styles.spotChip, pressed && styles.pressed]}>
                 <Ionicons name={spotMeta[kind].icon} size={16} color={travel.pine} />
                 <Text style={styles.spotChipText} numberOfLines={1}>{tx(spotMeta[kind].label)}</Text>
@@ -3815,18 +4047,18 @@ export function MapScreen({ navigation, route }: {
             })}
           </View> : searchField === 'destination' ? <Text style={styles.spotHint}>{t('İpucu: haritada bir yere basılı tut, “Ev yap” ya da “İş yap” de; burada tek dokunuşla çıkar.')}</Text> : null}
         </>} /> : null}
-      {dayPlanMounted ? <DayPlanSheet visible={dayPlanOpen} start={dayPlanStart} startLabel={userPoint ? 'Bulunduğun yer' : region === 'Türkiye' || region === 'Tüm dünya' ? 'Harita merkezi' : region}
-        places={places} visitedIds={visitedPlaceIds} preset={dayPlanPreset} onClose={() => setDayPlanOpen(false)} onStart={startDayPlan} /> : null}
+      {dayPlanMounted && shownPlanner ? <DayPlanSheet visible={dayPlanOpen} initial={shownPlanner.initial} current={shownPlanner.current} onLocate={currentPosition}
+        places={places} visitedIds={visitedPlaceIds} preset={dayPlanPreset} onClose={() => setDayPlanOpen(false)}
+        onManual={() => { setDayPlanOpen(false); routeScope(); }} onStart={startDayPlan} /> : null}
       {cityFocus ? <CityStaysSheet visible={Boolean(staysView)} onClose={() => setStaysView(null)}
         city={{ name: staysPlace?.name ?? cityFocus.name, plate: cityFocus.plate, center: staysPlace?.center ?? cityFocus.center }}
         area={(staysView === 'auto' ? staysArea : staysView) ?? staysArea ?? { ...cityFocus.center, latitudeDelta: 0.28, longitudeDelta: 0.36 }} stops={cityStops} stay={cityStay}
         onShow={(place) => { setStaysView(null); showStay(place); setSelected(place); }} /> : null}
       </Animated.View>
       {veyora ? <ImmersiveOverlay visible={Boolean(immersive)} title={immersive?.title ?? ''} subtitle={immersive?.subtitle}
-        kind={immersive?.kind ?? 'place'} light={immersive?.light ?? 'day'} paused={Boolean(immersive?.paused)} ended={Boolean(immersive?.ended)}
+        light={immersive?.light ?? 'day'} paused={Boolean(immersive?.paused)}
         onLight={(light: MapImmersiveLight) => setImmersive((value) => (value ? { ...value, light } : value))}
         onTogglePause={() => setImmersive((value) => (value ? { ...value, paused: !value.paused } : value))}
-        onReplay={() => setImmersive((value) => (value ? { ...value, ended: false, paused: false, replay: value.replay + 1 } : value))}
         onClose={closeImmersive} /> : null}
       {listMounted ? <MapPlaceList visible={listOpen} onClose={() => setListOpen(false)} title={areaName} items={listSnapshot}
         hotels={listHotels} origin={listOrigin} fromUser={Boolean(userPoint)} saved={savedMapPlaces} visited={visitedMapPlaces}
@@ -3841,24 +4073,24 @@ export function MapScreen({ navigation, route }: {
         near={userPoint ?? (viewport ? { latitude: viewport.latitude, longitude: viewport.longitude } : regionPoint)}
         placeholder={t('Yer, adres, mahalle, dükkân veya koordinat')}
         onPlace={(place) => { setPlaceSearch(false); setScope('Keşif'); setFilter('Tümü'); select(place, { zoom: true }); }}
-        onLocation={({ point, span }) => { setPlaceSearch(false); setScope('Keşif'); setFilter('Tümü'); setSelected(null); center({ ...point, latitudeDelta: span, longitudeDelta: span }); }} /> : null}
+        onLocation={(found) => { setPlaceSearch(false); setScope('Keşif'); setFilter('Tümü'); showFound(found); }} /> : null}
       {tripPickerMounted ? <TripPickerSheet place={tripPicker} trips={trips.filter((trip) => trip.shared?.role !== 'viewer')} onClose={() => setTripPicker(null)} onDismiss={afterTripPickerDismiss}
         onPick={(tripId, day) => { if (tripPicker) addToTripDay(tripId, day, tripPicker); }} onCreate={createTripWithPlace} /> : null}
       {fullPlaceMounted ? <PlaceDetailSheet place={fullPlace} visible={focused && Boolean(fullPlace)} onClose={() => setFullPlace(null)}
         distance={fullPlacePoint && userPoint ? distanceMeters(userPoint, fullPlacePoint) : undefined}
         saved={Boolean(fullPlace && savedPlaceIds.includes(fullPlace.id))} visited={Boolean(fullPlace && visitedPlaceIds.includes(fullPlace.id))}
         planned={Boolean(fullPlace && plannedPlaceIds.includes(fullPlace.id))} nearby={nearbyFullPlace}
-        onSave={() => { if (fullPlace) { haptics.light(); toggleSaved(fullPlace.id); } }}
+        onSave={() => { if (fullPlace) { haptics.light(); registerPlaces([fullPlace]); toggleSaved(fullPlace.id); } }}
         onVisited={() => {
           if (!fullPlace) return;
-          if (visitedPlaceIds.includes(fullPlace.id)) haptics.light(); else celebrateVisit(fullPlace);
-          toggleVisited(fullPlace.id);
-        }} onPlan={() => { if (fullPlace) { haptics.selection(); togglePlanned(fullPlace.id); } }}
+          const place = fullPlace;
+          void toggleVisit(place, { onDirections: () => { setFullPlace(null); void directionsTo(place); } });
+        }} onPlan={() => { if (fullPlace) { haptics.selection(); registerPlaces([fullPlace]); togglePlanned(fullPlace.id); } }}
         onMap={() => { if (fullPlace) { setFullPlace(null); select(fullPlace, { pan: true }); } }}
         onDirections={() => { if (fullPlace) { setFullPlace(null); void directionsTo(fullPlace); } }}
         onOpenNearby={(place) => { select(place, { pan: true }); setFullPlace(place); }} /> : null}
       {draftMounted ? <AddDiscoveryModal visible={Boolean(draftPoint)} region={region} initialPoint={draftPoint} onClose={() => setDraftPoint(undefined)} onSubmit={addDiscovery} /> : null}
-      {WalkingArView ? <WalkingArView destination={destination.name} progress={progress} model={navModel} fixAt={userFix?.at}
+      {WalkingArView ? <WalkingArView destination={destination.name} progress={progress} model={navModel} position={userPoint} fixAt={userFix?.at}
         accuracy={userFix?.accuracy} rerouting={rerouting} onClose={() => { lastFollowCamera.current = undefined; setWalkingArOpen(false); }} /> : null}
     </View>
   );
@@ -3923,6 +4155,8 @@ const ServiceMarker = memo(function ServiceMarker({ service, added, onPress }: {
 
 const switchTrack = { true: colors.green, false: '#78788029' } as const;
 const switchOff = '#78788029';
+/** Android'in anahtar topu yoksa yeşil çıkıyor. */
+const switchThumb = Platform.OS === 'android' ? '#FFFFFF' : undefined;
 
 /**
  * Haritanın üstündeki kartların zemini: Liquid Glass + hafif ton (3 Aralık 2026). Eskiden camın üstüne %80–92 opak
@@ -3953,19 +4187,19 @@ const PlaceCarousel = memo(function PlaceCarousel({ items, width, focusedId, sav
     onScrollToIndexFailed={() => undefined}
     contentContainerStyle={{ paddingHorizontal: (width - stride) / 2, paddingVertical: 4 }}
     onMomentumScrollEnd={(event) => {
-      const item = items[Math.round(event.nativeEvent.contentOffset.x / stride)];
+      const item = items[Math.round(railX(event.nativeEvent.contentOffset.x, items.length * stride + width - stride, width) / stride)];
       if (item && item.place.id !== focusedId) onFocus(item.place, item.point);
     }}
     renderItem={({ item }) => <MiniCard place={item.place} focused={item.place.id === focusedId}
       saved={saved.has(item.place.id)} visited={visited.has(item.place.id)}
-      distance={location ? formatDistance(distanceMeters(location, item.point)) + ' uzakta' : undefined} onSelect={onSelect} />}
+      distance={location ? t('{d} uzakta', { d: formatDistance(distanceMeters(location, item.point)) }) : undefined} onSelect={onSelect} />}
   />;
 });
 
 const MiniCard = memo(function MiniCard({ place, focused, saved, visited, distance, onSelect }: {
   place: Place; focused: boolean; saved: boolean; visited: boolean; distance?: string; onSelect: (place: Place) => void;
 }) {
-  const name = [place.name, place.typeLabel ?? place.category, distance, saved ? 'Kayıtlı' : null, visited ? 'Ziyaret edildi' : null]
+  const name = [place.name, tType(place.typeLabel ?? place.category), distance, saved ? t('Kayıtlı') : null, visited ? t('Ziyaret edildi') : null]
     .filter(Boolean).join(', ');
   return <SpringPressable accessibilityRole="button" accessibilityLabel={name} accessibilityState={{ selected: focused }} scaleTo={0.97}
     onPress={() => onSelect(place)} style={[styles.mini, focused && styles.miniFocused]}>
@@ -3973,7 +4207,7 @@ const MiniCard = memo(function MiniCard({ place, focused, saved, visited, distan
     <PlaceImage place={place} style={styles.miniPhoto} iconSize={34} />
     <View style={styles.miniBody}>
       <Text style={styles.miniTitle} numberOfLines={2}>{tx(place.name)}</Text>
-      <Text style={styles.miniEyebrow} numberOfLines={1}>{place.typeLabel ?? place.category}</Text>
+      <Text style={styles.miniEyebrow} numberOfLines={1}>{tType(place.typeLabel ?? place.category)}</Text>
       <View style={styles.miniMeta}>
         {distance ? <View style={styles.miniDistance}><Ionicons name="location-outline" size={12} color={travel.pine} /><Text style={styles.miniDistanceText}>{tx(distance)}</Text></View> : null}
         {saved ? <Ionicons name="bookmark" size={13} color={travel.pine} /> : null}
@@ -4016,7 +4250,7 @@ function PlaceDetailContents({ place, point, distance, saved, visited, planned, 
   }, []);
   const { source: image, credit: photo } = usePlacePhoto(place, lookupPhoto);
   const showImage = image !== undefined && !failed;
-  const location = [place.typeLabel ?? place.category, place.district || place.region, distance].filter(Boolean).join(' · ');
+  const location = [tType(place.typeLabel ?? place.category), tArea(place.district || place.region), distance].filter(Boolean).join(' · ');
   function toggleMore() {
     haptics.selection();
     setExpanded(!expanded);
@@ -4049,16 +4283,20 @@ function PlaceDetailContents({ place, point, distance, saved, visited, planned, 
 
       <View style={styles.detailButtons}>
         <TravelButton icon="navigate-outline" title={t('Yol tarifi al')} onPress={() => { haptics.light(); onDirections(); }} style={styles.detailDirections} />
-        <Pressable accessibilityRole="button" accessibilityLabel={saved ? 'Yeri kayıtlardan çıkar' : 'Yeri kaydet'} accessibilityState={{ selected: saved }}
-          onPress={onSave} style={({ pressed }) => [styles.detailSave, saved && styles.detailSaveActive, pressed && styles.pressed]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={saved ? t('Yeri kayıtlardan çıkar') : t('Yeri kaydet')} accessibilityState={{ selected: saved }}
+          onPress={onSave} style={styles.detailSave}>
+          <ButtonMaterial radius={25} tone={saved ? 'selected' : 'quiet'} />
           <Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={18} color={travel.pine} />
-          <Text style={styles.detailSaveText}>{saved ? 'Kayıtlı' : 'Kaydet'}</Text>
+          <Text style={styles.detailSaveText}>{saved ? t('Kayıtlı') : t('Kaydet')}</Text>
         </Pressable>
       </View>
       <View style={styles.detailLinks}>
         {onOpenDetails ? <PlaceCardLink title={t('Yer detayları')} icon="arrow-forward-outline" onPress={onOpenDetails} /> : null}
         {onImmersive ? <PlaceCardLink title={t('3B gez')} icon="cube-outline" onPress={onImmersive} /> : null}
-        <PlaceCardLink title={t('Diğer işlemler')} icon={expanded ? 'chevron-up' : 'ellipsis-horizontal'} onPress={toggleMore} expanded={expanded} />
+        <Pressable accessibilityRole="button" accessibilityLabel={t('Diğer işlemler')} accessibilityState={{ expanded }} onPress={toggleMore} style={styles.detailMore}>
+          <ButtonMaterial radius={23} tone={expanded ? 'selected' : 'quiet'} />
+          <Ionicons name={expanded ? 'chevron-up' : 'ellipsis-horizontal'} size={19} color={travel.pine} />
+        </Pressable>
       </View>
 
       {expanded ? <PlaceDetailOptions place={place} point={point} visited={visited} planned={planned} places={places} onNearby={onNearby}
@@ -4067,9 +4305,9 @@ function PlaceDetailContents({ place, point, distance, saved, visited, planned, 
   );
 }
 
-function PlaceCardLink({ title, icon, onPress, expanded }: { title: string; icon: IconName; onPress: () => void; expanded?: boolean }) {
-  return <Pressable accessibilityRole="button" accessibilityState={expanded === undefined ? undefined : { expanded }} onPress={onPress}
-    style={({ pressed }) => [styles.detailLink, expanded === undefined && styles.detailLinkAccent, pressed && styles.pressed]}>
+function PlaceCardLink({ title, icon, onPress }: { title: string; icon: IconName; onPress: () => void }) {
+  return <Pressable accessibilityRole="button" onPress={onPress} style={styles.detailLink}>
+    <ButtonMaterial radius={23} tone="quiet" />
     <Text style={styles.detailLinkText}>{tx(title)}</Text>
     <Ionicons name={icon} size={16} color={travel.pine} />
   </Pressable>;
@@ -4080,17 +4318,17 @@ function PlaceDetailOptions({ place, point, visited, planned, places, onNearby, 
   onVisited: () => void; onPlan: () => void; onShare: () => void; onTrip: () => void; onFixLocation: () => void;
 }) {
   const summary = usePlaceSummary(place);
-  const nearby = useMemo(() => placesNearPreview(place, places), [place, places]);
+  const nearby = useMemo(() => placesNear(place, places), [place, places]);
   const status = locationStatus(place);
-  const trust = status === 'approximate' ? 'Yaklaşık' : status === 'refined' ? 'Düzeltildi'
-    : status === 'manual' ? 'Senin' : status === 'exact' ? 'Doğrulandı' : 'Kontrol edilmedi';
+  const trust = status === 'approximate' ? t('Yaklaşık') : status === 'refined' ? t('Düzeltildi')
+    : status === 'manual' ? t('Senin') : status === 'exact' ? t('Doğrulandı') : t('Kontrol edilmedi');
 
   return <View style={styles.detailOptions}>
       <View style={styles.actionRow}>
-        <ActionTile icon={visited ? 'checkmark-circle' : 'flag-outline'} title={visited ? 'Gidildi' : 'Gittim'}
-          label={visited ? 'Ziyaret işaretini kaldır' : 'Ziyaret olarak işaretle'} active={visited} onPress={onVisited} />
-        <ActionTile icon={planned ? 'checkmark-done' : 'add-circle-outline'} title={planned ? 'Rotada' : 'Rotaya ekle'}
-          label={planned ? 'Rotadan çıkar' : 'Rotaya ekle'} active={planned} onPress={onPlan} />
+        <ActionTile icon={visited ? 'checkmark-circle' : 'flag-outline'} title={visited ? t('Gidildi') : t('Gittim')}
+          label={visited ? t('Ziyaret işaretini kaldır') : t('Ziyaret olarak işaretle')} active={visited} onPress={onVisited} />
+        <ActionTile icon={planned ? 'checkmark-done' : 'add-circle-outline'} title={planned ? t('Rotada') : t('Rotaya ekle')}
+          label={planned ? t('Rotadan çıkar') : t('Rotaya ekle')} active={planned} onPress={onPlan} />
       </View>
       <View style={styles.placeMenu}>
         <RowGroup>
@@ -4098,21 +4336,21 @@ function PlaceDetailOptions({ place, point, visited, planned, places, onNearby, 
           <ListRow icon="locate-outline" color={travel.accent} title={t('Konumu düzelt')}
             subtitle={point ? point.latitude.toFixed(5) + ', ' + point.longitude.toFixed(5) + ' · ' + trust : trust} onPress={onFixLocation} />
           <ListRow icon="share-outline" color={travel.accent} title={t('Yeri paylaş')} onPress={onShare} />
-          {place.sourceUrl ? <ListRow icon="link-outline" color={travel.accent} title={t('Kaynak')} subtitle={place.verificationLabel} onPress={() => {
+          {place.sourceUrl ? <ListRow icon="link-outline" color={travel.accent} title={t('Kaynak')} subtitle={tParts(place.verificationLabel, true)} onPress={() => {
             if (place.sourceUrl) openWebUrl(place.sourceUrl);
           }} /> : null}
         </RowGroup>
       </View>
-      {!place.sourceUrl && place.verificationLabel ? <Text style={styles.verify} numberOfLines={2}>{tx(place.verificationLabel)}</Text> : null}
+      {!place.sourceUrl && place.verificationLabel ? <Text style={styles.verify} numberOfLines={2}>{tParts(place.verificationLabel, true)}</Text> : null}
       {status === 'approximate' ? <Text style={styles.verify}>{t('Konum yaklaşık: kaynak yakındaki yerleşimi gösteriyor olabilir.')}</Text> : null}
-      {place.description && (!summary.value || place.author) ? <Text style={styles.detailText} numberOfLines={5}>{tx(place.description)}</Text> : null}
+      {place.description && (!summary.value || place.author) ? <Text style={styles.detailText} numberOfLines={5}>{placeDescription(place.description)}</Text> : null}
       <CityBadgeNotice place={place} visited={visited} />
       <PlaceInsights appearance="minimal" place={place} summary={summary.value} summaryLoading={summary.loading} nearby={nearby} onOpenNearby={onNearby} />
   </View>;
 }
 
 function ActionTile({ icon, title, label, onPress, active }: { icon: IconName; title: string; label: string; onPress: () => void; active: boolean }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: active }}
+  return <Pressable accessibilityRole="button" accessibilityLabel={tx(label)} accessibilityState={{ selected: active }}
     onPress={onPress} style={({ pressed }) => [styles.tile, active && styles.tileSelected, pressed && styles.pressed]}>
     <Ionicons name={icon} size={20} color={travel.pine} />
     <Text style={styles.tileText} numberOfLines={2}>{tx(title)}</Text>
@@ -4126,7 +4364,7 @@ function RowGroup({ children, style }: { children: ReactNode; style?: StyleProp<
   return <View style={[styles.whiteGroup, style]}>{items.map((item, index) => index === items.length - 1 ? cloneElement(item, { last: true }) : item)}</View>;
 }
 
-/** Kart düğmesi: tonlu olan dolu (birincil), tonsuz olan cam. */
+/** Kart düğmesi: tonlu olan marka moru cam (birincil), tonsuz olan açık cam. */
 function CardButton({ icon, title, label, onPress, tone, busy, style }: {
   icon: IconName; title?: string; label?: string; onPress: () => void; tone?: string; busy?: boolean; style?: StyleProp<ViewStyle>;
 }) {
@@ -4135,17 +4373,18 @@ function CardButton({ icon, title, label, onPress, tone, busy, style }: {
     {title ? <Text style={[styles.cardButtonText, tone ? styles.onDarkText : null]} numberOfLines={1}>{tx(title)}</Text> : null}
   </>;
   if (tone) return <SpringPressable accessibilityRole="button" accessibilityLabel={label ?? title} accessibilityState={busy ? { busy: true } : undefined} scaleTo={0.97}
-    onPress={() => { if (busy) return; haptics.light(); onPress(); }} style={[styles.cardButton, { backgroundColor: tone }, style]}>{content}</SpringPressable>;
-  return <Glass interactive style={[styles.cardButtonGlass, style]}>
+    onPress={() => { if (busy) return; haptics.light(); onPress(); }} style={[styles.cardButton, style]}><ButtonMaterial radius={26} />{content}</SpringPressable>;
+  return <View style={[styles.cardButtonGlass, style]}>
+    <ButtonMaterial tone="quiet" radius={26} />
     <Pressable accessibilityRole="button" accessibilityLabel={label ?? title} onPress={() => { haptics.selection(); onPress(); }} style={styles.cardButtonHit}>{content}</Pressable>
-  </Glass>;
+  </View>;
 }
 
 /** Satır sonundaki küçük yuvarlak düğme (ekle, çıkar, taşı). */
 function SmallIcon({ icon, label, onPress, tone, filled }: { icon: IconName; label: string; onPress: () => void; tone?: string; filled?: boolean }) {
   const color = tone ?? travel.pine;
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => { haptics.selection(); onPress(); }}
-    style={({ pressed }) => [styles.smallIcon, { backgroundColor: filled ? color : color + '1A' }, pressed && styles.pressed]}>
+  return <Pressable accessibilityRole="button" accessibilityLabel={tx(label)} onPress={() => { haptics.selection(); onPress(); }}
+    style={({ pressed }) => [styles.smallIcon, filled ? { ...liquid.primary, backgroundColor: color, boxShadow: undefined } : { backgroundColor: color + '1A' }, pressed && styles.pressed]}>
     <Ionicons name={icon} size={16} color={filled ? colors.onDark : color} />
   </Pressable>;
 }
@@ -4162,9 +4401,9 @@ function ModeSegment<T extends string>({ items, value, onChange }: {
   return <View style={styles.segment} accessibilityRole="radiogroup" accessibilityLabel={t('Ulaşım türü')}>
     {items.map((item) => {
       const active = item.value === value;
-      return <Pressable key={item.value} accessibilityRole="radio" accessibilityState={{ checked: active }} accessibilityLabel={item.label}
+      return <Pressable key={item.value} accessibilityRole="radio" accessibilityState={{ checked: active }} accessibilityLabel={tx(item.label)}
         onPress={() => { if (active) return; haptics.selection(); onChange(item.value); }}
-        style={({ pressed }) => [styles.segmentItem, active && styles.segmentSelected, pressed && styles.pressed]}>
+        style={({ pressed }) => [styles.segmentItem, active && liquid.selected, active && styles.flat, pressed && styles.pressed]}>
         <Ionicons name={item.icon} size={19} color={active ? travel.pine : travel.muted} />
         <Text style={[styles.segmentText, active && styles.segmentTextSelected]} numberOfLines={1}>{tx(item.label)}</Text>
       </Pressable>;
@@ -4175,7 +4414,7 @@ function ModeSegment<T extends string>({ items, value, onChange }: {
 function RouteOption({ icon, title, subtitle, value, onChange, last }: {
   icon: IconName; title: string; subtitle: string; value: boolean; onChange: (value: boolean) => void; last?: boolean;
 }) {
-  return <Pressable accessibilityRole="switch" accessibilityState={{ checked: value }} accessibilityLabel={title} accessibilityHint={subtitle}
+  return <Pressable accessibilityRole="switch" accessibilityState={{ checked: value }} accessibilityLabel={tx(title)} accessibilityHint={tx(subtitle)}
     onPress={() => { haptics.selection(); onChange(!value); }}
     style={({ pressed }) => [styles.routeOption, !last && styles.stepDivider, pressed && styles.pressed]}>
     <View style={styles.routeOptionIcon}><Ionicons name={icon} size={17} color={travel.pine} /></View>
@@ -4184,13 +4423,13 @@ function RouteOption({ icon, title, subtitle, value, onChange, last }: {
       <Text style={styles.routePanelSub}>{tx(subtitle)}</Text>
     </View>
     <View pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-      <Switch value={value} trackColor={switchTrack} ios_backgroundColor={switchOff} />
+      <Switch value={value} trackColor={switchTrack} ios_backgroundColor={switchOff} thumbColor={switchThumb} />
     </View>
   </Pressable>;
 }
 
 function LayerToggle({ icon, color, label, detail, value, onPress, last }: { icon: IconName; color: string; label: string; detail: string; value: boolean; onPress: () => void; last?: boolean }) {
-  return <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityHint={detail} accessibilityState={{ checked: value }}
+  return <Pressable accessibilityRole="switch" accessibilityLabel={tx(label)} accessibilityHint={tx(detail)} accessibilityState={{ checked: value }}
     onPress={onPress} style={({ pressed }) => [styles.settingsRow, !last && styles.settingsRowDivider, pressed && styles.pressed]}>
     <View style={styles.settingsRowIcon}><Ionicons name={icon} size={18} color={color} /></View>
     <View style={styles.flex}>
@@ -4198,13 +4437,13 @@ function LayerToggle({ icon, color, label, detail, value, onPress, last }: { ico
       <Text style={styles.settingsRowText}>{tx(detail)}</Text>
     </View>
     <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Switch value={value} trackColor={switchTrack} ios_backgroundColor={switchOff} />
+      <Switch value={value} trackColor={switchTrack} ios_backgroundColor={switchOff} thumbColor={switchThumb} />
     </View>
   </Pressable>;
 }
 
 function MapAreaButton({ icon, title, onPress }: { icon: IconName; title: string; onPress: () => void }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={title} onPress={onPress}
+  return <Pressable accessibilityRole="button" accessibilityLabel={tx(title)} onPress={onPress}
     style={({ pressed }) => [styles.settingsAreaButton, pressed && styles.pressed]}>
     <Ionicons name={icon} size={16} color={travel.pine} />
     <Text style={styles.settingsAreaText}>{tx(title)}</Text>
@@ -4212,35 +4451,34 @@ function MapAreaButton({ icon, title, onPress }: { icon: IconName; title: string
 }
 
 function EndpointRow({ kind, label, value, onPress, onClear }: { kind: 'origin' | 'destination'; label: string; value: string; onPress: () => void; onClear?: () => void }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={label + ', ' + (value || 'konum seçilmedi')} onPress={() => { haptics.selection(); onPress(); }}
+  return <Pressable accessibilityRole="button" accessibilityLabel={label + ', ' + (tx(value) || t('konum seçilmedi'))} onPress={() => { haptics.selection(); onPress(); }}
     style={({ pressed }) => [styles.endpointRow, kind === 'origin' && styles.endpointDivider, pressed && styles.pressed]}>
     <View style={[styles.endpointDot, kind === 'destination' && styles.endpointDotEnd]} />
     <View style={styles.flex}>
       <Text style={styles.endpointLabel}>{tx(label)}</Text>
       <Text style={[styles.endpointValue, !value && styles.placeholder]} numberOfLines={1}>{value ? tx(value) : navText('choose')}</Text>
     </View>
-    {onClear && value ? <Pressable accessibilityRole="button" accessibilityLabel={label + ' noktasını sil'} hitSlop={8} onPress={onClear}
+    {onClear && value ? <Pressable accessibilityRole="button" accessibilityLabel={t('{label} noktasını sil', { label })} hitSlop={8} onPress={onClear}
       style={({ pressed }) => [styles.endpointClear, pressed && styles.pressed]}>
       <Ionicons name="close-circle" size={20} color={travel.faint} />
     </Pressable> : null}
   </Pressable>;
 }
 
-function RouteReadyActions({ apple, onStart, onOpenMaps, onShare, onEdit, onDelete, onFly }: {
-  apple: boolean; onStart: () => void; onOpenMaps: () => void; onShare: () => void; onEdit: () => void; onDelete: () => void;
-  /** Sürükleyici rota uçuşu (yalnız Orvian haritası). */
-  onFly?: () => void;
+function RouteReadyActions({ apple, note, onStart, onPreview, onOpenMaps, onShare, onEdit, onDelete }: {
+  apple: boolean; onStart: () => void; onPreview: () => void; onOpenMaps: () => void; onShare: () => void; onEdit: () => void; onDelete: () => void;
+  note?: string;
 }) {
   const [expanded, setExpanded] = useState(false);
   const actions: { icon: IconName; label: string; title: string; onPress: () => void; destructive?: boolean }[] = [
-    { icon: 'open-outline', label: apple ? 'Apple Haritalar’da aç' : 'Google Maps’te aç', title: 'Haritalar', onPress: onOpenMaps },
-    { icon: 'share-outline', label: 'Rotayı paylaş', title: 'Paylaş', onPress: onShare },
-    { icon: 'options-outline', label: 'Rotayı düzenle', title: 'Düzenle', onPress: onEdit },
-    { icon: 'trash-outline', label: 'Rotayı sil', title: 'Sil', onPress: onDelete, destructive: true },
+    { icon: 'open-outline', label: apple ? t('Apple Haritalar’da aç') : t('Google Maps’te aç'), title: t('Haritalar'), onPress: onOpenMaps },
+    { icon: 'share-outline', label: t('Rotayı paylaş'), title: t('Paylaş'), onPress: onShare },
+    { icon: 'options-outline', label: t('Rotayı düzenle'), title: t('Düzenle'), onPress: onEdit },
+    { icon: 'trash-outline', label: t('Rotayı sil'), title: t('Sil'), onPress: onDelete, destructive: true },
   ];
   return <>
     {expanded ? <View style={styles.routeMoreActions}>
-      {actions.map(({ icon, label, title, onPress, destructive }) => <Pressable key={icon} accessibilityRole="button" accessibilityLabel={label}
+      {actions.map(({ icon, label, title, onPress, destructive }) => <Pressable key={icon} accessibilityRole="button" accessibilityLabel={tx(label)}
         onPress={() => { haptics.selection(); setExpanded(false); onPress(); }}
         style={({ pressed }) => [styles.routeMoreAction, pressed && styles.pressed]}>
         <Ionicons name={icon} size={18} color={destructive ? '#922C48' : travel.pine} />
@@ -4249,16 +4487,19 @@ function RouteReadyActions({ apple, onStart, onOpenMaps, onShare, onEdit, onDele
     </View> : null}
     <View style={styles.routeActions}>
       <CardButton icon="navigate" title={t('Başlat')} tone={travel.pine} onPress={onStart} style={styles.routeStart} label={t('Navigasyonu başlat')} />
-      {onFly ? <Pressable accessibilityRole="button" accessibilityLabel={t('Rotayı 3B uçarak izle')} onPress={() => { setExpanded(false); onFly(); }}
-        style={({ pressed }) => [styles.routeMoreToggle, pressed && styles.pressed]}>
-        <Ionicons name="airplane-outline" size={21} color={travel.pine} />
-      </Pressable> : null}
+      <Pressable accessibilityRole="button" accessibilityLabel={t('Rotayı önizle')} onPress={() => { setExpanded(false); onPreview(); }}
+        style={styles.routeMoreToggle}>
+        <ButtonMaterial radius={25} tone="quiet" />
+        <Ionicons name="play-outline" size={21} color={travel.pine} />
+      </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={t('Rota işlemleri')} accessibilityState={{ expanded }}
         onPress={() => { haptics.selection(); setExpanded((value) => !value); }}
-        style={({ pressed }) => [styles.routeMoreToggle, expanded && styles.routeMoreToggleSelected, pressed && styles.pressed]}>
+        style={styles.routeMoreToggle}>
+        <ButtonMaterial radius={25} tone={expanded ? 'selected' : 'quiet'} />
         <Ionicons name={expanded ? 'close' : 'ellipsis-horizontal'} size={22} color={travel.pine} />
       </Pressable>
     </View>
+    {note ? <Text style={styles.routeNote}>{note}</Text> : null}
   </>;
 }
 
@@ -4267,7 +4508,7 @@ function TripPickerSheet({ place, trips, onClose, onDismiss, onPick, onCreate }:
   place: Place | null; trips: ReturnType<typeof useDiscovery>['trips']; onClose: () => void; onDismiss: () => void;
   onPick: (tripId: string, day: number) => void; onCreate: () => void;
 }) {
-  return <Sheet title={place ? place.name + ' · geziye ekle' : 'Geziye ekle'} visible={Boolean(place)} onClose={onClose} onDismiss={onDismiss}>
+  return <Sheet title={place ? t('{name} · geziye ekle', { name: place.name }) : t('Geziye ekle')} visible={Boolean(place)} onClose={onClose} onDismiss={onDismiss} appearance="minimal">
     <View style={styles.tripList}>
       {trips.length ? trips.map((trip) => {
         const start = parseISODate(trip.startDate) ?? new Date();
@@ -4277,17 +4518,17 @@ function TripPickerSheet({ place, trips, onClose, onDismiss, onPick, onCreate }:
             <View style={[styles.tripDot, { backgroundColor: trip.color }]}><Ionicons name="airplane" size={15} color={colors.onDark} /></View>
             <View style={styles.flex}>
               <Text style={styles.cardTitle} numberOfLines={1}>{tx(trip.title)}</Text>
-              <Text style={styles.cardSub} numberOfLines={1}>{trip.destination} · {days.length} gün</Text>
+              <Text style={styles.cardSub} numberOfLines={1}>{tn('{place} · {n} gün', days.length, { place: trip.destination })}</Text>
             </View>
           </View>
           <View style={styles.tripDays}>{days.map((day, index) => {
             const added = Boolean(place && day.placeIds.includes(place.id));
             return <GlassCapsule key={index} icon={added ? 'checkmark' : 'add'} prominent={added}
-              text={(index + 1) + '. gün · ' + weekday(addDays(start, index)) + ' ' + shortDate(addDays(start, index))}
+              text={t('{n}. gün · {weekday} {date}', { n: index + 1, weekday: weekday(addDays(start, index)), date: shortDate(addDays(start, index)) })}
               onPress={() => { if (!added) onPick(trip.id, index); }} />;
           })}</View>
         </View>;
-      }) : <EmptyGlass icon="airplane-outline" title={t('Henüz gezin yok')} body="Bir gezi oluşturduğunda bu yer ilk durağın olacak."
+      }) : <EmptyGlass icon="airplane-outline" title={t('Henüz gezin yok')} body={t('Bir gezi oluşturduğunda bu yer ilk durağın olacak.')}
         action={<GlassButton icon="add" title={t('Gezi oluştur')} onPress={onCreate} />} />}
       {trips.length ? <GlassButton icon="add" title={t('Yeni gezi oluştur')} onPress={onCreate} /> : null}
     </View>
@@ -4321,18 +4562,18 @@ const styles = StyleSheet.create({
   offscreen: { transform: [{ translateY: 1400 }] },
   // Üst
   top: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 3 },
-  topFade: { position: 'absolute', top: 0, left: 0, right: 0, bottom: -15 },
+  topFade: { position: 'absolute', top: 0, left: 0, right: 0 },
   routeTop: { width: '100%', maxWidth: 660, alignSelf: 'center', gap: 8 },
   routeToolbar: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   routeHeading: { flex: 1, minWidth: 0, paddingHorizontal: 3 },
   routeHeadingText: { color: travel.ink, fontSize: 25, lineHeight: 31, fontWeight: '800', letterSpacing: -0.8 },
   routeHeadingDark: { color: '#F9F4FF' },
-  endpointsPill: { minHeight: 48, borderRadius: 24, borderCurve: 'continuous', backgroundColor: '#FCF9FFF7', borderWidth: 1, borderColor: '#FFFFFFEC' },
+  endpointsPill: { minHeight: 48, borderRadius: 24, borderCurve: 'continuous', boxShadow: '0px 4px 18px #25144321' },
   endpointsPillHit: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16 },
   compactDot: { width: 11, height: 11, borderRadius: 6, borderWidth: 3 },
   compactText: { flexShrink: 1, fontSize: 15, fontWeight: '700', color: travel.ink },
   endpointsCard: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 24, borderCurve: 'continuous', paddingLeft: 16, paddingRight: 8,
-    backgroundColor: '#FCF9FFF7', borderWidth: 1, borderColor: '#FFFFFFEC' },
+    boxShadow: '0px 4px 18px #25144321' },
   endpointTools: { gap: 4, paddingVertical: 4 },
   timeline: { position: 'absolute', left: 5, top: 26, bottom: 26, width: 2, borderRadius: 1, backgroundColor: '#D9C7F4' },
   endpointRow: { minHeight: 48, paddingVertical: 5, gap: 10, flexDirection: 'row', alignItems: 'center' },
@@ -4343,7 +4584,7 @@ const styles = StyleSheet.create({
   endpointLabel: { fontSize: 11, fontWeight: '700', color: travel.muted, marginBottom: 1 },
   endpointValue: { fontSize: 16, fontWeight: '600', color: travel.ink },
   placeholder: { color: travel.muted, fontWeight: '500' },
-  locateControl: { position: 'absolute', zIndex: 4, backgroundColor: '#FDFBFFE0', boxShadow: '0px 4px 18px #25144324' },
+  // Zemin rengi verme: düğmenin camı arkasındaki haritayı göremez, iOS 26'da düz beyaz daireye dönerdi.
   // Harita sayfası
   layersSheet: { position: 'absolute', zIndex: 6, borderRadius: 30, borderCurve: 'continuous', borderWidth: 1, borderColor: '#FFFFFFE8', boxShadow: '0px 10px 32px #25144326' },
   settingsTint: { ...StyleSheet.absoluteFill, borderRadius: 30, borderCurve: 'continuous' },
@@ -4354,7 +4595,8 @@ const styles = StyleSheet.create({
     borderRadius: 23, backgroundColor: '#FFFFFEE6', borderWidth: StyleSheet.hairlineWidth, borderColor: travel.line },
   settingsTab: { flex: 1, minHeight: 47, alignItems: 'center', justifyContent: 'center', gap: 2,
     paddingHorizontal: 4, paddingVertical: 5, borderRadius: 19, borderCurve: 'continuous' },
-  settingsTabActive: { backgroundColor: travel.mint },
+  /** Şeridin içindeki seçim gölgesizdir: zemini zaten yüzüyor. */
+  flat: { boxShadow: undefined },
   settingsTabText: { textAlign: 'center', color: travel.muted, fontSize: 12, fontWeight: '700' },
   settingsTabTextActive: { color: travel.pine, fontWeight: '800' },
   settingsScroll: { flexGrow: 0 },
@@ -4403,16 +4645,16 @@ const styles = StyleSheet.create({
   fixBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 13 },
   pinCard: { padding: 14, gap: 13 },
   cityBar: { width: '100%', maxWidth: 660, alignSelf: 'center', marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 7,
-    padding: 5, paddingLeft: 8, borderRadius: 26, borderCurve: 'continuous', backgroundColor: '#FBF7FFF5', borderWidth: 1, borderColor: '#FFFFFFEA' },
+    padding: 5, paddingLeft: 8, borderRadius: 26, borderCurve: 'continuous', boxShadow: '0px 4px 18px #25144321' },
   cityBadge: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: travel.mint },
   cityTitle: { color: travel.ink, fontSize: 17, fontWeight: '800' },
   citySubtitle: { color: travel.muted, fontSize: 13 },
-  cityFood: { width: 44, paddingHorizontal: 0, justifyContent: 'center', backgroundColor: '#F8E9E2' },
+  cityFood: { width: 44, paddingHorizontal: 0, justifyContent: 'center' },
   foodEntry: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 20, backgroundColor: '#FBEFE6', marginBottom: 12 },
   foodEntryIcon: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#B4462B' },
   foodEntryTitle: { color: '#7A3E2A', fontSize: 15, fontWeight: '800' },
   foodEntryText: { color: '#7A3E2A', fontSize: 13, opacity: 0.8, marginTop: 1 },
-  cityStays: { minHeight: 44, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, borderRadius: 22, backgroundColor: travel.mint },
+  cityStays: { minHeight: 44, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, borderRadius: 22, borderCurve: 'continuous', boxShadow: undefined },
   cityStaysText: { flexShrink: 1, color: travel.pine, fontSize: 13, fontWeight: '800' },
   spotPin: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', borderWidth: 2.5, borderColor: colors.onDark },
   spotRow: { flexDirection: 'row', gap: 8 },
@@ -4452,7 +4694,7 @@ const styles = StyleSheet.create({
   detailScroll: { flexGrow: 0 },
   detailBody: { paddingHorizontal: 10, paddingBottom: 10, gap: 7 },
   detailCover: { minHeight: 156, borderRadius: 22, borderCurve: 'continuous', overflow: 'hidden', justifyContent: 'flex-end', backgroundColor: travel.subtle },
-  detailPhoto: { ...StyleSheet.absoluteFill },
+  detailPhoto: { ...StyleSheet.absoluteFill, width: 'auto', height: 'auto' },
   detailFallback: { position: 'absolute', top: 15, left: 14, opacity: 0.85 },
   detailCoverCopy: { paddingTop: 48, paddingHorizontal: 13, paddingBottom: 20 },
   detailClose: { position: 'absolute', top: 23, right: 14, zIndex: 1 },
@@ -4465,13 +4707,12 @@ const styles = StyleSheet.create({
   detailButtons: { flexDirection: 'row', gap: 7, alignItems: 'stretch' },
   detailDirections: { flex: 1, minWidth: 0 },
   detailSave: { flexBasis: '32%', minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 8,
-    paddingVertical: 5, borderRadius: 25, borderCurve: 'continuous', borderWidth: 1, borderColor: travel.line, backgroundColor: travel.surface },
-  detailSaveActive: { backgroundColor: travel.mint, borderColor: '#D4C2EC' },
+    paddingVertical: 5, borderRadius: 25, borderCurve: 'continuous' },
   detailSaveText: { flexShrink: 1, textAlign: 'center', color: travel.pine, fontSize: 13, lineHeight: 17, fontWeight: '800' },
   detailLinks: { flexDirection: 'row', gap: 7 },
-  detailLink: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
-    borderWidth: 1, borderColor: travel.line, borderRadius: 17, borderCurve: 'continuous', paddingHorizontal: 7, paddingVertical: 4 },
-  detailLinkAccent: { backgroundColor: '#EDE3FA', borderColor: '#E0D0F3' },
+  detailMore: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
+  detailLink: { flex: 1, minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    borderRadius: 23, borderCurve: 'continuous', paddingHorizontal: 9, paddingVertical: 4 },
   detailLinkText: { flexShrink: 1, textAlign: 'center', fontSize: 13, lineHeight: 17, fontWeight: '700', color: travel.pine },
   detailOptions: { gap: 10, paddingTop: 3, paddingBottom: 4 },
   actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
@@ -4500,7 +4741,6 @@ const styles = StyleSheet.create({
   routeOptionTitle: { fontSize: 15, fontWeight: '700', color: travel.ink },
   segment: { flexDirection: 'row', padding: 3, gap: 3, borderRadius: 23, backgroundColor: '#FFFDFDFC', borderWidth: 1, borderColor: travel.line },
   segmentItem: { flex: 1, minHeight: 48, borderRadius: 19, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  segmentSelected: { backgroundColor: travel.mint },
   segmentText: { fontSize: 12, fontWeight: '600', color: travel.muted },
   segmentTextSelected: { color: travel.pine, fontWeight: '800' },
   altScroll: { marginHorizontal: -14, flexGrow: 0 },
@@ -4517,10 +4757,9 @@ const styles = StyleSheet.create({
   routeError: { color: '#922C48', fontSize: 13, lineHeight: 18, paddingHorizontal: 4 },
   routeErrorColor: { color: '#922C48' },
   routeActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  routeNote: { color: travel.muted, fontSize: 13, lineHeight: 17, textAlign: 'center', marginTop: 7 },
   routeStart: { flex: 1, minWidth: 0, minHeight: 50, borderRadius: 25, paddingHorizontal: 12 },
-  routeMoreToggle: { width: 50, height: 50, borderRadius: 25, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center',
-    backgroundColor: '#FCF9FF', borderWidth: 1, borderColor: travel.line },
-  routeMoreToggleSelected: { backgroundColor: travel.mint },
+  routeMoreToggle: { width: 50, height: 50, borderRadius: 25, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
   routeMoreActions: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: 18, borderCurve: 'continuous', backgroundColor: '#FFFFFFAC' },
   routeMoreAction: { flex: 1, minHeight: 50, minWidth: 44, alignItems: 'center', justifyContent: 'center', gap: 3 },
   routeMoreLabel: { color: travel.pine, fontSize: 12, fontWeight: '700' },
@@ -4560,9 +4799,9 @@ const styles = StyleSheet.create({
  */
 const MemoExploreHeader = memo(MapExploreHeader) as typeof MapExploreHeader;
 const scanMessages = ['Çevre taranıyor', 'Tarihî yerler aranıyor', 'Müzeler ve manzaralar', 'Saklı köşelere bakılıyor', 'Canlı kaynaklar bekleniyor'];
-function ScanStatusHeader<T extends string>({ scanning, loadStatus, zoomedOut, markerCount, visibleCount, notice, hotelStatus, ...header }:
-  Omit<ComponentProps<typeof MapExploreHeader<T>>, 'statusLabel' | 'locationBusy'> & {
-    scanning: boolean; loadStatus: string; zoomedOut: boolean; markerCount: number; visibleCount: number; notice: string;
+function ScanStatusHeader<T extends string>({ scanning, loadStatus, zoomedOut, markerCount, visibleCount, notice, hotelStatus, regionLabel, ...header }:
+  Omit<ComponentProps<typeof MapExploreHeader<T>>, 'status' | 'statusActive' | 'busy' | 'failed'> & {
+    regionLabel: string; scanning: boolean; loadStatus: string; zoomedOut: boolean; markerCount: number; visibleCount: number; notice: string;
     /** Otel kipinde başlık satırı (yer sayısı yerine). */
     hotelStatus?: string;
   }) {
@@ -4587,23 +4826,22 @@ function ScanStatusHeader<T extends string>({ scanning, loadStatus, zoomedOut, m
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scanning]);
-  const status = hotelStatus ? hotelStatus : zoomedOut ? 'Yerleri görmek için yakınlaş'
-    : loadStatus === 'loading' ? scanMessages[Math.min(scanStep, scanMessages.length - 1)] + '…'
-      + (markerCount ? ' · ' + markerCount + ' yer' : '')
-      : loadStatus === 'error' ? 'Yeniden denemek için dokun'
-        : foundFlash ? foundFlash + ' yer bulundu'
-          : visibleCount ? visibleCount + ' yer bu alanda' : 'Henüz yer yok · basılı tut, bir yer ekle';
+  const status = hotelStatus ? hotelStatus : zoomedOut ? t('Yerleri görmek için yakınlaş')
+    : loadStatus === 'loading' ? t(scanMessages[Math.min(scanStep, scanMessages.length - 1)]) + '…'
+      + (markerCount ? ' · ' + tn('{n} yer', markerCount) : '')
+      : loadStatus === 'error' ? t('Yerler yüklenemedi')
+        : foundFlash ? tn('{n} yer bulundu', foundFlash)
+          : tArea(regionLabel) + ' · ' + (visibleCount ? tn('{n} yer bu alanda', visibleCount) : t('Henüz yer yok'));
   // Başlık yalnız içeriği değişince çizilir (cam katmanları pahalı, 9 Aralık ölçümü ~30 ms): geri çağırmalar sabit,
   // her zaman en güncel işlevi çağırır.
   const latest = useRef(header);
   latest.current = header;
   const callbacks = useMemo(() => ({
-    onLens: (value: T) => latest.current.onLens(value), onRegion: () => latest.current.onRegion(), onSearch: () => latest.current.onSearch(),
-    onLayers: () => latest.current.onLayers(), onRoute: () => latest.current.onRoute(), onDayPlan: () => latest.current.onDayPlan(),
-    onHotels: () => latest.current.onHotels?.(),
+    onLens: (value: T) => latest.current.onLens(value), onRetry: () => latest.current.onRetry(), onSearch: () => latest.current.onSearch(),
+    onRoute: () => latest.current.onRoute(), onHotels: () => latest.current.onHotels?.(),
   }), []);
   // Geçici durumlar ve yer sayısı aynı satırda kalır; harita konumu durum değişiminde oynamaz.
   const active = Boolean(notice) || (!hotelStatus && ((!zoomedOut && (loadStatus === 'loading' || loadStatus === 'error')) || Boolean(foundFlash)));
-  return <MemoExploreHeader {...header} {...callbacks} statusLabel={notice || status} statusActive={active}
-    locationBusy={hotelStatus ? hotelStatus === 'Oteller aranıyor…' : scanning && !notice} />;
+  return <MemoExploreHeader {...header} {...callbacks} status={notice || status} statusActive={active} failed={!zoomedOut && loadStatus === 'error'}
+    busy={hotelStatus ? hotelStatus === 'Oteller aranıyor…' : scanning && !notice} />;
 }

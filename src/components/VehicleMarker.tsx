@@ -5,6 +5,7 @@ import { AdaptiveMarker as Marker, useVeyoraMapRenderer } from './OpenMapSurface
 import { vehicleLights, vehicleMarkerProjection, vehicleSprites, type VehicleKind } from '../data/vehicleSprites';
 import type { GeoPoint } from '../services/geocoding';
 import { colors } from '../theme';
+import { t } from '../i18n';
 
 /**
  * Haritadaki "ben" işareti.
@@ -88,7 +89,7 @@ function Pulse() {
   }]} />;
 }
 
-export const VehicleMarker = memo(function VehicleMarker({ point, heading, mapHeading, mapPitch = 0, kind, night = false, smooth = true }: {
+export const VehicleMarker = memo(function VehicleMarker({ point, heading, mapHeading, mapPitch = 0, kind, night = false, smooth = true, rail = false }: {
   point: GeoPoint;
   /** Gidiş yönü (derece, kuzeyden saat yönünde). */
   heading: number;
@@ -100,6 +101,8 @@ export const VehicleMarker = memo(function VehicleMarker({ point, heading, mapHe
   night?: boolean;
   /** Akıcı hareket (OpenStreetMap web haritasında kapalı: her karede web görünümü güncellenmesin). */
   smooth?: boolean;
+  /** Navigasyonda rotadayken: işaret GPS noktaları arasında düz gitmez, çizilen rotanın üstünde kayar. */
+  rail?: boolean;
 }) {
   const glideInMap = useVeyoraMapRenderer() && smooth;
   const shown = useGlide(point, heading, smooth && !glideInMap);
@@ -113,8 +116,9 @@ export const VehicleMarker = memo(function VehicleMarker({ point, heading, mapHe
   const bodyTransform = [{ translateY: -vehicleMarkerProjection.lift }, ...groundTransform];
   const light = kind !== 'car' ? 'beam' : night ? 'headlights' : undefined;
   return <Marker coordinate={shown.point} webGlyph="▲" webColor={colors.greenDark} anchor={{ x: 0.5, y: 0.5 }} zIndex={60} tracksViewChanges tappable={false}
-    artwork={{ name: webSprites[kind], size: 60, rotation, light, tilt, glide: glideInMap || undefined }}
-    accessibilityLabel={kind === 'car' ? 'Aracın' : 'Konumun'}>
+    artwork={{ name: webSprites[kind], size: 60, rotation, light, tilt, glide: glideInMap || undefined,
+      rail: glideInMap && rail ? kind === 'car' || kind === 'bike' ? 2 : 1 : undefined }}
+    accessibilityLabel={kind === 'car' ? t('Aracın') : t('Konumun')}>
     <View pointerEvents="none" style={styles.box}>
       {Platform.OS === 'ios' && smooth ? <Pulse /> : null}
       <View style={[styles.plane, { transform: groundTransform }]}>

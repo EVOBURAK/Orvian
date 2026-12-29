@@ -8,11 +8,11 @@ import { haptics } from '../services/haptics';
 import { catalogLodging, getAreaLodging } from '../services/mapLayers';
 import { distanceMeters } from '../services/mapGeometry';
 import type { RouteTown } from '../services/routeTowns';
-import { arrivalTime, formatDistance } from '../services/routing';
+import { arrivalTime, formatDistance } from '../i18n/routeUnits';
 import { colors, spacing } from '../theme';
 import { ui } from './ScreenKit';
 
-import { t, tx } from '../i18n';
+import { t, tn, tType, tx } from '../i18n';
 type Props = {
   towns: RouteTown[];
   /** Rotanın toplam süresi ve uzunluğu: her şehre tahmini varış saati için. */
@@ -74,7 +74,7 @@ export function RouteTowns({ towns, durationSeconds, distanceMeters: total, time
   return <View style={styles.wrap}>
     <View style={styles.head}>
       <Text style={[ui.eyebrow, styles.flex]}>{t('YOL ÜSTÜNDEKİ ŞEHİRLER')}</Text>
-      <Text style={ui.muted}>{towns.length} yer</Text>
+      <Text style={ui.muted}>{tn('{n} yer', towns.length)}</Text>
     </View>
     {shown.map((town, index) => {
       const expanded = open === town.id;
@@ -83,7 +83,7 @@ export function RouteTowns({ towns, durationSeconds, distanceMeters: total, time
       return <View key={town.id}>
         <View style={styles.row}>
         <Pressable accessibilityRole="button"
-          accessibilityLabel={town.name + ', ' + town.province + ', ' + formatDistance(town.alongMeters) + ', tahmini ' + etaAt(town) + '. Haritada rotanın geçtiği yeri göster'}
+          accessibilityLabel={[town.name, town.province, formatDistance(town.alongMeters)].join(', ') + ', ' + t('tahmini {time}. Haritada rotanın geçtiği yeri göster', { time: etaAt(town) })}
           onPress={() => { onShowTown(town); loadStays(town); }}
           style={styles.rowMain}>
           <View style={styles.rail}>
@@ -93,43 +93,43 @@ export function RouteTowns({ towns, durationSeconds, distanceMeters: total, time
           <View style={styles.flex}>
             <Text style={[ui.itemTitle, town.population >= 100_000 && styles.bold]} numberOfLines={1}>{town.name}</Text>
             <Text style={ui.muted} numberOfLines={1}>
-              {[town.province !== town.name ? town.province : '', town.role === 'start' ? 'başlangıç' : town.alongMeters < 1000 ? '' : formatDistance(town.alongMeters),
+              {[town.province !== town.name ? town.province : '', town.role === 'start' ? t('başlangıç') : town.alongMeters < 1000 ? '' : formatDistance(town.alongMeters),
                 town.role === 'start' ? '' : '≈ ' + etaAt(town)].filter(Boolean).join(' · ')}
             </Text>
           </View>
           <Ionicons name="map-outline" size={15} color={tone} />
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityState={{ expanded }} accessibilityLabel={town.name + ' konaklama yerleri'} hitSlop={6}
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded }} accessibilityLabel={t('{name} konaklama yerleri', { name: town.name })} hitSlop={6}
           onPress={() => { haptics.selection(); const next = expanded ? null : town.id; setOpen(next); if (next) loadStays(town); }} style={styles.stayToggle}>
           <Ionicons name="bed-outline" size={15} color={expanded ? tone : colors.muted} />
           <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={14} color={colors.muted} />
         </Pressable>
         </View>
         {expanded ? <View style={styles.stays}>
-          {!state || (state.status === 'loading' && !state.places.length) ? <View style={styles.inline}><ActivityIndicator size="small" color={colors.green} /><Text style={ui.muted}>{town.name} konaklamaları aranıyor…</Text></View> : null}
+          {!state || (state.status === 'loading' && !state.places.length) ? <View style={styles.inline}><ActivityIndicator size="small" color={colors.green} /><Text style={ui.muted}>{t('{name} konaklamaları aranıyor…', { name: town.name })}</Text></View> : null}
           {state?.status === 'error' ? <Text style={ui.muted}>{t('Konaklama yerleri yüklenemedi. Tekrar dokun.')}</Text> : null}
-          {state?.status === 'ready' && !state.places.length ? <Text style={ui.muted}>{town.name} çevresinde kayıtlı konaklama yeri bulunamadı.</Text> : null}
+          {state?.status === 'ready' && !state.places.length ? <Text style={ui.muted}>{t('{name} çevresinde kayıtlı konaklama yeri bulunamadı.', { name: town.name })}</Text> : null}
           {state && state.status !== 'error' ? state.places.slice(0, 5).map((place) => <Pressable key={place.id} accessibilityRole="button" onPress={() => onShowPlace(place)} style={styles.stay}>
             <View style={[styles.stayIcon, { backgroundColor: colors.paleCoral }]}><Ionicons name={place.icon} size={15} color={colors.coral} /></View>
             <View style={styles.flex}>
               <Text style={styles.stayName} numberOfLines={1}>{tx(place.name)}</Text>
-              <Text style={ui.muted} numberOfLines={1}>{[place.typeLabel, place.details?.stars ? place.details.stars + ' yıldız' : '',
-                coordinatesOf(place) ? formatDistance(distanceMeters(town.point, coordinatesOf(place)!)) + ' merkeze' : ''].filter(Boolean).join(' · ')}</Text>
+              <Text style={ui.muted} numberOfLines={1}>{[place.typeLabel && tType(place.typeLabel), place.details?.stars ? tn('{n} yıldız', parseInt(place.details.stars, 10), { n: place.details.stars }) : '',
+                coordinatesOf(place) ? t('{d} merkeze', { d: formatDistance(distanceMeters(town.point, coordinatesOf(place)!)) }) : ''].filter(Boolean).join(' · ')}</Text>
             </View>
-            <Pressable accessibilityRole="button" accessibilityLabel={place.name + ' durak olarak ekle'} hitSlop={8} onPress={() => { haptics.light(); onAddStay(place); }} style={[styles.add, { borderColor: tone }]}>
+            <Pressable accessibilityRole="button" accessibilityLabel={t('{name} durak olarak ekle', { name: place.name })} hitSlop={8} onPress={() => { haptics.light(); onAddStay(place); }} style={[styles.add, { borderColor: tone }]}>
               <Ionicons name="add" size={16} color={tone} />
             </Pressable>
           </Pressable>) : null}
-          {state?.status === 'ready' && state.places.length > 5 ? <Text style={ui.muted}>+{state.places.length - 5} konaklama daha haritada.</Text> : null}
+          {state?.status === 'ready' && state.places.length > 5 ? <Text style={ui.muted}>{tn('+{n} konaklama daha haritada.', state.places.length - 5)}</Text> : null}
           <Pressable accessibilityRole="button" onPress={() => { haptics.selection(); if (state?.status === 'error') { setStays((current) => { const next = { ...current }; delete next[town.id]; return next; }); loadStays(town); } else onShowTown(town); }} style={styles.mapLink}>
             <Ionicons name={state?.status === 'error' ? 'refresh' : 'map-outline'} size={15} color={tone} />
-            <Text style={[styles.mapLinkText, { color: tone }]}>{state?.status === 'error' ? 'Yeniden dene' : town.name + ' ve konaklamaları haritada göster'}</Text>
+            <Text style={[styles.mapLinkText, { color: tone }]}>{state?.status === 'error' ? t('Yeniden dene') : t('{name} ve konaklamaları haritada göster', { name: town.name })}</Text>
           </Pressable>
         </View> : null}
       </View>;
     })}
     {towns.length > 8 ? <Pressable accessibilityRole="button" onPress={() => { haptics.selection(); setAll((value) => !value); }} style={styles.more}>
-      <Text style={[styles.mapLinkText, { color: tone }]}>{all ? 'Daha az göster' : 'Tüm şehirleri göster (' + towns.length + ')'}</Text>
+      <Text style={[styles.mapLinkText, { color: tone }]}>{all ? t('Daha az göster') : t('Tüm şehirleri göster ({n})', { n: towns.length })}</Text>
     </Pressable> : null}
   </View>;
 }

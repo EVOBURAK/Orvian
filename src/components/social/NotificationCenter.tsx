@@ -1,14 +1,16 @@
+import { notificationTarget } from '../../services/social/notificationTarget';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useNavigation } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, AppState, Image, StyleSheet, Text, View } from 'react-native';
+import { Animated, AppState, Image, Platform, StyleSheet, Text, View } from 'react-native';
+import { Alert } from '../../services/appAlert';
 import { Pressable } from '../Pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useDiscovery, useDiscoveryStartup } from '../../context/DiscoveryContext';
 import { useSocial } from '../../context/SocialContext';
 import { offlinePlacesIn } from '../../data/turkeyPlaces';
-import { getLastLocation } from '../../services/currentLocation';
+import { getLocationInTurkey } from '../../services/currentLocation';
 import { onNotificationTopics, rescheduleSmartNotifications } from '../../services/smartNotifications';
 import type { RootTabParamList } from '../../navigation/types';
 import { haptics } from '../../services/haptics';
@@ -17,15 +19,18 @@ import { onNotificationTap } from '../../services/pushNotifications';
 import { notificationText, timeAgo } from '../../services/social/notifications';
 import type { RemoteNotification } from '../../services/social/notifications';
 import { useReduceMotion } from '../motion';
+import { SignInPrompt } from '../account/SignInPrompt';
 import { Sheet } from '../Sheet';
 import { TravelMaterial, travel } from '../TravelUI';
+import { liquid } from '../liquid';
 import { PeopleSheet, PersonAvatar } from './PeopleSheet';
 
 import { t, tx } from '../../i18n';
+import { PersonName, plusBlue } from '../PlusBadge';
 /**
  * Uygulama geneli bildirim merkezi: yeni bildirim gelince üstte kayan cam afiş (4 sn) ve bildirim listesi.
  * Arkadaşlık isteği listeden kabul edilir ya da reddedilir; beğeni/yorum dokununca Akış'ta gönderi açılır.
- * Telefon bildirimine (push) dokununca: arkadaşlık → Arkadaşlar sayfası, beğeni/yorum → gönderi, varış → Harita.
+ * Telefon bildirimine (push) dokununca: arkadaşlık → gönderenin profili, beğeni/yorum → gönderi, varış → Harita.
  */
 /**
  * Kişisel bildirimleri (smartNotifications.ts) kurar: açılışta, uygulama arka plana geçerken, gezi/plan/gidilen
@@ -38,7 +43,7 @@ function useSmartNotificationScheduler(enabled: boolean) {
   useEffect(() => onNotificationTopics(() => setTopicsVersion((value) => value + 1)), []);
   const latest = useRef<() => void>(() => undefined);
   latest.current = () => {
-    const fix = getLastLocation();
+    const fix = getLocationInTurkey();
     const planned = new Set(plannedPlaceIds);
     rescheduleSmartNotifications({
       center: fix ? { latitude: fix.latitude, longitude: fix.longitude } : regionPoint,
@@ -67,15 +72,18 @@ export function NotificationCenter() {
   useSmartNotificationScheduler(social.push.preference === 'on' && social.push.permission === 'granted');
   const navigation = useNavigation<BottomTabNavigationProp<RootTabParamList>>();
   const [peopleOpen, setPeopleOpen] = useState(false);
-  function openPost(postId?: string) {
-    navigation.navigate('Akış', postId ? { openPost: { id: postId, request: Date.now() } } : undefined);
+  const pending = useRef<RemoteNotification | null>(null);
+  function afterDismiss() {
+    const item = pending.current;
+    pending.current = null;
+    if (item) navigation.navigate('Akış', notificationTarget(item));
   }
   function openItem(item: RemoteNotification) {
     haptics.selection();
-    if (item.type === 'like' || item.type === 'comment') {
-      social.closeNotifications();
-      openPost(item.post?.id);
-    }
+    social.dismissFresh();
+    pending.current = item;
+    social.closeNotifications();
+    if (Platform.OS !== 'ios' || !social.notificationsOpen) afterDismiss();
   }
   const latest = useRef({ navigation, social, catalogPlaces, userPlaces });
   latest.current = { navigation, social, catalogPlaces, userPlaces };
@@ -83,11 +91,14 @@ export function NotificationCenter() {
   useIncomingLinks(navigation, () => [...latest.current.userPlaces, ...latest.current.catalogPlaces]);
   useEffect(() => onNotificationTap(({ data }) => {
     const { navigation: nav, social: current, catalogPlaces: known, userPlaces: mine } = latest.current;
+    current.dismissFresh();
+    if(data.type && data.type!=='test')current.closeNotifications();
     if (data.type === 'friend_request' || data.type === 'friend_accepted') {
       current.closeNotifications();
-      setPeopleOpen(true);
+      if (data.userId) nav.navigate('Akış', { openProfile: { id: data.userId, request: Date.now() } });
+      else setPeopleOpen(true);
     } else if (data.type === 'message') {
-      if (data.userId) nav.navigate('Akış', { openChat: { id: data.userId, request: Date.now() } });
+      nav.navigate('Akış',data.userId?{openChat:{id:data.userId,request:Date.now()}}:undefined);
     } else if (data.type === 'like' || data.type === 'comment') {
       nav.navigate('Akış', data.postId ? { openPost: { id: data.postId, request: Date.now() } } : undefined);
     } else if (data.type === 'arrival' || data.type === 'planned') {
@@ -107,15 +118,15 @@ export function NotificationCenter() {
         ? offlinePlacesIn({ latitude: data.lat, longitude: data.lon, latitudeDelta: 0.05, longitudeDelta: 0.05 }, '', 80) : [];
       const place = [...mine, ...known, ...near].find((item) => item.id === data.placeId);
       nav.navigate('Harita', place ? { focusPlace: place, focusRequest: Date.now() } : { browseNearby: true });
-    }
+    } else { nav.navigate('Ana Menü'); }
     const community = data.type === 'friend_request' || data.type === 'friend_accepted' || data.type === 'like' || data.type === 'comment';
     if (community) void current.refreshNotifications();
   }), []);
   if (!social.enabled) return null;
   return <>
-    <NotificationBanner />
+    <NotificationBanner onOpen={openItem} />
     <PeopleSheet visible={peopleOpen} onClose={() => setPeopleOpen(false)} />
-    <Sheet title={t('Bildirimler')} visible={social.notificationsOpen} onClose={social.closeNotifications} appearance="minimal" swipeToClose>
+    <Sheet title={t('Bildirimler')} visible={social.notificationsOpen} onClose={social.closeNotifications} onDismiss={afterDismiss} appearance="minimal" swipeToClose>
       <NotificationList onOpen={openItem} />
     </Sheet>
   </>;
@@ -128,14 +139,20 @@ export function NotificationList({ onOpen, embedded }: { onOpen: (item: RemoteNo
   const requests = social.notifications.filter((item) => item.type === 'friend_request' && social.relationOf(item.user.id) === 'incoming');
   const others = social.notifications.filter((item) => item.type !== 'friend_request');
   async function answer(item: RemoteNotification, accept: boolean) {
+    if (busy) return;
     setBusy(item.id);
     try {
       await social.setFriend({ ...item.user, bio: null }, accept ? 'add' : 'remove');
       haptics.success();
       void social.refreshNotifications();
-    } catch { haptics.error(); } finally { setBusy(undefined); }
+    } catch {
+      haptics.error();
+      Alert.alert(t('İstek güncellenemedi'), t('Bağlantını kontrol edip tekrar dene.'));
+    } finally { setBusy(undefined); }
   }
   if (embedded && (social.status !== 'ready' || (!requests.length && !others.length))) return null;
+  if (social.status === 'guest') return <SignInPrompt bare icon="notifications-outline" title={t('Bildirimlerin burada')}
+    detail={t('Arkadaşlık istekleri, beğeniler ve yorumlar için hesabınla giriş yap.')} />;
   if (social.status !== 'ready') return <Text style={styles.empty}>{t('Bildirimler için bağlantı bekleniyor…')}</Text>;
   if (!requests.length && !others.length) return <View style={styles.emptyBox}>
     <Ionicons name="notifications-outline" size={34} color={travel.faint} />
@@ -147,16 +164,19 @@ export function NotificationList({ onOpen, embedded }: { onOpen: (item: RemoteNo
       <TravelMaterial radius={22} />
       <Text style={styles.groupTitle}>{t('Arkadaşlık istekleri')}</Text>
       {requests.map((item) => <View key={item.id} style={styles.row}>
+        <Pressable style={({ pressed }) => [styles.requestUser, pressed && styles.pressed]}
+          accessibilityRole="button" accessibilityLabel={t('{name} profilini aç', { name: item.user.name })} onPress={() => onOpen(item)}>
         <PersonAvatar name={item.user.name} avatar={item.user.avatar} size={44} />
         <View style={styles.copy}>
-          <Text style={styles.name} numberOfLines={1}>{tx(item.user.name)}</Text>
+          <PersonName style={styles.name} name={item.user.name} plus={item.user.plus} />
           <Text style={styles.detail} numberOfLines={1}>@{item.user.handle} · {timeAgo(item.at)}</Text>
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel={item.user.name + ' isteğini kabul et'} disabled={busy === item.id}
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('{name} isteğini kabul et', { name: item.user.name })} disabled={!!busy}
           onPress={() => { void answer(item, true); }} style={({ pressed }) => [styles.accept, pressed && styles.pressed]}>
           <Text style={styles.acceptText}>{t('Kabul et')}</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={item.user.name + ' isteğini reddet'} disabled={busy === item.id} hitSlop={6}
+        <Pressable accessibilityRole="button" accessibilityLabel={t('{name} isteğini reddet', { name: item.user.name })} disabled={!!busy} hitSlop={6}
           onPress={() => { void answer(item, false); }} style={({ pressed }) => [styles.decline, pressed && styles.pressed]}>
           <Ionicons name="close" size={18} color={travel.muted} />
         </Pressable>
@@ -171,7 +191,7 @@ export function NotificationList({ onOpen, embedded }: { onOpen: (item: RemoteNo
           <View style={[styles.kind, { backgroundColor: kindColor[item.type] }]}><Ionicons name={kindIcon[item.type]} size={11} color="#FFFFFF" /></View>
         </View>
         <Text style={styles.sentence} numberOfLines={3}>
-          <Text style={styles.name}>{tx(item.user.name)}</Text> {notificationText(item)} <Text style={styles.time}>{timeAgo(item.at)}</Text>
+          <Text style={styles.name}>{item.user.name}</Text>{item.user.plus ? <>{' '}<Ionicons name="checkmark-circle" size={14} color={plusBlue} accessibilityLabel={t('Orvian Plus üyesi')} /></> : null} {notificationText(item)} <Text style={styles.time}>{timeAgo(item.at)}</Text>
         </Text>
         {item.post?.photo ? <Image source={{ uri: item.post.photo }} style={styles.thumb} /> : null}
       </Pressable>)}
@@ -182,8 +202,8 @@ export function NotificationList({ onOpen, embedded }: { onOpen: (item: RemoteNo
 const kindIcon = { friend_request: 'person-add', friend_accepted: 'people', like: 'heart', comment: 'chatbubble' } as const;
 const kindColor = { friend_request: '#6B44C9', friend_accepted: '#2E8B57', like: '#E0245E', comment: '#1F6FEB' } as const;
 
-/** Yeni bildirim afişi: üstten kayar, 4 sn sonra kendiliğinden çekilir; dokununca listeyi açar. */
-function NotificationBanner() {
+/** Yeni bildirim afişi: üstten kayar, 4 sn sonra kendiliğinden çekilir; dokununca ilgili profili veya gönderiyi açar. */
+function NotificationBanner({ onOpen }: { onOpen: (item: RemoteNotification) => void }) {
   const social = useSocial();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
@@ -207,13 +227,13 @@ function NotificationBanner() {
   if (!shown) return null;
   return <Animated.View pointerEvents="box-none" style={[styles.bannerWrap, { top: insets.top + 6, transform: [{ translateY: y }] }]}>
     <Pressable accessibilityRole="button" accessibilityLiveRegion="polite"
-      accessibilityLabel={shown.user.name + ' ' + notificationText(shown) + '. Bildirimleri aç'}
-      onPress={() => social.openNotifications()} style={styles.banner}>
+      accessibilityLabel={shown.user.name + ' ' + notificationText(shown)}
+      onPress={() => onOpen(shown)} style={styles.banner}>
       <TravelMaterial radius={24} floating />
       <PersonAvatar name={shown.user.name} avatar={shown.user.avatar} size={38} />
       <View style={styles.copy}>
         <Text style={styles.bannerApp}>{t('ORVIAN · şimdi')}</Text>
-        <Text style={styles.bannerText} numberOfLines={2}><Text style={styles.name}>{tx(shown.user.name)}</Text> {notificationText(shown)}</Text>
+        <Text style={styles.bannerText} numberOfLines={2}><Text style={styles.name}>{shown.user.name}</Text> {notificationText(shown)}</Text>
       </View>
     </Pressable>
   </Animated.View>;
@@ -224,7 +244,7 @@ export function NotificationBell({ dark, size = 44 }: { dark?: boolean; size?: n
   const social = useSocial();
   if (!social.enabled) return null;
   const count = social.unread;
-  return <Pressable accessibilityRole="button" accessibilityLabel={count ? 'Bildirimler, ' + count + ' yeni' : 'Bildirimler'}
+  return <Pressable accessibilityRole="button" accessibilityLabel={count ? t('Bildirimler') + ', ' + t('{n} yeni', { n: count }) : t('Bildirimler')}
     onPress={() => { haptics.selection(); social.openNotifications(); }} hitSlop={4}
     style={({ pressed }) => [styles.bell, { width: size, height: size, borderRadius: size / 2 }, pressed && styles.pressed]}>
     <TravelMaterial radius={size / 2} floating dark={dark} />
@@ -234,6 +254,7 @@ export function NotificationBell({ dark, size = 44 }: { dark?: boolean; size?: n
 }
 
 const styles = StyleSheet.create({
+  requestUser: { flex: 1, minWidth: 0, alignItems: 'center', flexDirection: 'row', gap: 10, minHeight: 44 },
   list: { gap: 14 },
   group: { borderRadius: 22, paddingHorizontal: 12, paddingVertical: 4 },
   groupTitle: { color: travel.muted, fontSize: 13, fontWeight: '700', paddingTop: 10, paddingBottom: 2 },
@@ -247,9 +268,9 @@ const styles = StyleSheet.create({
   thumb: { width: 46, height: 46, borderRadius: 10, backgroundColor: travel.subtle },
   kind: { position: 'absolute', right: -3, bottom: -3, width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center',
     borderWidth: 2, borderColor: '#FFFFFF' },
-  accept: { minHeight: 36, paddingHorizontal: 14, borderRadius: 18, backgroundColor: travel.pine, alignItems: 'center', justifyContent: 'center' },
+  accept: { minHeight: 36, paddingHorizontal: 14, ...liquid.primary, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   acceptText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
-  decline: { width: 36, height: 36, borderRadius: 18, backgroundColor: travel.subtle, alignItems: 'center', justifyContent: 'center' },
+  decline: { width: 36, height: 36, ...liquid.quiet, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   emptyBox: { alignItems: 'center', gap: 8, paddingVertical: 40 },
   emptyTitle: { color: travel.ink, fontSize: 18, fontWeight: '800' },
   empty: { color: travel.muted, fontSize: 14, textAlign: 'center', lineHeight: 20, paddingHorizontal: 20 },

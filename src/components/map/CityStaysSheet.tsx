@@ -1,25 +1,28 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { Alert } from '../../services/appAlert';
 import { Pressable } from '../Pressable';
 import { getPlaceCoordinates } from '../../data/places';
 import type { Place } from '../../data/places';
 import { insideProvince } from '../../data/provinceLocation';
 import type { IconName } from '../../icons';
-import { parseISODate, shortDate } from '../../services/dates';
+import { parseISODate } from '../../services/dates';
 import type { GeoPoint } from '../../services/geocoding';
 import { haptics } from '../../services/haptics';
 import { openWebUrl } from '../../services/safeUrl';
 import { distanceMeters } from '../../services/mapGeometry';
 import { catalogLodging, getAreaLodging } from '../../services/mapLayers';
-import { formatDistance } from '../../services/routing';
 import { hotelSimilarity } from '../../services/lodgingMatch';
 import { StayRatesUnavailable, bookingSearchUrl, formatStayPrice, getStayRates, nightsFor } from '../../services/stayRates';
 import type { StayOffer, StayRequest } from '../../services/stayRates';
 import { Sheet } from '../Sheet';
 import { TravelButton, TravelMaterial, travel } from '../TravelUI';
+import { liquid } from '../liquid';
 
-import { t, tx } from '../../i18n';
+import { t, tn, tType, tx } from '../../i18n';
+import { shortDate } from '../../i18n/dates';
+import { formatDistance } from '../../i18n/routeUnits';
 /*
  * ŞEHİRDE OTELLER (3 Aralık 2026). Geziler'de seçilen ilin haritadaki odağından açılır:
  *  - Yalnız oteller (kullanıcı isteği: pansiyon, hostel, apart, kamp listelenmez), il sınırı içinde
@@ -141,7 +144,7 @@ function openLink(url: string) {
 
 export function CityStaysSheet({ visible, onClose, ...props }: Props) {
   // Başlık sabit: Sheet başlık değişince içeriği yeniden kuruyor, seçimler kayboluyordu.
-  return <Sheet appearance="minimal" visible={visible} onClose={onClose} swipeToClose title={props.city.name + ' · Oteller'}>
+  return <Sheet appearance="minimal" visible={visible} onClose={onClose} swipeToClose title={props.city.name + ' · ' + t('Oteller')}>
     {visible ? <StaysContent key={props.city.plate + ':' + props.area.latitude.toFixed(2) + ':' + props.area.longitude.toFixed(2)} {...props} /> : null}
   </Sheet>;
 }
@@ -172,7 +175,7 @@ function StaysContent({ city, area, stops, stay, onShow }: Omit<Props, 'visible'
     latitude: stops.reduce((sum, stop) => sum + stop.point.latitude, 0) / stops.length,
     longitude: stops.reduce((sum, stop) => sum + stop.point.longitude, 0) / stops.length,
   } : city.center, [stops, city.center]);
-  const anchorLabel = stops.length ? 'gezi duraklarına' : 'il merkezine';
+  const toStops = stops.length > 0;
 
   // Canlı fiyatlar: aranan bölgenin ortası, yarıçap bölgeye göre (2–25 km).
   useEffect(() => {
@@ -215,11 +218,11 @@ function StaysContent({ city, area, stops, stay, onShow }: Omit<Props, 'visible'
 
   const checkin = parseISODate(stay.checkin);
   const checkout = parseISODate(stay.checkout);
-  const dates = checkin && checkout ? shortDate(checkin) + ' – ' + shortDate(checkout) + ' · ' + stay.adults + ' kişi' : '';
+  const dates = checkin && checkout ? shortDate(checkin) + ' – ' + shortDate(checkout) + ' · ' + tn('{n} kişi', stay.adults) : '';
   const nights = nightsFor(stay);
-  const priceText = (offer: StayOffer) => formatStayPrice(offer.total, offer.currency) + (nights > 1 ? ' · ' + nights + ' gece' : ' · 1 gece');
+  const priceText = (offer: StayOffer) => formatStayPrice(offer.total, offer.currency) + ' · ' + tn('{n} gece', Math.max(1, nights));
 
-  if (comparing && chosen.length >= 2) return <CompareView items={chosen} anchorLabel={anchorLabel} dates={dates} onBack={() => { haptics.selection(); onCompare(false); }}
+  if (comparing && chosen.length >= 2) return <CompareView items={chosen} toStops={toStops} dates={dates} onBack={() => { haptics.selection(); onCompare(false); }}
     onShow={onShow} onPrice={(item) => { if (item.offer) openLink(item.offer.url); }} onRemove={(id) => {
       const next = picked.filter((value) => value !== id);
       setPicked(next);
@@ -228,8 +231,8 @@ function StaysContent({ city, area, stops, stay, onShow }: Omit<Props, 'visible'
 
   return <View style={styles.content}>
     <Text style={styles.lead}>
-      {area.latitudeDelta > 0.6 ? city.name + ' genelindeki oteller. Bir ilçeye odaklanmak için haritada oraya yaklaşıp yeniden aç.'
-        : 'Haritada görünen bölgedeki oteller (yalnız ' + city.name + ' sınırları içi). İlin tamamı için haritada uzaklaşıp yeniden aç.'}
+      {t(area.latitudeDelta > 0.6 ? '{city} genelindeki oteller. Bir ilçeye odaklanmak için haritada oraya yaklaşıp yeniden aç.'
+        : 'Haritada görünen bölgedeki oteller (yalnız {city} sınırları içi). İlin tamamı için haritada uzaklaşıp yeniden aç.', { city: city.name })}
     </Text>
 
     <PriceList rates={rates} limit={ratesLimit} dates={dates} priceText={priceText} cityUrl={bookingSearchUrl(city.name, stay)}
@@ -240,7 +243,7 @@ function StaysContent({ city, area, stops, stay, onShow }: Omit<Props, 'visible'
         const selected = value === kind;
         return <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => { haptics.selection(); setKind(value); setLimit(15); }}
           style={({ pressed }) => [styles.chip, selected && styles.chipSelected, pressed && styles.pressed]}>
-          <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{value + ' ' + (counts.get(value) ?? 0)}</Text>
+          <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{tx(value) + ' ' + (counts.get(value) ?? 0)}</Text>
         </Pressable>;
       })}
     </View>
@@ -257,8 +260,8 @@ function StaysContent({ city, area, stops, stay, onShow }: Omit<Props, 'visible'
 
     {/* Çubuk hep yerinde: ilk seçimde listenin kayıp dokunulan satırın yer değiştirmesi önlenir. */}
     <View style={styles.compareBar}>
-      <Text style={styles.compareText} numberOfLines={2}>{!picked.length ? 'Karşılaştırmak için en çok 3 otel seç'
-        : picked.length + ' otel seçildi' + (picked.length < 2 ? ' · bir tane daha seç' : '')}</Text>
+      <Text style={styles.compareText} numberOfLines={2}>{!picked.length ? t('Karşılaştırmak için en çok 3 otel seç')
+        : t(picked.length < 2 ? '{n} otel seçildi · bir tane daha seç' : '{n} otel seçildi', { n: picked.length })}</Text>
       <TravelButton title={t('Karşılaştır')} icon="git-compare-outline" disabled={picked.length < 2} onPress={() => { haptics.light(); onCompare(true); }} />
     </View>
 
@@ -273,14 +276,14 @@ function StaysContent({ city, area, stops, stay, onShow }: Omit<Props, 'visible'
       {listed.slice(0, limit).map((item, index) => {
         const selected = picked.includes(item.place.id);
         return <View key={item.place.id} style={[styles.row, index > 0 && styles.divided]}>
-          <Pressable accessibilityRole="button" accessibilityLabel={item.place.name + ', haritada göster'} onPress={() => { haptics.selection(); onShow(item.place); }}
+          <Pressable accessibilityRole="button" accessibilityLabel={t('{name}, haritada göster', { name: item.place.name })} onPress={() => { haptics.selection(); onShow(item.place); }}
             style={({ pressed }) => [styles.rowMain, pressed && styles.pressed]}>
             <View style={styles.rowIcon}><Ionicons name={(item.place.icon ?? 'bed-outline') as IconName} size={20} color={travel.pine} /></View>
             <View style={styles.flex}>
               <Text style={styles.rowTitle} numberOfLines={2}>{tx(item.place.name)}</Text>
-              <Text style={styles.rowMeta} numberOfLines={2}>{[item.kind, item.stars ? '★'.repeat(Math.min(5, item.stars)) + (item.superior ? '+' : '') : undefined,
-                formatDistance(item.distance) + ' ' + anchorLabel].filter(Boolean).join(' · ')}</Text>
-              {stops.length && item.nearStops ? <Text style={styles.rowNear}>{item.nearStops + ' gezi durağı 1,5 km içinde'}</Text> : null}
+              <Text style={styles.rowMeta} numberOfLines={2}>{[tType(item.kind), item.stars ? '★'.repeat(Math.min(5, item.stars)) + (item.superior ? '+' : '') : undefined,
+                t(toStops ? '{d} gezi duraklarına' : '{d} il merkezine', { d: formatDistance(item.distance) })].filter(Boolean).join(' · ')}</Text>
+              {stops.length && item.nearStops ? <Text style={styles.rowNear}>{tn('{n} gezi durağı 1,5 km içinde', item.nearStops)}</Text> : null}
             </View>
           </Pressable>
           {/* Fiyat etiketi yalnız gerçek fiyat varken (16 Aralık 2026): eskiden fiyatsız otelde de etiket vardı ve dokununca
@@ -289,18 +292,18 @@ function StaysContent({ city, area, stops, stay, onShow }: Omit<Props, 'visible'
             onPress={() => { haptics.light(); openLink(item.offer!.url); }} hitSlop={4}
             style={({ pressed }) => [styles.price, styles.priceLive, pressed && styles.pressed]}>
             <Text style={styles.priceValue} numberOfLines={1}>{formatStayPrice(item.offer.total, item.offer.currency)}</Text>
-            <Text style={styles.priceNights}>{nights + ' gece'}</Text>
+            <Text style={styles.priceNights}>{tn('{n} gece', nights)}</Text>
           </Pressable> : null}
-          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: selected }} accessibilityLabel={item.place.name + ', karşılaştırmaya ekle'}
+          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: selected }} accessibilityLabel={t('{name}, karşılaştırmaya ekle', { name: item.place.name })}
             onPress={() => toggle(item.place.id)} hitSlop={6} style={({ pressed }) => [styles.check, pressed && styles.pressed]}>
             <Ionicons name={selected ? 'checkmark-circle' : 'ellipse-outline'} size={26} color={selected ? travel.pine : travel.faint} />
           </Pressable>
         </View>;
       })}
     </View>
-    {listed.length > limit ? <TravelButton title={'Daha fazla göster (' + (listed.length - limit) + ')'} secondary onPress={() => setLimit((value) => value + 15)} /> : null}
+    {listed.length > limit ? <TravelButton title={t('Daha fazla göster ({n})', { n: listed.length - limit })} secondary onPress={() => setLimit((value) => value + 15)} /> : null}
     {status === 'loading' && all.length ? <Text style={styles.hint}>{t('Liste güncelleniyor…')}</Text> : null}
-    <Text style={styles.credit}>Otel verisi: © OpenStreetMap katkıcıları.{rates.offers.length ? ' Fiyatlar Booking.com, toplam konaklama, vergiler dahil olmayabilir.' : ''}</Text>
+    <Text style={styles.credit}>{t('Otel verisi: © OpenStreetMap katkıcıları.')}{rates.offers.length ? ' ' + t('Fiyatlar Booking.com, toplam konaklama, vergiler dahil olmayabilir.') : ''}</Text>
   </View>;
 }
 
@@ -313,8 +316,8 @@ function PriceList({ rates, limit, dates, priceText, cityUrl, onMore }: {
     <View style={styles.priceCardRow}>
       <Ionicons name="pricetag-outline" size={20} color={travel.pine} />
       <View style={styles.flex}>
-        <Text style={styles.priceCardTitle}>{t('Canlı fiyatlar henüz bağlı değil')}</Text>
-        <Text style={styles.rowMeta}>{t('Fiyatlar bağlanınca bu otellerin fiyatları burada, uygulamanın içinde görünecek.')}</Text>
+        <Text style={styles.priceCardTitle}>{t('Fiyat ve müsaitlik')}</Text>
+        <Text style={styles.rowMeta}>{t('Seçtiğin tarihlerin güncel fiyatları Booking.com’da açılır.')}</Text>
       </View>
     </View>
     <TravelButton title={t('Booking.com\'da ara')} icon="open-outline" secondary onPress={() => { haptics.light(); openLink(cityUrl); }} />
@@ -334,19 +337,19 @@ function PriceList({ rates, limit, dates, priceText, cityUrl, onMore }: {
       <View style={styles.flex}>
         <Text style={styles.offerName} numberOfLines={2}>{offer.name}</Text>
         <Text style={styles.rowMeta} numberOfLines={1}>{[offer.stars ? '★'.repeat(Math.min(5, Math.round(offer.stars))) : undefined,
-          offer.review ? 'Puan ' + offer.review.toFixed(1) : undefined, offer.address].filter(Boolean).join(' · ')}</Text>
+          offer.review ? t('Puan {n}', { n: offer.review.toFixed(1) }) : undefined, offer.address].filter(Boolean).join(' · ')}</Text>
       </View>
       <View style={styles.offerPrice}>
         <Text style={styles.priceValue}>{formatStayPrice(offer.total, offer.currency)}</Text>
         <Text style={styles.priceNights}>{priceText(offer).split(' · ')[1]}</Text>
       </View>
     </Pressable>)}
-    {rates.offers.length > limit ? <TravelButton title={'Daha fazla fiyat (' + (rates.offers.length - limit) + ')'} secondary onPress={onMore} /> : null}
+    {rates.offers.length > limit ? <TravelButton title={t('Daha fazla fiyat ({n})', { n: rates.offers.length - limit })} secondary onPress={onMore} /> : null}
   </View>;
 }
 
-function CompareView({ items, anchorLabel, dates, onBack, onShow, onPrice, onRemove }: {
-  items: Stay[]; anchorLabel: string; dates: string; onBack: () => void;
+function CompareView({ items, toStops, dates, onBack, onShow, onPrice, onRemove }: {
+  items: Stay[]; toStops: boolean; dates: string; onBack: () => void;
   onShow: (place: Place) => void; onPrice: (item: Stay) => void; onRemove: (id: string) => void;
 }) {
   // Her satırda en iyi değer (en yakın, en çok yıldız/oda/durak) mor ve kalın.
@@ -360,14 +363,14 @@ function CompareView({ items, anchorLabel, dates, onBack, onShow, onPrice, onRem
   const rows: Array<{ label: string; value: (item: Stay) => string; win?: (item: Stay) => boolean }> = [
     ...(Number.isFinite(cheapest) ? [{ label: 'Fiyat', value: (item: Stay) => item.offer ? formatStayPrice(item.offer.total, item.offer.currency) : '—',
       win: (item: Stay) => item.offer?.total === cheapest }] : []),
-    { label: 'Yıldız', value: (item) => item.stars ? '★'.repeat(Math.min(5, item.stars)) + (item.superior ? '+' : '') : 'Belirtilmemiş',
+    { label: 'Yıldız', value: (item) => item.stars ? '★'.repeat(Math.min(5, item.stars)) + (item.superior ? '+' : '') : t('Belirtilmemiş'),
       win: (item) => Boolean(item.stars) && item.stars === best.stars },
-    { label: 'Uzaklık (' + anchorLabel + ')', value: (item) => formatDistance(item.distance), win: (item) => item.distance === best.distance },
+    { label: toStops ? 'Uzaklık (gezi duraklarına)' : 'Uzaklık (il merkezine)', value: (item) => formatDistance(item.distance), win: (item) => item.distance === best.distance },
     { label: 'Yakındaki gezi durağı', value: (item) => String(item.nearStops), win: (item) => best.nearStops > 0 && item.nearStops === best.nearStops },
     { label: 'Oda sayısı', value: (item) => item.rooms ? String(item.rooms) : '—', win: (item) => Boolean(item.rooms) && item.rooms === best.rooms },
-    { label: 'Web sitesi', value: (item) => item.website ? 'Var' : '—' },
-    { label: 'Telefon', value: (item) => item.phone ? 'Var' : '—' },
-    { label: 'Erişilebilirlik', value: (item) => item.wheelchair === 'yes' ? 'Uygun' : item.wheelchair === 'limited' ? 'Kısmen' : item.wheelchair === 'no' ? 'Uygun değil' : '—' },
+    { label: 'Web sitesi', value: (item) => item.website ? t('Var') : '—' },
+    { label: 'Telefon', value: (item) => item.phone ? t('Var') : '—' },
+    { label: 'Erişilebilirlik', value: (item) => item.wheelchair === 'yes' ? t('Uygun') : item.wheelchair === 'limited' ? t('Kısmen') : item.wheelchair === 'no' ? t('Uygun değil') : '—' },
   ];
   return <View style={styles.content}>
     <Pressable accessibilityRole="button" accessibilityLabel={t('Listeye dön')} onPress={onBack} hitSlop={6}
@@ -380,7 +383,7 @@ function CompareView({ items, anchorLabel, dates, onBack, onShow, onPrice, onRem
         <TravelMaterial radius={22} />
         <View style={styles.columnHead}>
           <Text style={styles.columnTitle} numberOfLines={3} textBreakStrategy="balanced" android_hyphenationFrequency="normal">{tx(item.place.name)}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={item.place.name + ', karşılaştırmadan çıkar'} hitSlop={8} onPress={() => { haptics.selection(); onRemove(item.place.id); }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('{name}, karşılaştırmadan çıkar', { name: item.place.name })} hitSlop={8} onPress={() => { haptics.selection(); onRemove(item.place.id); }}>
             <Ionicons name="close-circle" size={20} color={travel.faint} />
           </Pressable>
         </View>
@@ -392,17 +395,17 @@ function CompareView({ items, anchorLabel, dates, onBack, onShow, onPrice, onRem
           </View>;
         })}
         <View style={styles.columnActions}>
-          {item.offer ? <Pressable accessibilityRole="button" accessibilityLabel={item.place.name + ', Booking.com teklifi'} onPress={() => { haptics.light(); onPrice(item); }}
+          {item.offer ? <Pressable accessibilityRole="button" accessibilityLabel={t('{name}, Booking.com teklifi', { name: item.place.name })} onPress={() => { haptics.light(); onPrice(item); }}
             style={({ pressed }) => [styles.columnButton, styles.columnPrimary, pressed && styles.pressed]}>
             <Ionicons name="pricetag-outline" size={15} color={travel.inverse} />
             <Text style={[styles.columnButtonText, { color: travel.inverse }]}>{t('Teklife git')}</Text>
           </Pressable> : null}
-          <Pressable accessibilityRole="button" accessibilityLabel={item.place.name + ', haritada göster'} onPress={() => { haptics.selection(); onShow(item.place); }}
+          <Pressable accessibilityRole="button" accessibilityLabel={t('{name}, haritada göster', { name: item.place.name })} onPress={() => { haptics.selection(); onShow(item.place); }}
             style={({ pressed }) => [styles.columnButton, pressed && styles.pressed]}>
             <Ionicons name="map-outline" size={15} color={travel.pine} />
             <Text style={styles.columnButtonText}>{t('Haritada')}</Text>
           </Pressable>
-          {item.website ? <Pressable accessibilityRole="link" accessibilityLabel={item.place.name + ', web sitesi'} onPress={() => openLink(item.website!)}
+          {item.website ? <Pressable accessibilityRole="link" accessibilityLabel={t('{name}, web sitesi', { name: item.place.name })} onPress={() => openLink(item.website!)}
             style={({ pressed }) => [styles.columnButton, pressed && styles.pressed]}>
             <Ionicons name="globe-outline" size={15} color={travel.pine} />
             <Text style={styles.columnButtonText}>{t('Web sitesi')}</Text>
@@ -410,7 +413,8 @@ function CompareView({ items, anchorLabel, dates, onBack, onShow, onPrice, onRem
         </View>
       </View>)}
     </View>
-    <Text style={styles.credit}>{'Mor değerler o satırdaki en iyisi. Fiyat ve müsaitlik Booking.com\'da' + (dates ? ' (' + dates + ')' : '') + ' görünür.'}</Text>
+    <Text style={styles.credit}>{t(dates ? 'Mor değerler o satırdaki en iyisi. Fiyat ve müsaitlik Booking.com\'da ({dates}) görünür.'
+      : 'Mor değerler o satırdaki en iyisi. Fiyat ve müsaitlik Booking.com\'da görünür.', { dates })}</Text>
   </View>;
 }
 
@@ -420,9 +424,8 @@ const styles = StyleSheet.create({
   content: { gap: 14, paddingHorizontal: 18, paddingTop: 4 },
   lead: { color: travel.muted, fontSize: 14, lineHeight: 20 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { minHeight: 36, paddingHorizontal: 14, borderRadius: 18, justifyContent: 'center', backgroundColor: travel.surface,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: travel.line },
-  chipSelected: { backgroundColor: travel.pine, borderColor: travel.pine },
+  chip: { minHeight: 36, paddingHorizontal: 14, borderRadius: 18, justifyContent: 'center', ...liquid.quiet },
+  chipSelected: { ...liquid.primary },
   chipText: { color: travel.ink, fontSize: 14, fontWeight: '600' },
   chipTextSelected: { color: travel.inverse },
   segment: { flexDirection: 'row', padding: 4, borderRadius: 22, gap: 4 },
@@ -467,8 +470,8 @@ const styles = StyleSheet.create({
   cellValue: { color: travel.ink, fontSize: 14, lineHeight: 19, fontWeight: '600' },
   cellWin: { color: travel.pine, fontWeight: '800' },
   columnActions: { gap: 6, marginTop: 4 },
-  columnButton: { minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, borderRadius: 20,
-    backgroundColor: travel.mint, paddingHorizontal: 6 },
-  columnPrimary: { backgroundColor: travel.pine },
+  columnButton: { minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, ...liquid.quiet, borderRadius: 20,
+    paddingHorizontal: 6 },
+  columnPrimary: { ...liquid.primary },
   columnButtonText: { color: travel.pine, fontSize: 13, fontWeight: '700' },
 });

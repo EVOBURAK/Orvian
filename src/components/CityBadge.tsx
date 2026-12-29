@@ -7,7 +7,7 @@ import type { Place } from '../data/places';
 import { colors, radius, spacing, type } from '../theme';
 import { ui } from './ScreenKit';
 
-import { tx } from '../i18n';
+import { tx, t } from '../i18n';
 export function CityBadge({ city, earned, size = 60 }: { city: BadgeCity; earned: boolean; size?: number }) {
   const art = cityArtwork[city.id];
   return (
@@ -25,8 +25,8 @@ export function CityBadge({ city, earned, size = 60 }: { city: BadgeCity; earned
 export function CityBadgeNotice({ place, visited }: { place: Place; visited: boolean }) {
   const city = cityForPlace(place);
   if (!city) return null;
-  const title = city.name + ' rozeti';
-  const detail = visited ? 'Bu ziyaret pasaportuna işlendi.' : 'Ziyaretini işaretlediğinde pasaportuna eklenir.';
+  const title = t('{city} rozeti', { city: city.name });
+  const detail = visited ? t('Bu ziyaret pasaportuna işlendi.') : t('Ziyaretini işaretlediğinde pasaportuna eklenir.');
   return (
     <View accessible accessibilityLabel={title + '. ' + detail} accessibilityLiveRegion="polite" style={[styles.notice, visited && styles.noticeEarned]}>
       <CityBadge city={city} earned={visited} size={45} />

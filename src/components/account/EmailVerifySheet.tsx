@@ -7,7 +7,8 @@ import { useAuth } from '../../context/AuthContext';
 import { useSocial } from '../../context/SocialContext';
 import { haptics } from '../../services/haptics';
 import { verifyEmail } from '../../services/social/emailAccount';
-import { colors, displayFont, radius, spacing } from '../../theme';
+import { colors, radius, spacing } from '../../theme';
+import { liquid } from '../liquid';
 
 import { t, tx } from '../../i18n';
 /**
@@ -15,7 +16,7 @@ import { t, tx } from '../../i18n';
  * önce şifreyle bağlanır; sunucu kodu o anda gönderir.
  */
 export function EmailVerifySheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
-  return <Sheet title={t('E-postanı doğrula')} visible={visible} onClose={onClose} swipeToClose>
+  return <Sheet title={t('E-postanı doğrula')} visible={visible} onClose={onClose} appearance="minimal" swipeToClose avoidKeyboard>
     <EmailVerifyForm active={visible} onDone={onClose} />
   </Sheet>;
 }
@@ -50,7 +51,7 @@ export function EmailVerifyForm({ active = true, onDone }: { active?: boolean; o
     setBusy(true);
     setError('');
     try { await task(); } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'İşlem tamamlanamadı.');
+      setError(failure instanceof Error ? failure.message : t('İşlem tamamlanamadı.'));
       haptics.error();
     } finally { setBusy(false); }
   }
@@ -58,19 +59,19 @@ export function EmailVerifyForm({ active = true, onDone }: { active?: boolean; o
   const link = () => act(async () => {
     await linkEmailAccount(password);
     social.connect();
-    setMessage('Kodu ' + (account?.email ?? 'e-postana') + ' adresine gönderdik.');
+    setMessage(t('Kodu {email} adresine gönderdik.', { email: account?.email ?? t('e-postana') }));
     setCooldown(45);
     setTimeout(() => codeRef.current?.focus(), 300);
   });
   const resend = () => act(async () => {
     const result = await verifyEmail();
     if (result.verified) { await markEmail({ verified: true }); haptics.success(); onClose(); return; }
-    setMessage('Yeni kodu ' + (account?.email ?? 'e-postana') + ' adresine gönderdik. Gelmediyse istenmeyen (spam) klasörüne bak ve adresi kontrol et.');
+    setMessage(t('Yeni kodu {email} adresine gönderdik. Gelmediyse istenmeyen (spam) klasörüne bak ve adresi kontrol et.', { email: account?.email ?? t('e-postana') }));
     setCooldown(45);
   });
   const confirm = () => act(async () => {
     const result = await verifyEmail(code.replace(/\D/g, ''));
-    if (!result.verified) throw new Error('Kod hatalı.');
+    if (!result.verified) throw new Error(t('Kod hatalı.'));
     await markEmail({ verified: true });
     haptics.success();
     onClose();
@@ -85,13 +86,13 @@ export function EmailVerifyForm({ active = true, onDone }: { active?: boolean; o
         <Button title={t('Bağla ve kod gönder')} busy={busy} disabled={!password || !ready} onPress={() => { void link(); }} />
         {!ready ? <Text style={styles.note}>{t('Sunucuya bağlanılıyor…')}</Text> : null}
       </> : <>
-        <Text style={styles.lead}>{message || ((account?.email ?? 'E-posta') + ' adresine 6 haneli bir kod gönderdik. Gelmediyse istenmeyen klasörüne bak.')}</Text>
+        <Text style={styles.lead}>{message || t('{email} adresine 6 haneli bir kod gönderdik. Gelmediyse istenmeyen klasörüne bak.', { email: account?.email ?? t('E-posta') })}</Text>
         <TextInput ref={codeRef} value={code} onChangeText={(value) => { setCode(value.replace(/\D/g, '').slice(0, 6)); setError(''); }}
           keyboardType="number-pad" textContentType="oneTimeCode" autoComplete="one-time-code" placeholder="000000"
           placeholderTextColor={colors.line} accessibilityLabel={t('Doğrulama kodu')} style={[styles.input, styles.code]} editable={!busy} maxLength={6} />
         <Button title={t('Doğrula')} busy={busy} disabled={code.length !== 6 || !ready} onPress={() => { void confirm(); }} />
         <Pressable accessibilityRole="button" disabled={busy || cooldown > 0 || !ready} onPress={() => { void resend(); }} hitSlop={8} style={styles.linkButton}>
-          <Text style={[styles.link, (cooldown > 0 || !ready) && styles.linkDim]}>{cooldown > 0 ? `Kodu tekrar gönder (${cooldown})` : 'Kodu tekrar gönder'}</Text>
+          <Text style={[styles.link, (cooldown > 0 || !ready) && styles.linkDim]}>{cooldown > 0 ? t('Kodu tekrar gönder ({n})', { n: cooldown }) : t('Kodu tekrar gönder')}</Text>
         </Pressable>
       </>}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{tx(error)}</Text> : null}
@@ -110,8 +111,8 @@ const styles = StyleSheet.create({
   lead: { color: colors.ink, fontSize: 16, lineHeight: 22 },
   input: { minHeight: 52, borderRadius: radius.md, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line,
     paddingHorizontal: spacing.md, fontSize: 17, color: colors.ink },
-  code: { fontFamily: displayFont, fontSize: 30, letterSpacing: 10, textAlign: 'center', minHeight: 64 },
-  button: { minHeight: 52, borderRadius: radius.pill, backgroundColor: colors.green, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.lg },
+  code: { fontWeight: '700', fontSize: 28, letterSpacing: 10, fontVariant: ['tabular-nums'], textAlign: 'center', minHeight: 64 },
+  button: { minHeight: 52, ...liquid.primary, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.lg },
   buttonDim: { opacity: 0.45 },
   buttonPressed: { opacity: 0.85 },
   buttonText: { color: colors.onDark, fontSize: 17, fontWeight: '600' },

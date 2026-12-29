@@ -1,0 +1,12 @@
+{
+  "NSLocationWhenInUseUsageDescription": "Orvian usa tu ubicación para mostrarte lugares cercanos y mantener actualizadas las indicaciones durante la navegación, incluso con la pantalla bloqueada.",
+  "NSLocationAlwaysAndWhenInUseUsageDescription": "Orvian usa tu ubicación con la pantalla bloqueada solo cuando has iniciado la navegación, para mantener actualizadas las indicaciones.",
+  "NSLocationAlwaysUsageDescription": "Orvian usa tu ubicación con la pantalla bloqueada solo cuando has iniciado la navegación, para mantener actualizadas las indicaciones.",
+  "ExpoLocationFullAccuracy": "Orvian necesita tu ubicación exacta durante la navegación para anunciar bien los giros.",
+  "NSCameraUsageDescription": "Orvian usa tu cámara para mostrarte la dirección en la imagen mientras caminas y para hacer fotos para tus mensajes.",
+  "NSMicrophoneUsageDescription": "Orvian usa tu micrófono para grabar los mensajes de voz que envías a tus amigos y las preguntas que haces a Orvian por voz.",
+  "NSPhotoLibraryUsageDescription": "Orvian accede a tus fotos para añadir las que elijas a tus publicaciones, mensajes y perfil.",
+  "NSPhotoLibraryAddUsageDescription": "Orvian guarda en tus fotos las imágenes de rutas y viajes que compartes, si se lo pides.",
+  "NSMotionUsageDescription": "Orvian usa los sensores de movimiento para saber hacia dónde apunta tu teléfono en el modo AR a pie.",
+  "NSFaceIDUsageDescription": "Orvian puede usar Face ID para proteger los datos de inicio de sesión que guarda en el almacenamiento seguro."
+}

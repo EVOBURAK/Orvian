@@ -1,6 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useState } from 'react';
-import { Alert, Image, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Image, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Alert } from '../../services/appAlert';
 import { Pressable } from '../Pressable';
 import type { FeedComment } from '../../context/DiscoveryContext';
 import type { IconName } from '../../icons';
@@ -8,6 +9,7 @@ import { haptics } from '../../services/haptics';
 import { PhotoCredit } from '../PhotoCredit';
 import { Sheet } from '../Sheet';
 import { TravelButton, TravelIconButton, TravelMaterial, travel } from '../TravelUI';
+import { liquid } from '../liquid';
 import type { CommunityFeedPhoto } from './CommunityFeedCard';
 
 import { t, tx } from '../../i18n';
@@ -25,18 +27,18 @@ const audiences: ReadonlyArray<{ id: FeedVisibility; label: string; icon: IconNa
   { id: 'friends', label: 'Arkadaşlar', icon: 'people-outline' },
 ];
 
-export function FeedComposeOptions({ visible, onClose, onDismiss, onChoose, visibility, onVisibility }: {
-  visible: boolean; onClose: () => void; onDismiss: () => void; onChoose: (mode: FeedComposerMode) => void;
+export function FeedComposeOptions({ storyOnly, visible, onClose, onDismiss, onChoose, visibility, onVisibility }: {
+  storyOnly?: boolean; visible: boolean; onClose: () => void; onDismiss: () => void; onChoose: (mode: FeedComposerMode) => void;
   /** Topluluk açıksa: paylaşımı kimler görsün. Verilmezse seçim gösterilmez (paylaşım yalnız cihazda). */
   visibility?: FeedVisibility; onVisibility?: (value: FeedVisibility) => void;
 }) {
-  return <Sheet title={t('Paylaş')} visible={visible} onClose={onClose} onDismiss={onDismiss} appearance="minimal" swipeToClose>
+  return <Sheet title={t(storyOnly?'Hikâye ekle':'Paylaş')} visible={visible} onClose={onClose} onDismiss={onDismiss} appearance="minimal" swipeToClose>
     {visibility && onVisibility ? <View style={styles.audience}>
       <Text style={styles.detail}>{t('Kimler görsün?')}</Text>
       <View style={styles.audienceRow} accessibilityRole="radiogroup">
         {audiences.map(({ id, label, icon }) => {
           const selected = visibility === id;
-          return <Pressable key={id} accessibilityRole="radio" accessibilityState={{ selected }} accessibilityLabel={label}
+          return <Pressable key={id} accessibilityRole="radio" accessibilityState={{ selected }} accessibilityLabel={tx(label)}
             onPress={() => { haptics.selection(); onVisibility(id); }}
             style={({ pressed }) => [styles.audienceChip, selected && styles.audienceChipOn, pressed && styles.pressed]}>
             <Ionicons name={icon} size={16} color={selected ? travel.inverse : travel.ink} />
@@ -47,8 +49,8 @@ export function FeedComposeOptions({ visible, onClose, onDismiss, onChoose, visi
     </View> : null}
     <View style={styles.group}>
       <TravelMaterial radius={23} />
-      {composeOptions.map(({ mode, icon, title, detail }, index) => <Pressable key={mode} accessibilityRole="button"
-        accessibilityLabel={title} accessibilityHint={detail} onPress={() => { haptics.selection(); onChoose(mode); }}
+      {composeOptions.filter(option=>!storyOnly||option.mode==='story').map(({ mode, icon, title, detail }, index) => <Pressable key={mode} accessibilityRole="button"
+        accessibilityLabel={tx(title)} accessibilityHint={tx(detail)} onPress={() => { haptics.selection(); onChoose(mode); }}
         style={({ pressed }) => [styles.option, index > 0 && styles.divider, pressed && styles.pressed]}>
         <View style={styles.icon}><Ionicons name={icon} size={22} color={travel.pine} /></View>
         <View style={styles.copy}><Text style={styles.strong}>{tx(title)}</Text><Text style={styles.detail}>{tx(detail)}</Text></View>
@@ -65,7 +67,7 @@ export function FeedPostOptions({ visible, actions, onChoose, onClose, onDismiss
   return <Sheet title={t('Gönderi seçenekleri')} visible={visible} onClose={onClose} onDismiss={onDismiss} appearance="minimal" swipeToClose>
     <View style={styles.group}>
       <TravelMaterial radius={23} />
-      {actions.map((action, index) => <Pressable key={action.label} accessibilityRole="button" accessibilityLabel={action.label}
+      {actions.map((action, index) => <Pressable key={action.label} accessibilityRole="button" accessibilityLabel={tx(action.label)}
         onPress={() => { haptics.selection(); onChoose(action); }}
         style={({ pressed }) => [styles.option, index > 0 && styles.divider, pressed && styles.pressed]}>
         <View style={styles.icon}><Ionicons name={action.icon} size={22} color={action.destructive ? '#9D274F' : travel.pine} /></View>
@@ -101,11 +103,11 @@ export function FeedCommentsSheet({ heading, comments, onClose, onAdd, onRemove 
       {comments.length ? <View style={styles.group}>
         <TravelMaterial radius={23} />
         {comments.map((comment, index) => <View key={comment.id} style={[styles.option, index > 0 && styles.divider]}>
-          <View style={styles.copy}><Text style={styles.strong}>{tx(comment.author)}</Text><Text style={styles.detail}>{tx(comment.text)}</Text></View>
+          <View style={styles.copy}><Text style={styles.strong}>{comment.author}</Text><Text style={styles.detail}>{comment.text}</Text></View>
           <TravelIconButton icon="trash-outline" label={t('Yorumu sil')} onPress={() => {
             Alert.alert(t('Yorum silinsin mi?'), comment.text, [
-              { text: 'Vazgeç', style: 'cancel' },
-              { text: 'Sil', style: 'destructive', onPress: () => { onRemove(comment.id); haptics.selection(); } },
+              { text: t('Vazgeç'), style: 'cancel' },
+              { text: t('Sil'), style: 'destructive', onPress: () => { onRemove(comment.id); haptics.selection(); } },
             ]);
           }} />
         </View>)}
@@ -163,8 +165,8 @@ const styles = StyleSheet.create({
   audience: { gap: 7, marginBottom: 12 },
   audienceRow: { flexDirection: 'row', gap: 8 },
   audienceChip: { flex: 1, minHeight: 44, borderRadius: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
-    backgroundColor: '#FFFFFFD9', borderWidth: 1, borderColor: travel.line },
-  audienceChipOn: { backgroundColor: travel.pine, borderColor: travel.pine },
+    ...liquid.quiet },
+  audienceChipOn: { ...liquid.primary },
   audienceText: { color: travel.ink, fontSize: 14, fontWeight: '700' },
   audienceTextOn: { color: travel.inverse },
 });

@@ -6,14 +6,16 @@ import { haptics } from '../../services/haptics';
 import { travel } from '../TravelUI';
 
 import { tx } from '../../i18n';
+import { PlusBadge } from '../PlusBadge';
 export { TravelTabs as TripTabs } from '../TravelUI';
 
-export function TripActionRow({ icon, title, onPress, divided }: { icon: IconName; title: string; onPress: () => void; divided?: boolean }) {
+export function TripActionRow({ icon, title, onPress, divided, plus }: { icon: IconName; title: string; onPress: () => void; divided?: boolean; /** Yalnız Orvian Plus'ta. */ plus?: boolean }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={title} onPress={onPress}
+    <Pressable accessibilityRole="button" accessibilityLabel={tx(title)} onPress={onPress}
       style={({ pressed }) => [styles.row, divided && styles.divided, pressed && styles.pressed]}>
       <View style={styles.icon}><Ionicons name={icon} size={21} color={travel.ink} /></View>
       <Text style={styles.rowText}>{tx(title)}</Text>
+      {plus ? <PlusBadge size={18} /> : null}
       <Ionicons name="chevron-forward" size={16} color={travel.faint} />
     </Pressable>
   );

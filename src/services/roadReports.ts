@@ -6,7 +6,7 @@ import type { GeoPoint } from '../routing';
 import { api, apiEnabled } from './social/api';
 
 /*
- * YOL BİLDİRİMLERİ (8 Aralık 2026): sürücü "ileride kaza var", "çevirme var" diye bildirir; rotasında bildirim olan
+ * YOL BİLDİRİMLERİ (8 Aralık 2026): sürücü "ileride kaza var", "hız kontrolü var" diye bildirir; rotasında bildirim olan
  * sürücüler önceden görür ve duyar. Yanından geçen "Hâlâ var" / "Yok" diye doğrular.
  *
  * Paylaşım: Orvian sunucusu (EXPO_PUBLIC_ORVIAN_API_URL → /v1/road-reports, bkz. server/api/). Bildirim bütün
@@ -21,7 +21,7 @@ export type RoadReport = {
   id: string;
   kind: ReportKind;
   point: GeoPoint;
-  /** Bildirenin gidiş yönü (derece). Çevirme gibi tek yönü ilgilendiren bildirimler karşı şeritte gösterilmez. */
+  /** Bildirenin gidiş yönü (derece). Hız kontrolü gibi tek yönü ilgilendiren bildirimler karşı şeritte gösterilmez. */
   heading?: number;
   at: number;
   expiresAt: number;
@@ -33,7 +33,8 @@ type Meta = { label: string; ahead: string; speech: string; icon: IconName; colo
 const minutes = (value: number) => value * 60_000;
 export const reportMeta: Record<ReportKind, Meta> = {
   accident: { label: 'Kaza', ahead: 'İleride kaza', speech: 'İleride kaza bildirildi. Dikkatli olun.', icon: 'car-sport', color: '#E5484D', glyph: '!', lifeMs: minutes(60) },
-  police: { label: 'Çevirme', ahead: 'İleride çevirme', speech: 'İleride polis çevirmesi bildirildi.', icon: 'shield-checkmark', color: '#3E63DD', glyph: 'P', lifeMs: minutes(90) },
+  // Kimlik sunucuda 'police' kalır; App Store 1.4.4 yüzünden alkol/kimlik çevirmesi değil yalnız hız kontrolü bildirilir.
+  police: { label: 'Hız kontrolü', ahead: 'İleride hız kontrolü', speech: 'İleride hız kontrolü bildirildi.', icon: 'speedometer', color: '#3E63DD', glyph: 'R', lifeMs: minutes(90) },
   jam: { label: 'Trafik', ahead: 'İleride yoğun trafik', speech: 'İleride yoğun trafik bildirildi.', icon: 'hourglass', color: '#D9480F', glyph: 'T', lifeMs: minutes(30) },
   roadwork: { label: 'Yol çalışması', ahead: 'İleride yol çalışması', speech: 'İleride yol çalışması var. Şerit daralabilir.', icon: 'construct', color: '#F08C00', glyph: 'Ç', lifeMs: minutes(360) },
   damaged: { label: 'Bozuk yol', ahead: 'İleride bozuk yol', speech: 'İleride bozuk yol bildirildi. Yavaşlayın.', icon: 'warning', color: '#9C6B30', glyph: 'B', lifeMs: minutes(3 * 1440) },

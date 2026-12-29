@@ -8,14 +8,15 @@ import type { ImageSourcePropType, StyleProp, ViewStyle } from 'react-native';
 import { cartoonPlaceIcon } from '../../data/cartoonPlaceIcon';
 import type { Place } from '../../data/places';
 import { haptics } from '../../services/haptics';
-import { formatDistance } from '../../services/routing';
+import { formatDistance } from '../../i18n/routeUnits';
 import { colors, spacing } from '../../theme';
 import { CartoonIcon } from '../CartoonIcon';
 import { Glass } from '../Glass';
 import { SpringPressable } from '../motion';
 import { usePlacePhoto } from '../usePlacePhoto';
 
-import { tx } from '../../i18n';
+import { t, tArea, tType, tx, upper } from '../../i18n';
+import { placeDescription } from '../../i18n/places';
 /*
  * VEYORA × APPLE LIQUID GLASS TASARIM KİTİ (2 Aralık 2026) — bütün ekranların ortak dili, sıfırdan.
  *
@@ -73,7 +74,7 @@ export function GlassIconButton({ icon, label, onPress, size = 44, prominent, co
   icon?: IconName; label: string; onPress: () => void; size?: number; prominent?: boolean; color?: string; image?: ImageSourcePropType; initials?: string;
 }) {
   return <Glass interactive prominent={prominent} tint={prominent ? colors.green : undefined} style={{ width: size, height: size, borderRadius: size / 2 }}>
-    <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={6} onPress={() => { haptics.selection(); onPress(); }} style={styles.center}>
+    <Pressable accessibilityRole="button" accessibilityLabel={tx(label)} hitSlop={6} onPress={() => { haptics.selection(); onPress(); }} style={styles.center}>
       {image ? <Image source={image} style={{ width: size - 6, height: size - 6, borderRadius: (size - 6) / 2 }} />
         : initials ? <Text style={styles.initials}>{tx(initials)}</Text>
           : icon ? <Ionicons name={icon} size={Math.round(size * 0.45)} color={prominent ? colors.onDark : color ?? colors.ink} /> : null}
@@ -100,7 +101,7 @@ export function GlassCapsule({ icon, text, onPress, label, prominent, trailingIc
 /** Büyük cam arama alanı (dokununca arama sayfası açılır). */
 export function GlassSearchField({ placeholder, onPress, trailing }: { placeholder: string; onPress: () => void; trailing?: ReactNode }) {
   return <Glass interactive style={styles.search}>
-    <Pressable accessibilityRole="search" accessibilityLabel={placeholder} onPress={() => { haptics.selection(); onPress(); }} style={styles.searchHit}>
+    <Pressable accessibilityRole="search" accessibilityLabel={tx(placeholder)} onPress={() => { haptics.selection(); onPress(); }} style={styles.searchHit}>
       <Ionicons name="search" size={19} color={colors.muted} />
       <Text style={styles.searchText} numberOfLines={1}>{tx(placeholder)}</Text>
       {trailing}
@@ -116,7 +117,7 @@ export function GlassChips<T extends string>({ items, value, onChange }: {
     {items.map((item) => {
       const active = item.id === value;
       return <Glass key={item.id} interactive prominent={active} tint={active ? colors.green : undefined} style={styles.chip}>
-        <Pressable accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={item.label}
+        <Pressable accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={tx(item.label)}
           onPress={() => { if (!active) { haptics.selection(); onChange(item.id); } }} style={styles.chipHit}>
           {item.icon ? <Ionicons name={item.icon} size={15} color={active ? colors.onDark : colors.green} /> : null}
           <Text style={[styles.chipText, active && styles.onDark]}>{tx(item.label)}</Text>
@@ -131,7 +132,7 @@ export function GlassButton({ title, icon, onPress, secondary, busy, style }: {
   title: string; icon?: IconName; onPress: () => void; secondary?: boolean; busy?: boolean; style?: StyleProp<ViewStyle>;
 }) {
   return <Glass interactive prominent={!secondary} tint={secondary ? undefined : colors.green} style={[styles.button, style]}>
-    <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ busy }} disabled={busy}
+    <Pressable accessibilityRole="button" accessibilityLabel={tx(title)} accessibilityState={{ busy }} disabled={busy}
       onPress={() => { haptics.light(); onPress(); }} style={styles.buttonHit}>
       {icon ? <Ionicons name={icon} size={18} color={secondary ? colors.green : colors.onDark} /> : null}
       <Text style={[styles.buttonText, secondary && { color: colors.green }]}>{tx(title)}</Text>
@@ -167,7 +168,7 @@ export function GlassStat({ value, label, onPress }: { value: string | number; l
 /** iOS gruplu liste kutusu: başlık, beyaz yuvarlak grup, alt not. */
 export function InsetGroup({ title, footer, children }: PropsWithChildren<{ title?: string; footer?: string }>) {
   return <View style={styles.groupWrap}>
-    {title ? <Text style={styles.groupTitle}>{title.toLocaleUpperCase('tr-TR')}</Text> : null}
+    {title ? <Text style={styles.groupTitle}>{upper(tx(title))}</Text> : null}
     <View style={styles.group}>{children}</View>
     {footer ? <Text style={styles.groupFooter}>{tx(footer)}</Text> : null}
   </View>;
@@ -177,7 +178,7 @@ export function InsetGroup({ title, footer, children }: PropsWithChildren<{ titl
 export function ListRow({ icon, color = colors.green, title, subtitle, value, onPress, last, trailing, destructive }: {
   icon?: IconName; color?: string; title: string; subtitle?: string; value?: string; onPress?: () => void; last?: boolean; trailing?: ReactNode; destructive?: boolean;
 }) {
-  return <Pressable accessibilityRole={onPress ? 'button' : 'text'} accessibilityLabel={[title, subtitle, value].filter(Boolean).join(', ')} disabled={!onPress}
+  return <Pressable accessibilityRole={onPress ? 'button' : 'text'} accessibilityLabel={[title, subtitle, value].filter(Boolean).map(tx).join(', ')} disabled={!onPress}
     onPress={onPress ? () => { haptics.selection(); onPress(); } : undefined} style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}>
     {icon ? <View style={[styles.rowIcon, { backgroundColor: destructive ? '#E5484D' : color }]}><Ionicons name={icon} size={17} color={colors.onDark} /></View> : null}
     <View style={[styles.rowBody, !last && styles.rowDivider]}>
@@ -214,7 +215,7 @@ export function PlaceImage({ place, style, iconSize = 64 }: { place: Place; styl
     <LinearGradient colors={[a, b]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[StyleSheet.absoluteFill, styles.center]}>
       <CartoonIcon name={cartoonPlaceIcon(place)} size={iconSize} />
     </LinearGradient>
-    {source && !failed ? <Image source={source} style={StyleSheet.absoluteFill} resizeMode="cover" onError={() => setFailed(true)} accessible={false} /> : null}
+    {source && !failed ? <Image source={source} style={[StyleSheet.absoluteFill, { width: 'auto', height: 'auto' }]} resizeMode="cover" onError={() => setFailed(true)} accessible={false} /> : null}
   </View>;
 }
 
@@ -226,7 +227,7 @@ export const PhotoCard = memo(function PhotoCard({ place, width, height, distanc
   place: Place; width: number; height: number; distance?: number; saved: boolean; visited?: boolean;
   onOpen: (place: Place) => void; onSave?: (place: Place) => void; large?: boolean;
 }) {
-  const meta = [place.typeLabel ?? place.category, distance !== undefined && Number.isFinite(distance) ? formatDistance(distance) : place.district].filter(Boolean).join(' · ');
+  const meta = [tType(place.typeLabel ?? place.category), distance !== undefined && Number.isFinite(distance) ? formatDistance(distance) : tArea(place.district)].filter(Boolean).join(' · ');
   return <SpringPressable accessibilityRole="button" accessibilityLabel={place.name + ', ' + meta} scaleTo={0.97} onPress={() => onOpen(place)}
     style={[styles.photoCard, { width, height, borderRadius: large ? glass.card : glass.tile }]}>
     <PlaceImage place={place} style={StyleSheet.absoluteFill} iconSize={Math.round(width * 0.36)} />
@@ -234,16 +235,16 @@ export const PhotoCard = memo(function PhotoCard({ place, width, height, distanc
     <View style={styles.photoTop}>
       {visited ? <View style={styles.visited}><Ionicons name="checkmark" size={13} color={colors.onDark} /></View> : <View />}
       {onSave ? <Glass interactive clear dark style={styles.saveGlass}>
-        <Pressable accessibilityRole="button" accessibilityLabel={saved ? 'Kayıtlardan çıkar' : 'Kaydet'} hitSlop={8}
+        <Pressable accessibilityRole="button" accessibilityLabel={saved ? t('Kayıtlardan çıkar') : t('Kaydet')} hitSlop={8}
           onPress={() => { haptics.light(); onSave(place); }} style={styles.center}>
           <Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={17} color={colors.onDark} />
         </Pressable>
       </Glass> : null}
     </View>
     <Glass clear dark pointerEvents="none" style={[styles.caption, large && styles.captionLarge]}>
-      <Text style={styles.captionMeta} numberOfLines={1}>{meta.toLocaleUpperCase('tr-TR')}</Text>
+      <Text style={styles.captionMeta} numberOfLines={1}>{upper(meta)}</Text>
       <Text style={[styles.captionTitle, large && styles.captionTitleLarge]} numberOfLines={2}>{tx(place.name)}</Text>
-      {large && place.description ? <Text style={styles.captionText} numberOfLines={2}>{tx(place.description)}</Text> : null}
+      {large && place.description ? <Text style={styles.captionText} numberOfLines={2}>{placeDescription(place.description)}</Text> : null}
     </Glass>
   </SpringPressable>;
 });
@@ -252,7 +253,7 @@ export const PhotoCard = memo(function PhotoCard({ place, width, height, distanc
 export const PlaceListRow = memo(function PlaceListRow({ place, distance, saved, visited, last, onOpen, onSave }: {
   place: Place; distance?: number; saved: boolean; visited?: boolean; last?: boolean; onOpen: (place: Place) => void; onSave?: (place: Place) => void;
 }) {
-  const meta = [place.typeLabel ?? place.category, distance !== undefined && Number.isFinite(distance) ? formatDistance(distance) : place.district].filter(Boolean).join(' · ');
+  const meta = [tType(place.typeLabel ?? place.category), distance !== undefined && Number.isFinite(distance) ? formatDistance(distance) : tArea(place.district)].filter(Boolean).join(' · ');
   return <Pressable accessibilityRole="button" accessibilityLabel={place.name + ', ' + meta} onPress={() => { haptics.selection(); onOpen(place); }}
     style={({ pressed }) => [styles.placeRow, pressed && styles.rowPressed]}>
     <PlaceImage place={place} style={styles.placeThumb} iconSize={34} />
@@ -262,7 +263,7 @@ export const PlaceListRow = memo(function PlaceListRow({ place, distance, saved,
         <Text style={styles.rowSubtitle} numberOfLines={1}>{tx(meta)}</Text>
       </View>
       {visited ? <Ionicons name="checkmark-circle" size={18} color={colors.green} /> : null}
-      {onSave ? <Pressable accessibilityRole="button" accessibilityLabel={saved ? 'Kayıtlardan çıkar' : 'Kaydet'} hitSlop={10}
+      {onSave ? <Pressable accessibilityRole="button" accessibilityLabel={saved ? t('Kayıtlardan çıkar') : t('Kaydet')} hitSlop={10}
         onPress={() => { haptics.light(); onSave(place); }} style={styles.rowSave}>
         <Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={19} color={saved ? colors.green : '#B4B4B8'} />
       </Pressable> : null}

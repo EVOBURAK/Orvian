@@ -19,8 +19,9 @@ on:
 jobs:
   ios:
     if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[ios]') }}
-    runs-on: macos-26
-    timeout-minutes: 100
+    # 29 Aralık 2026: Apple silikonlu Mac'lerde (macos-26) yer yoktu, iş 15 dakikada iptal oluyordu. Intel ayrı havuz, daha yavaş.
+    runs-on: macos-26-intel
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
 

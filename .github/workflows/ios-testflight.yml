@@ -30,7 +30,11 @@ jobs:
         run: |
           [ -n "$EXPO_TOKEN" ] || { echo "::error title=Expo anahtarı::EXPO_TOKEN sırrı kayıtlı değil"; exit 1; }
           npm install --silent --no-save --prefix "$RUNNER_TEMP/eas" eas-cli >/dev/null 2>&1
-          out=$("$RUNNER_TEMP/eas/node_modules/.bin/eas" build:version:get --platform ios --profile production --json --non-interactive 2>&1) \
+          eas="$RUNNER_TEMP/eas/node_modules/.bin/eas"
+          who=$("$eas" whoami 2>&1) || { echo "::error title=Expo girişi::$(echo "$who" | tail -n 4 | tr '\n' ' ')"; exit 1; }
+          echo "::notice title=Expo girişi::tamam"
+          npm ci --ignore-scripts --no-audit --no-fund >/dev/null 2>&1 || { echo "::error title=Paketler::npm ci olmadı"; exit 1; }
+          out=$("$eas" build:version:get --platform ios --profile production --json --non-interactive 2>&1) \
             || { echo "::error title=Expo::$(echo "$out" | tail -n 6 | tr '\n' ' ')"; exit 1; }
           echo "::notice title=Expo::$(echo "$out" | tail -n 4 | tr '\n' ' ')"
 

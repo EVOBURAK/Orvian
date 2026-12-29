@@ -17,8 +17,25 @@ on:
         default: true
 
 jobs:
-  ios:
+  # Mac beklemeden önce: Expo anahtarı kayıtlı ve geçerli mi, sayaç okunuyor mu. Anahtarın kendisi hiçbir yere yazılmaz.
+  hazirlik:
     if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[ios]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Expo anahtarı
+        run: |
+          [ -n "$EXPO_TOKEN" ] || { echo "::error title=Expo anahtarı::EXPO_TOKEN sırrı kayıtlı değil"; exit 1; }
+          npm install --silent --no-save --prefix "$RUNNER_TEMP/eas" eas-cli >/dev/null 2>&1
+          out=$("$RUNNER_TEMP/eas/node_modules/.bin/eas" build:version:get --platform ios --profile production --json --non-interactive 2>&1) \
+            || { echo "::error title=Expo::$(echo "$out" | tail -n 6 | tr '\n' ' ')"; exit 1; }
+          echo "::notice title=Expo::$(echo "$out" | tail -n 4 | tr '\n' ' ')"
+
+  ios:
+    needs: hazirlik
     # 29 Aralık 2026: Apple silikonlu Mac'lerde (macos-26) yer yoktu, iş 15 dakikada iptal oluyordu. Intel ayrı havuz, daha yavaş.
     runs-on: macos-26-intel
     timeout-minutes: 180

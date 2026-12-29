@@ -1,3 +1,6 @@
+import { useCampaigns, type HouseAd } from '../data/houseAds';
+import { FeedAd } from '../components/sponsor/SponsorParts';
+import { usePremium } from '../context/PremiumContext';
 import { SlidingSelection } from '../components/SlidingSelection';
 import { InboxAction } from '../components/social/InboxAction';
 import { provinces } from '../data/provinces';
@@ -78,7 +81,9 @@ const filters: ReadonlyArray<{ id: Filter; label: string; icon: IconName }> = [
 
 /** remote: sunucudaki gönderi (başkalarının ya da senin). local: bu cihazdaki kaydı (sunucudaki kopyasıyla eşleşmişse ikisi de). */
 type Entry = { post: FeedPost; editorial?: FeedEditorialPost; category: FeedEditorialCategory; place?: Place; remote?: RemotePost; local?: FeedPost };
-type FeedRow = { key: string; entry: Entry } | { key: string; route: RouteExample };
+type FeedRow = { key: string; entry: Entry } | { key: string; route: RouteExample } | { key: string; ad: HouseAd };
+/** Akışta reklamın yeri: üçüncü paylaşımdan sonra, sonra her sekiz paylaşımda bir. */
+const AD_FIRST = 3, AD_EVERY = 8;
 type Panel = { kind: 'compose'; storyOnly?:boolean } | { kind: 'options'; actions: FeedPostAction[] } | { kind: 'comments'; post: FeedPost } | { kind: 'place'; place: Place } |
   { kind: 'gallery'; post: FeedPost; photos: readonly CommunityFeedPhoto[]; initial: number } | { kind: 'remoteComments'; post: RemotePost; place?: Place } | { kind: 'people' }
   | { kind: 'person'; person: SocialPerson };
@@ -308,6 +313,9 @@ function CommunityFeed() {
     return [...shared, ...local].sort((a, b) => (b.post.createdAt ?? 0) - (a.post.createdAt ?? 0));
   }, [byId, linkedRemote, remote.posts, remoteLinks, social.me?.id, userPosts]);
 
+  const { active: plus } = usePremium();
+  const campaigns = useCampaigns(focused, undefined, 'feed');
+  const ads = useMemo(() => plus ? [] : campaigns, [plus, campaigns]);
   const rows = useMemo<FeedRow[]>(() => {
     const words = normalizeSearch(query).split(' ').filter(Boolean);
     const visible = entries.filter(({ post, category, editorial, remote: shared, local }) => {
@@ -332,8 +340,12 @@ function CommunityFeed() {
         }
       }
     }
+    if (filter === 'all' && !words.length) {
+      let added = 0;
+      for (let at = AD_FIRST; at <= items.length && added < ads.length; at += AD_EVERY + 1) { items.splice(at, 0, { key: ads[added].id, ad: ads[added] }); added++; }
+    }
     return items;
-  }, [entries, filter, followed, now, query, saved, savedPosts, social.me?.id]);
+  }, [ads, entries, filter, followed, now, query, saved, savedPosts, social.me?.id]);
 
   const goTop = useCallback(() => list.current?.scrollToOffset({ offset: 0, animated: false }), []);
   const chooseFilter = useCallback((next: Filter) => {
@@ -532,6 +544,7 @@ function CommunityFeed() {
   }, [social]);
 
   const renderRow = useCallback(({ item }: { item: FeedRow }) => {
+    if ('ad' in item) return <FeedAd ad={item.ad} />;
     if ('route' in item) return <RouteRow route={item.route} onOpen={openRoute} />;
     const entry = item.entry;
     const { post, place, editorial, remote: shared } = entry;

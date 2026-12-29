@@ -172,6 +172,9 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
       { title: '8. Reklamlar ve takip', paragraphs: [
         'Orvian seni başka uygulama ve sitelerde takip etmez, reklam kimliğini toplamaz. “Sponsorlu” içerikler kim olduğuna göre seçilmez. Bir ile ait reklam yalnız o ildeyken ya da o ile bakarken görünür; '
           + 'bu seçimi telefonun yapar, konumun bunun için hiçbir yere gönderilmez.',
+        'Sponsorlu bir içeriğin günde kaç kez görüldüğü ve kaç kez dokunulduğu (yol tarifi, arama, web sitesi, kupon) yalnız toplam sayı olarak tutulur; hesabın, cihazın ve konumun bu sayıya yazılmaz.',
+        '“Ortaklık” etiketli bağlantılar (otel, tur, araç kiralama gibi) seni başka bir siteye götürür; bağlantıda baktığın şehir bulunabilir. Rezervasyondan komisyon alabiliriz. O sitede kendi gizlilik kuralları geçerlidir.',
+        'İşletme başvurusu gönderirsen işletme adın, iletişim bilgin ve notun yalnız sana dönmek için kullanılır; işlem bitince, en geç 180 gün sonra silinir.',
         'Google AdMob reklamı gösterilen sürümlerde yalnızca kişiselleştirilmemiş reklam istenir. Google bu durumda reklam sunumu, ölçüm ve kötüye kullanımın önlenmesi için IP adresi, yaklaşık konum, cihaz bilgisi, reklam etkileşimleri ve tanılama verilerini işleyebilir. Gezi planların ve GPS koordinatların reklam isteğine eklenmez. Google gizlilik politikası: https://policies.google.com/privacy',
       ] },
       { title: '9. Güvenlik', paragraphs: [
@@ -222,6 +225,7 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
         'Akış, arkadaşlık, mesajlaşma, paylaşım linkleri ve hesabınla gelen, istediğin an kapatabildiğin bulut yedeği: sözleşmenin ifası (md. 5/2-c).',
         'Bildirim göndermek: sözleşmenin ifası (md. 5/2-c); bildirimler ancak telefonunda izin verirsen gönderilir.',
         'Orvian Plus aboneliğini tanımak ve yönetmek: sözleşmenin ifası (md. 5/2-c).',
+        'İşletmen için gönderdiğin başvuruyu yanıtlamak (işletme adı, iletişim bilgisi, not): sözleşmenin kurulması (md. 5/2-c).',
         'Yapay zekâ ile yazılı yanıt üretmek ve trafik yoğunluğu için hız örneği toplamak: açık rızan (md. 5/1). Ziyaretlerini arkadaşlarına göstermek de ancak sen açarsan, açık rızanla olur. Hepsini Ayarlar › Verilerim ve gizlilik’ten istediğin an geri alabilirsin.',
         'Hesap açarken yaş sınırını denetlemek: hukuki yükümlülüğümüz (md. 5/2-ç).',
         'Hizmetin güvenliğini sağlamak; dolandırıcılık, istenmeyen mesaj ve kötüye kullanımı önlemek; şikâyetleri incelemek: temel hak ve özgürlüklerine zarar '
@@ -242,7 +246,7 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
       ] },
       { title: '6. Saklama süresi', paragraphs: [
         'Verilerin hesabın açık olduğu sürece saklanır; hesabını sildiğinde sunucudaki profilin, gönderilerin, mesajların ve yedeğin kalıcı olarak silinir. '
-          + 'Doğrulama kodları 15 dakika, hikâyeler 24 saat, yol bildirimleri türüne göre 30 dakika ile 3 gün arasında, trafik örnekleri en çok iki saat tutulur.',
+          + 'Doğrulama kodları 15 dakika, hikâyeler 24 saat, yol bildirimleri türüne göre 30 dakika ile 3 gün arasında, trafik örnekleri en çok iki saat, işletme başvuruları en geç 180 gün tutulur.',
       ] },
       { title: '7. Hakların (KVKK md. 11)', paragraphs: [
         'Kişisel verilerinin işlenip işlenmediğini öğrenme; işlenmişse buna ilişkin bilgi isteme; işlenme amacını ve amacına uygun kullanılıp kullanılmadığını öğrenme; '

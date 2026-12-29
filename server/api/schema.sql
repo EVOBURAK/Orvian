@@ -302,3 +302,15 @@ CREATE INDEX IF NOT EXISTS journey_replies_card ON journey_replies(card,created 
 
 -- Orvian Plus (29 Aralık 2026): until = mağazanın bildirdiği bitiş, gift = elle verilen süre (ikisi de ms).
 CREATE TABLE IF NOT EXISTS plus_members (member TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, until INTEGER NOT NULL DEFAULT 0, gift INTEGER NOT NULL DEFAULT 0);
+
+-- Sponsorluk ve gelir (30 Aralık 2026, sponsors.js). sponsor_stats yalnız sayı tutar: kişi, cihaz ve konum yazılmaz.
+CREATE TABLE IF NOT EXISTS sponsor_extras (id TEXT PRIMARY KEY, tier INTEGER NOT NULL DEFAULT 1, offer TEXT, code TEXT, starts_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS campaign_plans (id TEXT PRIMARY KEY, slots TEXT NOT NULL, starts_at INTEGER NOT NULL DEFAULT 0, ends_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS sponsor_stats (day INTEGER NOT NULL, target TEXT NOT NULL, event TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, target, event));
+CREATE INDEX IF NOT EXISTS sponsor_stats_target ON sponsor_stats(target, day);
+CREATE TABLE IF NOT EXISTS sponsor_deals (
+ id TEXT PRIMARY KEY, customer TEXT NOT NULL, contact TEXT, package TEXT, price INTEGER NOT NULL, paid_at INTEGER NOT NULL DEFAULT 0,
+ starts_at INTEGER NOT NULL DEFAULT 0, ends_at INTEGER NOT NULL DEFAULT 0, linked TEXT, note TEXT, created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sponsor_leads (id TEXT PRIMARY KEY, name TEXT NOT NULL, contact TEXT NOT NULL, city TEXT, tier INTEGER NOT NULL DEFAULT 1, note TEXT, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS partner_links (kind TEXT PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL DEFAULT 0);

@@ -48,6 +48,9 @@ export type PlaceDetails = {
   fee?: string;
   website?: string;
   phone?: string;
+  /** Sponsorlu işletmenin kampanyası ve kupon kodu. */
+  offer?: string;
+  offerCode?: string;
   elevation?: string;
   wheelchair?: 'yes' | 'limited' | 'no';
   /** Kültür Varlıkları tescil numarası (OpenStreetMap ref:kulturvarliklari). */

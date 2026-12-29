@@ -19,6 +19,9 @@ export type HouseAd = {
   lang?: string;
 };
 
+/** Web adresi değil: ExternalLinkProvider bunu görünce işletme başvuru formunu açar. */
+export const SPONSOR_FORM_URL = 'orvian:sponsor';
+
 export const houseAds: readonly HouseAd[] = [
   {
     id: 'ad-orvian-partner',
@@ -26,19 +29,21 @@ export const houseAds: readonly HouseAd[] = [
     subtitle: 'Bu alanda otelini, restoranını ya da turunu göster.',
     action: 'Reklam ver',
     source: require('../../assets/experience/veyora-road-trip.webp'),
-    url: 'mailto:iletisim@evocorp.dev?subject=' + encodeURIComponent('Orvian reklam alanı'),
+    url: SPONSOR_FORM_URL,
   },
 ];
 
 export const isAdId = (id: string) => id.startsWith('ad-');
 
-type Campaign = {id:string; title:string; subtitle:string; url:string; image:string; speech?:string; lang?:string; province?:string};
+/** Reklamın yayın yeri; sürücü ekranındaki banner Keşfet reklamlarını kullanır. */
+export type AdSlot = 'discover' | 'trips' | 'feed';
+type Campaign = {slots?:AdSlot[]; id:string; title:string; subtitle:string; url:string; image:string; speech?:string; lang?:string; province?:string};
 let cache:Campaign[] = [];
 let refreshed = 0;
 let inflight: Promise<Campaign[]> | undefined;
 function load(fresh=false) {
   if (!fresh && Date.now()-refreshed<60000) return Promise.resolve(cache);
-  return inflight ??= api<{ads:Campaign[]}>('/v1/campaigns?v=2',{auth:false,timeoutMs:6500}).then(({ads})=>{
+  return inflight ??= api<{ads:Campaign[]}>('/v1/campaigns?v=3',{auth:false,timeoutMs:6500}).then(({ads})=>{
     cache=ads.filter(ad=>ad.url.startsWith('https://') && ad.image.startsWith('https://'));
     refreshed=Date.now();
     return cache;
@@ -85,7 +90,7 @@ export function useNavigationSponsor(active:boolean,province?:string){
   },[line]);
   return prepared===line ? line : undefined;
 }
-export function useCampaigns(active:boolean,province?:string){
+export function useCampaigns(active:boolean,province?:string,slot:AdSlot='discover'){
   const [ads,setAds]=useState(cache);
   useEffect(()=>{
     if(!apiEnabled||!active)return;
@@ -97,7 +102,8 @@ export function useCampaigns(active:boolean,province?:string){
     return ()=>{live=false;clearInterval(interval);};
   },[active]);
   return useMemo(()=>{
-    const valid=forRegion(ads,province);
+    const valid=forRegion(ads,province).filter(ad=>ad.slots?ad.slots.includes(slot):slot!=='feed');
+    if(slot==='feed'&&!valid.length)return [];
     return valid.length?valid.map(ad=>({id:'ad-'+ad.id,title:ad.title,subtitle:ad.subtitle,action:t('İncele'),url:ad.url,source:{uri:ad.image===apiBase+'/v1/campaigns/'+ad.id?ad.image+'?v=2':ad.image}})):houseAds.map(ad=>({...ad,title:t(ad.title),subtitle:t(ad.subtitle),action:t(ad.action)}));
-  },[ads,province]);
+  },[ads,province,slot]);
 }

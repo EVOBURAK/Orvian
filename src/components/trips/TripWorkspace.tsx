@@ -29,6 +29,7 @@ import { TripActionRow } from './TripControls';
 import { addedByName, StopVote, TripMembersCard } from './TripMembers';
 import { useSharedTrips } from '../../context/SharedTripsContext';
 import { tripStopCount } from './TripCover';
+import { PartnerRow } from '../sponsor/SponsorParts';
 
 
 import { t, tArea, tx, tn, tType } from '../../i18n';
@@ -468,6 +469,7 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
           </TravelPanel>
         </> : readOnly ? null : <TravelButton secondary title={t('Geziyi düzenle')} onPress={onEdit} />}
 
+        <PartnerRow active city={trip.destination.split(',')[0].trim()} point={trip.destinationPoint} />
         <TravelPanel style={styles.actionGroup}>
           <TripActionRow icon="document-text-outline" title={t('Planı dosya olarak paylaş')} plus={freePlan} divided onPress={() => { void shareFile('txt'); }} />
           <TripActionRow icon="location-outline" title={t('GPX duraklarını paylaş')} plus={freePlan} onPress={() => { void shareFile('gpx'); }} />

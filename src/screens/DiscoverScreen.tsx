@@ -28,6 +28,8 @@ import { PersonalRoutesList, PersonalRoutesShelf } from '../components/discover/
 import { startsFromHere, usePersonalRoutes, useSavePersonalRoute } from '../components/discover/usePersonalRoutes';
 import type { PersonalRoute } from '../services/personalRoutes';
 import { houseAds as defaultAds, isAdId, useCampaigns } from '../data/houseAds';
+import { PartnerRow, SponsoredShelf } from '../components/sponsor/SponsorParts';
+import { countSponsor } from '../services/sponsorStats';
 import { ShortcutArt } from '../components/AnimatedArtwork';
 import { LocationProbe } from '../components/LocationProbe';
 import { placeImage } from '../components/PlaceInsights';
@@ -558,9 +560,11 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
       ...places,
     ];
   }, [nearMe, location, regionPoint, featuredPlaces, houseAds]);
+  useEffect(() => { if (animateEditorial) for (const ad of houseAds) countSponsor(ad.id, 'view'); }, [animateEditorial, houseAds]);
+  const openSponsored = useCallback((place: Place) => navigation.navigate('Harita', { focusPlace: place, focusRequest: Date.now() }), [navigation]);
   const openFeature = useCallback((id: string) => {
     if (leadRoutes.some((route) => route.id === id)) { openRoute(id); return; }
-    if (isAdId(id)) { const ad=houseAds.find(item=>item.id===id); if(ad)requestLink(ad.url); return; }
+    if (isAdId(id)) { const ad=houseAds.find(item=>item.id===id); if(ad){ countSponsor(ad.id, 'web'); requestLink(ad.url); } return; }
     const place = featuredPlaces.find((item) => item.id === id);
     if (place) openPlace(place);
   }, [featuredPlaces, openPlace, openRoute, houseAds, requestLink]);
@@ -676,6 +680,8 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
           </View>
 
         </Stagger></View>
+        <SponsoredShelf active={active} center={(nearMe ? location : undefined) ?? regionPoint} onOpen={openSponsored} />
+        <PartnerRow active={active} city={broad ? 'Türkiye' : region} point={broad ? undefined : regionPoint} />
         <DiscoveryAd active={active && !selected && !filtersOpen && !routesOpen && !searchOpen && !placesOpen} />
         </View>
         <View style={[styles.column, { width: trailing }, split && { alignSelf: 'flex-start', paddingLeft: 0 }]}>

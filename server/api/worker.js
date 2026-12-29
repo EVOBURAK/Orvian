@@ -8,6 +8,7 @@ import { aiRoute } from './ai.js';
 import { FREE_VOICE_MS, freeTier, PLUS, plusHook, plusOf, syncPlus } from './plus.js';
 import { acceptedLanguage, dirOf, langOf, mailText, pageText, pushText } from './strings.js';
 import { profanityFilter } from './profanity.js';
+import { sponsorRoute } from './sponsors.js';
 import { CHAT_LEVEL, chatExtras } from './messages.js';
 import { visitRoute } from './visits.js';
 import mailHero from './mail/hero.jpg';
@@ -1349,6 +1350,11 @@ async function route(request, env, ctx) {
     await db.prepare('INSERT INTO voice_work(id,language,phrase,requested,audio) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(id) DO UPDATE SET audio=excluded.audio')
       .bind(id,lang,phrase,now,bytes.buffer).run();
     return json({ id });
+  }
+  if (path === '/v1/partners' || path === '/v1/sponsor-events' || path === '/v1/sponsor-leads') {
+    const answer = await sponsorRoute(request, db, { json, fail, newId, cleanText, clean: (text) => !offensive(text),
+      limit: async (action, max, windowMs) => limited(env, action, await who(request, env), max, windowMs) });
+    if (answer) return answer;
   }
   if (path.startsWith('/v1/campaigns/') || path === '/v1/campaigns' || path === '/v1/sponsored-places' || path.startsWith('/v1/sponsored-places/') || path.startsWith('/v1/console/')) {
     const answer = await consoleRoute(request, db, { json, fail, sha256, newId, cleanText, fold, randomToken, passwordHash, accountDeletion,

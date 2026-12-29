@@ -141,6 +141,11 @@ import { useDoubleShake } from '../services/useDoubleShake';
 import { isNightDriving } from '../services/drivingAdvisories';
 import { isLittleKnown } from '../services/littleKnown';
 import { useSponsoredPlaces, withSponsored } from '../services/sponsoredPlaces';
+import { snapAlongRoute } from '../routing';
+import { countSponsor } from '../services/sponsorStats';
+import { SPONSOR_FORM_URL } from '../data/houseAds';
+import { useExternalLink } from '../components/ExternalLinkDialog';
+import { SponsoredTag, SponsorOffer } from '../components/sponsor/SponsorParts';
 import { usePremium } from '../context/PremiumContext';
 import { colors, spacing, systemFont } from '../theme';
 
@@ -3008,16 +3013,23 @@ export function MapScreen({ navigation, route }: {
   useEffect(() => { carouselLock.current = false; }, [filter, scope, hotelMode]);
   // Sponsorlu işletmeler: görünen alandakiler (merkeze yakın olan önce). Kendi listelerinde (kaydedilen, gidilen, not) görünmez.
   // Haritadaki işletme bir yer kaydıdır, Plus'ta da görünür; Plus yalnız banner ve sesli reklamı kaldırır.
-  const sponsored = useSponsoredPlaces(mapVisible && scope === 'Keşif' && !navigating);
-  const visibleSponsored = useMemo(() => zoomedOut || filter === 'Kaydedilen' || filter === 'Gittiğim' || filter === 'Notlarım' ? []
+  const sponsored = useSponsoredPlaces(mapVisible && !navigating && (scope === 'Keşif' || Boolean(current)));
+  // Vitrin paketindekiler rota önizlemesinde de görünür: yola 1,5 km'den yakınsa. Sürüş sırasında hiçbiri çizilmez.
+  const roadside = useMemo(() => scope === 'Rota' && current && !navigating
+    ? snapAlongRoute(current.coordinates, sponsored.filter(({ tier }) => tier >= 3), ({ point }) => point, 1500).slice(0, 6).map(({ item }) => item) : [], [scope, current, navigating, sponsored]);
+  const visibleSponsored = useMemo(() => scope === 'Rota' ? roadside : zoomedOut || filter === 'Kaydedilen' || filter === 'Gittiğim' || filter === 'Notlarım' ? []
     : sponsored.filter(({ point }) => inViewport(point, viewport))
       .map((item) => ({ ...item, distance: distanceMeters(viewport, item.point) })).sort((a, b) => a.distance - b.distance).slice(0, 12),
-  [sponsored, viewport, zoomedOut, filter]);
+  [sponsored, viewport, zoomedOut, filter, scope, roadside]);
+  useEffect(() => { for (const { place } of visibleSponsored) countSponsor(place.id, 'view'); }, [visibleSponsored]);
   const carouselCards = useMemo(() => withSponsored(carouselItems as Array<{ place: Place; point: GeoPoint }>, visibleSponsored), [carouselItems, visibleSponsored]);
   const selectSponsored = useCallback((id: string) => {
     const item = latestSponsored.current.find(({ place }) => place.id === id);
-    if (item) latest.current.select(item.place);
+    if (item && latestScope.current === 'Rota') latest.current.routePlaceOptions(item.place);
+    else if (item) latest.current.select(item.place);
   }, []);
+  const latestScope = useRef(scope);
+  latestScope.current = scope;
   const latestSponsored = useRef(visibleSponsored);
   latestSponsored.current = visibleSponsored;
 
@@ -4245,9 +4257,6 @@ const MiniCard = memo(function MiniCard({ place, focused, saved, visited, distan
 });
 
 /** Ücretli tanıtım etiketi: kartta, yer kartında ve haritada aynı turuncu. */
-function SponsoredTag() {
-  return <View style={styles.sponsoredTag}><Text style={styles.sponsoredText} numberOfLines={1}>{t('Sponsorlu')}</Text></View>;
-}
 
 function PlaceDetail({ place, point, distance, saved, visited, planned, places, maxHeight, onNearby, onClose, onSave, onVisited, onPlan,
   onDirections, onShare, onTrip, onFixLocation, onOpenDetails, onImmersive }: {
@@ -4272,6 +4281,8 @@ function PlaceDetailContents({ place, point, distance, saved, visited, planned, 
   const [expanded, setExpanded] = useState(false);
   const [failed, setFailed] = useState(false);
   const [lookupPhoto, setLookupPhoto] = useState(false);
+  const openSponsorForm = useExternalLink();
+  useEffect(() => { if (place.sponsored) countSponsor(place.id, 'open'); }, [place.id, place.sponsored]);
   useEffect(() => {
     const timer = setTimeout(() => setLookupPhoto(true), 180);
     return () => clearTimeout(timer);
@@ -4309,12 +4320,12 @@ function PlaceDetailContents({ place, point, distance, saved, visited, planned, 
         </View>
       </Pressable>
       {about ? <Text style={styles.detailAbout} numberOfLines={expanded ? undefined : 2}>{about}</Text> : null}
-      {place.sponsored ? null : <FriendsHere placeId={place.id} />}
+      {place.sponsored ? <SponsorOffer place={place} /> : <FriendsHere placeId={place.id} />}
 
       <View style={styles.detailActions}>
-        <DetailAction primary icon="navigate" title={t('Yol tarifi')} label={t('Yol tarifi al')} onPress={() => { haptics.light(); onDirections(); }} />
-        {website ? <DetailAction icon="globe-outline" title={t('Web sitesi')} onPress={() => openWebUrl(website)} /> : null}
-        {phone ? <DetailAction icon="call-outline" title={t('Ara')} onPress={() => { void Linking.openURL('tel:' + phone.replace(/[^+\d]/g, '')).catch(() => undefined); }} /> : null}
+        <DetailAction primary icon="navigate" title={t('Yol tarifi')} label={t('Yol tarifi al')} onPress={() => { haptics.light(); countSponsor(place.id, 'route'); onDirections(); }} />
+        {website ? <DetailAction icon="globe-outline" title={t('Web sitesi')} onPress={() => { countSponsor(place.id, 'web'); openWebUrl(website); }} /> : null}
+        {phone ? <DetailAction icon="call-outline" title={t('Ara')} onPress={() => { countSponsor(place.id, 'call'); void Linking.openURL('tel:' + phone.replace(/[^+\d]/g, '')).catch(() => undefined); }} /> : null}
         {place.sponsored ? null : <DetailAction icon={saved ? 'bookmark' : 'bookmark-outline'} title={saved ? t('Kayıtlı') : t('Kaydet')}
           label={saved ? t('Yeri kayıtlardan çıkar') : t('Yeri kaydet')} selected={saved} onPress={onSave} />}
         {onImmersive ? <DetailAction icon="cube-outline" title={t('3B gez')} onPress={onImmersive} /> : null}
@@ -4324,6 +4335,8 @@ function PlaceDetailContents({ place, point, distance, saved, visited, planned, 
 
       {expanded ? <PlaceDetailOptions place={place} point={point} visited={visited} planned={planned} places={places} onNearby={onNearby}
         onVisited={onVisited} onPlan={onPlan} onShare={onShare} onTrip={onTrip} onFixLocation={onFixLocation} /> : null}
+      {place.sponsored ? <Pressable accessibilityRole="button" onPress={() => openSponsorForm(SPONSOR_FORM_URL)} style={styles.sponsorInvite}>
+        <Text style={styles.detailCreditText}>{t('Senin de işletmen mi var? Haritada göster')}</Text></Pressable> : null}
       {showImage && photo ? <PhotoCredit photo={photo} short />
         : showImage && place.details?.photoCredit ? <Text style={styles.detailCreditText} numberOfLines={1}>{tx(place.details.photoCredit)}</Text> : null}
     </ScrollView>
@@ -4714,8 +4727,7 @@ const styles = StyleSheet.create({
   miniDistanceText: { flexShrink: 1, fontSize: 12, lineHeight: 16, fontWeight: '600', color: travel.muted, fontVariant: ['tabular-nums'] },
   miniHidden: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 7, backgroundColor: '#FBE9DC' },
   miniHiddenText: { fontSize: 10.5, lineHeight: 14, fontWeight: '700', color: '#B4540F' },
-  sponsoredTag: { flexShrink: 0, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 7, backgroundColor: '#C2500F' },
-  sponsoredText: { fontSize: 10.5, lineHeight: 14, fontWeight: '800', color: '#FFFFFF' },
+  sponsorInvite: { minHeight: 36, justifyContent: 'center' },
   // Yer sayfası
   grabber: { alignSelf: 'center', width: 38, height: 5, borderRadius: 3, backgroundColor: '#3C3C434D', marginTop: 8, marginBottom: 6 },
   detailCard: { backgroundColor: travel.surface, borderColor: travel.line, boxShadow: '0px 10px 28px #1C10352B' },

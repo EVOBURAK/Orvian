@@ -10,6 +10,9 @@ import {t} from '../i18n';
 import {useReduceMotion} from './motion';
 import {travel} from './TravelUI';
 import { liquid } from './liquid';
+import { SPONSOR_FORM_URL } from '../data/houseAds';
+import { Sheet } from './Sheet';
+import { SponsorForm } from './sponsor/SponsorForm';
 
 const RequestLink = createContext<((url:string)=>void) | null>(null);
 
@@ -32,12 +35,14 @@ function destination(raw:string){
 // when tapped: the ad feed may refresh while the confirmation is open.
 export function ExternalLinkProvider({children}:PropsWithChildren){
   const [url,setUrl] = useState('');
+  const [business,setBusiness] = useState(false);
   const reduce = useReduceMotion();
   const {width,fontScale}=useWindowDimensions();
   const host=destination(url);
   const open=useRef(false);
   const cancel=()=>{open.current=false;setUrl('');};
   const [request]=useState(()=> (value:string)=>{
+    if(value===SPONSOR_FORM_URL){setBusiness(true);return;}
     if(!destination(value)){Alert.alert(t('Bağlantı açılamadı'));return;}
     if(!open.current){open.current=true;setUrl(value);}
   });
@@ -48,6 +53,9 @@ export function ExternalLinkProvider({children}:PropsWithChildren){
   };
   return <RequestLink.Provider value={request}>
     {children}
+    <Sheet title={t('İşletmeni öne çıkar')} visible={business} onClose={()=>setBusiness(false)} appearance="minimal" swipeToClose avoidKeyboard>
+      {business ? <SponsorForm onSent={()=>setBusiness(false)}/> : null}
+    </Sheet>
     {!!host && <Modal transparent statusBarTranslucent animationType={reduce?'none':'fade'} onRequestClose={cancel}>
       <View style={styles.overlay}>
         <View accessibilityViewIsModal style={styles.card}>

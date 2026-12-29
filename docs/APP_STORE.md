@@ -267,6 +267,7 @@ Apple'ın verdiği sonuç: **13+** (171 ülke), Avustralya ve Vietnam **16+**, K
 | Kullanıcı kimliği | hesap kimliği | Evet |
 | Cihaz kimliği | bildirim anahtarı | Evet |
 | Ürün etkileşimi (Product Interaction) | uygulamanın en son kullanıldığı saat (kişi araması sırası), mesajda okundu ve yazıyor bilgisi | Evet |
+| Reklam verileri (Advertising Data) | sponsorlu içeriğin toplam görülme ve dokunma sayısı; amaç Third-Party Advertising | Hayır |
 
 (Satın alma geçmişi yalnız Orvian Plus açılınca eklenir; `app.json` bildiriminde şimdiden var, sorun olmaz.)
 

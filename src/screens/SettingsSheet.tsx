@@ -1,5 +1,6 @@
 import { followsPhone, setThemeChoice, useAppearance, type ThemeChoice } from '../appearance/appearance';
 import { dual, pin } from '../appearance/darkColors';
+import { SponsorForm } from '../components/sponsor/SponsorForm';
 import { AdPrivacyOptions } from '../components/DiscoveryAd';
 import { appIcon } from '../data/entryArtwork';
 import { IntroTour } from './IntroTour';
@@ -180,41 +181,6 @@ function fold(text: string) {
   return text.toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').normalize('NFD').replace(/[̀-ͯ]/g, '');
 }
 
-
-function SponsorInquiry(){
-  const offers=['Haritada sponsorlu yer','Keşfet bannerı','Rota sponsorluğu','Banner ve sesli anons'];
-  const [offer,select]=useState(0);
-  const [region,setRegion]=useState('');
-  const [brand,setBrand]=useState('');
-  const draft=()=>{
-    const subject='Orvian · '+t(offers[offer]);
-    const body=[t('Merhaba, Orvian reklam alanları için teklif almak istiyorum.'),'',
-      t('İşletme')+' · '+brand.trim(),t('Paket')+' · '+t(offers[offer]),t('Bölge')+' · '+(region.trim()||t('Türkiye geneli')),
-      t('Yayın tarihleri')+' · ',t('Web sitesi')+' · '].join('\n');
-    const mail='mailto:iletisim@evocorp.dev?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body);
-    Alert.alert(t('E-posta uygulaması açılsın mı?'),t('Teklif isteğini göndermeden önce düzenleyebilirsin.'),[
-      {text:t('Vazgeç'),style:'cancel'},
-      {text:t('Taslağı aç'),onPress:()=>void Linking.openURL(mail).catch(()=>Alert.alert(t('E-posta açılamadı'),'iletisim@evocorp.dev'))}
-    ]);
-  };
-  return <Group title={t('Bölgesel tanıtım ve rota sponsorluğu')}>
-    <View style={{padding:16,gap:12}}>
-      {offers.map((item,i)=><Pressable key={item} accessibilityRole="radio" accessibilityState={{checked:offer===i}} onPress={()=>select(i)}
-        style={{flexDirection:'row',gap:10,minHeight:44,alignItems:'center'}}>
-        <Ionicons name={offer===i?'radio-button-on':'radio-button-off'} color={settingsColors.icon} size={21}/>
-        <Text style={styles.rowTitle}>{t(item)}</Text>
-      </Pressable>)}
-      <Text style={styles.rowDetail}>{t('Sesli anonslar bir banner görseliyle birlikte yayınlanır. Fiyat ve tarihler teklif aşamasında belirlenir.')}</Text>
-      {[{label:t('İşletme adı'),value:brand,change:setBrand},{label:t('İl veya Türkiye geneli'),value:region,change:setRegion}].map(field=>
-        <TextInput key={field.label} value={field.value} onChangeText={field.change} maxLength={60} placeholder={field.label}
-          accessibilityLabel={field.label} placeholderTextColor={settingsColors.muted} style={{backgroundColor:settingsColors.inset,borderRadius:16,padding:15,color:settingsColors.ink}}/>)}
-      <Pressable accessibilityRole="button" onPress={draft} disabled={!brand.trim()}
-        style={{backgroundColor:settingsColors.accent,alignItems:'center',padding:16,borderRadius:25,opacity:brand.trim()?1:.45}}>
-        <Text style={{color:'#fff',fontWeight:'700'}}>{t('Teklif iste')}</Text>
-      </Pressable>
-    </View>
-  </Group>;
-}
 
 export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Props) {
   const { bottom } = useSafeAreaInsets();
@@ -685,7 +651,7 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
           <Row icon="compass-outline" title={t('Tanıtımı yeniden göster')} onPress={() => setShowTour(true)} last />
         </Group>
       </>;
-      case 'business': return <SponsorInquiry />;
+      case 'business': return <SponsorForm onSent={back} />;
       case 'licenses': return <>
         <Group title={t('Kaynaklar')}>
           {sources.map((source, index) => <Row key={source.name} icon="server" title={source.name} subtitle={source.detail}

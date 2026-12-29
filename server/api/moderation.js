@@ -1,3 +1,5 @@
+import { campaignPlan, placeExtras, sponsorConsoleRead, sponsorConsoleWrite } from './sponsors.js';
+
 // Rotate sponsor files when the acoustic profile changes. Existing turn files stay hot.
 export async function voiceClipId(sha256,lang,line) {
   const revision=/^(Sponsor mesajı|Sponsored message)\. /.test(line)?'sponsor-v2':'voice-v1';
@@ -10,7 +12,8 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
   const path = url.pathname;
   const read = request.method === 'GET';
   const now = Date.now();
-  const ads = async () => (await db.prepare('SELECT c.*,d.province,d.speech,d.lang FROM campaigns c LEFT JOIN campaign_details d ON c.id=d.id ORDER BY c.created_at DESC LIMIT 50').all()).results;
+  const ads = async () => (await db.prepare(`SELECT c.*,d.province,d.speech,d.lang,coalesce(p.slots,'discover,trips') slots,coalesce(p.starts_at,0) starts_at,coalesce(p.ends_at,0) ends_at
+    FROM campaigns c LEFT JOIN campaign_details d ON c.id=d.id LEFT JOIN campaign_plans p ON p.id=c.id ORDER BY c.created_at DESC LIMIT 50`).all()).results;
   if (read && path.startsWith('/v1/campaigns/')) {
     const row=await db.prepare('SELECT banner FROM campaign_details WHERE id=?').bind(path.split('/').pop()).first();
     if (!row?.banner) return fail(404,'Görsel bulunamadı.');
@@ -19,11 +22,15 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
   if (read && path === '/v1/campaigns') {
     // Legacy builds must not show local campaigns to a national audience.
     const modern=url.searchParams.get('v')==='2';
-    return json({ ads:(await ads()).filter(a=>modern || !a.province).slice(0,6) });
+    // v3 akıştaki yeri de bilir; eskiler yalnız Keşfet ve Geziler reklamlarını alır.
+    const latest=url.searchParams.get('v')==='3';
+    const live=(await ads()).filter(a=>a.starts_at<=now && (!a.ends_at || a.ends_at>now) && (latest || /discover|trips/.test(a.slots)));
+    if (latest) return json({ ads:live.slice(0,30).map(a=>({...a,slots:a.slots.split(',')})) });
+    return json({ ads:live.filter(a=>modern || !a.province).slice(0,6) });
   }
   // Haritadaki sponsorlu işletmeler. Liste bütünüyle gider, hangisinin görüneceğini telefon seçer: konum sunucuya gelmez.
   if (read && path === '/v1/sponsored-places') {
-    const { results } = await db.prepare('SELECT id,name,kind,detail,url,phone,lat latitude,lon longitude,image IS NOT NULL photo,updated_at FROM sponsored_places WHERE ends_at=0 OR ends_at>? ORDER BY created_at DESC LIMIT 300').bind(now).all();
+    const { results } = await db.prepare('SELECT p.id,name,kind,detail,url,phone,lat latitude,lon longitude,image IS NOT NULL photo,updated_at,coalesce(x.tier,1) tier,x.offer,x.code FROM sponsored_places p LEFT JOIN sponsor_extras x ON x.id=p.id WHERE (ends_at=0 OR ends_at>?1) AND coalesce(x.starts_at,0)<=?1 ORDER BY tier DESC,created_at DESC LIMIT 300').bind(now).all();
     return json({ places: results.map((row) => ({ ...row, photo: undefined, updated_at: undefined, image: row.photo ? url.origin + '/v1/sponsored-places/' + row.id + '?v=' + row.updated_at : undefined })) });
   }
   if (read && path.startsWith('/v1/sponsored-places/')) {
@@ -47,6 +54,8 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
   if (read && action==='voice')return json({rows:(await db.prepare('SELECT id,language,phrase FROM voice_work WHERE audio IS NULL ORDER BY requested LIMIT 12').all()).results});
   const log = (id, note = '', done = action) => stmt('INSERT INTO moderation_log(operator,action,target,note,created_at) VALUES (?,?,?,?,?)',hash.slice(0,12),done,id,note,now);
   if (read) {
+    const answer = await sponsorConsoleRead(action, url, db, { json, rows });
+    if (answer) return answer;
     // Konsolun açılış ekranı: sayılar ve son 14 günün üyelik/gönderi dağılımı (Türkiye saatiyle gün).
     if (action === 'overview') {
       const DAY = 86400000, day = '(created_at+10800000)/86400000', from = (Math.floor((now + 10800000) / DAY) - 13) * DAY - 10800000;
@@ -99,7 +108,7 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
         WHERE instr(u.search,?)>0 OR u.id=? OR u.handle=? ORDER BY u.created_at DESC,u.id`,fold(q),q,q);
     }
     if (action === 'ads') return json({rows:await ads()});
-    if (action === 'places') return rows("SELECT 'place:'||id target,id,name title,kind,detail text,url,phone,lat,lon,ends_at,created_at,updated_at,image IS NOT NULL photo FROM sponsored_places ORDER BY created_at DESC,id");
+    if (action === 'places') return rows("SELECT 'place:'||p.id target,p.id,name title,kind,detail text,url,phone,lat,lon,ends_at,created_at,updated_at,image IS NOT NULL photo,coalesce(x.tier,1) tier,x.offer,x.code,coalesce(x.starts_at,0) starts_at FROM sponsored_places p LEFT JOIN sponsor_extras x ON x.id=p.id ORDER BY created_at DESC,p.id");
     return fail(404,'Bulunamadı');
   }
   if (request.method !== 'POST') return fail(405,'Yöntem');
@@ -129,6 +138,10 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
     await stmt('UPDATE voice_work SET audio=? WHERE id=? AND audio IS NULL',bytes.buffer,body.id).run();
     return json({ok:true});
   }
+  if (body) {
+    const answer = await sponsorConsoleWrite(action, body, db, { json, fail, newId, cleanText, log });
+    if (answer) return answer;
+  }
   const target = String(body?.target || '');
   const note = cleanText(body?.note, 240);
   // Anahtar yenileme: konsol yeni anahtarı kendisi üretir, sunucuya yalnız özeti gelir. Eskisi o anda geçersiz olur.
@@ -150,6 +163,8 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
       catch { return fail(400,'Site adresi https:// ile başlamalı.'); }
     }
     if (!link && !phone) return fail(400,'Site adresi ya da telefon gerekli.');
+    const extras = placeExtras(db, body, cleanText);
+    if (extras.error) return fail(400,extras.error);
     let image = null;
     if (body.jpeg) {
       if (typeof body.jpeg !== 'string' || body.jpeg.length > 750000 || !body.jpeg.startsWith('/9j/')) return fail(400,'JPEG geçersiz veya çok büyük.');
@@ -159,12 +174,12 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
       const edited = await stmt('UPDATE sponsored_places SET name=?,kind=?,detail=?,url=?,phone=?,lat=?,lon=?,image=CASE WHEN ? THEN NULL ELSE coalesce(?,image) END,ends_at=?,updated_at=? WHERE id=?',
         name,body.kind,detail,link,phone,lat,lon,Number(body.removeImage===true),image,endsAt,now,String(body.id)).run();
       if (!edited.meta.changes) return fail(404,'Kayıt bulunamadı. Listeyi yenileyin.');
-      await log('place:'+body.id,name,'edit-place').run();
+      await db.batch([extras.write(String(body.id)),log('place:'+body.id,name,'edit-place')]);
       return json({ok:true,id:body.id});
     }
     const id = newId();
     const [result] = await db.batch([stmt('INSERT INTO sponsored_places(id,name,kind,detail,url,phone,lat,lon,image,ends_at,created_at,updated_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE (SELECT count(*) FROM sponsored_places)<300',
-      id,name,body.kind,detail,link,phone,lat,lon,image,endsAt,now,now),log('place:'+id,name)]);
+      id,name,body.kind,detail,link,phone,lat,lon,image,endsAt,now,now),extras.write(id),log('place:'+id,name)]);
     if (!result.meta.changes) return fail(409,'En çok 300 sponsorlu yer olabilir.');
     return json({ok:true,id});
   }
@@ -181,6 +196,8 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
       return fail(400,'Anons Türkçe görünüyor. Lütfen dil olarak Türkçe seçin.');
     if (!['tr','en','fr','de','it','az','es','ru','zh','ja','ko','ar'].includes(lang)) return fail(400,'Dil geçersiz.');
     if (!title || !subtitle || !valid(body.url) || (body.speech||'').length>100) return fail(400,'Başlığı, açıklamayı ve hedefi kontrol edin.');
+    const plan = campaignPlan(db, body);
+    if (plan.error) return fail(400,plan.error);
     const id = newId();
     let banner=null, image=body.image;
     if(body.jpeg){
@@ -196,9 +213,9 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
       const key=await voiceClipId(sha256,lang,line);
       render.push(stmt('INSERT OR IGNORE INTO voice_work(id,language,phrase,requested) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM campaigns WHERE id=?)',key,lang,line,now,id));
     }
-    const [result] = await db.batch([stmt('INSERT INTO campaigns SELECT ?,?,?,?,?,? WHERE (SELECT count(*) FROM campaigns)<6',id,title,subtitle,image,body.url,now),
-      stmt('INSERT INTO campaign_details SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM campaigns WHERE id=?)',id,province,speech,lang,banner,id),...render,log('ad:'+id,title)]);
-    if (!result.meta.changes) return fail(409,'Altı aktif reklam var. Önce birini kaldırın.');
+    const [result] = await db.batch([stmt('INSERT INTO campaigns SELECT ?,?,?,?,?,? WHERE (SELECT count(*) FROM campaigns)<30',id,title,subtitle,image,body.url,now),
+      stmt('INSERT INTO campaign_details SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM campaigns WHERE id=?)',id,province,speech,lang,banner,id),plan.write(id),...render,log('ad:'+id,title)]);
+    if (!result.meta.changes) return fail(409,'En çok 30 reklam olabilir. Önce birini kaldırın.');
     return json({ok:true,id});
   }
   if (!/^(post|photo|comment|user|ad|place|message|reply|ai):[a-zA-Z0-9]+$/.test(target)) return fail(400,'Hedef geçersiz');
@@ -235,8 +252,8 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
       log(target,body.days+' gün')]);
     return json({ok:true});
   }
-  if (action === 'withdraw' && kind === 'place') ops.push(stmt('DELETE FROM sponsored_places WHERE id=?',id));
-  else if (action === 'withdraw' && kind === 'ad') ops.push(stmt('DELETE FROM campaigns WHERE id=?',id));
+  if (action === 'withdraw' && kind === 'place') ops.push(stmt('DELETE FROM sponsored_places WHERE id=?',id),stmt('DELETE FROM sponsor_extras WHERE id=?',id));
+  else if (action === 'withdraw' && kind === 'ad') ops.push(stmt('DELETE FROM campaigns WHERE id=?',id),stmt('DELETE FROM campaign_plans WHERE id=?',id));
   else if (kind === 'user' && (action === 'ban' || action === 'unban')) {
     if (!await stmt('SELECT id FROM users WHERE id=?',id).first()) return fail(404,'Kullanıcı bulunamadı');
     if (action === 'ban') {

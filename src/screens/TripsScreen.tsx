@@ -19,6 +19,7 @@ import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 import { EnterRow, useReduceMotion } from '../components/motion';
 import { houseAds as defaults, useCampaigns } from '../data/houseAds';
 import type { HouseAd } from '../data/houseAds';
+import { countSponsor } from '../services/sponsorStats';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TravelButton, TravelIconButton, TravelMaterial, TravelPanel, TravelScrollChrome, travel, type ScrollTracker } from '../components/TravelUI';
 import { Sheet } from '../components/Sheet';
@@ -469,7 +470,7 @@ function TripAdCard({ ad }: { ad: HouseAd }) {
       <View style={styles.adBadge}><Ionicons name="megaphone-outline" size={11} color={muted} /><Text style={styles.adBadgeText}>{t('Reklam')}</Text></View>
       <Text accessibilityRole="header" style={styles.plannerTitle} numberOfLines={3}>{tx(ad.title)}</Text>
       <Text style={styles.plannerLead} numberOfLines={3}>{tx(ad.subtitle)}</Text>
-      <TripPrimaryAction title={ad.action} icon="arrow-forward-outline" trailing onPress={() => requestLink(ad.url)} />
+      <TripPrimaryAction title={ad.action} icon="arrow-forward-outline" trailing onPress={() => { countSponsor(ad.id, 'web'); requestLink(ad.url); }} />
     </View>
   </View>;
 }

@@ -4,6 +4,7 @@ import { Pressable } from '../Pressable';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useCampaigns } from '../../data/houseAds';
 import { t } from '../../i18n';
+import { countSponsor } from '../../services/sponsorStats';
 import { haptics } from '../../services/haptics';
 import { useExternalLink } from '../ExternalLinkDialog';
 import { Rise } from '../motion';
@@ -39,11 +40,13 @@ export function NavAdBanner({ stopped, province }: { stopped: boolean; province?
   }, [stopped, ads.length]);
   useEffect(() => () => clearTimeout(hideTimer.current), []);
   const ad = shown === undefined ? undefined : ads[shown % ads.length];
+  const shownId = ad?.id;
+  useEffect(() => { if (shownId) countSponsor(shownId, 'view'); }, [shownId]);
   if (!ad) return null;
   return <Rise><View style={[styles.banner, { borderColor: nav.hairline }]}>
     <NavGlass radius={18} />
     <Pressable accessibilityRole="link" accessibilityLabel={t('Reklam') + ': ' + ad.title} style={styles.body}
-      onPress={() => { haptics.selection(); setShown(undefined); requestLink(ad.url); }}>
+      onPress={() => { haptics.selection(); setShown(undefined); countSponsor(ad.id, 'web'); requestLink(ad.url); }}>
       <Image source={ad.source} style={styles.art} resizeMode="cover" accessible={false} />
       <View style={styles.text}>
         <View style={styles.row}>

@@ -47,11 +47,11 @@ jobs:
       - name: Derleme numarası
         run: |
           set -euo pipefail
-          now=$(eas build:version:get --platform ios --profile production --json --non-interactive | jq -r '.buildVersion // "0"')
+          now=$(eas build:version:get --platform ios --profile production --json --non-interactive | jq -r '.buildNumber // .buildVersion // "0"')
           echo "Expo sayacı: $now"
           if [ "$now" -lt 28 ]; then
             expect -c 'set timeout 120; spawn eas build:version:set --platform ios --profile production; expect "would you like"; send "28\r"; expect eof; lassign [wait] pid spawnid os code; exit $code'
-            now=$(eas build:version:get --platform ios --profile production --json --non-interactive | jq -r '.buildVersion // "0"')
+            now=$(eas build:version:get --platform ios --profile production --json --non-interactive | jq -r '.buildNumber // .buildVersion // "0"')
           fi
           [ "$now" -ge 28 ] || { echo "::error title=Derleme numarası::Expo sayacı $now, en az 28 olmalı"; exit 1; }
           echo "::notice title=Derleme numarası::sıradaki $((now + 1))"

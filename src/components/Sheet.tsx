@@ -48,7 +48,7 @@ function NativeSheet({ title, titleIcon, visible, onClose, onDismiss, onBack, sw
         </ScrollView>
         {footer ? <View style={[styles.footer, { paddingBottom: Math.max(bottom, 14) }]}><View style={styles.column}>{footer}</View></View> : null}
         {/* Sayfa açıkken "Gittim" damgası sayfanın üstünde görünsün (kökteki damga Modal'ın arkasında kalır). */}
-        <PassportStampHost />
+        <PassportStampHost still />
       </KeyboardAvoidingView>
     </Modal>
   );

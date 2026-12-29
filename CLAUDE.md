@@ -350,6 +350,8 @@ Katmanlar:
   - **Yönetim konsolu (`desktop/`, depoya girmez):** `client.py` sunucu, anahtar (DPAPI), Windows Hello; `console.py` PySide6 arayüz. Yerel deneme: `ORVIAN_CONSOLE_HOST=http://127.0.0.1:<port>` (yalnız kaynaktan). Derleme PyInstaller, dosya `Desktop/OrvianConsole.exe`; açılış denemesi `--smoke`.
   - **Konsol uçları (`moderation.js`):** `overview`, `log`, `gift-plus`, `rotate-key`, `publish-place` (`id` ile düzenleme). Her yazma işlemi `moderation_log`'a yazılır; yanlış anahtar 10 dakikada 20 denemeden sonra 429.
 
+- **29 Aralık (gece): keşif anı** (eski mürekkep rozeti yerine; `components/discovery/`). "Gittim" olunca yerin fotoğrafı sis altında gelir, parmakla dağıtılır (`FogVeil`), ilin damgası basılır; ilde ilk yerse il haritadaki yerine oturur. Konumdan kendiliğinden gelende önce küçük kart (`DiscoveryTeaser`), navigasyonda yalnız kısa bildirim. Tetik hâlâ `useVisitCelebration` (`PassportStamp.tsx`); iOS pageSheet içinde `still` (silme hareketi sayfayı sürükler, sis kendiliğinden dağılır). Sis dokusu `scripts/build-fog-art.py`.
+
 ## 10. Kaldığımız nokta ve yapılacaklar
 
 ### 10.1 Hemen yapılması gerekenler

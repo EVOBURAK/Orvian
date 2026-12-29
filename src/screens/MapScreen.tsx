@@ -856,9 +856,12 @@ export function MapScreen({ navigation, route }: {
     const place = nearest.place;
     dwell.current = null;
     registerPlaces([place]);
-    celebrateRef.current(place);
+    const undo = () => undoVisited(place.id);
+    const notice = () => showUndo(t('{name} pasaportuna eklendi', { name: place.name }), undo);
+    // Yol tarifi sürerken yalnız kısa bildirim: keşif kartı sürücünün önüne çıkmaz.
+    const celebrated = !navigatingRef.current && celebrateRef.current(place, { teaser: true, onUndo: undo, onIgnored: notice });
     markVisited(place.id);
-    showUndo(t('{name} pasaportuna eklendi', { name: place.name }), () => undoVisited(place.id));
+    if (!celebrated) notice();
   }, [mapVisible, userPoint, previewing, dwellTick, checkInBand, visitedMapPlaces, importTravel, markVisited, registerPlaces, showUndo, undoVisited]);
   const plannedStops = useMemo(() => plannedPlaceIds.flatMap((id) => {
     const place = placesById.get(id);

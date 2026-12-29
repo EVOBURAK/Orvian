@@ -4,6 +4,7 @@ import { AccountGateHost } from './account/AccountGate';
 import { closeGateCard } from './account/GateCard';
 import { PlusGateHost } from './account/PlusGate';
 import { AppAlertHost, closeAppAlert } from './AppAlert';
+import { closeDiscoveryMoment } from './discovery/backClose';
 
 let open = 0;
 /** Ekranda açık bir pencere var mı? Sallama gibi genel hareketler üstüne ikinci pencere açmaz (iOS bunu zaten gösteremez). */
@@ -21,7 +22,7 @@ export function Modal({ children, onRequestClose, ...props }: ModalProps) {
     return () => { open -= 1; };
   }, [visible]);
   // Geri tuşu önce onay sorusunu, sonra hesap kartını kapatır. iOS'ta pencere parmakla zaten kapanmış olur, durum her zaman bildirilir.
-  return <NativeModal {...props} onRequestClose={(event) => { if (Platform.OS === 'ios' || !(closeAppAlert() || closeGateCard())) onRequestClose?.(event); }}>
+  return <NativeModal {...props} onRequestClose={(event) => { if (Platform.OS === 'ios' || !(closeAppAlert() || closeGateCard() || closeDiscoveryMoment())) onRequestClose?.(event); }}>
     {children}
     {visible ? <><AccountGateHost /><PlusGateHost /><AppAlertHost /></> : null}
   </NativeModal>;

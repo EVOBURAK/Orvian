@@ -41,6 +41,7 @@ import { currentLocale, tn } from '../i18n';
 import type { NavigationVoiceSpeed } from '../data/navigationAudio';
 import { clearToolData, useStored } from '../features/storage';
 import { useNavigationAudio } from '../services/navigationAudio';
+import { canSpeak } from '../services/phoneVoice';
 import { LegalSheet } from '../components/LegalSheet';
 import { legalContact, type LegalKind } from '../data/legal';
 import type { IconName } from '../icons';
@@ -223,7 +224,7 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
     finally { setVisitBusy(false); }
   }
   const [showTour,setShowTour]=useState(false);
-  const modelSupported=language.language==='tr'||language.language==='en';
+  const modelSupported=language.language==='tr'||language.language==='en'||canSpeak(language.language);
   const [previewing,setPreviewing]=useState(false);
   const { play: playPreview, stop: stopPreview } = useNavigationAudio(navigationVoiceSpeed, { enabled: visible, preview:true, onPlaying:setPreviewing });
   const [searchFocused,setSearchFocused]=useState(false);

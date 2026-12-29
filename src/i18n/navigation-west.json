@@ -269,7 +269,20 @@
     "advice": "Geschwindigkeit der Sicht anpassen und Abstand halten.",
     "caution": "Verkehrszeichen, Ampeln und Anweisungen beachten.",
     "previewNote": "Keine Live-Verkehrsdaten oder Mautpreise in der Vorschau.",
-    "stops": "Stopps"
+    "stops": "Stopps",
+    "trip-min": "Noch etwa # Minuten bis zum Ziel",
+    "distance-1km": "In einem Kilometer",
+    "distance-km": "In # Kilometern",
+    "trip-hour-half": "Noch etwa # Stunden und 30 Minuten bis zum Ziel",
+    "lane-left": "Auf die linke Spur wechseln",
+    "trip-hour": "Noch etwa # Stunden bis zum Ziel",
+    "continue-km": "# Kilometer geradeaus weiter",
+    "trip-1hour": "Noch etwa eine Stunde bis zum Ziel",
+    "lane-right": "Auf die rechte Spur wechseln",
+    "traffic-ahead": "Zäher Verkehr voraus",
+    "good-trip": "Gute Fahrt",
+    "camera-limit": "Blitzer voraus, Tempolimit #",
+    "speeding-limit": "Tempolimit #, bitte langsamer fahren"
   },
   "fr": {
     "start": "Trajet démarré",
@@ -351,7 +364,20 @@
     "advice": "Adaptez votre vitesse à la visibilité et augmentez les distances.",
     "caution": "Respectez les panneaux, les feux et les consignes des agents.",
     "previewNote": "Aperçu sans trafic en direct ni prix des péages.",
-    "stops": "étapes"
+    "stops": "étapes",
+    "trip-min": "Environ # minutes jusqu’à destination",
+    "distance-1km": "Dans un kilomètre",
+    "distance-km": "Dans # kilomètres",
+    "trip-hour-half": "Environ # heures et demie jusqu’à destination",
+    "lane-left": "Passez sur la voie de gauche",
+    "trip-hour": "Environ # heures jusqu’à destination",
+    "continue-km": "Continuez tout droit pendant # kilomètres",
+    "trip-1hour": "Environ une heure jusqu’à destination",
+    "lane-right": "Passez sur la voie de droite",
+    "traffic-ahead": "Circulation ralentie devant vous",
+    "good-trip": "Bonne route",
+    "camera-limit": "Radar devant vous, limite #",
+    "speeding-limit": "Limite #, ralentissez"
   },
   "es": {
     "start": "Ruta iniciada",
@@ -433,7 +459,20 @@
     "advice": "Ajusta la velocidad y aumenta la distancia de seguridad.",
     "caution": "Respeta las señales, los semáforos y las indicaciones de los agentes.",
     "previewNote": "Vista previa sin tráfico en directo ni precios de peajes.",
-    "stops": "paradas"
+    "stops": "paradas",
+    "trip-min": "Unos # minutos hasta tu destino",
+    "distance-1km": "En un kilómetro",
+    "distance-km": "En # kilómetros",
+    "trip-hour-half": "Unas # horas y media hasta tu destino",
+    "lane-left": "Pasa al carril izquierdo",
+    "trip-hour": "Unas # horas hasta tu destino",
+    "continue-km": "Sigue recto durante # kilómetros",
+    "trip-1hour": "Una hora aproximadamente hasta tu destino",
+    "lane-right": "Pasa al carril derecho",
+    "traffic-ahead": "Tráfico lento más adelante",
+    "good-trip": "Buen viaje",
+    "camera-limit": "Radar próximo, límite #",
+    "speeding-limit": "Límite #, reduce la velocidad"
   },
   "it": {
     "start": "Percorso avviato",
@@ -515,6 +554,19 @@
     "advice": "Adegua la velocità alla visibilità e aumenta la distanza.",
     "caution": "Rispetta i cartelli, i semafori e le indicazioni degli agenti.",
     "previewNote": "Anteprima senza traffico in tempo reale e prezzi dei pedaggi.",
-    "stops": "soste"
+    "stops": "soste",
+    "trip-min": "Circa # minuti alla destinazione",
+    "distance-1km": "Tra un chilometro",
+    "distance-km": "Tra # chilometri",
+    "trip-hour-half": "Circa # ore e mezza alla destinazione",
+    "lane-left": "Spostati nella corsia di sinistra",
+    "trip-hour": "Circa # ore alla destinazione",
+    "continue-km": "Prosegui dritto per # chilometri",
+    "trip-1hour": "Circa un’ora alla destinazione",
+    "lane-right": "Spostati nella corsia di destra",
+    "traffic-ahead": "Traffico lento più avanti",
+    "good-trip": "Buon viaggio",
+    "camera-limit": "Autovelox vicino, limite #",
+    "speeding-limit": "Limite #, rallenta"
   }
 }

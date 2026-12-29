@@ -9,6 +9,7 @@ import type { DrivingAdvisory } from './drivingAdvisories';
 import { useStored } from '../features/storage';
 import type { NavProgress } from './navigation';
 import { renderedSpeech, warmVoice } from './modelSpeech';
+import { canSpeak } from './phoneVoice';
 import { useNavigationAudio } from './navigationAudio';
 import { isArrivalCue } from './navigationManeuvers';
 import type { RoadService, ServiceKind } from './roadServices';
@@ -18,16 +19,18 @@ const serviceCues = { fuel: 'service-fuel', ev: 'service-ev', rest: 'service-res
 const noServices: readonly RoadService[] = [];
 
 
+/** Söylenebilir mi: kaydı inmiş ya da bu dil telefonun kendi sesiyle okunuyor. */
+const sayable = (text: string) => canSpeak(currentLanguage()) || Boolean(renderedSpeech(text));
 function maneuver(cue:string) {
   if(cue==='merge-left'||cue==='merge-right')return [navText(cue.replace('merge','keep')),navText('merge')];
   if(cue.startsWith('continue-'))return [navText('continue')];
-  if(cue.startsWith('roundabout-')&&!renderedSpeech(navText(cue)))return [navText('roundabout')];
+  if(cue.startsWith('roundabout-')&&!sayable(navText(cue)))return [navText('roundabout')];
   return [navText(cue)];
 }
 
 /** Kaydı olan ifade (yoksa boş): isteğe bağlı ekler çalınamayan ifade yüzünden bütün anonsu düşürmesin. */
 function optional(text: string) {
-  return text && renderedSpeech(text) ? [text] : [];
+  return text && sayable(text) ? [text] : [];
 }
 /** "Varışa yaklaşık 25 dakika" / "2 buçuk saat". Kaydı yoksa boş. */
 function tripLength(seconds: number) {
@@ -126,7 +129,7 @@ export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alerts
   // interrupt a turn or warning and don't consume automatic announcement keys.
   const language = currentLanguage();
   const canReplay = onRoute && !!fixAt && !alertsOnly && !!cue && !progress?.next?.waypoint
-    && (language === 'tr' || language === 'en');
+    && (language === 'tr' || language === 'en' || canSpeak(language));
   const replayAction = useRef<(() => boolean) | null>(null);
   const replay = useCallback(() => replayAction.current?.() ?? false, []);
   useLayoutEffect(() => {
@@ -227,7 +230,7 @@ export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alerts
     if (!alertsOnly && driving && turns && cue && speed >= 15) {
       const early = distance >= 1_850 && distance <= 2_150 ? { key: ':2km', clip: navText('distance-km', 2) }
         : distance >= 920 && distance <= 1_100 ? { key: ':1km', clip: navText('distance-1km') } : undefined;
-      if (early && renderedSpeech(early.clip) && !announcedSteps.current.has(nextKey + early.key)) {
+      if (early && sayable(early.clip) && !announcedSteps.current.has(nextKey + early.key)) {
         const side = progress.next?.keepSide;
         const lane = side ? optional(navText(side === 'left' ? 'lane-left' : 'lane-right')) : [];
         if (play([early.clip, ...maneuver(cue), ...lane], false)) announcedSteps.current.add(nextKey + early.key);
@@ -239,7 +242,7 @@ export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alerts
         const step=distance>225?10:5;
         const distanceClip=navText('distance',Math.round(distance/step)*step);
         // A bare direction sounds like an immediate turn. Never use it as an advance notice.
-        if(!renderedSpeech(distanceClip))return;
+        if(!sayable(distanceClip))return;
         const clips = [distanceClip,...maneuver(cue)];
         if (play(clips)) announcedSteps.current.add(prepareKey);
         return;
@@ -268,7 +271,7 @@ export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alerts
     if (driving && camera) {
       if (!announcedCameras.current.has(camera.key)) {
         const withLimit = camera.maxspeed ? navText('camera-limit', Math.round(camera.maxspeed / 10) * 10) : '';
-        if (play(renderedSpeech(withLimit) ? [withLimit] : [navText('camera')], false)) announcedCameras.current.add(camera.key);
+        if (play(sayable(withLimit) ? [withLimit] : [navText('camera')], false)) announcedCameras.current.add(camera.key);
         return;
       }
     }
@@ -299,7 +302,7 @@ export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alerts
       const straightKey = nextKey + ':straight';
       if (distance >= 2_500 && !announcedSteps.current.has(straightKey)) {
         const clip = navText('continue-km', straightKm(distance));
-        if (!renderedSpeech(clip)) announcedSteps.current.add(straightKey);
+        if (!sayable(clip)) announcedSteps.current.add(straightKey);
         else if (play([clip], false)) {
           announcedSteps.current.add(straightKey);
           return;
@@ -339,7 +342,7 @@ export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alerts
     const now = Date.now();
     if (overSince.current === null) { overSince.current = now; return; }
     if (now - overSince.current >= 2000 && now - lastSpeedAlert.current >= 25000
-      && play(renderedSpeech(navText('speeding-limit', limit)) ? [navText('speeding-limit', limit)] : [navText('speeding')], false)) lastSpeedAlert.current = now;
+      && play(sayable(navText('speeding-limit', limit)) ? [navText('speeding-limit', limit)] : [navText('speeding')], false)) lastSpeedAlert.current = now;
   }, [onRoute, driving, limit, speedMs, fixAt, play, speedTolerance]);
 
   // The start prompt, first GPS fix and campaign can arrive in any order. Recheck when

@@ -538,7 +538,7 @@ export function Thread({ visible, friend, back, startAt, onBack, onLeave, onProf
     {menu ? <MessageMenu key={menu.key} preview={menu.preview} picked={meId && menu.message ? marks[menu.message.id]?.[meId] : undefined}
       onReact={menu.message ? (emoji) => chat.react(menu.message!, emoji) : undefined} actions={menu.actions} onClosed={() => setMenu(undefined)} /> : null}
     {forwardMounted ? <ForwardSheet key={lastForward.current?.id} visible={Boolean(forwarding)} preview={lastForward.current ? messageSummary(lastForward.current) : ''} onClose={() => setForwarding(undefined)} onSend={(ids) => { void forwardTo(ids); }} /> : null}
-    {placingMounted ? <SearchSheet title={t('Yer paylaş')} visible={placing} appearance="minimal" region={region} places={catalogPlaces} near={getLocationInTurkey() ?? undefined}
+    {placingMounted ? <SearchSheet title={t('Yer paylaş')} visible={placing} appearance="minimal" turkeyOnly region={region} places={catalogPlaces} near={getLocationInTurkey() ?? undefined}
       placeholder={t('Yer, adres, mahalle, dükkân veya koordinat')} onClose={() => setPlacing(false)} onPlace={shareKnown}
       onLocation={(found) => sharePlace({ name: found.name, subtitle: found.subtitle, point: found.point })}
       emptyContent={saved.length ? <View>

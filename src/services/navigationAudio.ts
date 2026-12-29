@@ -1,5 +1,6 @@
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { renderedSpeech } from './modelSpeech';
+import { canSpeak, loadPhoneVoices, speakGuidance } from './phoneVoice';
 import { useCallback, useEffect, useRef } from 'react';
 import { currentLanguage } from '../i18n';
 import type { NavigationVoiceSpeed } from '../data/navigationAudio';
@@ -17,6 +18,7 @@ export function useNavigationAudio(speed: NavigationVoiceSpeed, {enabled,onPlayi
   const notify=useRef(onPlaying);
   notify.current=onPlaying;
   useEffect(()=>{
+    if(enabled)void loadPhoneVoices();
     if(enabled)void setAudioModeAsync({playsInSilentMode:true,interruptionMode:'duckOthers'}).catch(()=>{});
   },[enabled]);
   const stop = useCallback(() => {
@@ -33,7 +35,8 @@ export function useNavigationAudio(speed: NavigationVoiceSpeed, {enabled,onPlayi
   const play = useCallback((parts: readonly string[], interrupt=true, sponsor=false, onStart?:()=>void) => {
     if (!enabled || (owner && (owner.session !== session.current ? preview || !owner.preview : !interrupt && !advertising.current))) return false;
     const queue=parts.filter(Boolean).map(text=>({text,source:renderedSpeech(text,language)}));
-    if (!queue.length || queue.some(item=>!item.source))return false;
+    const phone=canSpeak(language);
+    if (!queue.length || (!phone && queue.some(item=>!item.source)))return false;
     owner?.stop();
     const id=++version.current;
     owner={session:session.current,stop,preview};
@@ -41,6 +44,16 @@ export function useNavigationAudio(speed: NavigationVoiceSpeed, {enabled,onPlayi
     notify.current?.(true);
     const valid=()=>id===version.current && owner?.session===session.current;
     let started=false;
+    if(phone){
+      const quiet=setTimeout(()=>{if(valid())stop();},Math.max(16000,queue.reduce((sum,item)=>sum+item.text.length,0)*250));
+      const silence=speakGuidance(queue.map(item=>item.text),language,sponsor?1:Number(speed),{
+        start:()=>{if(valid())onStart?.();},
+        ended:()=>{clearTimeout(quiet);if(valid())stop();},
+      });
+      if(!silence){clearTimeout(quiet);stop();return false;}
+      release.current=()=>{clearTimeout(quiet);release.current=undefined;silence();};
+      return true;
+    }
     const start = ():boolean => {
       if (!valid())return false;
       const clip=queue.shift();

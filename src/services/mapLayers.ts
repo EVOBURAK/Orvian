@@ -1,5 +1,6 @@
 import type { Place } from '../data/places';
 import { getPlaceCoordinates } from '../data/places';
+import { isInTurkey } from '../data/turkeyBorder';
 import { cityHotels } from '../data/cityStarterPlaces';
 import turkeyTrailSnapshot from '../data/turkeyTrailSnapshot.json';
 import type { IconName } from '../icons';
@@ -141,7 +142,8 @@ export async function getPaths(area: Area, kinds: { trails: boolean; cycling: bo
       : localFootway && walkingAllowed ? highway === 'track' ? 'track' : highway === 'steps' ? 'steps' : 'trail' : undefined;
     if (!kind) return [];
     const name = members.get(element.id) || tags['name:tr'] || tags.name;
-    return readPathSegments(element.geometry).map((coordinates, index) => ({
+    // Sınır boyunda komşu ülkenin patikaları da aynı karede geliyor: yalnız Türkiye'dekiler çizilir.
+    return readPathSegments(element.geometry).filter((coordinates) => isInTurkey(coordinates[coordinates.length >> 1])).map((coordinates, index) => ({
       id: 'way-' + element.id + '-' + index, kind, coordinates, name,
     }));
   }).slice(0, 350);

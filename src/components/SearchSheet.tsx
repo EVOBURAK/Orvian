@@ -6,6 +6,7 @@ import { Pressable } from './Pressable';
 import type { Place } from '../data/places';
 import { normalizeSearch } from '../data/searchCatalog';
 import type { IconName } from '../icons';
+import { isInTurkey } from '../data/turkeyBorder';
 import { searchAddresses, searchGlobalLocations } from '../services/geocoding';
 import type { GeoPoint } from '../services/geocoding';
 import { useStored } from '../features/storage';
@@ -76,7 +77,11 @@ function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQ
   const index = useMemo(() => indexPlaces(places), [places]);
   const saved = useMemo(() => new Set(savedIds ?? []), [savedIds]);
   const term = query.trim();
-  const coordinate = searchCoordinate(term);
+  const typed = searchCoordinate(term);
+  const abroad = Boolean(turkeyOnly && typed && !isInTurkey(typed));
+  const coordinate = abroad ? null : typed;
+  // Son aramalar bütün ekranlarda ortak: yurt dışı gezisi için aranan şehir haritada ve rotada önerilmez.
+  const recentHere = useMemo(() => turkeyOnly ? recent.filter((item) => isInTurkey(item.point)) : recent, [recent, turkeyOnly]);
   const ready = normalizeSearch(term).length >= 2;
   const localLocations = useMemo(() => coordinate === undefined ? searchLocations(term, locationsLimit + 1, turkeyOnly) : [],
     [coordinate, locationsLimit, term, turkeyOnly]);
@@ -84,6 +89,8 @@ function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQ
   const localPlaces = useMemo(() => coordinate === undefined ? searchPlaces(term, index, region, placesLimit + 1, near, turkeyOnly) : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [coordinate, index, placesLimit, region, term, nearKey, turkeyOnly]);
+
+  const coordinateNotice = abroad ? 'Şimdilik yalnız Türkiye' : 'Enlem −90 ile 90, boylam −180 ile 180 arasında olmalı.';
 
   function change(value: string) {
     request.current?.abort();
@@ -154,7 +161,7 @@ function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQ
       selectLocation({ id: 'coordinate-' + term, name: term, subtitle: 'Koordinat', country: '', fullName: term,
         point: coordinate, kind: 'coordinate', span: 0.04 });
     } else if (coordinate === null) {
-      setNotice('Enlem −90 ile 90, boylam −180 ile 180 arasında olmalı.');
+      setNotice(coordinateNotice);
     } else if (live[0] && !localLocations.length) {
       selectLocation(live[0]);
     } else if (ready && !localLocations.length && !localPlaces.length) {
@@ -174,18 +181,18 @@ function SearchContent({ placeholder = 'Şehir, müze, yer veya adres', initialQ
         {query ? <ClearButton icon="close-circle-outline" label={t('Aramayı temizle')} onPress={() => { change(''); onClear?.(); input.current?.focus(); }} /> : null}
       </View>
       {leadingAction ? (minimal ? <View style={styles.leading}>{leadingAction}</View> : leadingAction) : null}
-      {!term && recent.length ? <SearchGroup title={t('Son aramalar')} action={<Pressable accessibilityRole="button"
+      {!term && recentHere.length ? <SearchGroup title={t('Son aramalar')} action={<Pressable accessibilityRole="button"
         accessibilityLabel={t('Son aramaları temizle')} onPress={() => setRecent([])} hitSlop={8}
         style={minimal ? styles.clearHistory : undefined}>
         <Text style={[styles.moreLabel, minimal && styles.neutralLink]}>{t('Temizle')}</Text></Pressable>}>
-        {recent.map((result, index) => <SearchResultRow key={result.id + index} title={result.name} detail={result.subtitle}
-          icon="time-outline" divided={index < recent.length - 1} onPress={() => selectLocation(result)} />)}
+        {recentHere.map((result, index) => <SearchResultRow key={result.id + index} title={result.name} detail={result.subtitle}
+          icon="time-outline" divided={index < recentHere.length - 1} onPress={() => selectLocation(result)} />)}
       </SearchGroup> : null}
       {!term ? emptyContent : null}
       {coordinate ? <View style={minimal ? styles.leading : undefined}>
         <SearchResultRow title={term} detail={t('Koordinatı kullan')} icon="locate-outline" onPress={submit} />
       </View> : null}
-      {coordinate === null ? <Text style={[ui.muted, minimal && styles.neutralNotice]}>{t('Enlem −90 ile 90, boylam −180 ile 180 arasında olmalı.')}</Text> : null}
+      {coordinate === null && !notice ? <Text style={[ui.muted, minimal && styles.neutralNotice]}>{tx(coordinateNotice)}</Text> : null}
       {localLocations.length ? <SearchGroup title={t('Şehirler ve bölgeler')}>
         {localLocations.slice(0, locationsLimit).map((result, index) => (
           <SearchResultRow key={result.id} title={result.kind === 'region' ? tType(result.name) : result.name} detail={result.subtitle}

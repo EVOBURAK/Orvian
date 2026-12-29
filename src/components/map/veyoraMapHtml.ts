@@ -936,8 +936,12 @@ function upsert(id, layer, batch) {
     const key = JSON.stringify(layer);
     if (previous?.key === key) return;
     if (previous) remove(id);
-    map.addSource(id, { type: 'raster', tiles: [layer.url], tileSize: 256, maxzoom: layer.maxZoom || 18 });
-    map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': 0.85, 'raster-fade-duration': 200 } }, before);
+    // Patika ve bisiklet karoları dünyayı kapsıyor: Türkiye kutusunun dışı istenmez, kutuda kalan komşu ülkeler
+    // Türkiye dışı örtüsünün altında kalır (yakın navigasyonda örtü çizilmez; o ölçekte yalnız sınır boyunda görünürler).
+    const from = BASE.layers.findIndex((base) => base.id === 'turkey-mask');
+    const cover = BASE.layers.slice(from).find((base) => map.getLayer(base.id));
+    map.addSource(id, { type: 'raster', tiles: [layer.url], tileSize: 256, maxzoom: layer.maxZoom || 18, bounds: [25.6, 35.8, 44.85, 42.15] });
+    map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': 0.85, 'raster-fade-duration': 200 } }, cover ? cover.id : before);
     drawn.set(id, { kind: 'tiles', layer: id, key, order: layer.order });
     lineOrderDirty = true;
     return;

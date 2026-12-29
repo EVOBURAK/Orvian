@@ -2,6 +2,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { currentLanguage } from '../i18n';
 import { modelClips } from '../data/modelClips';
 import { navText } from '../i18n/navigation';
+import { canSpeak } from './phoneVoice';
 import { api, apiBase, apiToken } from './social/api';
 
 type Part = {id:string;text:string;ready:boolean};
@@ -86,7 +87,7 @@ export function renderedSpeech(text:string,lang:string=currentLanguage()) {
 // Only the optional sponsor can wait for the model. A turn never waits for I/O.
 export function prepareSponsor(text:string,ready:()=>void){
   const lang=currentLanguage();
-  if(renderedSpeech(text)){
+  if(canSpeak(lang) || renderedSpeech(text)){
     ready();
     return;
   }

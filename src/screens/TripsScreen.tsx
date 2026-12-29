@@ -426,7 +426,7 @@ function TripPlannerStrip({ onStart }: { onStart: () => void }) {
   const focused = useSceneFocused();
   const {region}=useDiscovery();
   const { active: adFree } = usePremium();
-  const campaigns = useCampaigns(!adFree && focused, region);
+  const campaigns = useCampaigns(!adFree && focused, region, 'trips');
   const houseAds = useMemo(() => adFree ? [] : campaigns ?? defaults, [adFree, campaigns]);
   const count = 1 + houseAds.length;
   useEffect(() => {

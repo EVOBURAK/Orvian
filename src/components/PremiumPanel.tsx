@@ -9,7 +9,7 @@ import { spacing } from '../theme';
 import { TravelButton, TravelPanel, travel } from './TravelUI';
 import { LegalSheet } from './LegalSheet';
 import type { LegalKind } from '../data/legal';
-import { countLimits, dailyLimits, plusDailyAsks } from '../data/plus';
+import { countLimits, dailyLimits, plannedPrices, plusDailyAsks } from '../data/plus';
 import type { IconName } from '../icons';
 import { PlusBadge } from './PlusBadge';
 import { membershipText } from './PlusBanner';
@@ -29,7 +29,7 @@ function comparison(): Row[] {
     { icon: 'color-palette-outline', title: t('Bütün kapak ve renkler'), free: '–', plus: t('Var') },
     { icon: 'mic-outline', title: t('Sesli mesaj'), free: t('{n} dk', { n: 1 }), plus: t('{n} dk', { n: 3 }) },
     { icon: 'checkmark-circle-outline', title: t('Mavi tik'), free: '–', plus: t('Var') },
-    { icon: 'eye-off-outline', title: t('Reklamsız kullanım'), free: '–', plus: t('Var') },
+    { icon: 'eye-off-outline', title: t('Banner ve sesli reklam yok'), free: '–', plus: t('Var') },
   ];
 }
 const mascot = require('../../assets/experience/orvian-profile-mascot.webp');
@@ -136,7 +136,23 @@ export function PremiumPanel() {
 
     {store.active ? <TravelButton secondary icon="settings-outline" title={t('Üyeliği yönet')}
       onPress={() => { void store.manage().catch(() => setFeedback('Üyelik ayarları açılamadı. Mağaza hesabını kontrol et.')); }} />
-    : status === 'preview' ? <Text style={styles.status}>{t('Abonelik önizlemesi. Satın alma, mağazaya bağlı uygulama sürümünde açılır.')}</Text>
+    : status === 'preview' ? <>
+      <View style={styles.plans}>
+        {plannedPrices.map((plan) => <View key={plan.id} accessible style={[styles.plan, plan.id === 'P1Y' && styles.planSelected]}>
+          <Ionicons name={plan.id === 'P1Y' ? 'star' : 'calendar-outline'} size={21} color={travel.pine} />
+          <View style={styles.copy}>
+            <Text style={styles.label}>{t(plan.title)}</Text>
+            {'monthly' in plan ? <Text style={styles.status}>{t('ayda {price}', { price: plan.monthly })}</Text> : null}
+          </View>
+          <View style={styles.cost}>
+            <Text style={styles.price}>{plan.price}</Text>
+            {'saving' in plan ? <Text style={styles.saving}>{t('%{n} kazanç', { n: plan.saving })}</Text> : null}
+          </View>
+        </View>)}
+      </View>
+      <TravelButton title={t('Çok yakında')} icon="time-outline" disabled onPress={() => undefined} />
+      <Text style={styles.status}>{t('Orvian Plus çok yakında açılıyor. O güne kadar bütün özellikler herkese ücretsiz ve sınırsız.')}</Text>
+    </>
     : status === 'error' ? <TravelButton secondary title={t('Mağazaya yeniden bağlan')} icon="refresh" onPress={store.reconnect} />
     : plansError ? <TravelButton secondary title={t('Planları yeniden yükle')} icon="refresh" onPress={() => setRetry((value) => value + 1)} />
     : !plans ? <Text accessibilityLiveRegion="polite" style={styles.status}>{t('Mağaza planları yükleniyor…')}</Text>

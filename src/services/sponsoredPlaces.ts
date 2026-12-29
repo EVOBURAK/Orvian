@@ -6,7 +6,7 @@ import { provinceNameAt } from '../data/provinceLocation';
 
 /**
  * Sponsorlu işletmeler (29 Aralık 2026). Yönetim uygulamasından eklenir; sunucu listenin tamamını verir, ekranda hangisinin
- * görüneceğini telefon seçer (kullanıcının konumu gönderilmez). Her yerde "Sponsorlu" etiketi taşır; Orvian Plus'ta görünmez.
+ * görüneceğini telefon seçer (kullanıcının konumu gönderilmez). Her yerde "Sponsorlu" etiketi taşır; Orvian Plus'ta da görünür (kullanıcı kararı, 30 Aralık).
  */
 export type SponsorKind = 'food' | 'cafe' | 'hotel' | 'shop' | 'tour' | 'other';
 type Row = { id: string; name: string; kind: SponsorKind; detail: string; url?: string | null; phone?: string | null; latitude: number; longitude: number; image?: string };
@@ -21,6 +21,8 @@ const kinds: Record<SponsorKind, { label: string; icon: IconName; category: Plac
   other: { label: 'İşletme', icon: 'storefront-outline', category: 'Lezzet' },
 };
 const REFRESH_MS = 10 * 60_000;
+/** Haritaya dönünce liste bu kadar eskiyse yeniden istenir: panelden eklenen işletme bekletmeden görünsün. */
+const REOPEN_MS = 60_000;
 let cache: SponsoredItem[] = [];
 let refreshed = 0;
 let inflight: Promise<SponsoredItem[]> | undefined;
@@ -43,7 +45,7 @@ function toItem(row: Row): SponsoredItem | undefined {
 }
 
 function load() {
-  if (Date.now() - refreshed < REFRESH_MS) return Promise.resolve(cache);
+  if (Date.now() - refreshed < REOPEN_MS) return Promise.resolve(cache);
   return inflight ??= api<{ places: Row[] }>('/v1/sponsored-places', { auth: false, timeoutMs: 6500 }).then(({ places }) => {
     cache = places.flatMap((row) => toItem(row) ?? []);
     refreshed = Date.now();

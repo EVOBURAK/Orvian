@@ -3007,8 +3007,8 @@ export function MapScreen({ navigation, route }: {
   }, [filter, markers, hotelMode, lodgingPins, viewport]);
   useEffect(() => { carouselLock.current = false; }, [filter, scope, hotelMode]);
   // Sponsorlu işletmeler: görünen alandakiler (merkeze yakın olan önce). Kendi listelerinde (kaydedilen, gidilen, not) görünmez.
-  const { active: adFree } = usePremium();
-  const sponsored = useSponsoredPlaces(!adFree && mapVisible && scope === 'Keşif' && !navigating);
+  // Haritadaki işletme bir yer kaydıdır, Plus'ta da görünür; Plus yalnız banner ve sesli reklamı kaldırır.
+  const sponsored = useSponsoredPlaces(mapVisible && scope === 'Keşif' && !navigating);
   const visibleSponsored = useMemo(() => zoomedOut || filter === 'Kaydedilen' || filter === 'Gittiğim' || filter === 'Notlarım' ? []
     : sponsored.filter(({ point }) => inViewport(point, viewport))
       .map((item) => ({ ...item, distance: distanceMeters(viewport, item.point) })).sort((a, b) => a.distance - b.distance).slice(0, 12),

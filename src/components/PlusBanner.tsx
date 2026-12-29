@@ -17,16 +17,16 @@ export function membershipText({ until, renews }: { until?: number; renews: bool
   return t(renews ? 'Üyeliğin etkin · {date} tarihinde yenilenir' : 'Üyeliğin etkin · {date} tarihinde biter', { date });
 }
 
-/** Orvian Plus kartı: Ayarlar'da üyelik durumu, Profil'de (`invite`) yalnız üye olmayana davet. Satılmıyorsa görünmez. */
+/** Orvian Plus kartı: Ayarlar'da üyelik durumu, Profil'de (`invite`) yalnız üye olmayana davet. Üyelik ekranları kapalıysa görünmez. */
 export function PlusBanner({ invite = false }: { invite?: boolean }) {
-  const { active, sold, membership } = usePremium();
-  if (active ? invite : !sold) return null;
+  const { active, shown, membership } = usePremium();
+  if (active ? invite : !shown) return null;
   return <Pressable accessibilityRole="button" onPress={() => { haptics.selection(); openPlus(); }} style={({ pressed }) => pressed && styles.pressed}>
     <LinearGradient colors={['#2C1754', '#5B33B4', '#7A50DB']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.banner}>
       <PlusBadge size={34} />
       <View style={styles.copy}>
         <Text style={styles.title}>Orvian Plus</Text>
-        <Text style={styles.detail}>{active ? membershipText(membership) : t('Mavi tik, sınırsız soru ve plan, reklamsız keşif')}</Text>
+        <Text style={styles.detail}>{active ? membershipText(membership) : t('Mavi tik, sınırsız soru ve plan')}</Text>
       </View>
       <Ionicons name="chevron-forward" size={20} color="#FFFFFF" />
     </LinearGradient>

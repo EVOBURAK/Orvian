@@ -8,6 +8,7 @@ import Purchases from 'react-native-purchases';
 import type { CustomerInfo, PurchasesPackage } from 'react-native-purchases';
 import { t } from '../i18n';
 import { setPlusGate } from '../services/plusGate';
+import { plusPreview } from '../data/plus';
 
 const apiKey = Platform.select({
   ios: process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY?.trim(),
@@ -21,6 +22,8 @@ type PremiumStore = {
   active: boolean;
   /** Bu sürümde abonelik satılıyor mu. Satılmıyorsa Plus'tan hiç söz edilmez. */
   sold: boolean;
+  /** Üyelik ekranları görünsün mü: satılıyor ya da "yakında" olarak tanıtılıyor (data/plus.ts plusPreview). */
+  shown: boolean;
   /** Ücretsiz sınırlar uygulanıyor mu: abonelik satılıyor ve mağaza "üyelik yok" dedi (services/plusGate.ts). */
   limited: boolean;
   /** Mağazanın bildirdiği bitiş; hesaba elle verilen üyelikte tarih yok. */
@@ -155,7 +158,7 @@ export function PremiumProvider({ children }: PropsWithChildren) {
   }, []);
   const reconnect = useCallback(() => setAttempt((value) => value + 1), []);
 
-  return <PremiumContext.Provider value={{ status, active, sold: supported, limited, membership, busy, loadPlans, buy, restore, manage, reconnect }}>{children}</PremiumContext.Provider>;
+  return <PremiumContext.Provider value={{ status, active, sold: supported, shown: supported || plusPreview, limited, membership, busy, loadPlans, buy, restore, manage, reconnect }}>{children}</PremiumContext.Provider>;
 }
 
 export function usePremium() {

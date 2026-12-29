@@ -9,12 +9,10 @@ export type ReleaseNote = { icon: IconName; title: string; detail: string };
 export type Release = { id: string; title: string; notes: ReleaseNote[] };
 
 export const currentRelease: Release = {
-  id: 'orvian-ferah-2026-12-30',
-  title: 'Daha ferah, daha kullanışlı',
+  id: 'orvian-plus-2026-12-30',
+  title: 'Orvian Plus geliyor',
   notes: [
-    { icon: 'color-palette-outline', title: 'Aydınlık tema yenilendi', detail: 'Mor yerine sakin bir mavi; yazılar ve düğmeler daha rahat seçiliyor.' },
-    { icon: 'options-outline', title: 'Ayarlar baştan düzenlendi', detail: 'Aradığını hemen bulacağın sade başlıklar: uygulama, yolculuk, gizlilik ve destek.' },
-    { icon: 'sparkles-outline', title: 'Yolda nerede durayım?', detail: 'Orvian’a sor, gittiğin yolun üstündeki yerleri önersin; seçtiklerini rotana eklesin.' },
-    { icon: 'git-compare-outline', title: 'Arkadaşınla il kapışması', detail: 'Profilinde sen kaç il gezmişsin, arkadaşın kaç il, kim önde görürsün.' },
+    { icon: 'star-outline', title: 'Orvian Plus’a göz at', detail: 'Mavi tik, sınırsız soru ve plan, bütün kapaklar: neler geleceğini profilinden gör.' },
+    { icon: 'storefront-outline', title: 'Haritada işletmeler', detail: 'Yeni eklenen işletmeler haritaya daha hızlı geliyor.' },
   ],
 };

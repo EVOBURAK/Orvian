@@ -57,6 +57,9 @@ module.exports = ({ config }) => {
     } },
   } : {};
   const otaRuntime = (process.env.ORVIAN_OTA_RUNTIME ?? '').trim();
+  // Acil güncelleme (src/services/updateUrgency.ts): yalnız `eas update` sırasında, ISO zaman. Verilmezse yapılandırma değişmez.
+  const urgentSince = (process.env.ORVIAN_OTA_URGENT ?? '').trim();
+  if (urgentSince && !Number.isFinite(Date.parse(urgentSince))) throw new Error('ORVIAN_OTA_URGENT ISO zaman olmalı, ör. 2026-12-30T10:00:00Z');
 
   return {
     ...mergedConfig,
@@ -69,6 +72,7 @@ module.exports = ({ config }) => {
     extra: {
       ...mergedConfig.extra,
       googleMaps: { iosEnabled: Boolean(iosKey), androidEnabled: Boolean(androidKey) },
+      ...(urgentSince ? { urgentSince } : {}),
     },
   };
 };

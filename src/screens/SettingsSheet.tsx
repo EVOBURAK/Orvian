@@ -62,6 +62,7 @@ import { plusOnly } from '../services/plusGate';
 import { pinLimitFor, routeColors, useMapDensity, useNavPreferences, useNavTheme, useNavThemeShake, useRouteColor, useVehicle } from '../services/navPreferences';
 import type { RouteColorId } from '../services/navPreferences';
 import { useTrafficShare } from '../services/traffic';
+import { useReadyUpdate } from '../services/updateUrgency';
 import { startSharing, stopSharing, useVisits } from '../services/social/visits';
 import { useMyVisits } from '../components/social/VisitSync';
 import { VehicleEditor } from '../components/map/TripPlanCard';
@@ -230,6 +231,7 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
   const [shakeAsk, setShakeAsk] = useShakeToAsk();
   const [trafficShare, setTrafficShare] = useTrafficShare();
   const visitShare = useVisits();
+  const readyUpdate = useReadyUpdate();
   const myVisits = useMyVisits();
   const [visitBusy, setVisitBusy] = useState(false);
   async function shareVisits(on: boolean) {
@@ -637,6 +639,9 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
           <Orvian width={136} />
           <Text style={styles.identitySub}>{t('Sürüm {version}', { version })}</Text>
         </View>
+        {readyUpdate ? <Group footer={t('Uygulamayı kapatıp açtığında da kendiliğinden gelir.')}>
+          <Row icon="cloud-download-outline" title={t('Yeni sürüm hazır')} value={t('Şimdi aç')} onPress={readyUpdate} last />
+        </Group> : null}
         <Group>
           {/* Hesaplar yalnız Rust çekirdeğinde (9 Aralık 2026'dan beri JS yedeği yok). */}
           <Row icon="hardware-chip-outline" title={t('Hesap çekirdeği')}

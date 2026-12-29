@@ -63,7 +63,7 @@ export function AppUpdateScreen({ kind, release, store, installing, downloaded =
   const waitingForNavigation = shown === 'update' && navigationRunning;
   const showError = shown === 'update' && error && !installing;
   const storeError = shown === 'store' && error;
-  const canDismiss = shown === 'whatsNew' && !installing;
+  const canDismiss = shown !== 'update' && !installing;
   const compact = height < 720 || fontScale > 1.4;
   // Yenilikler ekranında görsel küçük: liste ekrana sığsın, kaydırmadan okunsun (11 Aralık 2026).
   const artworkHeight = shown === 'whatsNew'
@@ -139,6 +139,9 @@ export function AppUpdateScreen({ kind, release, store, installing, downloaded =
               <Ionicons name={copy.icon} size={21} color="#FFFFFF" accessible={false} />
               <Text style={styles.primaryText}>{tx(copy.primary)}</Text>
             </SpringPressable>}
+          {shown === 'store' ? <SpringPressable accessibilityRole="button" onPress={onClose} style={styles.later}>
+            <Text style={styles.laterText}>{t('Sonra')}</Text>
+          </SpringPressable> : null}
         </View>
       </View>
     </View>
@@ -289,6 +292,8 @@ const styles = StyleSheet.create({
   actions: { width: '100%', maxWidth: 460, gap: 8 },
   primary: { minHeight: 54, borderRadius: 28, borderCurve: 'continuous', overflow: 'hidden', flexDirection: 'row',
     alignItems: 'center', justifyContent: 'center', paddingVertical: 12, paddingHorizontal: 18, gap: 9, backgroundColor: '#5739C5' },
+  later: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  laterText: { color: muted, fontSize: 16, lineHeight: 21, fontWeight: '700' },
   primaryText: { color: '#FFFFFF', fontSize: 16.5, lineHeight: 22, fontWeight: '800', textAlign: 'center', flexShrink: 1 },
   disabled: { opacity: 0.65 },
   feedback: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 9, paddingHorizontal: 11,

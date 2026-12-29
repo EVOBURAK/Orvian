@@ -9,11 +9,13 @@ import { useAppForeground } from '../services/appForeground';
 import { haptics } from '../services/haptics';
 import { findStoreUpdate } from '../services/storeVersion';
 import type { StoreRelease } from '../services/storeVersion';
+import { mustUpdate, offerUpdate, RESUME_AFTER_MS } from '../services/updateUrgency';
 import { useAuth } from './AuthContext';
 
-const minimumCheckInterval = 10_000;
-const foregroundCheckInterval = 60_000;
+const minimumCheckInterval = 5 * 60_000;
+const foregroundCheckInterval = 15 * 60_000;
 const releaseSeenKey = 'roamly.release.seen.v1';
+const storeSkippedKey = 'roamly.store.skipped.v1';
 
 function getUpdates() {
   if (__DEV__ || (Platform.OS !== 'ios' && Platform.OS !== 'android')) return undefined;
@@ -26,7 +28,7 @@ function getUpdates() {
 }
 
 const updates = getUpdates();
-const useUpdatesState: () => { downloadProgress?: number } | undefined = updates ? updates.useUpdates : () => undefined;
+const useUpdatesState: () => { downloadProgress?: number; isUpdatePending?: boolean } | undefined = updates ? updates.useUpdates : () => undefined;
 
 function canUpdate() {
   const state = AppState.currentState;
@@ -39,6 +41,8 @@ function markReleaseSeen() {
 
 export function AppUpdateProvider({ children }: PropsWithChildren) {
   const [ota, setOta] = useState<'idle' | 'available' | 'downloaded'>('idle');
+  /** Yalnız acil güncelleme ekran açar; gerisi sessizce iner (services/updateUrgency). */
+  const [urgent, setUrgent] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [installError, setInstallError] = useState(false);
   const [store, setStore] = useState<StoreRelease>();
@@ -51,7 +55,11 @@ export function AppUpdateProvider({ children }: PropsWithChildren) {
   const operation = useRef<'check' | 'install' | null>(null);
   const openingStore = useRef(false);
   const { status } = useAuth();
-  const progress = useUpdatesState()?.downloadProgress;
+  const updateState = useUpdatesState();
+  const progress = updateState?.downloadProgress;
+  /** İnmiş sürüm telefonda bekliyor. Arayüz baştan kurulunca (tema değişimi) bilgi buradan geri gelir. */
+  const pending = Boolean(updateState?.isUpdatePending);
+  useEffect(() => { if (pending) setOta((now) => now === 'idle' ? 'downloaded' : now); }, [pending]);
 
   const check = useCallback(async () => {
     if (!updates || operation.current || !canUpdate()) return;
@@ -59,10 +67,11 @@ export function AppUpdateProvider({ children }: PropsWithChildren) {
     lastCheck.current = Date.now();
     try {
       const result = await updates.checkForUpdateAsync();
-      if (result.isAvailable || result.isRollBackToEmbedded) {
-        setInstallError(false);
-        setOta('available');
-      }
+      if (!result.isAvailable && !result.isRollBackToEmbedded) return;
+      setInstallError(false);
+      if (mustUpdate(result.manifest, updates.createdAt)) { setUrgent(true); setOta('available'); return; }
+      const fetched = await updates.fetchUpdateAsync();
+      if (fetched.isNew || fetched.isRollBackToEmbedded) setOta('downloaded');
     } catch {
       // Çevrimdışıyken normal kullanım sürer. Öndeki bir sonraki denetim tekrar dener.
     } finally {
@@ -71,12 +80,26 @@ export function AppUpdateProvider({ children }: PropsWithChildren) {
   }, []);
 
   useEffect(() => {
-    if (!updates || !foreground || navigationRunning || ota !== 'idle') return;
+    // Sessizce inmiş sürüm beklerken de sorulur: ardından acil bir güncelleme gelmiş olabilir.
+    if (!updates || !foreground || navigationRunning || urgent) return;
     const wait = Math.max(0, lastCheck.current + minimumCheckInterval - Date.now());
     const first = setTimeout(() => { void check(); }, wait);
     const interval = setInterval(() => { void check(); }, foregroundCheckInterval);
     return () => { clearTimeout(first); clearInterval(interval); };
-  }, [check, foreground, navigationRunning, ota]);
+  }, [check, foreground, navigationRunning, urgent]);
+
+  // İnen sürüm uygulama kapanıp açılınca kendiliğinden gelir. Bir saatten uzun aradan sonra dönülünce de o an açılır.
+  const away = useRef(0);
+  useEffect(() => {
+    if (!updates || urgent || ota !== 'downloaded') { offerUpdate(undefined); return undefined; }
+    const open = () => { if (canUpdate()) void updates.reloadAsync().catch(() => undefined); };
+    offerUpdate(open);
+    const watch = AppState.addEventListener('change', (next) => {
+      if (next === 'background') away.current = Date.now();
+      else if (next === 'active' && away.current && Date.now() - away.current > RESUME_AFTER_MS) open();
+    });
+    return () => { watch.remove(); offerUpdate(undefined); };
+  }, [ota, urgent]);
 
   const install = useCallback(async () => {
     if (!updates || ota === 'idle' || operation.current || !canUpdate()) return;
@@ -87,9 +110,10 @@ export function AppUpdateProvider({ children }: PropsWithChildren) {
     try {
       if (ota !== 'downloaded') {
         const result = await updates.fetchUpdateAsync();
-        if (!result.isNew && !result.isRollBackToEmbedded) {
+        if (!result.isNew && !result.isRollBackToEmbedded && !pending) {
           lastCheck.current = 0;
           setOta('idle');
+          setUrgent(false);
           return;
         }
         setOta('downloaded');
@@ -103,12 +127,12 @@ export function AppUpdateProvider({ children }: PropsWithChildren) {
       operation.current = null;
       setInstalling(false);
     }
-  }, [ota]);
+  }, [ota, pending]);
 
   const canPresent = status !== 'loading' && foreground && !navigationRunning;
   const showReleaseNotes = (status === 'signedIn' || status === 'guest') && canPresent;
   const kind: UpdateScreenKind | null = !canPresent ? null
-    : ota !== 'idle' ? 'update'
+    : urgent ? 'update'
       : store ? 'store'
         : showReleaseNotes && whatsNew ? 'whatsNew' : null;
 
@@ -132,16 +156,23 @@ export function AppUpdateProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     if (!canPresent || Platform.OS !== 'ios' || __DEV__) return;
     let active = true;
-    void findStoreUpdate().then((release) => {
+    void findStoreUpdate().then(async (release) => {
+      // "Sonra" denen mağaza sürümü bir daha sorulmaz; sonraki sürüm sorulur.
+      if (release && await AsyncStorage.getItem(storeSkippedKey) === release.version) return;
       if (active) setStore(release);
     }).catch(() => undefined);
     return () => { active = false; };
   }, [canPresent]);
 
   const close = useCallback(() => {
+    if (kind === 'store') {
+      if (store) void AsyncStorage.setItem(storeSkippedKey, store.version).catch(() => undefined);
+      setStore(undefined);
+      return;
+    }
     markReleaseSeen();
     setWhatsNew(false);
-  }, []);
+  }, [kind, store]);
 
   const primary = useCallback(async () => {
     if (kind === 'update') { await install(); return; }

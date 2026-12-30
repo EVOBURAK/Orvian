@@ -22,7 +22,7 @@ export const plusDailyAsks = 300;
  * App Store'a gönderilen sürümde `false`: Apple satılmayan üyelik ekranını geri çeviriyor (2.1). Uygulama mağazadayken uygulama içi
  * güncellemeyle de açılmaz (2.3.1: incelenmemiş özellik). Satış bağlanınca (`sold`) ekranlar kendiliğinden görünür.
  */
-export const plusPreview = false;
+export const plusPreview = true;
 /** Satış açılana kadar gösterilen fiyatlar; satış açılınca fiyat mağazadan gelir. */
 export const plannedPrices = [
   { id: 'P1Y', title: 'Yıllık', price: '599,99 ₺', monthly: '50 ₺', saving: 37 },

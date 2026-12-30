@@ -9,6 +9,9 @@ const played = [];
 const refs = [];
 const deps = [];
 let index = 0, stops = 0;
+// Saat elle ilerler: reklam, bir önceki cümleden sonra SPONSOR_GAP_MS (1,8 sn) sessizlik bekler.
+let clock=1_790_000_000_000;
+Date.now=()=>clock;
 let slow=false, busy=false, advertising=false, onPlaying;
 function finish(){busy=false;advertising=false;onPlaying(false);}
 const audio = {
@@ -58,6 +61,15 @@ function tick(stepIndex, toManeuver, cue, extra = {}, progress = {}) {
   useVoiceGuidance({ ...options, progress: { stepIndex, toManeuver, next: { cue }, ...progress }, ...extra });
   return played.slice(n);
 }
+/** Cümle bittikten sonraki ilk anda reklam susar, ara dolunca başlar (başlıyorsa). */
+function settled(...args) {
+  const wait = global.setTimeout;
+  global.setTimeout = () => 0;
+  assert.deepEqual(tick(...args), []);
+  global.setTimeout = wait;
+  clock += 2_000;
+  return tick(...args);
+}
 assert.deepEqual(tick(0, 200, 'right', {}, { next: { cue: 'right', road: 'Avni Gemicioğlu Caddesi' } }), [['In 200 metres','Turn right']]);
 assert.deepEqual(tick(0, 160, 'right'), []);
 assert.deepEqual(tick(0, 40, 'right', {camera: {key:'1'}}, { next: { cue: 'right', distanceMeters: 45 }, after: { cue: 'left' } }), [['Turn right','Then','Turn left']]);
@@ -82,7 +94,7 @@ fresh();
 assert.equal(tick(0,800,'right').length,1);
 assert.deepEqual(tick(0,800,'right',{sponsor}),[]);
 finish();
-assert.deepEqual(tick(0,800,'right',{sponsor}),[[sponsor]]);
+assert.deepEqual(settled(0,800,'right',{sponsor}),[[sponsor]]);
 assert.deepEqual(tick(0,800,'right',{sponsor,report:{kind:'ice',key:'snow',distance:160}}),[['Ice ahead']]);
 finish();
 assert.deepEqual(tick(0,800,'right',{sponsor}),[]);
@@ -90,7 +102,7 @@ fresh();
 assert.deepEqual(tick(0,18,'right',{sponsor}),[['Turn right']]);
 finish();
 assert.deepEqual(tick(0,17,'right',{sponsor}),[]);
-assert.deepEqual(tick(1,400,'left',{sponsor,signal:{key:'x',distance:520}}),[[sponsor]]);
+assert.deepEqual(settled(1,400,'left',{sponsor,signal:{key:'x',distance:520}}),[[sponsor]]);
 assert.deepEqual(tick(1,13,'left',{sponsor}),[['Turn left']]);
 fresh();
 assert.deepEqual(tick(0,900,'right',{sponsor,alertsOnly:true}),[]);
@@ -101,7 +113,7 @@ assert.deepEqual(tick(0,900,'right',{sponsor}),[]);
 fresh();
 assert.deepEqual(tick(0,175,'right',{sponsor}),[['In 175 metres','Turn right']]);
 finish();
-assert.deepEqual(tick(0,175,'right',{sponsor}),[[sponsor]]);
+assert.deepEqual(settled(0,175,'right',{sponsor}),[[sponsor]]);
 assert.equal(tick(0,900,'left',{routeRevision:5,sponsor}).length,1);
 finish();
 assert.deepEqual(tick(0,900,'left',{routeRevision:5,sponsor}),[]);

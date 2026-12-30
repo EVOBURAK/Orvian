@@ -27,6 +27,11 @@ private extension View {
     }
   }
 
+  /// Kilit ekranı widget'ları: zemin saydam, kenar boşluğu yok.
+  @ViewBuilder func lockScreenGround() -> some View {
+    if #available(iOS 17.0, *) { containerBackground(.clear, for: .widget) } else { self }
+  }
+
   func direction(_ snapshot: WidgetSnapshot?) -> some View {
     environment(\.layoutDirection, snapshot?.rtl == true ? .rightToLeft : .leftToRight)
   }
@@ -81,7 +86,7 @@ struct ExploreView: View {
     Group {
       switch family {
       case .accessoryInline:
-        Label(subject.title + " · " + subject.kicker, systemImage: subject.symbol)
+        Label(subject.title + " · " + subject.kicker, systemImage: subject.symbol).lockScreenGround()
       case .accessoryRectangular:
         VStack(alignment: .leading, spacing: 1) {
           Label(subject.kicker, systemImage: subject.symbol).font(.caption2.weight(.semibold)).widgetAccentable().lineLimit(1)
@@ -89,7 +94,7 @@ struct ExploreView: View {
           Text(subject.detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .widgetGround { Color.clear }
+        .lockScreenGround()
       default:
         VStack(alignment: .leading, spacing: 0) {
           Label(subject.kicker, systemImage: subject.symbol)
@@ -199,7 +204,7 @@ struct ProvincesView: View {
         }
         .gaugeStyle(.accessoryCircular)
         .widgetAccentable()
-        .widgetGround { Color.clear }
+        .lockScreenGround()
       default:
         VStack(alignment: .leading, spacing: 0) {
           HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -265,7 +270,7 @@ struct ShortcutsView: View {
       if let shortcuts = moment.snapshot?.shortcuts, !shortcuts.isEmpty {
         HStack(alignment: .top, spacing: 8) {
           ForEach(shortcuts.prefix(4), id: \.icon) { item in
-            Link(destination: URL(string: item.url) ?? URL(string: "orvian://")!) {
+            Link(destination: URL(string: item.url) ?? URL(string: "orvian://ara")!) {
               VStack(spacing: 8) {
                 Image(systemName: symbol(item.icon))
                   .font(.system(size: 22, weight: .semibold))

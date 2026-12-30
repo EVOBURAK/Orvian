@@ -1,11 +1,13 @@
 # Orvian · App Store'a gönderme dosyası
 
-Son güncelleme: 30 Aralık 2026. Kaynak: App Review Guidelines (16 Ekim 2026 sürümü) ve App Store Connect sürüm notları.
+Son güncelleme: 31 Aralık 2026. Kaynak: App Review Guidelines (16 Ekim 2026 sürümü) ve App Store Connect sürüm notları.
 Metinler doğrudan yapıştırılmak üzere yazıldı ve Apple'ın karakter sınırlarına göre ölçüldü. ☐ = Apple, Cloudflare ya da hukuk tarafında **senin** yapman gereken adım.
 
 ## 0. Sıra
 
-App Store Connect'te 1.0.0 taslağı dolu (30 Aralık): 12 dilde mağaza sayfası, görseller, 110 ülke, derleme 32, iletişim bilgisi, inceleme notu, 16 satırlık gizlilik yanıtı. Hiçbir şey Apple'a gönderilmedi.
+App Store Connect'te **2.5** taslağı dolu (31 Aralık): 12 dilde mağaza sayfası (Orvian Plus bölümü ve koşullarıyla), iPhone ve 13 inç iPad görselleri, 110 ülke, iletişim bilgisi, inceleme notu, 17 satırlık gizlilik yanıtı. Derleme 34 bitince ona bağlanır; iki abonelik aynı gönderime eklenir (abonelik grubunun sayfasındaki “Add for Review”).
+
+iPad görselleri: ham ekranlar 2064×2752 alınır, `scripts/store-ipad.py` çerçeveler.
 
 Bütün dillerin metinleri: `docs/magaza/metinler.json`.
 
@@ -19,7 +21,7 @@ Bütün dillerin metinleri: `docs/magaza/metinler.json`.
 | 5b | ✔ `plusPreview = false` (31 Aralık): Plus yalnız mağaza plan döndürünce görünür | Claude |
 | 6 | ☐ “Submit for Review” | Claude, gönderme anında senin onayınla |
 
-İlk sürümde **abonelik (Orvian Plus) ve AdMob yok**: abonelikler mağazada satışa açılana ve gerçek reklam kimliği tanımlanana kadar uygulama ikisini de gizler. Sonraki sürüm için §7.
+İlk sürüm **Orvian Plus aboneliğiyle** gider (§7). AdMob yok: gerçek reklam kimliği tanımlanana kadar uygulama reklam alanını gizler.
 
 ## 1. Sunucu sırları (Cloudflare)
 
@@ -244,7 +246,7 @@ Apple'ın verdiği sonuç: **13+** (171 ülke), Avustralya ve Vietnam **16+**, K
 | 6 | Profil, pasaport damgaları | Gittiğin her şehre bir damga | A stamp for every city |
 
 ### 3.7 App Privacy (gizlilik etiketleri)
-Taslakta 11 veri türü var, **henüz yayınlanmadı**; aşağıdaki tablo eksiksiz hâli (sayfadaki Publish düğmesi senin onayını bekliyor). Takip (tracking): **Hayır**. Hepsinin amacı **Uygulama işlevi**. `app.json › privacyManifests` ile aynı; birini değiştirirsen diğerini de değiştir.
+Taslakta 17 veri türü var, **henüz yayınlanmadı** (sayfadaki Publish düğmesi “yanıtlar doğru ve yasaya uygun” beyanıdır, senin onayını bekliyor). Takip (tracking): **Hayır**. Hepsinin amacı **Uygulama işlevi**. `app.json › privacyManifests` ile aynı; birini değiştirirsen diğerini de değiştir.
 
 | Apple türü | Orvian'da ne | Kimliğe bağlı |
 |---|---|---|
@@ -263,16 +265,15 @@ Taslakta 11 veri türü var, **henüz yayınlanmadı**; aşağıdaki tablo eksik
 | Telefon numarası (Phone Number) | işletme hesabında ve reklam başvurusunda işletmenin kendi yazdığı telefon | Evet |
 | Fiziksel adres (Physical Address) | işletme hesabında yazılan iş yeri adresi | Evet |
 | Diğer veriler (Other Data Types) | 18 yaşını doldurduğu bilgisi (yalnız “evet”, tarih yok) | Evet |
+| Satın alma geçmişi (Purchases) | Orvian Plus aboneliğinin durumu ve bitiş tarihi (31 Aralık'ta eklendi) | Evet |
 | Reklam verileri (Advertising Data) | sponsorlu içeriğin toplam görülme ve dokunma sayısı; amaç Third-Party Advertising | Hayır |
-
-(Satın alma geçmişi yalnız Orvian Plus açılınca eklenir; `app.json` bildiriminde şimdiden var, sorun olmaz.)
 
 ### 3.8 İnceleme bilgisi
 - İletişim bilgisi taslakta (depoya yazılmaz).
 - Sign-In Information: “Sign-in required” **işaretsiz**. Hesap gerekmez; inceleyen Apple ile ya da kendi e-postasıyla girer. (Sabit kodlu inceleme hesabı istenirse §1'deki `REVIEW_EMAIL` ve `REVIEW_CODE`.)
 - Sürüm yayını: **onaylanınca kendiliğinden yayınlanır**. Günü sen seçmek istersen aynı sayfada “Manually release this version”.
 
-**Notes** (2995/4000)
+**Notes** (3396/4000)
 ```
 WHAT IT IS
 Orvian is a discovery, trip planning and turn-by-turn navigation app for Türkiye. The map and routing cover Türkiye only. Everything except the community features works without an account.
@@ -305,8 +306,11 @@ Hazards and speed checks only. There is no category for alcohol (DUI) checkpoint
 ACCOUNT DELETION
 Profile > Settings > Account and profile > Delete account. Removes the profile, posts, messages and backup from the server.
 
-PAYMENTS AND ADS
-No purchases or subscriptions in this version. No ad network, no tracking. Local businesses may appear as places or cards; they are always labelled "Sponsored" or "Ad" and are chosen on the device, so the user's location is not sent. We count only total views and taps. "Advertise" opens a contact form for business owners; nothing is priced, sold or paid for in the app. A business can apply for a free business profile; we review each application by hand before it appears.
+ORVIAN PLUS (auto-renewable subscription, 3.1.2)
+Monthly and yearly plans with a 14-day free trial for new subscribers, submitted with this version. Where: Profile > Settings > Orvian Plus (works without an account; Restore Purchases, Terms and Privacy are on the same page). It removes the free limits on trip plans, Ask Orvian and some tools, and adds extras such as personal day plans. Map, search, routes, navigation and all road alerts are never limited.
+
+ADS
+No ad network, no tracking. Local businesses may appear as places or cards; they are always labelled "Sponsored" or "Ad" and are chosen on the device, so the user's location is not sent. We count only total views and taps. "Advertise" opens a contact form for business owners; nothing is priced, sold or paid for in the app. A business can apply for a free business profile; we review each application by hand before it appears.
 ```
 `.p8` sırları girildiyse “ACCOUNT DELETION” sonuna ekle: `For Sign in with Apple accounts the Apple token is revoked.`
 
@@ -363,7 +367,7 @@ npx eas-cli@latest env:create production --name EXPO_PUBLIC_REVENUECAT_IOS_KEY -
 ```
 5. ✔ Sunucu (`server/api`): `REVENUECAT_V1_SECRET` ve `JOURNEY_STORE = "1"` yayında (31 Aralık). Sınır yalnız uygulamanın `X-Orvian-Limits: 1` başlığı gönderdiği, yani mağazanın o telefonda gerçekten plan sattığı durumda uygulanır (`plus.js` `canBuyOn`; bu kural kodda hazır, sunucuya henüz yayınlanmadı). İsteğe bağlı kalan: `REVENUECAT_WEBHOOK` (en az 16 karakter, kendin uydur). Yokken üyelik uygulama her açıldığında mağazadan sorulur.
 6. ☐ RevenueCat › Webhooks: `https://orvian-api.burakhusta.workers.dev/v1/plus/webhook`, Authorization başlığı 5'teki `REVENUECAT_WEBHOOK` değeri.
-7. Aboneliği o sürümle birlikte gönder. Açıklamaya EULA bağlantısı (https://www.apple.com/legal/internet-services/itunes/dev/stdeula/), gizliliğe “Satın alma geçmişi”, inceleme notuna satın alma yolu eklenir (Profil › Ayarlar › Orvian Plus).
+7. ✔ Açıklamalarda Plus bölümü ve koşul bağlantısı, gizlilikte “Satın alma geçmişi”, inceleme notunda satın alma yolu (Profil › Ayarlar › Orvian Plus) var. ☐ Aboneliği sürüm 2.5 ile aynı gönderime ekle.
 
 | | Ücretsiz | Orvian Plus |
 |---|---|---|

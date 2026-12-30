@@ -147,6 +147,9 @@ export function englishLegal({ contact, entity, address, minAge }: LegalFacts): 
           'Private messages, the photos in them, voice messages and reactions are stored on the server together with the account identifiers of the sender and the recipient and the time of sending; only these two accounts can open them. '
             + 'The friend you are writing to can see that you have read a message and that you are typing; you can turn read receipts off in the message settings. '
             + 'Messages are not end-to-end encrypted. The Orvian team can view the content of a message only in cases such as a legal obligation or the review of a report.',
+          'Stories are visible for 24 hours. Only you can see who viewed and liked your story and how they answered its poll; when you view a story, its owner can see that you did. '
+            + 'These lists are deleted 48 hours after posting; only the total number of votes in a poll remains. Expired stories stay in your archive, visible only to you; the ones you add to your highlights stay on your profile '
+            + 'for the audience you chose for that story. You can delete them at any time.',
           'The link created when you share your profile shows your profile name, username, photo and number of public posts.',
         ] },
         { title: '6. Location and permissions', paragraphs: [
@@ -180,7 +183,7 @@ export function englishLegal({ contact, entity, address, minAge }: LegalFacts): 
         { title: '10. How long we keep data', paragraphs: [
           'Your profile, posts, messages and backup stay on the server until you delete them or delete your account. When you delete your account, all of them are permanently deleted. '
             + 'Videos you uploaded to Moments with earlier versions also stay on the server until you delete your account. '
-            + 'Stories leave the feed after 24 hours; verification codes are valid for 15 minutes; road reports are deleted after 30 minutes to 3 days depending on their type, and traffic samples within two hours at the latest.',
+            + 'Stories leave the feed after 24 hours and stay only in your archive, and the list of viewers is deleted after 48 hours; verification codes are valid for 15 minutes; road reports are deleted after 30 minutes to 3 days depending on their type, and traffic samples within two hours at the latest.',
         ] },
         { title: '11. Children', paragraphs: [
           'Community accounts are for people aged ' + minAge + ' or over. No account is opened for anyone below this age, and we do not knowingly collect personal data from children. '
@@ -242,7 +245,7 @@ export function englishLegal({ contact, entity, address, minAge }: LegalFacts): 
         ] },
         { title: '6. How long we keep data', paragraphs: [
           'Your data is kept as long as your account is open. When you delete your account, your profile, posts, messages and backup are permanently deleted from the server. '
-            + 'Verification codes are kept for 15 minutes, stories for 24 hours, road reports for 30 minutes to 3 days depending on their type, traffic samples for two hours at most and business applications for 180 days at most.',
+            + 'Verification codes are kept for 15 minutes, the lists of who viewed a story and voted in it for 48 hours, road reports for 30 minutes to 3 days depending on their type, traffic samples for two hours at most and business applications for 180 days at most.',
         ] },
         { title: '7. Your rights', paragraphs: [
           'Under Article 11 of the KVKK you have the right to learn whether your personal data is processed and to request information about it; to learn the purpose of the processing and whether the data is used for that purpose; '

@@ -140,6 +140,24 @@ CREATE TABLE IF NOT EXISTS posts (
 CREATE INDEX IF NOT EXISTS posts_time ON posts(created_at DESC);
 CREATE INDEX IF NOT EXISTS posts_author ON posts(author, created_at DESC);
 
+-- Hikâyeler (30 Aralık 2026, stories.js). Kim gördü ve kimin neye oy verdiği hikâye yayına girdikten 48 saat sonra silinir; oy sayıları kalır.
+CREATE TABLE IF NOT EXISTS story_views (post TEXT NOT NULL, viewer TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (post, viewer));
+CREATE INDEX IF NOT EXISTS story_views_viewer ON story_views(viewer);
+CREATE TABLE IF NOT EXISTS story_polls (post TEXT PRIMARY KEY NOT NULL, question TEXT NOT NULL, options TEXT NOT NULL,
+  c0 INTEGER NOT NULL DEFAULT 0, c1 INTEGER NOT NULL DEFAULT 0, c2 INTEGER NOT NULL DEFAULT 0, c3 INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS story_votes (post TEXT NOT NULL, voter TEXT NOT NULL, choice INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (post, voter));
+CREATE INDEX IF NOT EXISTS story_votes_voter ON story_votes(voter);
+-- Öne çıkanlar: süresi geçen hikâyelerden profilde kalan albümler.
+CREATE TABLE IF NOT EXISTS story_highlights (id TEXT PRIMARY KEY NOT NULL, owner TEXT NOT NULL, title TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS story_highlights_owner ON story_highlights(owner, created_at DESC);
+CREATE TABLE IF NOT EXISTS story_highlight_items (highlight TEXT NOT NULL, post TEXT NOT NULL, PRIMARY KEY (highlight, post));
+CREATE INDEX IF NOT EXISTS story_highlight_items_post ON story_highlight_items(post);
+-- Hikâyeye yazılan yanıt özel mesajdır; hangi hikâyeye yazıldığı burada.
+CREATE TABLE IF NOT EXISTS direct_message_stories (
+  message_id TEXT PRIMARY KEY NOT NULL REFERENCES direct_messages(id) ON DELETE CASCADE,
+  post TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS likes (post TEXT NOT NULL, user TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (post, user));
 CREATE TABLE IF NOT EXISTS comments (id TEXT PRIMARY KEY, post TEXT NOT NULL, author TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, parent TEXT, pinned INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS comments_post ON comments(post, created_at);

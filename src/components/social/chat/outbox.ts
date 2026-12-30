@@ -7,7 +7,7 @@ import { t } from '../../../i18n';
 import { haptics } from '../../../services/haptics';
 import { ApiError } from '../../../services/social/api';
 import { keepChatPhoto, sendFriendMessage } from '../../../services/social/messages';
-import type { FriendMessage, MessageQuote } from '../../../services/social/messages';
+import type { FriendMessage, MessageQuote, MessageStory } from '../../../services/social/messages';
 import { keepVoiceFile } from '../../../services/social/voice';
 
 /*
@@ -17,10 +17,10 @@ import { keepVoiceFile } from '../../../services/social/voice';
  */
 /** 'sending' sırada ya da gidiyor, 'waiting' bağlantı bekliyor, 'failed' sunucu geri çevirdi. */
 export type Waiting = {
-  clientId: string; friendId: string; text: string; createdAt: number; status: 'sending' | 'waiting' | 'failed'; error?: string; quote?: MessageQuote;
+  clientId: string; friendId: string; text: string; createdAt: number; status: 'sending' | 'waiting' | 'failed'; error?: string; quote?: MessageQuote; story?: MessageStory;
   photo?: { file: string; width: number; height: number }; voice?: { file: string; ms: number; wave: string };
 };
-export type NewMessage = { text?: string; quote?: MessageQuote; photo?: { uri: string; width: number; height: number }; voice?: { uri: string; ms: number; wave: string } };
+export type NewMessage = { text?: string; quote?: MessageQuote; story?: MessageStory; photo?: { uri: string; width: number; height: number }; voice?: { uri: string; ms: number; wave: string } };
 
 const RETRY = [4_000, 8_000, 15_000, 30_000, 60_000];
 const none: Waiting[] = [];
@@ -104,7 +104,7 @@ async function pump() {
       const item: Waiting = next;
       try {
         const { photo, voice } = item;
-        const message = await sendFriendMessage(item.friendId, { clientId: item.clientId, text: item.text, replyTo: item.quote?.id,
+        const message = await sendFriendMessage(item.friendId, { clientId: item.clientId, text: item.text, replyTo: item.quote?.id, story: item.story?.id,
           photo: photo && { base64: await new File(folder(id), photo.file).base64(), width: photo.width, height: photo.height, mimeType: 'image/jpeg' },
           voice: voice && { uri: waitingFile(voice.file), ms: voice.ms, wave: voice.wave } }, { bearer, signal: new AbortController().signal });
         if (owner !== id) return;
@@ -153,7 +153,7 @@ async function add(friendId: string, content: NewMessage, clientId: string) {
     await new File(uri).copy(new File(directory, name), { overwrite: true });
     return name;
   };
-  const item: Waiting = { clientId, friendId, text, createdAt: Date.now(), status: 'sending', quote: content.quote };
+  const item: Waiting = { clientId, friendId, text, createdAt: Date.now(), status: 'sending', quote: content.quote, story: content.story };
   if (content.photo) item.photo = { file: await store(content.photo.uri, clientId + '.jpg'), width: content.photo.width, height: content.photo.height };
   if (content.voice) item.voice = { file: await store(content.voice.uri, clientId + '.m4a'), ms: content.voice.ms, wave: content.voice.wave };
   if (owner !== id) return;

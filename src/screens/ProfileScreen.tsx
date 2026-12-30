@@ -40,6 +40,7 @@ import { Sheet } from '../components/Sheet';
 import { GuestPage } from '../components/account/GuestPage';
 import { SignInPrompt } from '../components/account/SignInPrompt';
 import { FriendsCard } from '../components/social/FriendsCard';
+import { HighlightsRow } from '../components/story/Highlights';
 import { DuelCard } from '../components/social/ProvinceDuel';
 import { DiscoverNotifications } from '../components/DiscoverNotifications';
 import { useKeepMounted } from '../components/useKeepMounted';
@@ -60,6 +61,7 @@ import { useTabScrollToTop } from '../navigation/useTabScrollToTop';
 import { accountNeeded } from '../services/accountGate';
 import { haptics } from '../services/haptics';
 import { storePhoto } from '../services/localPhotos';
+import { stopFromLocation } from '../services/stopSearch';
 import { provincesFromPoints } from '../services/timelineImport';
 import { useCurrentLocation } from '../services/currentLocation';
 import { provinceNameAt } from '../data/provinceLocation';
@@ -439,6 +441,8 @@ const ProfileContent = memo(function ProfileContent({ homeProvince, tab, setTab,
             <Button secondary icon="share-outline" title={t('Paylaş')} onPress={openShare} style={styles.flex} />
           </>} />
         <ProfileStats items={heroStats} />
+        {social.status === 'ready' && social.me ? <HighlightsRow own author={{ id: social.me.id, name: profileName || social.me.name, handle: social.me.handle, avatar: profilePhotoUri ?? social.me.avatar, plus: premiumActive }}
+          onMap={({ name, ...point }) => openPlace(stopFromLocation({ id: 'story-' + point.latitude + ',' + point.longitude, name, fullName: name, subtitle: '', country: 'Türkiye', point }))} /> : null}
         {social.status === 'guest' ? <View style={styles.guest}><SignInPrompt icon="cloud-done-outline" title={t('Gezilerin seninle gelsin')}
           detail={t('Hesap açarsan gezilerin yedeklenir, yeni telefonunda da açılır; arkadaşlarınla mesajlaşıp birlikte plan yapabilirsin.')} /></View> : null}
 

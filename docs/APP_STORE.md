@@ -264,10 +264,10 @@ Taslakta 11 veri türü var, **henüz yayınlanmadı**; aşağıdaki tablo eksik
 | Fotoğraflar veya videolar | gönderi, mesaj, profil fotoğrafı | Evet |
 | Ses verisi (Audio Data) | arkadaşa sesli mesaj. Orvian'a sesli soru yazıya çevrilir, saklanmaz | Evet |
 | E-posta veya kısa mesajlar | uygulama içi mesajlar | Evet |
-| Diğer kullanıcı içeriği | gönderi, yorum, grup ve buluşma bilgileri, gezi, not, masraf; yapay zekâya sorulan araç modeli | Evet |
+| Diğer kullanıcı içeriği | gönderi, hikâye, anket, yorum, grup ve buluşma bilgileri, gezi, not, masraf; yapay zekâya sorulan araç modeli | Evet |
 | Kullanıcı kimliği | hesap kimliği | Evet |
 | Cihaz kimliği | bildirim anahtarı | Evet |
-| Ürün etkileşimi (Product Interaction) | uygulamanın en son kullanıldığı saat (kişi araması sırası), mesajda okundu ve yazıyor bilgisi | Evet |
+| Ürün etkileşimi (Product Interaction) | uygulamanın en son kullanıldığı saat (kişi araması sırası), mesajda okundu ve yazıyor bilgisi, hikâyeyi görenler ve anket oyları | Evet |
 | Telefon numarası (Phone Number) | işletmenin reklam başvurusunda kendi yazdığı telefon | Evet |
 | Reklam verileri (Advertising Data) | sponsorlu içeriğin toplam görülme ve dokunma sayısı; amaç Third-Party Advertising | Hayır |
 

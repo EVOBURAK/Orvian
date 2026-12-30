@@ -22,6 +22,7 @@ import { liquid } from '../liquid';
 import { Modal } from '../Modal';
 import { PlusBadge } from '../PlusBadge';
 import { Pressable } from '../Pressable';
+import { HighlightsRow } from '../story/Highlights';
 import { PostGrid } from '../profile/PostGrid';
 import { ProfileCanvas, useCoverHeight } from '../profile/ProfileCanvas';
 import { ProfileCover, profileCovers } from '../profile/ProfileCover';
@@ -183,6 +184,7 @@ export function PersonProfile({ person, onClose, back, onMessage, onBlocked }: {
       <ProfileIdentity name={shown.name} plus={shown.plus} uri={shown.avatar} accent={accent} handle={shown.handle} badge={relation === 'friend' ? 'Arkadaşın' : undefined} bio={shown.bio}
         link={<Facts joined={profile?.joined} plates={visits ? plates.length : 0} />} actions={actions} />
       <ProfileStats items={stats} />
+      <HighlightsRow author={shown} />
       <ProfileTabs items={tabs} value={tabs.some((item) => item.id === tab) ? tab : 'posts'} accent={accent} onChange={setTab} />
       <View style={styles.tabBody}>
         {tab === 'map' ? <MapTab name={first(shown.name)} plates={plates} places={visits?.places} width={inner} known={known} />

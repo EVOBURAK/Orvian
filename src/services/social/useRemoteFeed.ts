@@ -20,6 +20,10 @@ export type NewRemotePost = {
   title?: string; text: string; location?: string; kind?: string; tags?: string[];
   point?: { latitude: number; longitude: number }; photoUri?: string; aspect?: number;
   visibility: 'public' | 'friends'; story?: boolean;
+  /** Hikâyenin anketi. */
+  poll?: { question: string; options: string[] };
+  /** Hikâyenin fotoğrafına yazılanlar: sunucu yalnız uygunsuz ifade için bakar, saklamaz. */
+  words?: string;
   /** Bir grupta paylaşılıyorsa o grup: yalnız grubu okuyabilenler görür. */
   group?: string;
 };
@@ -138,12 +142,12 @@ export function useRemoteFeed(scope: FeedScope, enabled: boolean, active: boolea
   }, [patch]);
 
   const publish = useCallback(async (input: NewRemotePost) => {
-    const photo = input.photoUri ? await uploadPhoto(input.photoUri) : undefined;
+    const photo = input.photoUri ? await uploadPhoto(input.photoUri, input.story ? 'story' : 'post') : undefined;
     if (!query || apiToken() !== query.bearer) throw new Error(t('Oturum değişti. Tekrar giriş yap.'));
     const result = await api<{ post: RemotePost }>('/v1/posts', { method: 'POST', timeoutMs: 20_000, bearer: query.bearer, body: {
       title: input.title, text: input.text, location: input.location, kind: input.kind, tags: input.tags,
       lat: input.point?.latitude, lon: input.point?.longitude, media: photo?.id, aspect: input.aspect,
-      visibility: input.visibility, story: input.story, group: input.group,
+      visibility: input.visibility, story: input.story, group: input.group, poll: input.poll, words: input.words || undefined,
     } });
     setOwnPosts((posts, selectedScope) => !belongs(selectedScope, result.post) ? posts : [result.post, ...posts.filter((item) => item.id !== result.post.id)]);
     return result.post;

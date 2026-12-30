@@ -13,8 +13,12 @@ export type FriendMessagePhotoUpload = PhotoSize & { base64: string; mimeType: '
 export type MessageVoice = { ms: number; wave: string };
 /** Yanıtlanan mesajın kısa hâli. */
 export type MessageQuote = { id: string; senderId: string; text: string; photo?: boolean; voiceMs?: number; unsent?: boolean };
+/** Hikâyeye yazılan yanıt. Hikâyenin süresi geçtiyse `photo` boş gelir. */
+export type MessageStory = { id: string; authorId: string; photo: string | null };
+/** Sunucu fotoğrafın yolunu verir (/m/…), kuyruktaki mesajda tam adres durur. */
+export const storyPhotoUri = (story: MessageStory) => story.photo?.startsWith('/') ? apiBase + story.photo : story.photo;
 export type FriendMessage = { id: string; senderId: string; text: string; createdAt: number; photo?: PhotoSize; voice?: MessageVoice;
-  replyTo?: MessageQuote; unsent?: boolean; edited?: boolean };
+  replyTo?: MessageQuote; unsent?: boolean; edited?: boolean; story?: MessageStory };
 /** Mesaja bırakılabilen tepkiler (server/api/worker.js REACTIONS ile aynı). */
 export const reactions = ['❤️', '👍', '😂', '😮', '😢', '🙏'];
 /** Sunucunun düzenleme, arama, sabitleme ve çevrimiçi bilgisini tanıdığı ilk `level`. Eski sunucuda alan yoktur, bunlar gösterilmez. */
@@ -93,15 +97,15 @@ let openChatFriend: string | undefined;
 export function setOpenChat(friendId: string | undefined) { openChatFriend = friendId; }
 export function isChatOpen(friendId: string | undefined) { return Boolean(friendId) && friendId === openChatFriend; }
 
-export type OutgoingMessage = { clientId: string; text: string; replyTo?: string; photo?: FriendMessagePhotoUpload; voice?: MessageVoice & { uri: string } };
-export async function sendFriendMessage(friendId: string, { clientId, text, replyTo, photo, voice }: OutgoingMessage, request: MessageRequest) {
+export type OutgoingMessage = { clientId: string; text: string; replyTo?: string; story?: string; photo?: FriendMessagePhotoUpload; voice?: MessageVoice & { uri: string } };
+export async function sendFriendMessage(friendId: string, { clientId, text, replyTo, photo, voice, story }: OutgoingMessage, request: MessageRequest) {
   if (voice) {
     const query = '&clientId=' + clientId + '&ms=' + Math.round(voice.ms) + '&wave=' + voice.wave + (replyTo ? '&replyTo=' + encodeURIComponent(replyTo) : '');
     const data = await sendFile(voice.uri, chatPath(friendId) + '/voice' + rich + query, 'POST', { type: 'audio/mp4', bearer: request.bearer, failed: 'Sesli mesaj gönderilemedi.' });
     return (data as unknown as { message: FriendMessage }).message;
   }
   const data = await api<{ message: FriendMessage }>(chatPath(friendId) + (photo ? '/photo' : '') + rich, {
-    ...request, method: 'POST', body: { text, clientId, photo, replyTo }, timeoutMs: photo ? 25_000 : undefined,
+    ...request, method: 'POST', body: { text, clientId, photo, replyTo, story }, timeoutMs: photo ? 25_000 : undefined,
   });
   return data.message;
 }

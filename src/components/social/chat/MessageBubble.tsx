@@ -8,8 +8,8 @@ import { clock } from '../../../i18n/dates';
 import type { IconName } from '../../../icons';
 import { haptics } from '../../../services/haptics';
 import { parseOrvianLink } from '../../../services/incomingLinks';
-import { knownChatPhoto, loadChatPhoto } from '../../../services/social/messages';
-import type { FriendMessage, MessageQuote } from '../../../services/social/messages';
+import { knownChatPhoto, loadChatPhoto, storyPhotoUri } from '../../../services/social/messages';
+import type { FriendMessage, MessageQuote, MessageStory } from '../../../services/social/messages';
 import { emojiOnly, highlightParts, sharedPage, sharedSpot, splitLinks } from '../../../services/social/messageText';
 import type { SharedSpot } from '../../../services/social/messageText';
 import { voiceTime } from '../../../services/social/voice';
@@ -105,7 +105,7 @@ export const MessageBubble = memo(function MessageBubble({ id, message, waiting,
   const page = useMemo(() => plainText && !spot ? sharedPage(message.text, parseOrvianLink) : undefined, [message.text, plainText, spot]);
   const card = Boolean(spot || page);
   const text = spot ? spot.note : page ? page.note : message.text;
-  const big = plainText && !message.replyTo && !card && emojiOnly(text);
+  const big = plainText && !message.replyTo && !message.story && !card && emojiOnly(text);
   const photo = Boolean(message.photo || album);
   const time = clock(new Date(message.createdAt));
   const metaText = (message.edited ? t('düzenlendi') + ' ' : '') + time;
@@ -141,6 +141,7 @@ export const MessageBubble = memo(function MessageBubble({ id, message, waiting,
           joinsOlder && (mine ? styles.mineJoinTop : styles.theirsJoinTop), joinsNewer && (mine ? styles.mineJoinBottom : styles.theirsJoinBottom),
           big && styles.big, message.unsent && styles.unsent, (status === 'sending' || status === 'waiting') && !card && styles.pending, failed && !big && styles.failed]}>
         {message.replyTo ? <Quote quote={message.replyTo} mine={mine} name={message.replyTo.senderId === friendId ? friendName : t('Sen')} onPress={() => actions.jump(message.replyTo!.id)} /> : null}
+        {message.story && !message.unsent ? <StoryQuote story={message.story} mine={mine} /> : null}
         {message.photo ? <ChatPhoto item={{ message, waiting }} friendId={friendId} bearer={bearer} actions={actions} style={{ aspectRatio: Math.max(0.78, Math.min(1.7, message.photo.width / message.photo.height)) }} /> : null}
         {message.voice ? <VoiceMessage track={actions.track({ message, waiting })} wave={message.voice.wave} light={mine} onMenu={menu} /> : null}
         {spot ? <SpotCard spot={spot} onOpen={actions.link} onDirections={actions.directions} onMenu={menu} /> : null}
@@ -167,6 +168,15 @@ function Meta({ text, status, tone, style }: { text: string; status?: BubbleStat
   return <View pointerEvents="none" style={[styles.meta, style]}>
     <Text style={[styles.metaText, { color }]}>{text}</Text>
     {status ? <Ionicons name={ticks[status]} size={14} color={status === 'seen' ? tone === 'dark' ? chat.accent : '#8FE8FF' : color} /> : null}
+  </View>;
+}
+
+/** Hikâyeye yazılmış yanıtın üstünde hikâyenin küçük resmi; süresi geçtiyse yalnız yazısı. */
+function StoryQuote({ story, mine }: { story: MessageStory; mine: boolean }) {
+  const uri = storyPhotoUri(story);
+  return <View style={styles.story}>
+    <Text style={[styles.storyNote, mine && styles.quoteTextMine]}>{mine ? t('Hikâyesine yanıt verdin') : t('Hikâyene yanıt verdi')}</Text>
+    {uri ? <Image source={{ uri }} style={styles.storyPhoto} accessible={false} /> : null}
   </View>;
 }
 
@@ -279,6 +289,9 @@ const styles = StyleSheet.create({
   quoteBarMine: { backgroundColor: pin('#FFFFFF') },
   quoteCopy: { flexShrink: 1, minWidth: 70 },
   quoteName: { color: chat.accent, fontSize: 13, lineHeight: 17, fontWeight: '800' },
+  story: { gap: 6, paddingBottom: 6 },
+  storyNote: { color: chat.muted, fontSize: 13, lineHeight: 17, fontWeight: '600' },
+  storyPhoto: { width: 84, height: 149, borderRadius: 13, borderCurve: 'continuous', backgroundColor: '#00000018' },
   quoteText: { color: chat.muted, fontSize: 13, lineHeight: 17 },
   quoteTextMine: { color: '#FFFFFFD9' },
   reaction: { position: 'absolute', bottom: -13, start: 10, flexDirection: 'row', alignItems: 'center', gap: 2, minWidth: 28, height: 24, paddingHorizontal: 6,

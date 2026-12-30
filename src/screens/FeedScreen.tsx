@@ -13,8 +13,7 @@ import { AudiencePicker, type Audience } from '../components/feed/AudiencePicker
 import { ComposeBar } from '../components/feed/ComposeBar';
 import { FeedCard, type FeedPhoto } from '../components/feed/FeedCard';
 import { FeedCommentsSheet, PhotoViewer, type FeedComposerMode } from '../components/feed/FeedSheets';
-import { FeedStoryRail, FeedStoryViewer } from '../components/feed/FeedStoryRail';
-import type { FeedStory } from '../components/feed/FeedStoryRail';
+import { GlassTabs, type GlassTab } from '../components/feed/GlassTabs';
 import { remoteToPost, sharePost } from '../components/feed/postTools';
 import { RemoteCommentsSheet } from '../components/feed/RemoteComments';
 import { TravelNotes } from '../components/feed/TravelNotes';
@@ -25,11 +24,13 @@ import { MotionGlyph } from '../components/OrvianMotion';
 import { Pressable } from '../components/Pressable';
 import { rootGlow } from '../components/screenGlow';
 import { InboxAction } from '../components/social/InboxAction';
-import { PeopleSearchResults, PeopleSheet } from '../components/social/PeopleSheet';
+import { PeopleSearchResults, PeopleSheet, PersonAvatar } from '../components/social/PeopleSheet';
 import { PersonProfileSheet } from '../components/social/PersonProfileSheet';
 import { FeedAd } from '../components/sponsor/SponsorParts';
+import type { NewStory } from '../components/story/StoryEditor';
+import { StoryRail } from '../components/story/StoryRail';
 import { TravelCanvas, journal } from '../components/TravelCanvas';
-import { TravelButton, TravelIconButton, TravelScrollChrome, travel, type ScrollTracker } from '../components/TravelUI';
+import { TravelButton, TravelIconButton, TravelScrollChrome, TravelTabs, travel, type ScrollTracker } from '../components/TravelUI';
 import { useKeepMounted } from '../components/useKeepMounted';
 import { useVisitToggle } from '../components/useVisit';
 import { windowLayout } from '../components/windowLayout';
@@ -54,22 +55,27 @@ import { ageLabel } from '../services/age';
 import { Alert } from '../services/appAlert';
 import { useAppForeground } from '../services/appForeground';
 import { haptics } from '../services/haptics';
+import { storePhoto } from '../services/localPhotos';
 import { api } from '../services/social/api';
 import type { RemotePost, SocialPerson } from '../services/social/api';
 import { groupName, useGroups, type Group } from '../services/social/groups';
+import { peopleFromPosts, removeStory, storyDuration, useStories, type Story, type StoryPerson } from '../services/social/stories';
 import { useRemoteFeed, type FeedScope } from '../services/social/useRemoteFeed';
+import { stopFromLocation } from '../services/stopSearch';
 
 import { t, tn, tx, currentLanguage } from '../i18n';
 
 /*
- * AKIŞ (30 Aralık 2026'da baştan yazıldı). Tek sıra sekme: Herkes, Arkadaşlar, Gruplar, Sorular, Kaydedilenler, Paylaşımlarım.
+ * AKIŞ (30 Aralık 2026'da baştan yazıldı). Parmakla sürüklenen cam seçici: Herkes, Arkadaşlar, Gruplar, Sorular ve portre.
+ * Portrenin altında iki bölüm var: Paylaşımlarım ve Kaydedilenler.
  * Paylaşım kartı fotoğraf öncelikli (feed/FeedCard), paylaşmak tek dokunuş (ComposeBar), gruplar groups/ klasöründe.
  */
 type Tab = 'all' | 'friends' | 'groups' | 'questions' | 'saved' | 'mine';
 const tabs: readonly { id: Tab; label: string; social?: boolean }[] = [
   { id: 'all', label: 'Herkes' }, { id: 'friends', label: 'Arkadaşlar', social: true }, { id: 'groups', label: 'Gruplar', social: true }, { id: 'questions', label: 'Sorular', social: true },
-  { id: 'saved', label: 'Kaydedilenler' }, { id: 'mine', label: 'Paylaşımlarım' },
+  { id: 'mine', label: 'Paylaşımlarım' }, { id: 'saved', label: 'Kaydedilenler' },
 ];
+const ownTabs = ['mine', 'saved'] as const;
 /** remote: sunucudaki gönderi. local: bu cihazdaki kaydı (sunucudaki kopyasıyla eşleşmişse ikisi de). */
 type Entry = { post: FeedPost; place?: Place; remote?: RemotePost; local?: FeedPost };
 type FeedRow = { key: string; entry: Entry } | { key: string; ad: HouseAd };
@@ -78,8 +84,6 @@ const AD_FIRST = 3, AD_EVERY = 8;
 type Panel = { kind: 'comments'; post: FeedPost } | { kind: 'place'; place: Place } | { kind: 'photo'; photo: FeedPhoto } | { kind: 'remoteComments'; post: RemotePost; place?: Place }
   | { kind: 'people' } | { kind: 'person'; person: SocialPerson };
 
-const hour = 60 * 60 * 1000;
-const storyDuration = 24 * hour;
 const noComments: readonly FeedComment[] = [];
 const rowKey = ({ key }: FeedRow) => key;
 const searchTextByPost = new WeakMap<FeedPost, string>();
@@ -168,7 +172,8 @@ function CommunityFeed() {
   const [now, setNow] = useState(Date.now);
   const [panel, setPanel] = useState<Panel>();
   const [composer, setComposer] = useState<FeedComposerMode>();
-  const [viewer, setViewer] = useState<{ stories: readonly FeedStory[]; start: number }>();
+  const [viewer, setViewer] = useState<{ people: readonly StoryPerson[]; start: number; from?: string }>();
+  const [highlighting, setHighlighting] = useState<Story>();
   const keepInbox = useKeepMounted(inboxOpen);
   const FriendInboxSheet = keepInbox
     ? (require('../components/social/FriendChatSheet') as typeof import('../components/social/FriendChatSheet')).FriendInboxSheet : undefined;
@@ -177,7 +182,6 @@ function CommunityFeed() {
   const [chatRequest, setChatRequest] = useState<{ id: string; request: number }>();
   const openNotificationTrip = useCallback((openTripId: string) => navigation.navigate('Geziler', { openTripId }), [navigation]);
   const actionAfterDismiss = useRef<(() => void) | undefined>(undefined);
-  const closeViewer = useCallback(() => setViewer(undefined), []);
   const latestPostAt = useMemo(() => {
     let latest = 0;
     for (const posts of [userPosts, remote.posts]) {
@@ -220,27 +224,28 @@ function CommunityFeed() {
     return grouped;
   }, [feedComments]);
 
-  const storyPosts = useMemo(() => userPosts.filter((post): post is FeedPost & { photoUri: string; createdAt: number } =>
-    Boolean(post.isStory && post.photoUri && post.createdAt)), [userPosts]);
-  const storyDates = useMemo(() => storyPosts.map(({ createdAt }) => createdAt).sort((a, b) => a - b), [storyPosts]);
-  const firstActiveStory = storyDates.find((createdAt) => now - createdAt < storyDuration);
-  const stories = useMemo<FeedStory[]>(() => {
-    const own = firstActiveStory === undefined ? [] : storyPosts.flatMap((post): FeedStory[] => {
-      if (post.createdAt < firstActiveStory) return [];
-      const place = post.placeId ? byId.get(post.placeId) : undefined;
-      return [{ id: post.id, label: 'Hikâyen', title: post.title || profileName || t('Gezgin'), source: { uri: post.photoUri },
-        description: post.text, location: post.location, place, post }];
-    });
-    // Yüklü sayfalar tutulurken hikâye son kullanım süresini cihaz da kontrol eder.
-    const others = remote.posts.flatMap((item): FeedStory[] => item.story && item.photo && now - item.createdAt < storyDuration && item.author.id !== social.me?.id
-      ? [{ id: 'remote-' + item.id, label: item.author.name.split(' ')[0], title: item.title || item.author.name, source: { uri: item.photo },
-        description: item.text, location: item.location ?? undefined, post: remoteToPost(item) }] : []);
-    return [...own, ...others];
-  }, [byId, firstActiveStory, now, profileName, remote.posts, social.me?.id, storyPosts]);
-
   // Cihaz gönderisi → sunucudaki kopyasının kimliği (paylaşırken kaydedilir; aynı paylaşım iki kez görünmesin).
   const [remoteLinks, setRemoteLinks] = useStored<Record<string, string>>('feed.remoteLinks', {});
   const linkedRemote = useMemo(() => new Set(Object.values(remoteLinks)), [remoteLinks]);
+  // Hikâyeler: sunucudakiler kişi kişi gelir; yalnız bu telefonda duran (gönderilirken, bağlantı yokken) kendi hikâyelerin halkanın başına eklenir.
+  const storyLine = useStories(online ? social.me?.id : undefined, active, remote.posts, now);
+  const stories = useMemo<StoryPerson[]>(() => {
+    // Kendi adın ve portren telefondaki hâliyle görünür (sunucuya yeni fotoğraf henüz gitmemiş olabilir).
+    const people = storyLine.people.map((person) => person.own ? { ...person, author: { ...person.author, name: profileName || person.author.name, avatar: profilePhotoUri ?? person.author.avatar } } : person);
+    const mine = people.find((person) => person.own);
+    const sent = new Set(mine?.stories.map(({ id }) => id));
+    const local = userPosts.flatMap((post): Story[] => {
+      if (!post.isStory || !post.photoUri || !post.createdAt || now - post.createdAt >= storyDuration) return [];
+      const linked = remoteLinks[post.id];
+      // Sunucuya ulaşmış olan oradan gösterilir; bağı kaydedilmemiş eski paylaşım zamanından tanınır.
+      if (linked ? online || sent.has(linked) : mine?.stories.some((story) => Math.abs(story.createdAt - post.createdAt!) < 60_000)) return [];
+      return [{ id: post.id, photo: post.photoUri, aspect: post.photoAspectRatio ?? null, title: post.title ?? null, text: post.text, location: post.location || null, point: null,
+        visibility: 'public', createdAt: post.createdAt, likes: 0, liked: false, seen: true, local: post }];
+    });
+    if (!local.length) return people;
+    const own: StoryPerson = mine ?? { friend: false, own: true, stories: [], author: { id: social.me?.id ?? 'me', name: profileName || t('Gezgin'), handle: social.me?.handle ?? '', avatar: profilePhotoUri ?? social.me?.avatar ?? null, plus: social.me?.plus } };
+    return [{ ...own, stories: [...own.stories, ...local].sort((a, b) => a.createdAt - b.createdAt) }, ...people.filter((person) => person !== mine)];
+  }, [now, online, profileName, profilePhotoUri, remoteLinks, social.me, storyLine.people, userPosts]);
   const entries = useMemo<Entry[]>(() => {
     const mineRemote = remote.posts.filter((item) => item.author.id === social.me?.id);
     const matched = new Set<string>();
@@ -299,7 +304,7 @@ function CommunityFeed() {
   const route = useRoute<RouteProp<RootTabParamList, 'Akış'>>();
   const openPostRequest = route.params?.openPost;
   const handledPostRequest = useRef(0);
-  const sheetOpen = Boolean(panel || composer || viewer || inboxOpen || group || creating);
+  const sheetOpen = Boolean(panel || composer || viewer || highlighting || inboxOpen || group || creating);
   useEffect(() => {
     if (!focused || !online || sheetOpen || !openPostRequest || handledPostRequest.current === openPostRequest.request) return undefined;
     const controller = new AbortController();
@@ -311,13 +316,20 @@ function CommunityFeed() {
     }
     api<{ post: RemotePost }>('/v1/posts/' + encodeURIComponent(openPostRequest.id), { signal: controller.signal })
       .then(({ post }) => {
-        if (finish()) { Keyboard.dismiss(); setPanel({ kind: 'remoteComments', post }); }
+        if (!finish()) return;
+        Keyboard.dismiss();
+        if (!post.story) { setPanel({ kind: 'remoteComments', post }); return; }
+        // Hikâye bildirimi izleyicide açılır; şerit henüz gelmediyse yalnız o hikâye.
+        const at = stories.findIndex((person) => person.stories.some(({ id }) => id === post.id));
+        const people = at < 0 ? peopleFromPosts([post], social.me?.id, Date.now()) : stories;
+        if (people.length) setViewer({ people, start: Math.max(0, at), from: post.id });
+        else Alert.alert(t('Hikâyenin süresi dolmuş'), t('Hikâyeler 24 saat görünür.'));
       })
       .catch((problem: unknown) => {
         if (finish()) Alert.alert(t('Gönderi açılamadı'), problem instanceof Error ? tx(problem.message) : t('Daha sonra tekrar dene.'));
       });
     return () => controller.abort();
-  }, [focused, navigation, online, openPostRequest, sheetOpen]);
+  }, [focused, navigation, online, openPostRequest, sheetOpen, social.me?.id, stories]);
   // Grup bildirimine dokununca (istek, onay, yeni buluşma): Gruplar sekmesi ve grubun sayfası.
   const openGroupRequest = route.params?.openGroup;
   useEffect(() => {
@@ -360,7 +372,7 @@ function CommunityFeed() {
       });
     return () => controller.abort();
   }, [focused, navigation, online, openProfileRequest, sheetOpen, social.me?.id]);
-  const openStory = useCallback((start: number) => setViewer({ stories, start }), [stories]);
+  const openStory = useCallback((start: number) => setViewer({ people: stories, start }), [stories]);
 
   function runAfterPanel(action: () => void) {
     if (Platform.OS === 'ios') actionAfterDismiss.current = action;
@@ -447,7 +459,7 @@ function CommunityFeed() {
     {tab === 'groups' ? <GroupsPanel mine={groups.mine} groups={groups.groups} failed={groups.failed || social.status === 'error'} load={groups.load} query={searching ? query : ''} onOpen={openGroup} onCreate={() => setCreating(true)} />
       : searching || tab === 'saved' ? null : <>
         <ComposeBar name={profileName || social.me?.name || ''} avatar={profilePhotoUri ?? social.me?.avatar} text={t('Bugün nereyi gezdin?')} onPress={() => setComposer('post')} />
-        {tab === 'mine' ? null : <FeedStoryRail name={profileName || social.me?.name || ''} avatar={profilePhotoUri ?? social.me?.avatar} stories={stories} onAdd={() => setComposer('story')} onOpen={openStory} />}
+        {tab === 'mine' ? null : <StoryRail name={profileName || social.me?.name || ''} avatar={profilePhotoUri ?? social.me?.avatar} people={stories} onAdd={() => setComposer('story')} onOpen={openStory} />}
         {tab === 'friends' || incoming ? <Pressable accessibilityRole="button" onPress={openPeople} style={({ pressed }) => [styles.friends, pressed && styles.pressed]}>
           <View style={styles.friendsIcon}><Ionicons name={incoming ? 'person-add' : 'people'} size={20} color="#FFFFFF" /></View>
           <Text style={styles.friendsText}>{incoming ? tn('{n} arkadaşlık isteği bekliyor', incoming) : t('Arkadaş ara ve yönet')}</Text>
@@ -474,12 +486,16 @@ function CommunityFeed() {
     </View>;
     return undefined;
   }, [loadRemote, online, remote.failedMode, remote.loading, remote.more, rows.length]);
-  const loadGroups = groups.load;
+  const loadGroups = groups.load, loadStories = storyLine.load;
   const refresh = useMemo(() => online ? <RefreshControl refreshing={remote.refreshing} tintColor={travel.pine}
-    onRefresh={() => { void loadRemote('refresh'); void social.refreshFriends(); if (tab === 'groups') void loadGroups(); }} /> : undefined, [loadGroups, loadRemote, online, remote.refreshing, social, tab]);
+    onRefresh={() => { void loadRemote('refresh'); void loadStories(); void social.refreshFriends(); if (tab === 'groups') void loadGroups(); }} /> : undefined, [loadGroups, loadRemote, loadStories, online, remote.refreshing, social, tab]);
 
+  /** Hikâyenin konumu yalnız paylaşılana yazılır; haritaya kendi yerin olarak eklenmez. */
+  function submitStory(story: NewStory) {
+    submitDiscovery({ name: '', region: story.place?.name ?? '', description: '', kind: 'Keşif adayı', photoUri: storePhoto(story.photoUri), photoAspectRatio: story.aspect, isStory: true }, story);
+  }
   /** Yeni paylaşım: her zaman cihaza (Paylaşımlarım, harita yeri); topluluk açıksa seçilen kitleyle sunucuya da. */
-  function submitDiscovery(input: NewDiscovery) {
+  function submitDiscovery(input: NewDiscovery, story?: NewStory) {
     const localId = addDiscovery(input);
     // Eskiden topluluğa bağlı değilken paylaşım sessizce yalnız cihazda kalıyordu (Android'de "paylaştım ama gelmedi").
     if (!online) {
@@ -489,25 +505,47 @@ function CommunityFeed() {
       }
       return;
     }
-    const point = input.coordinates ? parsePlaceCoordinates(input.coordinates) : undefined;
+    const point = story ? story.place : input.coordinates ? parsePlaceCoordinates(input.coordinates) : undefined;
     const inGroup = !input.isStory && audience.startsWith('group:') ? audience.slice(6) : undefined;
     void publishRemote({
       title: input.name.trim() || undefined, text: input.description.trim(), location: input.region.trim() || undefined,
-      kind: point ? input.kind : undefined, tags: point ? [input.kind] : [], point, photoUri: input.photoUri,
-      aspect: input.photoAspectRatio, visibility: audience === 'friends' ? 'friends' : 'public', story: input.isStory, group: inGroup,
+      kind: point && !story ? input.kind : undefined, tags: point && !story ? [input.kind] : [], point, photoUri: input.photoUri,
+      aspect: input.photoAspectRatio, visibility: (story ? story.friendsOnly : audience === 'friends') ? 'friends' : 'public', story: input.isStory, group: inGroup,
+      poll: story?.poll, words: story?.words,
     }).then((post) => {
       setRemoteLinks((current) => ({ ...current, [localId]: post.id }));
+      if (post.story) void loadStories();
     }).catch((problem: unknown) => Alert.alert(t('Paylaşım yalnız cihazında kaldı'),
       (problem instanceof Error ? tx(problem.message).replace(/[.。]?$/, currentLanguage() === 'ja' || currentLanguage() === 'zh' ? '。' : '. ') : '') + t('İnternet bağlantını kontrol edip yeniden paylaşabilirsin.')));
   }
   const listContentStyle = useMemo(() => [styles.content, { paddingBottom: Math.max(bottom, 8) + 98 }], [bottom]);
-  // Hikâye gruba gitmez; silinmiş ya da ayrıldığın grup seçili kalmasın.
-  const audienceGroups = composer === 'story' ? [] : groups.mine ?? [];
+  // Silinmiş ya da ayrıldığın grup seçili kalmasın.
+  const audienceGroups = groups.mine ?? [];
   const chosen: Audience = audience.startsWith('group:') && !audienceGroups.some((item) => audience === `group:${item.id}`) ? 'public' : audience;
 
   const selected = panel?.kind === 'place' ? panel.place : undefined;
   const PlaceDetailSheet = selected
     ? (require('../components/place/PlaceDetailSheet') as typeof import('../components/place/PlaceDetailSheet')).PlaceDetailSheet : undefined;
+  const faceName = profileName || social.me?.name || '', faceUri = profilePhotoUri ?? social.me?.avatar;
+  const segments = useMemo<GlassTab<Tab>[]>(() => tabs.filter((item) => item.id !== 'saved' && (social.enabled || !item.social)).map(({ id, label }) => id !== 'mine' ? { id, label: t(label) }
+    : { id, label: t('Paylaşımların ve kaydettiklerin'), face: (on) => <View style={[styles.face, on && styles.faceOn]}><PersonAvatar name={faceName} avatar={faceUri} size={28} /></View> }), [faceName, faceUri, social.enabled]);
+  const StoryEditor = composer === 'story' ? (require('../components/story/StoryEditor') as typeof import('../components/story/StoryEditor')).StoryEditor : undefined;
+  const StoryViewer = viewer ? (require('../components/story/StoryViewer') as typeof import('../components/story/StoryViewer')).StoryViewer : undefined;
+  const HighlightEditor = highlighting ? (require('../components/story/Highlights') as typeof import('../components/story/Highlights')).HighlightEditor : undefined;
+  const { drop: dropStories, load: refreshStories } = storyLine;
+  const removeOwnStory = useCallback(async (story: Story) => {
+    if (story.local) { removeFeedPost(story.local.id); return; }
+    await removeStory(story.id);
+    dropStories((item) => item.id === story.id);
+    const localId = Object.keys(remoteLinks).find((key) => remoteLinks[key] === story.id);
+    if (localId) removeFeedPost(localId);
+  }, [dropStories, remoteLinks, removeFeedPost]);
+  const afterShare = () => {
+    setNow(Date.now());
+    setQuery('');
+    setSearching(false);
+    goTop();
+  };
   // Büyük "Akış" başlığı ve sekmeler: telefonda listeyle kayar (iOS 26), aramada ve geniş ekranda üstte sabit.
   const introFixed = split || searching;
   const intro = <View style={[styles.intro, split && { maxWidth: canvas }]}>
@@ -526,13 +564,8 @@ function CommunityFeed() {
         onChangeText={(value) => { setQuery(value); goTop(); }} returnKeyType="search" style={styles.searchInput} />
       {query ? <TravelIconButton icon="close" label={t('Arama metnini temizle')} onPress={() => { setQuery(''); goTop(); }} /> : null}
     </View> : null}
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" accessibilityRole="tablist" style={styles.tabs} contentContainerStyle={styles.tabRow}>
-      {tabs.filter((item) => social.enabled || !item.social).map(({ id, label }) => <Pressable key={id} accessibilityRole="tab" accessibilityState={{ selected: tab === id }} accessibilityLabel={t(label)}
-        onPress={() => selectTab(id)} style={({ pressed }) => [styles.tab, pressed && styles.pressed]}>
-        <Text style={[styles.tabText, tab === id && styles.tabTextOn]}>{t(label)}</Text>
-        <View style={[styles.tabLine, tab === id && styles.tabLineOn]} />
-      </Pressable>)}
-    </ScrollView>
+    <GlassTabs items={segments} value={tab === 'saved' ? 'mine' : tab} onChange={selectTab} style={styles.tabs} />
+    {tab === 'mine' || tab === 'saved' ? <View style={styles.ownTabs}><TravelTabs values={ownTabs} value={tab} onChange={selectTab} labels={{ mine: 'Paylaşımlarım', saved: 'Kaydedilenler' }} /></View> : null}
   </View>;
   return <View style={[styles.screen, glow, { paddingTop: top, paddingLeft: left, paddingRight: right }]}>
     {!glow && <TravelCanvas/>}
@@ -562,16 +595,14 @@ function CommunityFeed() {
     </View>}
     <TravelScrollChrome trackRef={chromeTrack} title={introFixed ? undefined : t(tabs.find((item) => item.id === tab)!.label)} threshold={44}
       maxWidth={canvas - 36} action={<TravelIconButton icon="search" label={t('Akışta ara')} onPress={toggleSearch} />} />
-    <AddDiscoveryModal key={composer ?? 'closed'} appearance="minimal" mode={composer} visible={Boolean(composer)} region={region}
+    <AddDiscoveryModal key={composer === 'story' ? 'closed' : composer ?? 'closed'} appearance="minimal" mode={composer} visible={Boolean(composer) && composer !== 'story'} region={region}
       audience={online ? <AudiencePicker value={chosen} groups={audienceGroups} onChange={setAudience} /> : undefined}
       onClose={() => setComposer(undefined)} onSubmit={(input) => {
         submitDiscovery(input);
-        setNow(Date.now());
         if (tab !== 'mine') setTab('all');
-        setQuery('');
-        setSearching(false);
-        goTop();
+        afterShare();
       }} />
+    {StoryEditor ? <StoryEditor audience={social.enabled} onClose={() => setComposer(undefined)} onShare={(story) => { setComposer(undefined); submitStory(story); haptics.success(); afterShare(); }} /> : null}
     {panel?.kind === 'comments' ? <FeedCommentsSheet key={panel.post.id} heading={panel.post.title || 'Paylaşım'}
       comments={commentsByPost.get(panel.post.id) ?? noComments} onClose={closePanel}
       onAdd={(text) => addFeedComment(panel.post.id, text)} onRemove={removeFeedComment} /> : null}
@@ -609,14 +640,12 @@ function CommunityFeed() {
         closePanel();
         navigation.navigate('Harita', { directionsTo: { name: selected.name, ...point } });
       }} /> : null}
-    {viewer ? <FeedStoryViewer stories={viewer.stories} start={viewer.start} active={active}
-      isSaved={(story) => story.post ? (story.post.placeId ? saved.has(story.post.placeId) : savedPosts.has(story.post.id))
-        : Boolean(story.place && saved.has(story.place.id))}
-      onClose={closeViewer} onSave={(story) => {
-        haptics.light();
-        if (story.post) { if (story.post.placeId) toggleSaved(story.post.placeId); else toggleSavedPost(story.post.id); }
-        else if (story.place) { registerPlaces([story.place]); toggleSaved(story.place.id); }
-      }} onMap={(place) => { setViewer(undefined); openPlace(place); }} /> : null}
+    {StoryViewer && viewer ? <StoryViewer people={viewer.people} start={viewer.start} from={viewer.from} active={active} now={now} onClose={() => { setViewer(undefined); storyLine.flush(); }}
+      onSeen={storyLine.markSeen} onPatch={storyLine.patch} onRemove={removeOwnStory} onHighlight={storyLine.supported && online ? setHighlighting : undefined}
+      onHide={(author, id) => { dropStories((story, person) => id ? story.id === id : person.author.id === author); remote.hide((post) => id ? post.id === id : post.author.id === author); void refreshStories(); }}
+      onPerson={(author) => setPanel({ kind: 'person', person: { ...author, bio: null } })}
+      onMap={({ name, ...point }) => openPlace(stopFromLocation({ id: 'story-' + point.latitude + ',' + point.longitude, name, fullName: name, subtitle: '', country: 'Türkiye', point }))} /> : null}
+    {HighlightEditor && highlighting ? <HighlightEditor story={highlighting} onClose={() => setHighlighting(undefined)} onSaved={() => setHighlighting(undefined)} /> : null}
   </View>;
 }
 
@@ -646,13 +675,10 @@ const styles = StyleSheet.create({
   topActions: { flexDirection: 'row', alignItems: 'center', marginStart: 'auto', gap: 8 },
   title: { flexShrink: 1, fontSize: 36, lineHeight: 43, fontWeight: '800', letterSpacing: -1.3, color: ink, includeFontPadding: false },
   titleAlone: { flexBasis: '100%' },
-  tabs: { flexGrow: 0, marginTop: 4 },
-  tabRow: { paddingHorizontal: 18, gap: 22 },
-  tab: { minHeight: 46, justifyContent: 'center', alignItems: 'center' },
-  tabText: { color: travel.muted, fontSize: 17, lineHeight: 23, fontWeight: '600', letterSpacing: -0.2 },
-  tabTextOn: { color: ink, fontWeight: '800' },
-  tabLine: { position: 'absolute', bottom: 3, width: 24, height: 4, borderRadius: 2 },
-  tabLineOn: { backgroundColor: accent },
+  tabs: { marginTop: 10, marginHorizontal: 14 },
+  ownTabs: { marginTop: 10, marginHorizontal: 16 },
+  face: { padding: 2, borderRadius: 18, borderWidth: 2, borderColor: 'transparent' },
+  faceOn: { borderColor: accent },
   searchBar: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingStart: 16, minHeight: 50, borderRadius: 25, marginHorizontal: 16, marginTop: 6,
     backgroundColor: travel.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: travel.line },
   searchInput: { flex: 1, minWidth: 0, paddingEnd: 6, minHeight: 48, fontSize: 16.5, color: ink },

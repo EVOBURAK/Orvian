@@ -157,6 +157,9 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
           + 'yalnız marka, model, yıl ve yakıt türü Orvian sunucusundan Cloudflare’e (Workers AI) gönderilir.',
         'Ziyaretlerini arkadaşlarına açarsan (İl kapışması ya da Ayarlar › Verilerim ve gizlilik) açtığın iller, gittiğin yerler ve hangi ay gittiğin sunucuda saklanır; yalnız kendi ziyaretlerini paylaşan arkadaşların görür. '
           + 'Gün, saat, anlık konumun ve kendi eklediğin yerler gönderilmez. Kapattığında ya da hesabını sildiğinde bu kayıt sunucudan silinir.',
+        'Hikâyeler 24 saat görünür. Hikâyeni kimlerin gördüğünü, beğendiğini ve anketine ne yanıt verdiğini yalnız sen görürsün; sen bir hikâyeye baktığında sahibi de senin gördüğünü bilir. '
+          + 'Bu listeler paylaşımdan 48 saat sonra silinir, yalnız ankette verilen toplam oy sayıları kalır. Süresi geçen hikâyelerin arşivinde yalnız sana görünür; öne çıkanlara eklediklerin profilinde '
+          + 'hikâyenin kitlesine açık kalır. İstediğin an silebilirsin.',
         'Özel mesajlar, mesajdaki fotoğraflar, sesli mesajlar ve tepkiler, gönderen ve alıcının hesap kimlikleri ve gönderim zamanıyla sunucuda tutulur; yalnız bu iki hesap erişebilir. '
           + 'Yazıştığın arkadaşın, mesajını okuduğunu ve o anda yazdığını görür; okundu bilgisini mesaj ayarlarından kapatabilirsin. '
           + 'Mesajlar uçtan uca şifreli değildir; Orvian ekibi mesaj içeriğini yalnızca yasal zorunluluk ya da şikâyet incelemesi gibi durumlarda görüntüleyebilir.',
@@ -192,7 +195,7 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
       { title: '10. Saklama süresi', paragraphs: [
         'Sunucudaki profilin, gönderilerin, mesajların ve yedeğin sen silene ya da hesabını silene kadar saklanır. Hesabı sildiğinde hepsi kalıcı olarak silinir. '
           + 'Önceki sürümlerde Anlar bölümüne yüklediğin videolar da hesabını silene kadar sunucuda kalır. '
-          + 'Hikâyeler 24 saat sonra akıştan kalkar; doğrulama kodları 15 dakika geçerlidir; yol bildirimleri türüne göre 30 dakika ile 3 gün arasında, trafik örnekleri en geç iki saat içinde silinir.',
+          + 'Hikâyeler 24 saat sonra akıştan kalkar ve yalnız senin arşivinde durur, görenler listesi 48 saatte silinir; doğrulama kodları 15 dakika geçerlidir; yol bildirimleri türüne göre 30 dakika ile 3 gün arasında, trafik örnekleri en geç iki saat içinde silinir.',
       ] },
       { title: '11. Çocuklar', paragraphs: [
         'Topluluk hesabı ' + accountMinAge + ' yaşını doldurmuş kişiler içindir; yaş sınırının altındaki kişilere hesap açılmaz ve bilerek çocuklardan kişisel veri toplanmaz. '
@@ -254,7 +257,7 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
       ] },
       { title: '6. Saklama süresi', paragraphs: [
         'Verilerin hesabın açık olduğu sürece saklanır; hesabını sildiğinde sunucudaki profilin, gönderilerin, mesajların ve yedeğin kalıcı olarak silinir. '
-          + 'Doğrulama kodları 15 dakika, hikâyeler 24 saat, yol bildirimleri türüne göre 30 dakika ile 3 gün arasında, trafik örnekleri en çok iki saat, işletme başvuruları en geç 180 gün tutulur.',
+          + 'Doğrulama kodları 15 dakika, hikâyeyi görenler ve oy verenler listesi 48 saat, yol bildirimleri türüne göre 30 dakika ile 3 gün arasında, trafik örnekleri en çok iki saat, işletme başvuruları en geç 180 gün tutulur.',
       ] },
       { title: '7. Hakların (KVKK md. 11)', paragraphs: [
         'Kişisel verilerinin işlenip işlenmediğini öğrenme; işlenmişse buna ilişkin bilgi isteme; işlenme amacını ve amacına uygun kullanılıp kullanılmadığını öğrenme; '

@@ -1,4 +1,5 @@
 import { campaignPlan, placeExtras, sponsorConsoleRead, sponsorConsoleWrite } from './sponsors.js';
+import { dropStory } from './stories.js';
 
 // Rotate sponsor files when the acoustic profile changes. Existing turn files stay hot.
 export async function voiceClipId(sha256,lang,line) {
@@ -287,7 +288,7 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
         if (kind==='post') ops.push(stmt('DELETE FROM likes WHERE post=?',id),
           stmt('DELETE FROM comment_likes WHERE comment IN (SELECT id FROM comments WHERE post=?)',id),
           stmt("DELETE FROM flags WHERE target IN (SELECT 'comment:'||id FROM comments WHERE post=?)",id),
-          stmt('DELETE FROM comments WHERE post=?',id));
+          stmt('DELETE FROM comments WHERE post=?',id), ...dropStory(db,id));
         ops.push(stmt('DELETE FROM '+table+' WHERE id=?',id));
         if (item.media) {
           const orphan = ' WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM posts WHERE media=?1) AND NOT EXISTS(SELECT 1 FROM place_photos WHERE media=?1) AND NOT EXISTS(SELECT 1 FROM users WHERE avatar=?1) AND NOT EXISTS(SELECT 1 FROM backup_photos WHERE media=?1)';

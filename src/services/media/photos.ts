@@ -9,6 +9,8 @@ import { runLab } from './lab';
 const sizes = {
   /** Akış ve yer fotoğrafları: tam ekranda net. */
   post: { side: 1600, quality: 0.8, bytes: 520_000, skip: 420_000 },
+  /** Hikâye 1080×1920 hazırlanır, tam ekran görünür. */
+  story: { side: 1920, quality: 0.84, bytes: 640_000, skip: 600_000 },
   avatar: { side: 512, quality: 0.82, bytes: 90_000, skip: 80_000 },
   chat: { side: 1280, quality: 0.74, bytes: 320_000, skip: 0 },
   /** Bulut yedeği: başka telefona geri yüklenecek, biraz daha büyük kalır. */

@@ -76,7 +76,7 @@ const drawn = new WeakMap<Waiting, FriendMessage>();
 function messageOf(item: Waiting, meId: string) {
   let message = drawn.get(item);
   if (!message) {
-    message = { id: 'local-' + item.clientId, senderId: meId, text: item.text, createdAt: item.createdAt, replyTo: item.quote,
+    message = { id: 'local-' + item.clientId, senderId: meId, text: item.text, createdAt: item.createdAt, replyTo: item.quote, story: item.story,
       photo: item.photo && { width: item.photo.width, height: item.photo.height }, voice: item.voice && { ms: item.voice.ms, wave: item.voice.wave } };
     drawn.set(item, message);
   }

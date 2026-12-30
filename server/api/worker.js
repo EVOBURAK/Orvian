@@ -10,6 +10,7 @@ import { acceptedLanguage, dirOf, langOf, mailText, pageText, pushText } from '.
 import { profanityFilter } from './profanity.js';
 import { sponsorRoute } from './sponsors.js';
 import { CHAT_LEVEL, chatExtras } from './messages.js';
+import { dropMember, dropStory, purgeStories, readPoll, savePoll, STORY_MS, storyRoute } from './stories.js';
 import { visitRoute } from './visits.js';
 import { GROUP_COLUMNS, GROUP_VISIBLE, groupForPost, groupPostReadable, groupReadable, groupRoute, groupsInCommon, leaveGroups } from './groups.js';
 import mailHero from './mail/hero.jpg';
@@ -104,7 +105,6 @@ const mailIcons = {
 // App Store 1.2 (kullanıcı içeriği): şikâyet, engelleme, uygunsuz ifade süzgeci ve hesabı silme burada.
 
 const DAY = 86_400_000;
-const STORY_MS = DAY;
 const MAX_MEDIA = 6_000_000;
 const MEDIA_PART = 1_500_000;
 const MAX_DIRECT_MESSAGE = 1_000;
@@ -225,7 +225,8 @@ const validMessageId = (id) => /^[a-f0-9]{20}$/.test(id);
 
 /** Mesajın yanında okunan ekler: fotoğraf, ses, yanıtlanan mesaj, geri alma. MESSAGE_JOINS'in `m`si direct_messages satırının takma adıdır. */
 const MESSAGE_EXTRAS = `p.width, p.height, p.has_caption, v.ms, v.wave, x.message_id AS unsent,
-    ed.at AS edited, r.reply_to, q.sender AS quote_sender, q.body AS quote_body, qp.has_caption AS quote_caption, qv.ms AS quote_ms, qx.message_id AS quote_unsent`;
+    ed.at AS edited, r.reply_to, q.sender AS quote_sender, q.body AS quote_body, qp.has_caption AS quote_caption, qv.ms AS quote_ms, qx.message_id AS quote_unsent,
+    st.post AS story_id, sp.media AS story_media, sp.author AS story_author, sp.created_at AS story_at`;
 const MESSAGE_JOINS = (m) => `LEFT JOIN direct_message_photos p ON p.message_id = ${m}.id
     LEFT JOIN direct_message_voices v ON v.message_id = ${m}.id
     LEFT JOIN direct_message_unsent x ON x.message_id = ${m}.id
@@ -234,7 +235,9 @@ const MESSAGE_JOINS = (m) => `LEFT JOIN direct_message_photos p ON p.message_id 
     LEFT JOIN direct_messages q ON q.id = r.reply_to
     LEFT JOIN direct_message_photos qp ON qp.message_id = q.id
     LEFT JOIN direct_message_voices qv ON qv.message_id = q.id
-    LEFT JOIN direct_message_unsent qx ON qx.message_id = q.id`;
+    LEFT JOIN direct_message_unsent qx ON qx.message_id = q.id
+    LEFT JOIN direct_message_stories st ON st.message_id = ${m}.id
+    LEFT JOIN posts sp ON sp.id = st.post AND sp.flags < 3`;
 
 /** `view.photos`: fotoğrafı tanıyan sürüm. `view.rich` (?v=2): ses, yanıt ve geri almayı da tanıyan sürüm. */
 function messageView(row, view) {
@@ -247,7 +250,10 @@ function messageView(row, view) {
     ...(row.quote_caption != null && { photo: true }), ...(row.quote_ms != null && { voiceMs: row.quote_ms }),
   } : { id: row.reply_to, senderId: row.quote_sender ?? '', text: '', unsent: true } : undefined;
   return { ...base, text: voice || (photo && !row.has_caption) ? '' : row.body, ...(photo && { photo }), ...(voice && { voice }), ...(replyTo && { replyTo }),
-    ...(view.rich && row.edited && { edited: true }) };
+    ...(view.rich && row.edited && { edited: true }),
+    // Hikâyeye yanıt: süresi geçince küçük resim gelmez, "hikâyeye yanıt" yazısı kalır.
+    ...(view.rich && row.story_id && { story: { id: row.story_id, authorId: row.story_author ?? '',
+      photo: row.story_media && Date.now() - row.story_at < STORY_MS ? '/m/' + row.story_media : null } }) };
 }
 const chatView = (url) => ({ photos: url.searchParams.get('photos') === '1', rich: url.searchParams.get('v') === '2' });
 /** Eski sürümlerin göreceği metin: "🎤 Sesli mesaj · 0:12". */
@@ -394,7 +400,7 @@ async function unsendMessage(db, a, b, id, member, now) {
     db.prepare('INSERT OR IGNORE INTO direct_message_unsent (a, b, message_id, at, kept) VALUES (?1, ?2, ?3, ?4, ?5)').bind(a, b, id, now, row.flagged ? row.body : null),
     db.prepare('UPDATE direct_messages SET body = ?2 WHERE id = ?1').bind(id, UNSENT_TEXT),
     ...(row.flagged ? [] : [drop('direct_message_photos'), drop('direct_message_voices')]),
-    drop('direct_message_hearts'), drop('direct_message_reactions'), drop('direct_message_replies'),
+    drop('direct_message_hearts'), drop('direct_message_reactions'), drop('direct_message_replies'), drop('direct_message_stories'),
     touchChat(db, a, b, now),
   ]);
   return json({ ok: true });
@@ -435,7 +441,7 @@ async function readTextMessage(request, withPhoto) {
   const caption = cleanText(text, MAX_DIRECT_MESSAGE);
   if (!caption && !withPhoto) return { error: fail(400, 'Mesaj yaz.') };
   if (caption && offensive(caption)) return { error: fail(400, 'Mesajda uygunsuz ifade var.') };
-  const message = { clientId: data?.clientId, replyTo: data?.replyTo, caption, body: caption ?? 'Fotoğraf' };
+  const message = { clientId: data?.clientId, replyTo: data?.replyTo, story: data?.story, caption, body: caption ?? 'Fotoğraf' };
   if (!withPhoto) return message;
   const { base64, mimeType, width, height } = data.photo ?? {};
   if (typeof base64 !== 'string' || !base64.length || mimeType !== 'image/jpeg') return { error: fail(415, 'JPEG fotoğraf seç.') };
@@ -475,10 +481,12 @@ async function writeFriendMessage(request, env, url, a, b, member, now, kind, ct
   const db = env.DB;
   const view = { ...chatView(url), ...(kind === 'photo' && { photos: true }) };
   if (kind !== 'text' && !await db.prepare(CHAT_ALLOWED).bind(a, b).first()) return chatForbidden();
-  const { error, clientId, replyTo, caption, body, photo, voice } = kind === 'voice' ? await readVoiceMessage(request, url) : await readTextMessage(request, kind === 'photo');
+  const { error, clientId, replyTo, story, caption, body, photo, voice } = kind === 'voice' ? await readVoiceMessage(request, url) : await readTextMessage(request, kind === 'photo');
   if (error) return error;
   if (typeof clientId !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(clientId)) return fail(400, 'Geçersiz mesaj kimliği');
   if (replyTo !== undefined && replyTo !== null && !validMessageId(replyTo)) return fail(400, 'Yanıtlanan mesaj bulunamadı.');
+
+  if (story !== undefined && story !== null && !validMessageId(story)) return fail(400, 'Hikâye bulunamadı.');
 
   // Fotoğraf ve sesin eski istemcilerde görünen metni de `body`dedir ("Fotoğraf", "🎤 Sesli mesaj · 0:12").
   const findPrevious = () => db.prepare(`WITH allowed AS (${CHAT_ALLOWED})
@@ -512,6 +520,10 @@ async function writeFriendMessage(request, env, url, a, b, member, now, kind, ct
     // Yalnız aynı sohbetteki bir mesaj yanıtlanabilir; başka bir kimlik gelirse mesaj alıntısız gider.
     ...(replyTo ? [db.prepare(`INSERT INTO direct_message_replies (message_id, reply_to)
       SELECT m.id, q.id FROM direct_messages m JOIN direct_messages q ON q.id = ?2 AND q.a = ?3 AND q.b = ?4 WHERE m.id = ?1`).bind(id, replyTo, a, b)] : []),
+    // Yalnız karşıdakinin yayındaki hikâyesi: başka bir kimlik gelirse düz mesaj gider.
+    ...(story ? [db.prepare(`INSERT INTO direct_message_stories (message_id, post)
+      SELECT m.id, p.id FROM direct_messages m JOIN posts p ON p.id = ?2 AND p.story = 1 AND p.author = ?3 AND p.created_at > ?4 WHERE m.id = ?1`)
+      .bind(id, story, member === a ? b : a, now - STORY_MS)] : []),
   ]);
   const saved = await findPrevious();
   if (!sent.meta.changes || !saved?.id) return duplicate(saved);
@@ -804,6 +816,7 @@ function accountDeletion(db,meId) {
     db.prepare('DELETE FROM comment_likes WHERE user = ?1 OR comment IN (SELECT id FROM comments WHERE author = ?1 OR post IN (SELECT id FROM posts WHERE author = ?1))').bind(meId),
     db.prepare('UPDATE comments SET parent=NULL WHERE parent IN (SELECT id FROM comments WHERE author=?1)').bind(meId),
     db.prepare('DELETE FROM comments WHERE author = ?1 OR post IN (SELECT id FROM posts WHERE author = ?1)').bind(meId),
+    ...dropMember(db, meId),
     db.prepare('DELETE FROM posts WHERE author = ?1').bind(meId),
     db.prepare('DELETE FROM place_photos WHERE owner = ?1').bind(meId),
     db.prepare('DELETE FROM media_parts WHERE id IN (SELECT id FROM media WHERE owner = ?1)').bind(meId),
@@ -1817,6 +1830,11 @@ async function route(request, env, ctx) {
       { json, fail, limited, readBody: readMessageBody, newId, offensive, cleanText, cleanNumber, fold, mediaUrl, notifyUser, notBlocked, PLUS, plusOf });
     return handled ?? fail(404, 'İçerik bulunamadı.');
   }
+  if (segments[1] === 'stories' || segments[1] === 'highlights') {
+    const handled = await storyRoute(request, env, { me, segments, method, url, now, origin },
+      { json, fail, limited, readBody: readMessageBody, newId, cleanText, offensive, mediaUrl, notBlocked, PLUS, plusOf });
+    return handled ?? fail(404, 'İçerik bulunamadı.');
+  }
   if (segments[1] === 'journey') return journey(request,env,{me,segments,method,now},{json,fail,limited,readBody:readMessageBody,newId,offensive});
   // Ortak geziler (16 Aralık 2026): trips.js
   if (segments[1] === 'trips') {
@@ -2213,6 +2231,12 @@ async function route(request, env, ctx) {
     if ([title, text, location].some((value) => value && offensive(value))) return fail(400, 'Paylaşımda uygunsuz bir ifade var.');
     const group = body.group ? await groupForPost(db, meId, body.group, now) : null;
     if (body.group && !group) return fail(403, 'Önce gruba katıl.');
+    const isStory = Boolean(body.story && !group);
+    // Fotoğrafın üstüne yazılanlar: yalnız denetlenir, saklanmaz.
+    if (isStory && offensive(cleanText(body.words, 1_000) ?? '')) return fail(400, 'Paylaşımda uygunsuz bir ifade var.');
+    const poll = isStory ? readPoll(body.poll, cleanText) : null;
+    if (poll === undefined) return fail(400, 'Ankete bir soru ve 2 ile 4 arası farklı seçenek yaz.');
+    if (poll && [poll.question, ...poll.options].some(offensive)) return fail(400, 'Paylaşımda uygunsuz bir ifade var.');
     if (await limited(env, 'post', meId, 30, 3_600_000)) return fail(429, 'Çok sık paylaşım');
     if (media && !(await db.prepare('SELECT 1 FROM media WHERE id = ?1 AND owner = ?2').bind(media, meId).first())) return fail(400, 'Fotoğraf bulunamadı');
     const lat = cleanNumber(body.lat, -90, 90), lon = cleanNumber(body.lon, -180, 180);
@@ -2227,8 +2251,8 @@ async function route(request, env, ctx) {
     const saved = db.prepare(`INSERT INTO posts (id, author, title, text, location, kind, tags, lat, lon, media, aspect, visibility, story, created_at)
       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`)
       .bind(id, meId, title, text, location, cleanText(body.kind, 40), JSON.stringify(tags), lat === null || lon === null ? null : lat, lat === null || lon === null ? null : lon,
-        media, cleanNumber(body.aspect, 0.2, 5), group ? 'group' : body.visibility === 'friends' ? 'friends' : 'public', body.story && !group ? 1 : 0, now);
-    await db.batch(group ? [saved, db.prepare('INSERT INTO post_groups (post, grp) VALUES (?1, ?2)').bind(id, group.id)] : [saved]);
+        media, cleanNumber(body.aspect, 0.2, 5), group ? 'group' : body.visibility === 'friends' ? 'friends' : 'public', isStory ? 1 : 0, now);
+    await db.batch([saved, ...(group ? [db.prepare('INSERT INTO post_groups (post, grp) VALUES (?1, ?2)').bind(id, group.id)] : []), ...(poll ? [savePoll(db, id, poll)] : [])]);
     const row = await db.prepare(POST_SELECT + ' WHERE p.id = ?2').bind(meId, id).first();
     // Arkadaşlara haber: kişi başına 3 saatte en çok bir bildirim (art arda paylaşım yağdırmasın).
     if (!group) ctx?.waitUntil?.((async () => {
@@ -2255,6 +2279,7 @@ async function route(request, env, ctx) {
         db.prepare('DELETE FROM comments WHERE post = ?1').bind(post.id),
         db.prepare('DELETE FROM media_parts WHERE id = ?1 AND EXISTS (SELECT 1 FROM media WHERE id = ?1 AND owner = ?2)').bind(post.media ?? '', meId),
         db.prepare('DELETE FROM media WHERE id = ?1 AND owner = ?2').bind(post.media ?? '', meId),
+        ...dropStory(db, post.id),
         db.prepare('DELETE FROM posts WHERE id = ?1').bind(post.id),
       ]);
       return json({ ok: true });
@@ -2476,6 +2501,7 @@ export default {
     await env.DB.batch([
       env.DB.prepare('DELETE FROM road_reports WHERE expires_at < ?1 OR no >= 2').bind(now),
       env.DB.prepare('DELETE FROM group_events WHERE at < ?1').bind(now - 30 * DAY),
+      ...purgeStories(env.DB, now),
       env.DB.prepare("DELETE FROM rate WHERE until < ?1 AND key NOT LIKE 'push-milestone:%'").bind(now),
       env.DB.prepare('DELETE FROM traffic WHERE minute < ?1').bind(Math.floor(now / 60_000) - 60),
     ]);

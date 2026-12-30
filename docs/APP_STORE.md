@@ -354,14 +354,14 @@ Bu bölüm hukuki görüş değil, sorulacak konuların listesi.
 ## 7. Sonraki sürüm
 
 **Orvian Plus.** Karar (29 Aralık): ilk sürüm **ücretsiz** çıkar, Plus gizli kalır; satış sonra açılır. Uygulama ve sunucu hazır: üyelik sayfası, Plus rozeti, 14 günlük ücretsiz deneme, ücretsiz sınırlar, sunucuda doğrulama. Mağaza bağlanana kadar Plus görünmez ve hiçbir şey sınırlanmaz (`src/data/plus.ts › plusPreview = false`; uygulama mağazadayken uygulama içi güncellemeyle açma, 2.3.1). Bağlamak için sırayla:
-1. ☐ App Store Connect › Business: hukuki bilgi, **Paid Apps** sözleşmesi, banka ve vergi (sen). Bitmeden mağaza plan döndürmez, uygulama da Plus'ı satışa açmaz ve kimseyi sınırlamaz (`PremiumContext` `forSale`).
+1. ☐ App Store Connect › Business: hukuki bilgi, **Paid Apps** sözleşmesi, banka ve vergi (sen). 31 Aralık: sözleşme kabul edildi, banka hesabı işleniyor (TRY), ABD vergi formu (W-8BEN) bekliyor. Bitmeden mağaza plan döndürmez, uygulama da Plus'ı satışa açmaz ve kimseyi sınırlamaz (`PremiumContext` `forSale`).
 2. ✔ “Orvian Plus” grubu (22783519): `orvian_plus_monthly` 79,99 ₺ ve `orvian_plus_yearly` 599,99 ₺, ikisinde 14 gün ücretsiz deneme, İngilizce ve Türkçe ad, inceleme görseli ve notu.
 3. ✔ RevenueCat: iki ürün, yetki **`veyora_plus`**, geçerli “offering” `default` ($rc_monthly, $rc_annual).
-4. ☐ Uygulama anahtarı (uygulama içi güncellemeyle girer; RevenueCat › Apps & providers › Orvian (App Store) › Public API key):
+4. ✔ Uygulama anahtarı (31 Aralık'ta EAS'e eklendi) (uygulama içi güncellemeyle girer; RevenueCat › Apps & providers › Orvian (App Store) › Public API key):
 ```
 npx eas-cli@latest env:create production --name EXPO_PUBLIC_REVENUECAT_IOS_KEY --value appl_XXXX --visibility plaintext
 ```
-5. ☐ Sunucu sırları (`server/api`): `REVENUECAT_V1_SECRET` (RevenueCat gizli anahtarı) ve `REVENUECAT_WEBHOOK` (en az 16 karakter, kendin uydur). Sonra `wrangler.toml › [vars]` içinde `JOURNEY_STORE = "1"` ve yeniden yayın.
+5. ◐ Sunucu sırları (`server/api`): `REVENUECAT_V1_SECRET` ✔ (31 Aralık); kalan `REVENUECAT_WEBHOOK` (en az 16 karakter, kendin uydur). Sonra `wrangler.toml › [vars]` içinde `JOURNEY_STORE = "1"` ve yeniden yayın: **ancak sözleşme “Active” olunca**, çünkü bu ayar ücretsiz sınırları sunucuda başlatır.
 6. ☐ RevenueCat › Webhooks: `https://orvian-api.burakhusta.workers.dev/v1/plus/webhook`, Authorization başlığı 5'teki `REVENUECAT_WEBHOOK` değeri.
 7. Aboneliği o sürümle birlikte gönder. Açıklamaya EULA bağlantısı (https://www.apple.com/legal/internet-services/itunes/dev/stdeula/), gizliliğe “Satın alma geçmişi”, inceleme notuna satın alma yolu eklenir (Profil › Ayarlar › Orvian Plus).
 

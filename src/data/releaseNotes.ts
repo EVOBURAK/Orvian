@@ -1,4 +1,5 @@
 import type { IconName } from '../icons';
+import { widgetsAvailable } from '../services/homeWidget';
 
 /*
  * "Yenilikler" ekranının metni. Uygulama içi güncellemeyle (EAS Update) yeni bir sürüm gönderirken `id`'yi değiştir
@@ -8,7 +9,7 @@ import type { IconName } from '../icons';
 export type ReleaseNote = { icon: IconName; title: string; detail: string };
 export type Release = { id: string; title: string; notes: ReleaseNote[] };
 
-export const currentRelease: Release = {
+const latest: Release = {
   id: 'orvian-rozet-2026-12-30',
   title: 'Yeni rozetler, renkli ikonlar',
   notes: [
@@ -19,3 +20,16 @@ export const currentRelease: Release = {
     { icon: 'person-circle-outline', title: 'Giriş daha kısa', detail: 'Doğum tarihi yalnız bir kez sorulur, her girişte değil.' },
   ],
 };
+
+/** Widget'lar yalnız yeni derlemede var (33 ve üstü); eski derlemeye uygulama içi güncellemeyle giden aynı kod bundan söz etmez. */
+const widgets: Release = {
+  id: 'orvian-widget-2026-12-31',
+  title: 'Ana ekran widget’ı',
+  notes: [
+    { icon: 'calendar-outline', title: 'Gezi ve günün yeri', detail: 'Yaklaşan gezin geri sayımıyla, gezin yoksa her gün yeni bir yer.' },
+    { icon: 'map-outline', title: 'Gezdiğin iller', detail: '81 ilden gezdiklerin haritada boyanır.' },
+    { icon: 'apps-outline', title: 'Kısayollar', detail: 'Tek dokunuşla ara, rota çiz, Orvian’a sor.' },
+  ],
+};
+
+export const currentRelease: Release = widgetsAvailable ? widgets : latest;

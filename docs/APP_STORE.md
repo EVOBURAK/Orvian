@@ -50,7 +50,8 @@ Derlemeler GitHub'ın Mac'inde yapılır (`.github/workflows/ios-testflight.yml`
 - **30:** yavaş Mac'te Xcode süresi dolduğu için düştü; süre uzatıldı.
 - **31:** gruplar, garaj, yeni Akış. Plus “Çok yakında” olarak göründüğü için **yalnız TestFlight** içindir.
 - **32: mağaza derlemesi.** Ekran kilitliyken de sesli yönlendirme, Plus gizli, reklam başvurusu yalnız iletişim formu, gizlilik bildirimi eksiksiz.
-- **33 (hazır, derlenmedi):** ana ekran ve kilit ekranı widget'ları, iPad ve iPhone Duo. İkisinin ekran görüntüsü de istenir. İlk abonelikler bu sürümle birlikte incelemeye gider (§7).
+- **33 (31 Aralık): yalnız TestFlight.** Ana ekran ve kilit ekranı widget'ları, iPad. Plus “Çok yakında” göründüğü ve mağaza anahtarı içinde olmadığı için mağazaya gönderilmez.
+- **34: abonelikli mağaza derlemesi.** Önce RevenueCat anahtarı EAS'e eklenir ve Paid Apps sözleşmesi “Active” olur, `plusPreview = false` yapılır, sonra derlenir: inceleyen ilk açılışta satışı görmeli (uygulama içi güncelleme ancak ikinci açılışta gelir). iPad ekran görüntüleri de istenir.
 
 Yedek yol: Expo'nun Mac'i, `npx eas-cli@latest build -p ios --profile production --auto-submit` (ücretsiz hak 1 Ocak'ta yenilenir).
 

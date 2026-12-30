@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { IconName } from '../../icons';
 import type { SponsorEvent } from '../sponsorStats';
-import { api } from './api';
+import { api, uploadPhoto } from './api';
 
 /*
  * YÖNETİCİ VE İŞLETME HESAPLARI (30 Aralık 2026, sunucu: server/api/accounts.js).
@@ -9,8 +9,10 @@ import { api } from './api';
  */
 export type BusinessKind = 'food' | 'cafe' | 'hotel' | 'shop' | 'tour' | 'guide' | 'rental' | 'other';
 export type StaffRole = 'mod' | 'admin';
+/** Konsoldan verilen hesap işareti: onaylı hesap ya da influencer. */
+export type AccountMark = 'verified' | 'creator';
 type Point = { latitude: number; longitude: number };
-export type BusinessProfile = { name: string; kind: BusinessKind; about: string | null; phone: string | null; url: string | null; address: string | null; hours: string | null; point: Point | null };
+export type BusinessProfile = { /** Eski sunucuda alan yoktur. */ logo?: string | null; name: string; kind: BusinessKind; about: string | null; phone: string | null; url: string | null; address: string | null; hours: string | null; point: Point | null };
 export type MyBusiness = BusinessProfile & { status: 'pending' | 'approved' | 'rejected'; note: string | null };
 /** Son 30 gün: gün gün sayı, toplam ve bir önceki 30 günün toplamı. */
 export type BusinessStat = { days: number[]; total: number; before: number };
@@ -27,8 +29,10 @@ export const businessKind = (kind: string) => businessKinds[kind as BusinessKind
 
 export const loadBusiness = (signal?: AbortSignal) => api<BusinessReport>('/v1/business/me', { signal });
 export type BusinessDraft = { name: string; kind: BusinessKind; about: string; phone: string; url: string; address: string; hours: string; point: Point | null };
-export async function saveBusiness({ point, ...draft }: BusinessDraft) {
-  const { business } = await api<{ business: MyBusiness }>('/v1/business', { method: 'PUT', body: { ...draft, latitude: point?.latitude, longitude: point?.longitude } });
+/** `logo`: telefondaki yeni görsel; null kaldırır, verilmezse olduğu gibi kalır. */
+export async function saveBusiness({ point, ...draft }: BusinessDraft, logo?: string | null) {
+  const picture = logo ? (await uploadPhoto(logo, 'avatar')).id : logo;
+  const { business } = await api<{ business: MyBusiness }>('/v1/business', { method: 'PUT', body: { ...draft, logo: picture, latitude: point?.latitude, longitude: point?.longitude } });
   publish(business);
   return business;
 }
@@ -53,7 +57,8 @@ export function useMyBusiness(active: boolean) {
     return () => { listeners.delete(sync); };
   }, []);
   useEffect(() => {
-    if (!active || mine !== undefined) return;
+    // Eldeki kopya onaydan önceyse ("inceleniyor") yeniden sorulur.
+    if (!active || mine?.status === 'approved') return;
     const controller = new AbortController();
     loadBusiness(controller.signal).then((report) => publish(report.business)).catch(() => undefined);
     return () => controller.abort();

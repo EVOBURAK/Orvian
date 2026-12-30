@@ -74,6 +74,7 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
       { title: '7. Orvian Plus ve satın almalar', paragraphs: [
         'Orvian Plus aboneliği satışa sunulduğunda uygulamayı indirdiğin mağaza üzerinden satılır; ödemeyi, yenilemeyi ve iadeleri mağaza yönetir. Abonelik, dönem bitmeden en az 24 saat önce '
           + 'iptal edilmezse kendiliğinden yenilenir. Aboneliğini mağaza hesabının ayarlarından yönetebilir ve iptal edebilirsin.',
+        'Planda ücretsiz deneme varsa süresi ve sonrasında ödenecek tutar onaydan önce gösterilir. Deneme bitmeden en az 24 saat önce iptal etmezsen seçtiğin plan başlar ve ücreti alınır. Deneme her mağaza hesabında bir kez kullanılabilir.',
         'Ücretsiz özellikler ve Plus kapsamı zaman içinde değişebilir; ödediğin dönem boyunca satın aldığın kapsam korunur.',
       ] },
       { title: '8. Reklamlar', paragraphs: [
@@ -126,7 +127,8 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
         'E-posta hesabı: adın, e-posta adresin ve şifrenin tek yönlü (tuzlanmış) özeti telefonunda ve Orvian sunucusunda saklanır. Şifren hiçbir yerde düz metin olarak tutulmaz. '
           + 'Hesap açılışında e-postanı doğrulamak, şifreni sıfırlamak ve giriş yapmak için adrese 6 haneli kodlar gönderilir (noreply@evocorp.dev).',
         'Apple ya da Google ile giriş: kimliğini Apple ya da Google doğrular. Orvian bu hesabın kimliğini, izin verdiğin adını, e-postanı ve profil fotoğrafını alır.',
-        'Yaş: hesap açarken doğum tarihin sorulur ve yalnızca telefonunda kontrol edilir. Tarih kaydedilmez, sunucuya gönderilmez; yaş sınırını geçtiğin bilgisi hesabınla birlikte telefonunda tutulur.',
+        'Yaş: hesap açarken doğum tarihin sorulur ve yalnızca telefonunda kontrol edilir. Tarih kaydedilmez, sunucuya gönderilmez. Yalnızca yaş sınırını geçtiğin bilgisi (evet) telefonunda ve Orvian hesabında tutulur; böylece başka bir telefonda ya da uygulamayı yeniden kurunca tekrar sorulmaz.',
+        'Hesap rozeti: Orvian ekibi hesabına “onaylı hesap” ya da “influencer” rozeti verebilir. Rozet adının yanında herkese görünür; kaldırılmasını istediğin zaman isteyebilirsin.',
         'Aynı telefondaki her hesabın verisi ayrı tutulur; bir hesapla girildiğinde diğer hesabın gezileri, ziyaretleri ve profili görünmez.',
       ] },
       { title: '3. Telefonunda saklananlar', paragraphs: [
@@ -185,7 +187,7 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
           + 'bu seçimi telefonun yapar, konumun bunun için hiçbir yere gönderilmez.',
         'Sponsorlu bir içeriğin günde kaç kez görüldüğü ve kaç kez dokunulduğu (yol tarifi, arama, web sitesi, kupon) yalnız toplam sayı olarak tutulur; hesabın, cihazın ve konumun bu sayıya yazılmaz.',
         '“Ortaklık” etiketli bağlantılar (otel, tur, araç kiralama gibi) seni başka bir siteye götürür; bağlantıda baktığın şehir bulunabilir. Rezervasyondan komisyon alabiliriz. O sitede kendi gizlilik kuralları geçerlidir.',
-        'İşletme hesabı açarsan yazdığın işletme adı, türü, tanıtımı, telefonu, web adresi, adresi, konumu ve çalışma saatleri Orvian ekibi onayladıktan sonra profilinde herkese görünür. '
+        'İşletme hesabı açarsan yazdığın işletme adı, logosu, türü, tanıtımı, telefonu, web adresi, adresi, konumu ve çalışma saatleri Orvian ekibi onayladıktan sonra profilinde herkese görünür. '
           + 'Profilinin günde kaç kez açıldığı ve kaç kez dokunulduğu yalnız toplam sayı olarak tutulur; kimin baktığı yazılmaz. İşletme hesabını kapattığında bu bilgiler silinir.',
         'Reklam başvurusu gönderirsen işletme adın, iletişim bilgin ve notun yalnız sana dönmek için kullanılır; işlem bitince, en geç 180 gün sonra silinir.',
         'Google AdMob reklamı gösterilen sürümlerde yalnızca kişiselleştirilmemiş reklam istenir. Google bu durumda reklam sunumu, ölçüm ve kötüye kullanımın önlenmesi için IP adresi, yaklaşık konum, cihaz bilgisi, reklam etkileşimleri ve tanılama verilerini işleyebilir. Gezi planların ve GPS koordinatların reklam isteğine eklenmez. Google gizlilik politikası: https://policies.google.com/privacy',
@@ -238,7 +240,7 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
         'Akış, arkadaşlık, mesajlaşma, paylaşım linkleri ve hesabınla gelen, istediğin an kapatabildiğin bulut yedeği: sözleşmenin ifası (md. 5/2-c).',
         'Bildirim göndermek: sözleşmenin ifası (md. 5/2-c); bildirimler ancak telefonunda izin verirsen gönderilir.',
         'Orvian Plus aboneliğini tanımak ve yönetmek: sözleşmenin ifası (md. 5/2-c).',
-        'İşletme hesabını incelemek ve profilinde göstermek (işletme adı, telefon, web adresi, adres, konum, saatler), reklam başvurunu yanıtlamak (işletme adı, iletişim bilgisi, not): sözleşmenin kurulması ve ifası (md. 5/2-c).',
+        'İşletme hesabını incelemek ve profilinde göstermek (işletme adı, logo, telefon, web adresi, adres, konum, saatler), reklam başvurunu yanıtlamak (işletme adı, iletişim bilgisi, not): sözleşmenin kurulması ve ifası (md. 5/2-c).',
         'Yapay zekâ ile yazılı yanıt üretmek ve trafik yoğunluğu için hız örneği toplamak: açık rızan (md. 5/1). Ziyaretlerini arkadaşlarına göstermek de ancak sen açarsan, açık rızanla olur. Hepsini Ayarlar › Verilerim ve gizlilik’ten istediğin an geri alabilirsin.',
         'Hesap açarken yaş sınırını denetlemek: hukuki yükümlülüğümüz (md. 5/2-ç).',
         'Hizmetin güvenliğini sağlamak; dolandırıcılık, istenmeyen mesaj ve kötüye kullanımı önlemek; şikâyetleri incelemek: temel hak ve özgürlüklerine zarar '

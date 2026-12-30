@@ -15,7 +15,7 @@
  *   POST   /v1/groups/:id/events               { title, text?, place?, lat?, lon?, at }
  *   POST   /v1/group-events/:id/going · DELETE · DELETE /v1/group-events/:id
  */
-import { freeTier } from './plus.js';
+import { faceOf, freeTier } from './plus.js';
 export const GROUP_TOPICS = ['dag', 'yuruyus', 'kamp', 'bisiklet', 'motosiklet', 'karavan', 'foto', 'tarih', 'lezzet', 'deniz', 'kis', 'aile', 'diger'];
 const ACTIVE = "('owner','admin','member')";
 const EVENT_KEEP = 6 * 3_600_000, EVENT_AHEAD = 370 * 86_400_000;
@@ -82,7 +82,7 @@ export async function groupRoute(request, env, ctx, { me, segments, method, url,
   const tooMany = () => fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
   const missing = () => fail(404, 'Grup bulunamadı.');
   const view = (row) => groupView(row, mediaUrl(origin, row.cover));
-  const person = (row) => ({ id: row.uid, name: row.name, handle: row.handle, avatar: mediaUrl(origin, row.avatar), ...plusOf(row) });
+  const person = (row) => ({ id: row.uid, name: row.name, handle: row.handle, avatar: mediaUrl(origin, faceOf(row)), ...plusOf(row) });
   const ownMedia = async (value) => {
     const media = value ? String(value).replace(/^.*\/m\//, '') : null;
     return !media || await db.prepare('SELECT 1 FROM media WHERE id = ?1 AND owner = ?2').bind(media, meId).first() ? media : undefined;

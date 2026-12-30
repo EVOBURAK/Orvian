@@ -52,7 +52,7 @@ export function ReachTool({ onOpenPlace, onDirections }: { onOpenPlace?: (place:
   const [picking, setPicking] = useState(false);
   const [scan, setScan] = useState(() => scans.get(scanKey(start)));
   const [failed, setFailed] = useState(false);
-  /** Bugünkü ücretsiz hesap hakkı doldu. */
+  /** Bu haftaki ücretsiz hesap hakkı doldu. */
   const [full, setFull] = useState(false);
   const [picked, setPicked] = useState<string>();
   useSpotNames();

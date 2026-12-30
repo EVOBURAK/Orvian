@@ -1,5 +1,5 @@
 import { storeEnabled, subscriber, customerId, hasRoute } from './journeyStore.js';
-import { FREE_ASKS, freeTier } from './plus.js';
+import { freeTier } from './plus.js';
 import { clipQuery, videoUpload } from './video.js';
 const text = (v, max = 100) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const validPoint = (p) =>
@@ -134,8 +134,8 @@ export async function journey(request, env, { me, segments, method, now }, { fai
   if (op === 'planner' && post) {
     if (!env.AI) return fail(503, 'Planlama servisi hazır değil.');
     if (!Array.isArray(b.stops) || !text(b.request, 260)) return bad();
-    // Ücretsiz hesapta Orvian'a sor ile aynı günlük haktan düşer.
-    if (freeTier(env, me) && await limited(env, 'ai-free', id, FREE_ASKS, 86_400_000)) return json({ error: 'Bugünlük ücretsiz soru hakkın doldu.', plus: true }, 429);
+    // Kişisel gün planı yalnız Plus'ta (src/data/plus.ts dayPlan).
+    if (freeTier(env, me)) return json({ error: 'Sana özel gün planı Orvian Plus’ta.', plus: true }, 403);
     if (await limited(env, 'journey-plan', id, 10, 3600000)) return fail(429, 'Saatlik plan sınırı doldu.');
     const data = { city: text(b.city), stops: b.stops.slice(0, 6).map((s) => text(s)), request: text(b.request, 260) };
     const result = await env.AI.run(env.JOURNEY_MODEL || '@cf/meta/llama-3.1-8b-instruct', {

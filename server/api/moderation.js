@@ -1,5 +1,5 @@
 import { campaignPlan, placeExtras, sponsorConsoleRead, sponsorConsoleWrite } from './sponsors.js';
-import { moderate, reviewBusiness, ROLES } from './accounts.js';
+import { MARKS, moderate, reviewBusiness, ROLES } from './accounts.js';
 
 // Rotate sponsor files when the acoustic profile changes. Existing turn files stay hot.
 export async function voiceClipId(sha256,lang,line) {
@@ -86,7 +86,7 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
         WHEN f.target LIKE 'ai:%' THEN 'Yapay zekâ yanıtı' WHEN tg.id IS NOT NULL THEN 'Grup: '||tg.name WHEN ge.id IS NOT NULL THEN 'Buluşma: '||ge.title ELSE coalesce(p.title, ph.name, c.text, u.name, 'Silinmiş içerik') END title,
       coalesce(p.text,c.text,un.kept,dm.body,jr.text,tg.about,ge.text,CASE WHEN f.target LIKE 'user:%' THEN u.bio END) AS text,
       dv.ms voice_ms,dp.width photo_width,un.at unsent_at,
-      coalesce(p.media,ph.media,CASE WHEN f.target LIKE 'user:%' THEN u.avatar END) media,
+      coalesce(p.media,ph.media,CASE WHEN f.target LIKE 'user:%' THEN coalesce((SELECT l.media FROM business_logos l JOIN business_accounts b ON b.member=l.member WHERE l.member=u.id AND b.status='approved'),u.avatar) END) media,
       u.id member,u.name,u.handle,u.bio,s.reason banned
       FROM flags f LEFT JOIN posts p ON p.id=substr(f.target,6) AND f.target LIKE 'post:%'
       LEFT JOIN comments c ON c.id=substr(f.target,9) AND f.target LIKE 'comment:%'
@@ -107,7 +107,7 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
       return rows(`SELECT 'user:'||u.id target,u.id member,u.name,u.handle,u.bio,u.avatar media,u.created_at,s.reason banned,
         EXISTS(SELECT 1 FROM email_logins WHERE user=u.id AND verified=1) has_password,
         (SELECT until FROM plus_members WHERE member=u.id) plus_until,(SELECT gift FROM plus_members WHERE member=u.id) plus_gift,
-        (SELECT role FROM account_roles WHERE member=u.id) role,(SELECT status FROM business_accounts WHERE member=u.id) business
+        (SELECT kind FROM user_marks WHERE member=u.id) mark,(SELECT role FROM account_roles WHERE member=u.id) role,(SELECT status FROM business_accounts WHERE member=u.id) business
         FROM users u LEFT JOIN suspended_accounts s ON s.member=u.id
         WHERE instr(u.search,?)>0 OR u.id=? OR u.handle=? ORDER BY u.created_at DESC,u.id`,fold(q),q,q);
     }
@@ -115,7 +115,7 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
       (SELECT count(*) FROM moderation_log WHERE operator='user:'||u.id) actions FROM account_roles r JOIN users u ON u.id=r.member ORDER BY r.role,r.granted_at DESC`);
     // Bekleyenler önce. `place`: işletmenin haritadaki sponsorlu kaydı (raporu sahibinin panelinde de görünür).
     if (action === 'business') return rows(`SELECT 'user:'||b.member target,b.member,b.name title,b.kind,b.about text,b.phone,b.url,b.address,b.hours,b.lat,b.lon,b.status,b.note,b.updated_at created_at,
-      u.name,u.handle,u.avatar media,b.place,p.name place_name FROM business_accounts b JOIN users u ON u.id=b.member LEFT JOIN sponsored_places p ON p.id=b.place
+      u.name,u.handle,u.avatar,l.media logo,coalesce(l.media,u.avatar) media,b.place,p.name place_name FROM business_accounts b LEFT JOIN business_logos l ON l.member=b.member JOIN users u ON u.id=b.member LEFT JOIN sponsored_places p ON p.id=b.place
       ORDER BY b.status='pending' DESC,b.updated_at DESC`);
     if (action === 'ads') return json({rows:await ads()});
     if (action === 'places') return rows("SELECT 'place:'||p.id target,p.id,name title,kind,detail text,url,phone,lat,lon,ends_at,created_at,updated_at,image IS NOT NULL photo,coalesce(x.tier,1) tier,x.offer,x.code,coalesce(x.starts_at,0) starts_at FROM sponsored_places p LEFT JOIN sponsor_extras x ON x.id=p.id ORDER BY created_at DESC,p.id");
@@ -261,6 +261,15 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
     if (!await stmt('SELECT id FROM users WHERE id=?',id).first()) return fail(404,'Kullanıcı bulunamadı');
     await db.batch([role ? stmt('INSERT INTO account_roles(member,role,granted_at) VALUES(?1,?2,?3) ON CONFLICT(member) DO UPDATE SET role=?2,granted_at=?3',id,role,now)
       : stmt('DELETE FROM account_roles WHERE member=?',id),log(target,role || 'yok')]);
+    return json({ok:true});
+  }
+  // Adın yanındaki işaret: onaylı hesap ya da influencer. Boş işaret kaldırır.
+  if (action === 'set-mark' && kind === 'user') {
+    const mark = String(body.mark ?? '');
+    if (mark && !MARKS.includes(mark)) return fail(400,'İşaret geçersiz.');
+    if (!await stmt('SELECT id FROM users WHERE id=?',id).first()) return fail(404,'Kullanıcı bulunamadı');
+    await db.batch([mark ? stmt('INSERT INTO user_marks(member,kind,at) VALUES(?1,?2,?3) ON CONFLICT(member) DO UPDATE SET kind=?2,at=?3',id,mark,now)
+      : stmt('DELETE FROM user_marks WHERE member=?',id),log(target,mark || 'yok')]);
     return json({ok:true});
   }
   if (action === 'review-business' && kind === 'user') {

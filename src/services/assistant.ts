@@ -1,7 +1,7 @@
 import type { Place } from '../data/places';
 import { getPlaceCoordinates } from '../data/places';
 import { popularityOf } from '../data/popularity';
-import { dailyLimits } from '../data/plus';
+import { quotas } from '../data/plus';
 import { currentLanguage, t } from '../i18n';
 import { todayISO } from './dates';
 import type { Spot } from './placeNames';
@@ -197,7 +197,7 @@ export const askChat = (reading: Reading, result: TravelResult | undefined, fact
 export function assistantError(error: unknown) {
   const status = error instanceof ApiError ? error.status : -1;
   if (status === 0) return t('Bağlantı kurulamadı. İnternetini kontrol et.');
-  if (error instanceof ApiError && error.plus) return t('Bugünkü {n} ücretsiz sorunu kullandın', { n: dailyLimits.ask });
+  if (error instanceof ApiError && error.plus) return t('Bu haftaki {n} ücretsiz sorunu kullandın', { n: quotas.ask.n });
   if (status === 429) return t('Bugünlük soru hakkın doldu, biraz sonra tekrar dene.');
   if (status === 401) return t('Asistanı kullanmak için Orvian hesabınla bağlan.');
   if (status === 503) return t('Asistan şu an kullanılamıyor.');

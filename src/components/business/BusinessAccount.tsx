@@ -1,7 +1,8 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
+import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, StyleSheet, Text, TextInput, View } from 'react-native';
-import { dual } from '../../appearance/darkColors';
+import { ActivityIndicator, Image, Keyboard, StyleSheet, Text, TextInput, View } from 'react-native';
+import { dual, pin } from '../../appearance/darkColors';
 import { useSocial } from '../../context/SocialContext';
 import { currentLocale, t, tx } from '../../i18n';
 import { shortDate } from '../../i18n/dates';
@@ -15,7 +16,7 @@ import { businessKinds, loadBusiness, publish, removeBusiness, saveBusiness, typ
 import { SignInPrompt } from '../account/SignInPrompt';
 import { CountUp } from '../Flourish';
 import { GroupField } from '../groups/GroupParts';
-import { JellyIcon } from '../JellyIcon';
+import { JellyGlyph, JellyIcon } from '../JellyIcon';
 import { Pressable } from '../Pressable';
 import { SponsorForm } from '../sponsor/SponsorForm';
 import { TravelButton, TravelPanel, travel } from '../TravelUI';
@@ -108,7 +109,7 @@ function Intro({ onStart }: { onStart: () => void }) {
     </View>
     <TravelPanel style={styles.benefits}>
       {benefits.map((item, index) => <View key={item.title} style={[styles.benefit, index > 0 && styles.rule]}>
-        <Ionicons name={item.icon} size={23} color={travel.pine} />
+        <JellyGlyph name={item.icon} size={23} color={travel.pine} />
         <View style={styles.flex}><Text style={styles.noticeTitle}>{t(item.title)}</Text><Text style={styles.body}>{t(item.detail)}</Text></View>
       </View>)}
     </TravelPanel>
@@ -159,20 +160,23 @@ function BusinessForm({ initial, onSaved, onCancel }: { initial?: MyBusiness; on
     name: initial?.name ?? '', kind: initial?.kind ?? 'food', about: initial?.about ?? '', phone: initial?.phone ?? '', url: initial?.url ?? '',
     address: initial?.address ?? '', hours: initial?.hours ?? '', point: initial?.point ?? null,
   });
+  /** undefined: değişmedi · null: kaldırıldı · yol: yeni seçilen görsel. */
+  const [logo, setLogo] = useState<string | null>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const set = (patch: Partial<BusinessDraft>) => { setDraft((current) => ({ ...current, ...patch })); setError(''); };
-  const again = initial?.status === 'approved' && (draft.name.trim() !== initial.name || draft.kind !== initial.kind);
+  const again = initial?.status === 'approved' && (draft.name.trim() !== initial.name || draft.kind !== initial.kind || !!logo);
   async function send() {
     Keyboard.dismiss();
     if (draft.name.trim().length < 2) { haptics.warning(); setError(t('İşletmenin adını yaz.')); return; }
     if (!draft.phone.trim() && !draft.url.trim() && !draft.point) { haptics.warning(); setError(t('Telefon, web adresi ya da konumdan en az birini ekle.')); return; }
     setBusy(true);
-    try { onSaved(await saveBusiness({ ...draft, name: draft.name.trim() })); }
+    try { onSaved(await saveBusiness({ ...draft, name: draft.name.trim() }, logo)); }
     catch (problem) { haptics.warning(); setError(problem instanceof Error ? tx(problem.message) : t('Tekrar dene.')); }
     finally { setBusy(false); }
   }
   return <View style={styles.form}>
+    <LogoField uri={logo === undefined ? initial?.logo : logo} icon={businessKinds[draft.kind].icon} onChange={(next) => { setLogo(next ?? (initial?.logo ? null : undefined)); setError(''); }} />
     <GroupField label={t('İşletme adı')} value={draft.name} onChangeText={(name) => set({ name })} placeholder={t('Tabeladaki adı')} maxLength={60} />
     <View style={styles.block}>
       <Text style={styles.label}>{t('Türü')}</Text>
@@ -191,10 +195,34 @@ function BusinessForm({ initial, onSaved, onCancel }: { initial?: MyBusiness; on
     <GroupField label={t('Web sitesi')} value={draft.url} onChangeText={(url) => set({ url })} placeholder="www.isletmen.com" keyboardType="url" autoCapitalize="none" autoCorrect={false} maxLength={300} />
     <GroupField label={t('Çalışma saatleri')} value={draft.hours} onChangeText={(hours) => set({ hours })} placeholder={t('Her gün 09.00–22.00')} maxLength={80} />
     {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
-    {again ? <Text style={styles.foot}>{t('Ad ya da tür değişince kartın yeniden incelenir.')}</Text> : null}
+    {again ? <Text style={styles.foot}>{t('Ad, tür ya da logo değişince kartın yeniden incelenir.')}</Text> : null}
     <TravelButton title={t(initial?.status === 'approved' && !again ? 'Kaydet' : 'İncelemeye gönder')} icon="checkmark" busy={busy} onPress={() => { void send(); }} />
     <TravelButton secondary title={t('Vazgeç')} onPress={onCancel} />
     <Text style={styles.foot}>{t('Buraya yazdıkların profilinde herkese açık görünür. Kişisel telefonunu ya da ev adresini yazma.')}</Text>
+  </View>;
+}
+
+/** İşletmenin logosu: kare kırpılır, onaylanınca profil fotoğrafının yerine geçer. */
+function LogoField({ uri, icon, onChange }: { uri?: string | null; icon: IconName; onChange: (uri?: string) => void }) {
+  async function choose() {
+    haptics.selection();
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.9 });
+      if (!result.canceled && result.assets[0]) onChange(result.assets[0].uri);
+    } catch { Alert.alert(t('Fotoğraf arşivi açılamadı.')); }
+  }
+  return <View style={styles.logoRow}>
+    <Pressable accessibilityRole="button" accessibilityLabel={t(uri ? 'Logoyu değiştir' : 'Logo ekle')} onPress={() => { void choose(); }} style={({ pressed }) => [styles.logo, !uri && styles.logoEmpty, pressed && styles.pressed]}>
+      {uri ? <Image source={{ uri }} style={styles.logoArt} resizeMode="cover" accessible={false} /> : <Ionicons name={icon} size={34} color={travel.pine} />}
+    </Pressable>
+    <View style={styles.flex}>
+      <Text style={styles.label}>{t('Logo')}</Text>
+      <Text style={styles.body}>{t('Onaylanınca profilinde, paylaşımlarında ve mesajlarında fotoğrafının yerine görünür.')}</Text>
+      <View style={styles.logoActions}>
+        <Pressable accessibilityRole="button" hitSlop={8} onPress={() => { void choose(); }} style={({ pressed }) => pressed && styles.pressed}><Text style={styles.link}>{t(uri ? 'Logoyu değiştir' : 'Logo ekle')}</Text></Pressable>
+        {uri ? <Pressable accessibilityRole="button" hitSlop={8} onPress={() => { haptics.selection(); onChange(undefined); }} style={({ pressed }) => pressed && styles.pressed}><Text style={styles.removeText}>{t('Kaldır')}</Text></Pressable> : null}
+      </View>
+    </View>
   </View>;
 }
 
@@ -281,12 +309,12 @@ const styles = StyleSheet.create({
   remove: { minHeight: 46, alignItems: 'center', justifyContent: 'center' },
   removeText: { color: danger, fontSize: 15, fontWeight: '700' },
   numbers: { padding: 14, borderRadius: 26 },
-  metrics: { flexDirection: 'row', gap: 6 },
-  metric: { flex: 1, minHeight: 66, paddingHorizontal: 7, paddingVertical: 9, gap: 1, borderRadius: 17, borderCurve: 'continuous' },
+  metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  metric: { flexGrow: 1, flexBasis: '46%', minHeight: 62, paddingHorizontal: 13, paddingVertical: 9, gap: 1, borderRadius: 17, borderCurve: 'continuous' },
   metricOn: { backgroundColor: travel.mint },
   metricValue: { color: travel.ink, fontSize: 19, lineHeight: 24, fontWeight: '800', fontVariant: ['tabular-nums'] },
   metricValueOn: { color: travel.pine },
-  metricLabel: { color: travel.muted, fontSize: 12, lineHeight: 15, fontWeight: '600' },
+  metricLabel: { color: travel.muted, fontSize: 13.5, lineHeight: 18, fontWeight: '600' },
   totalRow: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', gap: 9, marginTop: 14, paddingHorizontal: 7 },
   total: { color: travel.ink, fontSize: 40, lineHeight: 47, fontWeight: '800', letterSpacing: -1.2, fontVariant: ['tabular-nums'] },
   bars: { flexDirection: 'row', height: 104, marginTop: 10, gap: 2, borderBottomWidth: 1, borderColor: travel.line },
@@ -297,6 +325,11 @@ const styles = StyleSheet.create({
   axis: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 5, marginBottom: 6 },
   tick: { color: travel.muted, fontSize: 11.5, fontVariant: ['tabular-nums'] },
   form: { gap: 16 },
+  logoRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  logo: { width: 92, height: 92, borderRadius: 28, borderCurve: 'continuous', overflow: 'hidden', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: travel.line, backgroundColor: pin('#FFFFFF') },
+  logoEmpty: { borderWidth: 0, backgroundColor: travel.mint },
+  logoArt: { width: '100%', height: '100%' },
+  logoActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 18, marginTop: 7 },
   block: { gap: 8 },
   label: { color: travel.ink, fontSize: 15, fontWeight: '700' },
   kinds: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

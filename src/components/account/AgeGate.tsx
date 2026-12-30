@@ -1,4 +1,3 @@
-import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRef, useState } from 'react';
 import { KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -13,10 +12,11 @@ import { api, ApiError } from '../../services/social/api';
 import { Orvian } from '../Orvian';
 import { Pressable } from '../Pressable';
 import { TravelButton, TravelMaterial, travel } from '../TravelUI';
+import { JellyGlyph } from '../JellyIcon';
 
 /*
  * YAŞ ADIMI (27 Aralık 2026): topluluk hesabı `accountMinAge` yaş ve üzeri içindir (sebebi data/legal.ts). Doğum tarihi yalnız
- * telefonda karşılaştırılır; kaydedilmez, sunucuya gitmez. Yaşı tutmayanın hesabı sunucudan da silinir, gezileri
+ * telefonda karşılaştırılır; kaydedilmez, sunucuya gitmez. Hesaba yalnız "geçti" bilgisi yazılır (SocialContext), böylece bir kez sorulur. Yaşı tutmayanın hesabı sunucudan da silinir, gezileri
  * telefonda kalır ve üye olmadan devam eder.
  */
 export function AgeGate() {
@@ -66,7 +66,7 @@ export function AgeGate() {
           </View>
           <View style={styles.card}>
             <TravelMaterial radius={30} />
-            <View style={styles.badge}><Ionicons name={young ? 'compass-outline' : 'calendar-outline'} size={28} color={travel.pine} /></View>
+            <View style={styles.badge}><JellyGlyph name={young ? 'compass-outline' : 'calendar-outline'} size={28} color={travel.pine} /></View>
             <Text accessibilityRole="header" style={styles.title}>{young ? t('Üye olmadan devam edebilirsin') : t('Doğum tarihin')}</Text>
             <Text style={styles.detail}>{young
               ? t('Topluluk hesabı {age} yaşını doldurmuş kişiler için. Üye olmadan yerleri ve haritayı gezebilir, rota çıkarabilirsin; hesabın kapatılır, gezilerin bu telefonda durur.', { age: accountMinAge })

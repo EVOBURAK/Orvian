@@ -5,9 +5,10 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import { Keyboard, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Alert } from '../../services/appAlert';
-import { countPlus, plusNeeded, plusOnly } from '../../services/plusGate';
+import { plusOnly } from '../../services/plusGate';
 import { Pressable } from '../Pressable';
 import { usePremium } from '../../context/PremiumContext';
+import { PlusOnly } from '../PlusBanner';
 import { useDiscovery } from '../../context/DiscoveryContext';
 import type { Trip } from '../../context/DiscoveryContext';
 import type { Place } from '../../data/places';
@@ -163,7 +164,7 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
       return;
     }
     const targets = trip.days.flatMap((value, index) => !value.placeIds.length && (!onlyToday || index === dayIndex) ? [index] : []);
-    if (!targets.length || plusNeeded('dayPlan')) return;
+    if (!targets.length || plusOnly(true, 'dayPlan')) return;
 
     const controller = new AbortController();
     planRequest.current = controller;
@@ -198,7 +199,6 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
       }
       if (!chosen.length) return;
       registerPlaces(chosen);
-      countPlus('dayPlan');
       patch((current) => {
         if (!sameTripDestination(trip, current)) return current;
         const assigned = new Set(current.days.flatMap(({ placeIds }) => placeIds));
@@ -402,6 +402,7 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
             })}</View> : <View style={styles.emptyDay}>
               <Text style={styles.meta}>{t('Bu güne henüz durak eklenmedi.')}</Text>
               {readOnly ? null : <TravelButton secondary title={t('Bu günü otomatik planla')} disabled={planning} onPress={() => { void autoPlan(true); }} />}
+              {readOnly ? null : <PlusOnly feature="dayPlan" />}
             </View>}
 
             {readOnly ? null : <View style={styles.planActions}>

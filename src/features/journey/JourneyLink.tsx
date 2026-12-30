@@ -9,6 +9,7 @@ import { Sheet } from '../../components/Sheet';
 import { t } from '../../i18n';
 import { getPlaceCoordinates } from '../../data/places';
 import { accountNeeded } from '../../services/accountGate';
+import { JellyGlyph } from '../../components/JellyIcon';
 export const titles = {
   passport: '81 il yolculuğu',
   trips: 'Gezi araçları',
@@ -24,7 +25,7 @@ export const titles = {
 export type Page = keyof typeof titles;
 const rows = {
   passport: ['ribbon-outline', 'Gittiğin illerin kilidini aç'],
-  trips: ['trail-sign-outline', 'Masraf paylaş, paket indir, film oluştur'],
+  trips: ['briefcase-outline', 'Masraf paylaş, paket indir, film oluştur'],
   social: ['people-outline', 'Rotalar, etkinlikler ve yerel rehberler'],
 } as const;
 export const JourneyLink = memo(function JourneyLink({
@@ -68,7 +69,7 @@ export const JourneyLink = memo(function JourneyLink({
             justifyContent: 'center',
           }}
         >
-          <Ionicons name={rows[start][0]} size={23} color="#5735AD" />
+          <JellyGlyph name={rows[start][0]} size={24} color="#5735AD" />
         </View>
         <View style={{ flex: 1, gap: 3 }}>
           <Text style={{ fontSize: 16, color: '#211738', fontWeight: '800' }}>{t(titles[start])}</Text>

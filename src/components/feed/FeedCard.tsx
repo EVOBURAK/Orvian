@@ -10,6 +10,7 @@ import type { IconName } from '../../icons';
 import { useReduceMotion } from '../motion';
 import { SaveGlyph } from '../JellyIcon';
 import { PhotoCredit } from '../PhotoCredit';
+import type { AccountMark } from '../../services/social/accounts';
 import { PersonName } from '../PlusBadge';
 import { Pressable } from '../Pressable';
 import { PersonAvatar } from '../social/PeopleSheet';
@@ -19,10 +20,10 @@ import { HeartOdometer } from './HeartOdometer';
 export type FeedPhoto = { source: ImageSourcePropType; label?: string; credit?: PlacePhoto };
 export type FeedCardProps = {
   author: string;
-  /** Orvian Plus üyesi: adın yanında mavi tik. */
+  /** Adın yanındaki hesap rozeti (components/PlusBadge). */
   plus?: boolean;
   /** Onaylı işletme hesabı. */
-  biz?: string;
+  biz?: string; mark?: AccountMark;
   avatar?: string | null;
   time?: string;
   /** "Yalnız arkadaşlar" gibi, zamanın yanında duran not. */
@@ -58,7 +59,7 @@ const white = pin('#FFFFFF'), soft = pin('#FFFFFFD9');
  * AKIŞ KARTI (30 Aralık 2026). Fotoğraf varsa kartın kendisi fotoğraftır: yazar üstünde, başlık ve yer altında durur.
  * Fotoğrafsız paylaşımda metin büyük yazılır. Fotoğrafa iki kez dokunmak beğenir.
  */
-export const FeedCard = memo(function FeedCard({ author, plus, biz, avatar, time, note, group, location, title, body, photo, photoAspectRatio, liked, likeCount, commentCount,
+export const FeedCard = memo(function FeedCard({ author, plus, biz, mark, avatar, time, note, group, location, title, body, photo, photoAspectRatio, liked, likeCount, commentCount,
   saved, friend, onLike, onSave, onShare, onComment, onMore, onAuthor, onGroup, onPlace, onPhoto }: FeedCardProps) {
   const [failed, setFailed] = useState<ImageSourcePropType>();
   const reduceMotion = useReduceMotion();
@@ -96,7 +97,7 @@ export const FeedCard = memo(function FeedCard({ author, plus, biz, avatar, time
       <View style={[styles.avatar, onDark && styles.avatarOver]}><PersonAvatar name={author} avatar={avatar} size={42} /></View>
     </Pressable>
     <View style={styles.who}>
-      <Pressable accessible={false} disabled={!onAuthor} onPress={onAuthor}><PersonName style={[styles.author, onDark && styles.white]} name={author} plus={plus} biz={biz} /></Pressable>
+      <Pressable accessible={false} disabled={!onAuthor} onPress={onAuthor}><PersonName style={[styles.author, onDark && styles.white]} name={author} plus={plus} biz={biz} mark={mark} /></Pressable>
       <View style={styles.byline}>
         {group ? <Pressable accessibilityRole={onGroup ? 'button' : undefined} disabled={!onGroup} hitSlop={{ top: 6, bottom: 10, left: 6, right: 6 }} onPress={onGroup} style={styles.groupTap}>
           <Ionicons name="people" size={14} color={onDark ? white : travel.pine} />

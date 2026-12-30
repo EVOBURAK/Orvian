@@ -30,7 +30,8 @@ import { liquid } from '../liquid';
 import { PeopleSheet, PersonAvatar } from './PeopleSheet';
 
 import { t, tx } from '../../i18n';
-import { PersonName, plusBlue } from '../PlusBadge';
+import { AccountBadge, PersonName } from '../PlusBadge';
+import { JellyGlyph } from '../JellyIcon';
 /**
  * Uygulama geneli bildirim merkezi: yeni bildirim gelince üstten kayan kart (components/NoticeHost) ve bildirim listesi.
  * Arkadaşlık isteği listeden kabul edilir ya da reddedilir; beğeni/yorum dokununca Akış'ta gönderi açılır.
@@ -179,7 +180,7 @@ export function NotificationList({ onOpen, embedded }: { onOpen: (item: RemoteNo
     detail={t('Arkadaşlık istekleri, beğeniler ve yorumlar için hesabınla giriş yap.')} />;
   if (social.status !== 'ready') return <Text style={styles.empty}>{t('Bildirimler için bağlantı bekleniyor…')}</Text>;
   if (!requests.length && !others.length) return <View style={styles.emptyBox}>
-    <Ionicons name="notifications-outline" size={34} color={travel.faint} />
+    <JellyGlyph name="notifications-outline" size={34} color={travel.faint} />
     <Text style={styles.emptyTitle}>{t('Henüz bildirim yok')}</Text>
     <Text style={styles.empty}>{t('Arkadaşlık istekleri, beğeniler ve yorumlar burada görünür.')}</Text>
   </View>;
@@ -192,7 +193,7 @@ export function NotificationList({ onOpen, embedded }: { onOpen: (item: RemoteNo
           accessibilityRole="button" accessibilityLabel={t('{name} profilini aç', { name: item.user.name })} onPress={() => onOpen(item)}>
         <PersonAvatar name={item.user.name} avatar={item.user.avatar} size={44} />
         <View style={styles.copy}>
-          <PersonName style={styles.name} name={item.user.name} plus={item.user.plus} biz={item.user.biz} />
+          <PersonName style={styles.name} name={item.user.name} plus={item.user.plus} biz={item.user.biz} mark={item.user.mark} />
           <Text style={styles.detail} numberOfLines={1}>@{item.user.handle} · {timeAgo(item.at)}</Text>
         </View>
         </Pressable>
@@ -215,7 +216,7 @@ export function NotificationList({ onOpen, embedded }: { onOpen: (item: RemoteNo
           <View style={[styles.kind, { backgroundColor: kindColor[item.type] }]}><Ionicons name={kindIcon[item.type]} size={11} color="#FFFFFF" /></View>
         </View>
         <Text style={styles.sentence} numberOfLines={3}>
-          <Text style={styles.name}>{item.user.name}</Text>{item.user.plus ? <>{' '}<Ionicons name="checkmark-circle" size={14} color={plusBlue} accessibilityLabel={t('Orvian Plus üyesi')} /></> : null} {notificationText(item)} <Text style={styles.time}>{timeAgo(item.at)}</Text>
+          <Text style={styles.name}>{item.user.name}</Text>{' '}<AccountBadge of={item.user} size={15} /> {notificationText(item)} <Text style={styles.time}>{timeAgo(item.at)}</Text>
         </Text>
         {item.post?.photo ? <Image source={{ uri: item.post.photo }} style={styles.thumb} /> : null}
       </Pressable>)}

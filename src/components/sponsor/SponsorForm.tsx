@@ -9,6 +9,7 @@ import { haptics } from '../../services/haptics';
 import { api, ApiError, apiEnabled } from '../../services/social/api';
 import { Pressable } from '../Pressable';
 import { TravelButton, travel } from '../TravelUI';
+import { JellyGlyph } from '../JellyIcon';
 
 const packages: ReadonlyArray<{ tier: 1 | 2 | 3; icon: IconName; title: string; detail: string }> = [
   { tier: 1, icon: 'location-outline', title: 'Standart', detail: 'Haritada adınla kendi işaretin, yol tarifi, telefon ve web sitesi.' },
@@ -69,7 +70,7 @@ export function SponsorForm({ onSent, initial }: { onSent?: () => void; /** İş
     {offersPackages ? <View accessibilityRole="radiogroup" style={styles.packages}>
       {packages.map((item) => <Pressable key={item.tier} accessibilityRole="radio" accessibilityState={{ checked: tier === item.tier }}
         onPress={() => { haptics.selection(); setTier(item.tier); }} style={[styles.package, tier === item.tier && styles.chosen]}>
-        <Ionicons name={item.icon} size={22} color={travel.pine} />
+        <JellyGlyph name={item.icon} size={22} color={travel.pine} />
         <View style={styles.copy}><Text style={styles.name}>{t(item.title)}</Text><Text style={styles.detail}>{t(item.detail)}</Text></View>
         <Ionicons name={tier === item.tier ? 'radio-button-on' : 'radio-button-off'} size={21} color={travel.pine} />
       </Pressable>)}

@@ -21,6 +21,7 @@ import { NotificationList } from './social/NotificationCenter';
 import { TravelIconButton, TravelMaterial, travel } from './TravelUI';
 
 import { t, tx } from '../i18n';
+import { JellyGlyph } from './JellyIcon';
 const storedReadPrefix = 'roamly.notifications.read.v1:';
 let pendingReadWrite = Promise.resolve();
 
@@ -182,7 +183,7 @@ export function DiscoverNotifications({ onOpenTrip, badgeColor = travel.pine, ap
         {loading ? <ActivityIndicator style={styles.loading} size="small" color={travel.pine} accessibilityLabel={t('Bildirimler yükleniyor')} />
           : !reminders.length ? hasSocial ? null : <View style={styles.empty}>
             <TravelMaterial radius={24} />
-            <View style={styles.emptyIcon}><Ionicons name="notifications-outline" size={23} color={travel.pine} /></View>
+            <View style={styles.emptyIcon}><JellyGlyph name="notifications-outline" size={23} color={travel.pine} /></View>
             <Text accessibilityRole="header" style={styles.emptyTitle}>{t('Henüz bildirim yok')}</Text>
             <Text style={styles.emptyDetail}>{t('Arkadaşlık istekleri, beğeniler, yorumlar ve 7 gün içinde başlayacak gezilerin burada görünür.')}</Text>
           </View> : <>

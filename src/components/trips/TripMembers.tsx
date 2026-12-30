@@ -107,7 +107,7 @@ function TripMembersSheet({ trip, visible, onClose }: { trip: Trip; visible: boo
             style={({ pressed }) => [styles.row, index > 0 && styles.divided, pressed && styles.pressed]}>
             <PersonAvatar name={member.name} avatar={member.avatar} size={40} />
             <View style={styles.flex}>
-              <PersonName style={styles.title} name={member.name + (me ? ' (' + t('sen') + ')' : '')} plus={member.plus} lines={2} />
+              <PersonName style={styles.title} name={member.name + (me ? ' (' + t('sen') + ')' : '')} plus={member.plus} biz={member.biz} mark={member.mark} lines={2} />
               <Text style={styles.meta}>@{member.handle}</Text>
             </View>
             {busy === member.id ? <ActivityIndicator color={travel.ink} /> : <Text style={[styles.badge, member.role === 'owner' && styles.ownerBadge]}>{t(roleLabel[member.role])}</Text>}
@@ -124,7 +124,7 @@ function TripMembersSheet({ trip, visible, onClose }: { trip: Trip; visible: boo
               style={({ pressed }) => [styles.row, index > 0 && styles.divided, pressed && styles.pressed]}>
               <PersonAvatar name={friend.name} avatar={friend.avatar} size={40} />
               <View style={styles.flex}>
-                <PersonName style={styles.title} name={friend.name} plus={friend.plus} lines={2} />
+                <PersonName style={styles.title} name={friend.name} plus={friend.plus} biz={friend.biz} mark={friend.mark} lines={2} />
                 <Text style={styles.meta}>@{friend.handle}</Text>
               </View>
               {busy === friend.id ? <ActivityIndicator color={travel.ink} /> : <Ionicons name="person-add-outline" size={20} color={travel.ink} />}

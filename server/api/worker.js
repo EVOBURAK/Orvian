@@ -5,7 +5,7 @@ import { journey } from './journey.js';
 import { clearUploads, clipRoute } from './video.js';
 import { flushTripActivity, tripRoute, tripTables } from './trips.js';
 import { aiRoute } from './ai.js';
-import { FREE_VOICE_MS, freeTier, giftRoute, PLUS, plusHook, plusOf, syncPlus } from './plus.js';
+import { faceOf, FREE_VOICE_MS, freeTier, giftRoute, PLUS, plusHook, plusOf, syncPlus } from './plus.js';
 import { acceptedLanguage, dirOf, langOf, mailText, pageText, pushText } from './strings.js';
 import { profanityFilter } from './profanity.js';
 import { sponsorRoute } from './sponsors.js';
@@ -838,8 +838,11 @@ function accountDeletion(db,meId) {
     db.prepare('DELETE FROM email_logins WHERE user = ?1').bind(meId),
     db.prepare('DELETE FROM tokens WHERE user = ?1').bind(meId),
     db.prepare("DELETE FROM sponsor_stats WHERE target = 'biz:' || ?1").bind(meId),
+    db.prepare('DELETE FROM business_logos WHERE member = ?1').bind(meId),
     db.prepare('DELETE FROM business_accounts WHERE member = ?1').bind(meId),
     db.prepare('DELETE FROM account_roles WHERE member = ?1').bind(meId),
+    db.prepare('DELETE FROM user_marks WHERE member = ?1').bind(meId),
+    db.prepare('DELETE FROM age_confirmed WHERE member = ?1').bind(meId),
     db.prepare('DELETE FROM users WHERE id = ?1').bind(meId),
   ];
 }
@@ -989,7 +992,7 @@ async function gunzip(bytes) {
 }
 
 const mediaUrl = (origin, id) => (id ? origin + '/m/' + id : null);
-const userView = (origin, row) => ({ id: row.id, name: row.name, handle: row.handle, avatar: mediaUrl(origin, row.avatar), bio: row.bio ?? null, ...plusOf(row) });
+const userView = (origin, row) => ({ id: row.id, name: row.name, handle: row.handle, avatar: mediaUrl(origin, faceOf(row)), bio: row.bio ?? null, ...plusOf(row) });
 
 function handleFrom(text) {
   const base = fold(text).replace(/[^a-z0-9_.]+/g, '').replace(/^[._]+|[._]+$/g, '').slice(0, 18);
@@ -1022,7 +1025,7 @@ async function relation(env, me, other) {
 function postView(origin, row) {
   return {
     id: row.id,
-    author: { id: row.author, name: row.name, handle: row.handle, avatar: mediaUrl(origin, row.avatar), ...plusOf(row) },
+    author: { id: row.author, name: row.name, handle: row.handle, avatar: mediaUrl(origin, faceOf(row)), ...plusOf(row) },
     title: row.title, text: row.text ?? '', location: row.location, kind: row.kind,
     tags: row.tags ? JSON.parse(row.tags) : [],
     point: row.lat === null || row.lat === undefined ? null : { latitude: row.lat, longitude: row.lon },
@@ -1251,7 +1254,7 @@ async function resolvePhotos(env, origin, items) {
 
 function placePhotoView(origin, row, meId) {
   return { id: row.id, place: row.place, url: mediaUrl(origin, row.media), createdAt: row.created_at, mine: row.owner === meId,
-    author: { id: row.owner, name: row.name, handle: row.handle, avatar: mediaUrl(origin, row.avatar), ...plusOf(row) } };
+    author: { id: row.owner, name: row.name, handle: row.handle, avatar: mediaUrl(origin, faceOf(row)), ...plusOf(row) } };
 }
 
 // ---------- push bildirimleri (Expo Push API → APNs / FCM)
@@ -1446,13 +1449,13 @@ async function route(request, env, ctx) {
   // tanıtım, herkese açık paylaşım sayısı ve son 6 herkese açık fotoğraf. Arkadaş listesi ve konum gösterilmez; noindex.
   if (method === 'GET' && segments[0] === 'u' && segments[1]) {
     const handle = fold(safeDecode(segments[1]) ?? '').replace(/^@/, '').slice(0, 24);
-    const row = await db.prepare('SELECT * FROM users WHERE handle = ?1').bind(handle).first();
+    const row = await db.prepare(`SELECT u.*, ${PLUS} FROM users u WHERE u.handle = ?1`).bind(handle).first();
     if (!row) return page(env, words, { title: words.noProfile, subtitle: words.noProfileText, buttons: [], url: url.href, noindex: true });
     const counts = await db.prepare(`SELECT (SELECT COUNT(*) FROM posts WHERE author = ?1 AND visibility = 'public' AND flags < 3 AND story = 0) AS posts,
       (SELECT COUNT(*) FROM friendships WHERE (a = ?1 OR b = ?1) AND status = 'accepted') AS friends`).bind(row.id).first();
     const { results } = await db.prepare(`SELECT id, media FROM posts WHERE author = ?1 AND visibility = 'public' AND flags < 3 AND story = 0 AND media IS NOT NULL
       ORDER BY created_at DESC LIMIT 6`).bind(row.id).all();
-    const avatar = mediaUrl(origin, row.avatar);
+    const avatar = mediaUrl(origin, faceOf(row));
     const photos = results.map((post) => `<a href="${escapeHtml(origin + '/s/' + post.id)}" style="height:auto;border-radius:0"><img src="${escapeHtml(mediaUrl(origin, post.media))}" alt=""></a>`).join('');
     const body = (avatar ? `<img class="avatar" src="${escapeHtml(avatar)}" alt="">` : '')
       + (row.bio ? `<p>${escapeHtml(row.bio)}</p>` : '')
@@ -1823,7 +1826,7 @@ async function route(request, env, ctx) {
   const me = await authenticate(request, env);
   if (!me) return fail(401, 'Oturum geçersiz');
   const meId = me.id;
-  // Satın alma, geri yükleme ve uygulama açılışından sonra: üyelik mağazaya sorulur, mavi tik buna göre yanar.
+  // Satın alma, geri yükleme ve uygulama açılışından sonra: üyelik mağazaya sorulur, Plus rozeti buna göre yanar.
   if (method === 'POST' && path === '/v1/plus/sync') {
     if (await limited(env, 'plus-sync', meId, 10, 60_000)) return fail(429, 'Biraz bekleyip tekrar dene.');
     return json({ plus: await syncPlus(env, meId, now) });
@@ -1831,7 +1834,7 @@ async function route(request, env, ctx) {
   if (path === '/v1/plus/gift') return giftRoute(request, env, ctx, { me, method, now }, { json, fail, limited, readBody: readMessageBody, notifyUser });
   // Yönetici ve işletme hesapları (30 Aralık 2026): accounts.js
   if (segments[1] === 'staff') return staffRoute(request, env, ctx, { me, segments, method, url, now, origin }, { json, fail, limited, readBody: readMessageBody, cleanText, fold, mediaUrl, notifyUser });
-  if (segments[1] === 'business') return await businessRoute(request, env, { me, path, method, now }, { json, fail, limited, readBody: readMessageBody, cleanText, offensive }) ?? fail(404, 'İçerik bulunamadı.');
+  if (segments[1] === 'business') return await businessRoute(request, env, { me, path, method, now, origin }, { json, fail, limited, readBody: readMessageBody, cleanText, offensive }) ?? fail(404, 'İçerik bulunamadı.');
   if (path === '/v1/visits') return visitRoute(request, env, { me, method, url, now }, { json, fail, limited, readBody: (req) => readMessageBody(req, 80_000) });
   if (segments[1] === 'groups' || segments[1] === 'group-events') {
     const handled = await groupRoute(request, env, ctx, { me, segments, method, url, now, origin },
@@ -1931,13 +1934,15 @@ async function route(request, env, ctx) {
 
   if (path === '/v1/me') {
     if (method === 'GET') {
-      const chosen = await db.prepare('SELECT handle FROM chosen_handles WHERE member=?').bind(meId).first();
+      const chosen = await db.prepare('SELECT (SELECT handle FROM chosen_handles WHERE member=?1) AS handle, (SELECT 1 FROM age_confirmed WHERE member=?1) AS age').bind(meId).first();
       const role = await roleOf(db, meId);
-      return json({ user: {...userView(origin, me), chosen: chosen?.handle === me.handle, ...(role ? { role } : {})} });
+      return json({ user: {...userView(origin, me), chosen: chosen?.handle === me.handle, ageConfirmed: Boolean(chosen?.age), ...(role ? { role } : {})} });
     }
     if (method === 'PATCH') {
       const body = await request.json().catch(() => null);
       if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'Güncellenecek alan yok.');
+      // Yaş adımı telefonda geçildi: yalnız "onayladı" bilgisi yazılır, tarih gelmez. Bir daha sorulmaz (App.tsx).
+      if (body.ageConfirmed === true) await db.prepare('INSERT OR IGNORE INTO age_confirmed(member,at) VALUES(?,?)').bind(meId,now).run();
       const name = body.name === undefined ? me.name : cleanText(body.name, 40);
       if (body.name !== undefined && (!name || name.length < 2 || offensive(name))) return fail(400, 'Bu ad kullanılamaz.');
       const bio = body.bio === undefined ? me.bio : cleanText(body.bio, 160);
@@ -1958,17 +1963,17 @@ async function route(request, env, ctx) {
         changes.push(key+'=?');
         values.push(value);
       }
-      if(!changes.length)return fail(400,'Güncellenecek alan yok.');
+      if(!changes.length)return body.ageConfirmed === true ? json({ ok: true }) : fail(400,'Güncellenecek alan yok.');
       const writes=[db.prepare('UPDATE users SET '+changes.join(',')+' WHERE id=?').bind(...values,meId)];
       if (body.handle !== undefined) writes.push(db.prepare('INSERT OR REPLACE INTO chosen_handles(member,handle) VALUES(?,?)').bind(meId,handle));
       if (body.name!==undefined || body.handle!==undefined) writes.push(db.prepare('UPDATE users SET search=? WHERE id=?').bind(fold(name+' '+handle),meId));
-      const read=db.prepare(`SELECT u.id,u.name,u.handle,u.bio,u.avatar,h.handle AS picked,${PLUS} FROM users u LEFT JOIN chosen_handles h ON u.id=h.member WHERE u.id=?`).bind(meId);
+      const read=db.prepare(`SELECT u.id,u.name,u.handle,u.bio,u.avatar,h.handle AS picked,EXISTS(SELECT 1 FROM age_confirmed WHERE member=u.id) AS age,${PLUS} FROM users u LEFT JOIN chosen_handles h ON u.id=h.member WHERE u.id=?`).bind(meId);
       try {
         const result=await db.batch([...writes,read]);
         const user=result[result.length-1].results[0];
         if (!user)return fail(401,'Oturum geçersiz');
         const role=await roleOf(db,meId);
-        return json({user:{...userView(origin,user),chosen:user.picked===user.handle,...(role?{role}:{})}});
+        return json({user:{...userView(origin,user),chosen:user.picked===user.handle,ageConfirmed:Boolean(user.age),...(role?{role}:{})}});
       } catch (e) {
         if (String(e).includes('UNIQUE constraint failed: users.handle')) return fail(409,'Kullanıcı adı alınmış.');
         throw e;
@@ -2007,7 +2012,7 @@ async function route(request, env, ctx) {
     return json({ user: { ...userView(origin, row), relation: await relation(env, meId, row.id), posts: counts.posts, friends: counts.friends,
       // Katıldığı ay yeter; gün ve saat verilmez.
       joined: row.created_at ? new Date(row.created_at).toISOString().slice(0, 7) : undefined,
-      ...(row.biz ? { business: await businessOf(db, row.id) } : {}), ...(await roleOf(db, row.id) ? { staff: true } : {}),
+      ...(row.biz ? { business: await businessOf(db, row.id, origin) } : {}), ...(await roleOf(db, row.id) ? { staff: true } : {}),
       groups: row.id === meId ? [] : await groupsInCommon(db, meId, row.id, now, (cover) => mediaUrl(origin, cover)) } });
   }
 
@@ -2328,7 +2333,7 @@ async function route(request, env, ctx) {
           AND (SELECT count(*) FROM flags WHERE target='comment:'||c.id)<3 ORDER BY c.created_at LIMIT 300`).bind(meId, post.id).all();
         return json({ comments: results.map((row) => ({ id: row.id, text: row.text, createdAt: row.created_at, parent: row.parent ?? null,
           pinned: Boolean(row.pinned), likes: row.like_count ?? 0, liked: Boolean(row.liked),
-          author: { id: row.author, name: row.name, handle: row.handle, avatar: mediaUrl(origin, row.avatar), ...plusOf(row) }, mine: row.author === meId })) });
+          author: { id: row.author, name: row.name, handle: row.handle, avatar: mediaUrl(origin, faceOf(row)), ...plusOf(row) }, mine: row.author === meId })) });
       }
       if (method === 'POST') {
         const body = await request.json().catch(() => null);
@@ -2350,7 +2355,7 @@ async function route(request, env, ctx) {
         await notifyUser(env, ctx, { to: post.author, from: meId, kind: parent ? 'commentReply' : 'comment', vars: { name: me.name, text: clip(text, 160) },
           data: { type: 'comment', postId: post.id } });
         return json({ comment: { id, text, createdAt: now, parent, pinned: false, likes: 0, liked: false,
-          author: { id: meId, name: me.name, handle: me.handle, avatar: mediaUrl(origin, me.avatar), ...plusOf(me) }, mine: true } }, 201);
+          author: { id: meId, name: me.name, handle: me.handle, avatar: mediaUrl(origin, faceOf(me)), ...plusOf(me) }, mine: true } }, 201);
       }
     }
   }
@@ -2448,7 +2453,7 @@ async function route(request, env, ctx) {
   // --- bildirimler: arkadaşlık istekleri, kabuller, beğeniler, yorumlar, fotoğraflarına gelenler (son 30 gün)
   if (method === 'GET' && path === '/v1/notifications') {
     const since = now - 30 * DAY;
-    const person = (row) => ({ id: row.uid, name: row.name, handle: row.handle, avatar: mediaUrl(origin, row.avatar), ...plusOf(row) });
+    const person = (row) => ({ id: row.uid, name: row.name, handle: row.handle, avatar: mediaUrl(origin, faceOf(row)), ...plusOf(row) });
     const postInfo = (row) => ({ id: row.pid, title: row.title || row.location || null, photo: mediaUrl(origin, row.media) });
     const [requests, accepted, liked, commented] = await Promise.all([
       db.prepare(`SELECT u.id AS uid, u.name, u.handle, u.avatar, ${PLUS}, f.created_at AS at FROM friendships f JOIN users u ON u.id = f.requested_by

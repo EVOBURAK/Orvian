@@ -1,6 +1,7 @@
 // Hikâyeler (30 Aralık 2026): kişi kişi hikâye şeridi, kim gördü, anket, hikâyeye yanıt ve profildeki öne çıkanlar.
 // Hikâyenin kendisi bir gönderidir (posts.story = 1): paylaşma, beğenme, silme ve şikâyet worker.js'teki gönderi uçlarından yürür.
 // Bu dosya worker.js'i içe aktarmaz; yardımcılar oradan verilir.
+import { faceOf } from './plus.js';
 
 export const STORY_MS = 24 * 3_600_000;
 /** Görenlerin listesi hikâye bittikten bir gün sonra silinir. */
@@ -59,7 +60,7 @@ export const purgeStories = (db, now) => ['story_views', 'story_votes'].map((tab
 
 export async function storyRoute(request, env, { me, segments, method, url, now, origin }, { json, fail, limited, readBody, newId, cleanText, offensive, mediaUrl, notBlocked, PLUS, plusOf }) {
   const db = env.DB, meId = me.id;
-  const person = (row) => ({ id: row.author, name: row.name, handle: row.handle, avatar: mediaUrl(origin, row.avatar), ...plusOf(row) });
+  const person = (row) => ({ id: row.author, name: row.name, handle: row.handle, avatar: mediaUrl(origin, faceOf(row)), ...plusOf(row) });
   const story = (row) => ({
     id: row.id, photo: mediaUrl(origin, row.media), aspect: row.aspect, title: row.title, text: row.text ?? '', location: row.location, kind: row.kind,
     point: row.lat === null ? null : { latitude: row.lat, longitude: row.lon }, visibility: row.visibility, createdAt: row.created_at,

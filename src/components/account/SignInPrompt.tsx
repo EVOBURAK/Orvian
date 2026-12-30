@@ -1,10 +1,10 @@
-import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
 import { t } from '../../i18n';
 import type { IconName } from '../../icons';
 import { haptics } from '../../services/haptics';
 import { TravelButton, TravelMaterial, travel } from '../TravelUI';
+import { JellyGlyph } from '../JellyIcon';
 
 /**
  * Hesap isteyen bir bölümün içinde duran giriş kartı. Bir düğmeye basınca açılan kart: AccountGate.tsx.
@@ -16,7 +16,7 @@ export function SignInPrompt({ icon = 'person-circle-outline', title, detail, ba
   const { openSignIn } = useAuth();
   return <View style={[styles.box, bare && styles.bare]}>
     {bare ? null : <TravelMaterial radius={24} />}
-    <View style={styles.icon}><Ionicons name={icon} size={25} color={travel.pine} /></View>
+    <View style={styles.icon}><JellyGlyph name={icon} size={25} color={travel.pine} /></View>
     <Text accessibilityRole="header" style={styles.title}>{title}</Text>
     <Text style={styles.detail}>{detail}</Text>
     <TravelButton title={t('Giriş yap ya da hesap aç')} style={styles.button} onPress={() => { haptics.selection(); openSignIn(); }} />

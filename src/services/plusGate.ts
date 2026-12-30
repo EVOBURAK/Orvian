@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
 import type { Trip } from '../context/DiscoveryContext';
-import { countLimits, dailyLimits, type CountFeature, type DailyFeature, type PlusFeature } from '../data/plus';
+import { countLimits, quotas, type CountFeature, type PlusFeature, type QuotaFeature } from '../data/plus';
 import { gateHosts } from './accountGate';
 import { addDays, parseISODate, todayISO, toISODate } from './dates';
 
@@ -16,13 +16,15 @@ export const plusHosts = gateHosts<PlusFeature | 'page'>();
 export const openPlus = (view: PlusFeature | 'page' = 'page') => plusHosts.show(view);
 
 let account: string | undefined;
-let usage: { day: string; used: Record<string, number> } = { day: '', used: {} };
+/** Hesap ve iş başına: hangi dönemde kaç kez. Dönem değişince sayaç kendiliğinden sıfırdan başlar. */
+type Usage = Record<string, [period: string, count: number]>;
+let usage: Usage = {};
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((listener) => listener());
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 const restored = AsyncStorage.getItem(KEY).then((raw) => {
-  const saved = raw ? JSON.parse(raw) as typeof usage : undefined;
-  if (saved && typeof saved.day === 'string' && saved.used && !usage.day) { usage = saved; changed(); }
+  const saved = raw ? JSON.parse(raw) as { v?: number; used?: Usage } : undefined;
+  if (saved?.v === 2 && saved.used) { usage = { ...saved.used, ...usage }; changed(); }
 }).catch(() => undefined);
 
 /** PremiumContext bildirir: sınırlar bu hesaba uygulanıyorsa kimliği, yoksa undefined. */
@@ -33,16 +35,26 @@ export function setPlusGate(owner: string | undefined) {
 }
 export const hasFreeLimits = () => account !== undefined;
 
-/** Bugün kalan ücretsiz hak; sınır uygulanmıyorsa undefined. */
-function plusLeft(feature: DailyFeature) {
-  if (account === undefined) return undefined;
-  const used = usage.day === todayISO() ? usage.used[account + ':' + feature] ?? 0 : 0;
-  return Math.max(0, dailyLimits[feature] - used);
+/** İçinde bulunulan hafta (pazartesinin tarihi) ya da ay ("2026-12"). */
+function periodOf(feature: QuotaFeature, today = new Date()) {
+  if (quotas[feature].per === 'month') return toISODate(today).slice(0, 7);
+  return toISODate(addDays(today, -((today.getDay() + 6) % 7)));
 }
-export const usePlusLeft = (feature: DailyFeature) => useSyncExternalStore(subscribe, () => plusLeft(feature));
+/** Hakkın yenileneceği gün: gelecek pazartesi ya da gelecek ayın biri. */
+export function renewsOn(feature: QuotaFeature, today = new Date()) {
+  if (quotas[feature].per === 'month') return new Date(today.getFullYear(), today.getMonth() + 1, 1);
+  return new Date(today.getFullYear(), today.getMonth(), today.getDate() + 7 - ((today.getDay() + 6) % 7));
+}
+/** Bu dönemde kalan ücretsiz hak; sınır uygulanmıyorsa undefined. */
+function plusLeft(feature: QuotaFeature) {
+  if (account === undefined) return undefined;
+  const [period, count] = usage[account + ':' + feature] ?? ['', 0];
+  return Math.max(0, quotas[feature].n - (period === periodOf(feature) ? count : 0));
+}
+export const usePlusLeft = (feature: QuotaFeature) => useSyncExternalStore(subscribe, () => plusLeft(feature));
 
 /** Bu işin ücretsiz hakkı dolduysa Plus kartını açar. */
-export function plusNeeded(feature: DailyFeature) {
+export function plusNeeded(feature: QuotaFeature) {
   if (plusLeft(feature) !== 0) return false;
   openPlus(feature);
   return true;
@@ -53,28 +65,29 @@ export function plusNeededFor(feature: CountFeature, now: number) {
   openPlus(feature);
   return true;
 }
-/** Yalnız Plus'ta olan bir görünüme dokunuldu mu. */
+/** Yalnız Plus'ta olan bir işe ya da görünüme dokunuldu mu. */
 export function plusOnly(locked: boolean, feature: PlusFeature = 'looks') {
   if (!locked || account === undefined) return false;
   openPlus(feature);
   return true;
 }
 
-/** Günlük haktan düşer. */
-export function countPlus(feature: DailyFeature, amount = 1) {
+/** Haktan düşer. */
+export function countPlus(feature: QuotaFeature, amount = 1) {
   if (account === undefined) return;
   const slot = account + ':' + feature;
   void restored.then(() => {
-    const day = todayISO();
-    const used = usage.day === day ? usage.used : {};
-    usage = { day, used: { ...used, [slot]: (used[slot] ?? 0) + amount } };
+    const now = periodOf(feature);
+    const [period, count] = usage[slot] ?? ['', 0];
+    usage = { ...usage, [slot]: [now, (period === now ? count : 0) + amount] };
     changed();
-    return AsyncStorage.setItem(KEY, JSON.stringify(usage));
+    return AsyncStorage.setItem(KEY, JSON.stringify({ v: 2, used: usage }));
   }).catch(() => undefined);
 }
 
-/** Yeni gezi ücretsiz sınırı aşıyor mu: biten ve başkasının ortak ettiği geziler sayılmaz. */
+/** Yeni gezi ücretsiz sınırı aşıyor mu: aylık hak ve aynı anda duran gezi. Biten ve başkasının ortak ettiği geziler sayılmaz. Kaydedince `countPlus('newTrip')`. */
 export function newTripNeedsPlus(trips: readonly Trip[]) {
+  if (plusNeeded('newTrip')) return true;
   const today = todayISO();
   return plusNeededFor('trips', trips.filter(({ startDate, days, shared }) => {
     const start = parseISODate(startDate);
@@ -83,9 +96,9 @@ export function newTripNeedsPlus(trips: readonly Trip[]) {
 }
 
 /** Sunucu "ücretsiz hakkın doldu" dediyse kartı açar (ApiError.plus); hak başka telefonda da harcanmış olabilir. */
-export function plusRefusal(error: unknown, feature: DailyFeature) {
+export function plusRefusal(error: unknown, feature: QuotaFeature) {
   if (!(error && typeof error === 'object' && 'plus' in error && error.plus)) return false;
-  countPlus(feature, dailyLimits[feature]);
+  countPlus(feature, quotas[feature].n);
   openPlus(feature);
   return true;
 }

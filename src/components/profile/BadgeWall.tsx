@@ -8,6 +8,7 @@ import { CityBadge } from '../CityBadge';
 import { Pressable } from '../Pressable';
 import { travel } from '../TravelUI';
 import { SectionHeader, TabEmpty } from './ProfileParts';
+import { JellyGlyph } from '../JellyIcon';
 
 export type Seal = { id: string; title: string; detail: string; icon: IconName; earned: boolean };
 
@@ -37,7 +38,7 @@ export const BadgeWall = memo(function BadgeWall({ cities, seals, width, accent,
           style={[styles.cell, styles.sealCell, { width: cell }]}>
           <View style={[styles.seal, { width: size, height: size, borderRadius: size / 2 }, seal.earned ? { borderColor: accent, backgroundColor: accent + '14' } : styles.locked]}>
             <View style={[styles.sealInset, { borderRadius: size / 2, borderColor: seal.earned ? accent + '40' : travel.line }]} />
-            <Ionicons name={seal.icon} size={size * 0.38} color={seal.earned ? accent : '#B3A9C6'} />
+            {seal.earned ? <JellyGlyph name={seal.icon} size={size * 0.38} color={accent} /> : <Ionicons name={seal.icon} size={size * 0.38} color="#B3A9C6" />}
             {seal.earned ? null : <View style={styles.lock}><Ionicons name="lock-closed" size={11} color={travel.faint} /></View>}
           </View>
           <Text style={[styles.name, !seal.earned && styles.nameLocked]} numberOfLines={1}>{tx(seal.title)}</Text>

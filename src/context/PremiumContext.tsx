@@ -4,7 +4,7 @@ import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { PropsWithChildren } from 'react';
 import { Platform } from 'react-native';
-import Purchases from 'react-native-purchases';
+import Purchases, { INTRO_ELIGIBILITY_STATUS, PURCHASES_ERROR_CODE } from 'react-native-purchases';
 import type { CustomerInfo, PurchasesPackage } from 'react-native-purchases';
 import { t } from '../i18n';
 import { setPlusGate } from '../services/plusGate';
@@ -20,7 +20,7 @@ const entitlementId = 'veyora_plus';
 type PremiumStore = {
   status: 'preview' | 'loading' | 'ready' | 'error';
   active: boolean;
-  /** Bu sürümde abonelik satılıyor mu. Satılmıyorsa Plus'tan hiç söz edilmez. */
+  /** Mağaza şu anda abonelik satıyor mu: anahtar bağlı ve en az bir plan geliyor. Satılmıyorsa Plus'tan hiç söz edilmez. */
   sold: boolean;
   /** Üyelik ekranları görünsün mü: satılıyor ya da "yakında" olarak tanıtılıyor (data/plus.ts plusPreview). */
   shown: boolean;
@@ -30,6 +30,8 @@ type PremiumStore = {
   membership: { until?: number; renews: boolean };
   busy: boolean;
   loadPlans: () => Promise<PurchasesPackage[]>;
+  /** Planların bu kişiye açık ücretsiz deneme süresi (gün). Hakkı olmayan ya da mağazanın emin olmadığı plan listede yoktur. */
+  loadTrials: (plans: readonly PurchasesPackage[]) => Promise<Record<string, number>>;
   buy: (plan: PurchasesPackage) => Promise<boolean | undefined>;
   restore: () => Promise<boolean>;
   manage: () => Promise<void>;
@@ -50,8 +52,36 @@ function connectStore() {
   return sdkConfiguration;
 }
 
+async function subscriptionPlans() {
+  const offerings = await Purchases.getOfferings();
+  return (offerings.current?.availablePackages ?? []).filter((plan) => Boolean(plan.product.subscriptionPeriod));
+}
+
+/**
+ * Mağaza plan satıyor mu. Apple ürünleri onaylamadan (ya da ücretli uygulama sözleşmesi bitmeden) anahtar bağlı olsa
+ * bile plan gelmez: o sürede Plus "yakında" kalır ve kimse sınırlanmaz. Ağ yoksa bilinmez (undefined).
+ */
+async function sellsPlans() {
+  try { return (await subscriptionPlans()).length > 0; }
+  catch (error) { return (error as { code?: string } | undefined)?.code === PURCHASES_ERROR_CODE.CONFIGURATION_ERROR ? false : undefined; }
+}
+
 function hasPlus(info: CustomerInfo) {
   return Boolean(info.entitlements.active[entitlementId]?.isActive);
+}
+
+const unitDays: Record<string, number> = { DAY: 1, WEEK: 7, MONTH: 30, YEAR: 365 };
+/** Google hakkı kendisi süzer (hakkı olmayana ücretsiz dönem gelmez); Apple'da ayrıca sorulur. */
+async function trialsOf(plans: readonly PurchasesPackage[]) {
+  const free = Object.fromEntries(plans.flatMap(({ product }) => {
+    const intro = product.introPrice, phase = product.defaultOption?.freePhase?.billingPeriod;
+    const days = Platform.OS === 'ios' ? intro?.price === 0 ? (unitDays[intro.periodUnit] ?? 0) * intro.periodNumberOfUnits * intro.cycles : 0
+      : phase ? (unitDays[phase.unit] ?? 0) * phase.value : 0;
+    return days > 0 ? [[product.identifier, days] as const] : [];
+  }));
+  if (Platform.OS !== 'ios' || !Object.keys(free).length) return free;
+  const answers = await Purchases.checkTrialOrIntroductoryPriceEligibility(Object.keys(free));
+  return Object.fromEntries(Object.entries(free).filter(([id]) => answers[id]?.status === INTRO_ELIGIBILITY_STATUS.INTRO_ELIGIBILITY_STATUS_ELIGIBLE));
 }
 
 function membershipOf(info: CustomerInfo): PremiumStore['membership'] {
@@ -63,6 +93,7 @@ export function PremiumProvider({ children }: PropsWithChildren) {
   const social=useSocial();
   const [status, setStatus] = useState<PremiumStore['status']>(supported ? 'loading' : 'preview');
   const [paid, setActive] = useState(false);
+  const [forSale, setForSale] = useState<boolean>();
   const [membership, setMembership] = useState<PremiumStore['membership']>({ renews: false });
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -72,7 +103,7 @@ export function PremiumProvider({ children }: PropsWithChildren) {
   // Bu telefondaki mağaza ya da hesap (öbür cihazda alınmış, elle verilmiş üyelik) "üye" diyorsa Plus açıktır.
   const active = paid || Boolean(social.me?.plus);
 
-  // Açılışta ve satın almadan sonra sunucu üyeliği mağazaya sorar; mavi tik ve sunucudaki sınırlar buna göre değişir.
+  // Açılışta ve satın almadan sonra sunucu üyeliği mağazaya sorar; Plus rozeti ve sunucudaki sınırlar buna göre değişir.
   useEffect(() => {
     if (!memberId) return undefined;
     let live = true;
@@ -80,8 +111,8 @@ export function PremiumProvider({ children }: PropsWithChildren) {
     return () => { live = false; };
   }, [markPlus, memberId, paid]);
 
-  // Sınırlar yalnız mağaza "üyelik yok" dediğinde uygulanır.
-  const limited = status === 'ready' && !active;
+  // Sınırlar yalnız mağaza plan satıyorken ve "üyelik yok" dediğinde uygulanır.
+  const limited = status === 'ready' && forSale === true && !active;
   useEffect(() => { setPlusGate(limited ? memberId ?? 'guest' : undefined); }, [limited, memberId]);
 
   useEffect(() => {
@@ -107,8 +138,11 @@ export function PremiumProvider({ children }: PropsWithChildren) {
         if (disposed) return;
         Purchases.addCustomerInfoUpdateListener(update);
         listening = true;
-        update(await Purchases.getCustomerInfo());
-        if (!disposed) setStatus('ready');
+        const [info, selling] = await Promise.all([Purchases.getCustomerInfo(), sellsPlans()]);
+        if (disposed) return;
+        update(info);
+        setForSale(selling);
+        setStatus(selling === false ? 'preview' : 'ready');
       } catch {
         if (!disposed) setStatus('error');
       }
@@ -121,9 +155,11 @@ export function PremiumProvider({ children }: PropsWithChildren) {
 
   const loadPlans = useCallback(async () => {
     await connectStore();
-    const offerings = await Purchases.getOfferings();
-    return (offerings.current?.availablePackages ?? []).filter((plan) => Boolean(plan.product.subscriptionPeriod));
+    return subscriptionPlans();
   }, []);
+
+  // Deneme bilgisi gelmezse plan yine satılır; yalnız "ücretsiz dene" yazmaz (yanlış söz vermeyelim).
+  const loadTrials = useCallback((plans: readonly PurchasesPackage[]) => trialsOf(plans).catch(() => ({})), []);
 
   const runTransaction = useCallback(async (operation: () => Promise<CustomerInfo>) => {
     if (transaction.current) throw new Error(t('Bir mağaza işlemi zaten açık.'));
@@ -158,7 +194,7 @@ export function PremiumProvider({ children }: PropsWithChildren) {
   }, []);
   const reconnect = useCallback(() => setAttempt((value) => value + 1), []);
 
-  return <PremiumContext.Provider value={{ status, active, sold: supported, shown: supported || plusPreview, limited, membership, busy, loadPlans, buy, restore, manage, reconnect }}>{children}</PremiumContext.Provider>;
+  return <PremiumContext.Provider value={{ status, active, sold: forSale === true, shown: paid || forSale === true || plusPreview, limited, membership, busy, loadPlans, loadTrials, buy, restore, manage, reconnect }}>{children}</PremiumContext.Provider>;
 }
 
 export function usePremium() {

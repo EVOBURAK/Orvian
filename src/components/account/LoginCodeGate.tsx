@@ -1,4 +1,3 @@
-import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import { ActivityIndicator, BackHandler, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -11,6 +10,7 @@ import { colors, radius, spacing } from '../../theme';
 import { liquid } from '../liquid';
 
 import { t, tSplit, tx } from '../../i18n';
+import { JellyGlyph } from '../JellyIcon';
 /**
  * GİRİŞ KODU (11 Aralık 2026): e-postayla her girişte, şifreden sonra e-postaya giden 6 haneli kod istenir.
  * Kod doğrulanınca oturum açılır; "Vazgeç" giriş ekranına döner. Kayıttaki kod için `EmailVerifyGate`.
@@ -76,7 +76,7 @@ export function LoginCodeGate() {
   return <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <View style={styles.badge}><Ionicons name="shield-checkmark-outline" size={34} color={colors.green} /></View>
+        <View style={styles.badge}><JellyGlyph name="shield-checkmark-outline" size={34} color={colors.green} /></View>
         <Text accessibilityRole="header" style={styles.title}>{t('Giriş kodunu gir')}</Text>
         <Text style={styles.lead}>
           {lead[0]}{loginChallenge ? <Text style={styles.strong}>{loginChallenge.email}</Text> : t('E-posta')}{lead[1]}

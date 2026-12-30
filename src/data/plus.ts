@@ -3,16 +3,26 @@
  * Sunucudaki karşılığı: server/api/plus.js (soru ve ses süresi orada da denetlenir).
  *  - Her zaman ücretsiz ve sınırsız: Keşfet, harita, arama, yer kartları, rota, navigasyon ve bütün yol uyarıları, güvenlik
  *    araçları, akış ve mesajlaşma. Yolda ve tehlikede ödeme istenmez.
- *  - Günlük hak: Orvian'a maliyeti olan işler (yapay zekâ, yol süresi tabloları, gün planı).
- *  - Aynı anda: çok gezi ve çok bölge isteyenler için.
- *  - Yalnız Plus: grup kurmak (30 Aralık 2026, kullanıcı isteği), görünüm seçenekleri (harita, araç ve rota rengi, kapaklar), plan dosyaları, sürüş raporunun geçmişi, uzun sesli mesaj, mavi tik, banner ve sesli reklamın kalkması (haritadaki sponsorlu yer kalır).
+ *  - Haftalık ve aylık hak (30 Aralık 2026, kullanıcı isteği): soru, gezi planı, yol süresi tabloları, kalkış saati, yakıt defteri.
+ *  - Aynı anda: çok gezi, çok bölge ve çok araç isteyenler için.
+ *  - Yalnız Plus: kişisel gün planı ve gezide otomatik doldurma (30 Aralık 2026, kullanıcı isteği), grup kurmak, görünüm seçenekleri (harita, araç ve rota rengi, kapaklar), plan dosyaları, sürüş raporunun geçmişi, uzun sesli mesaj, Plus rozeti, banner ve sesli reklamın kalkması (haritadaki sponsorlu yer kalır).
  */
-/** `dayPlan`: Günün planı, gezide otomatik plan, Akıllı gün planı ve Şehir paketi. `roadTime`: Kaç Saatlik Yol? ve Ortada Buluşalım. `bestTime`: En iyi kalkış saati. */
-export const dailyLimits = { ask: 5, dayPlan: 2, roadTime: 3, bestTime: 2 } as const;
+/**
+ * Yenilenen haklar. Hafta pazartesi, ay ayın birinde yenilenir (services/plusGate.ts).
+ * `newTrip`: yeni gezi planı (hazır planla ya da boş). `roadTime`: Kaç Saatlik Yol? ve Ortada Buluşalım. `bestTime`: En iyi kalkış saati.
+ * `fills`: yakıt defterine yazılan dolum. `ask` sunucuda da sayılır (server/api/plus.js FREE_ASKS).
+ */
+export const quotas = {
+  ask: { n: 10, per: 'week' },
+  roadTime: { n: 3, per: 'week' },
+  bestTime: { n: 3, per: 'week' },
+  newTrip: { n: 2, per: 'month' },
+  fills: { n: 3, per: 'month' },
+} as const satisfies Record<string, { n: number; per: 'week' | 'month' }>;
 /** Bir kişinin kurabileceği grup (yalnız Plus; katılmak herkese açık). Sunucudaki karşılığı: server/api/groups.js MAX_OWNED. */
 export const groupsPerPerson = 5;
-/** Bitmemiş gezi, indirilmiş bölge, garajdaki araç ve yakıt defterindeki dolum. */
-export const countLimits = { trips: 3, offline: 1, garage: 1, fills: 5 } as const;
+/** Aynı anda duran bitmemiş gezi, indirilmiş bölge ve garajdaki araç. */
+export const countLimits = { trips: 3, offline: 1, garage: 1 } as const;
 export const freeVoiceMs = 60_000;
 /** Plus'ta "sınırsız": sunucu yalnız kötüye kullanıma karşı bu kadarında durur (server/api/ai.js PLUS_DAILY). */
 export const plusDailyAsks = 300;
@@ -22,16 +32,19 @@ export const plusDailyAsks = 300;
  * App Store'a gönderilen sürümde `false`: Apple satılmayan üyelik ekranını geri çeviriyor (2.1). Uygulama mağazadayken uygulama içi
  * güncellemeyle de açılmaz (2.3.1: incelenmemiş özellik). Satış bağlanınca (`sold`) ekranlar kendiliğinden görünür.
  */
-export const plusPreview = true;
-/** Satış açılana kadar gösterilen fiyatlar; satış açılınca fiyat mağazadan gelir. */
+export const plusPreview = false;
+/** Ücretsiz deneme (30 Aralık 2026, kullanıcı isteği): iki planda da 14 gün. Mağazada tanıtım teklifi olarak tanımlanır (docs/APP_STORE.md §7). */
+export const plannedTrialDays = 14;
+/** Satış açılana kadar gösterilen fiyatlar; satış açılınca fiyat ve deneme süresi mağazadan gelir. */
 export const plannedPrices = [
-  { id: 'P1Y', title: 'Yıllık', price: '599,99 ₺', monthly: '50 ₺', saving: 37 },
-  { id: 'P1M', title: 'Aylık', price: '79,99 ₺' },
+  { id: 'P1Y', title: 'Yıllık', price: '599,99 ₺', monthly: '50 ₺', saving: 37, trialDays: plannedTrialDays },
+  { id: 'P1M', title: 'Aylık', price: '79,99 ₺', trialDays: plannedTrialDays },
 ] as const;
 
-export type DailyFeature = keyof typeof dailyLimits;
+export type QuotaFeature = keyof typeof quotas;
 export type CountFeature = keyof typeof countLimits;
-export type PlusFeature = DailyFeature | CountFeature | 'groups' | 'voice' | 'files' | 'looks' | 'report';
+/** `dayPlan`: Günün planı, gezide otomatik doldurma, Akıllı gün planı ve Şehir paketi. */
+export type PlusFeature = QuotaFeature | CountFeature | 'dayPlan' | 'groups' | 'voice' | 'files' | 'looks' | 'report';
 
 /** Yalnız Plus'ta seçilen görünümler. Üyelik bitince seçili olan kalır, yenisi seçilemez. */
 export const plusLooks = {

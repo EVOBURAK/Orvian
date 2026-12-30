@@ -50,6 +50,7 @@ import { discardWaiting, enqueue, retryWaiting, useWaiting, waitingFile } from '
 import type { NewMessage, Waiting } from './outbox';
 import { PhotoViewer } from './PhotoViewer';
 import { HEART, messageError, useChat } from './useChat';
+import { JellyGlyph } from '../../JellyIcon';
 
 const retainPosition = { minIndexForVisible: 0, autoscrollToTopThreshold: 48 };
 const MAX_PHOTOS = 10;
@@ -515,7 +516,7 @@ export function Thread({ visible, friend, back, startAt, onBack, onLeave, onProf
           ['location-outline', t('Yer'), () => { Keyboard.dismiss(); setAdding(false); setPlacing(true); }]] as [IconName, string, () => void][]).map(([icon, label, onPress]) =>
           <SpringPressable key={icon} accessibilityRole="button" onPress={() => { haptics.selection(); onPress(); }} style={styles.addButton}>
             <TravelMaterial radius={22} floating />
-            <Ionicons name={icon} size={22} color={colors.accent} />
+            <JellyGlyph name={icon} size={22} color={colors.accent} />
             <Text style={styles.addLabel} numberOfLines={1}>{label}</Text>
           </SpringPressable>)}
       </View> : null}

@@ -11,9 +11,9 @@ import { placeDescription } from '../../i18n/places';
 import { localRouteText } from '../../i18n/routeUnits';
 import { overpassQuery } from '../../services/osmPlaces';
 import { planDay, type PlanMode, type PlanInterest } from '../../services/dayPlanner';
-import { countPlus, newTripNeedsPlus, plusNeeded } from '../../services/plusGate';
+import { countPlus, newTripNeedsPlus, plusOnly } from '../../services/plusGate';
 import { calculateRoutes } from '../../services/routing';
-import { PlusQuota } from '../../components/PlusBanner';
+import { PlusOnly } from '../../components/PlusBanner';
 import { useStored } from '../storage';
 import { regionalFoods } from '../guide';
 import { Button, Copy, Field, Panel, Tabs, styles } from './UI';
@@ -102,7 +102,7 @@ export function CityTools({ city, owner, offline }: { city: string; owner: strin
   const running = useRef<AbortController | null>(null);
   useEffect(() => () => running.current?.abort(), []);
   async function generate() {
-    if (running.current || plusNeeded('dayPlan')) return;
+    if (running.current || plusOnly(true, 'dayPlan')) return;
     const c = new AbortController(),
       { signal } = c;
     running.current = c;
@@ -162,7 +162,6 @@ export function CityTools({ city, owner, offline }: { city: string; owner: strin
         km: route ? route.distanceMeters / 1000 : plan.totalKm,
         minutes: route ? Math.round(route.durationSeconds / 60) + plan.stops.reduce((sum, stop) => sum + stop.visitMin, 0) : plan.totalMin,
       };
-      countPlus('dayPlan');
       if (offline) save(data);
       else set(data);
       status(offline ? t('Paket bu cihazda kullanılabilir.') : '');
@@ -189,6 +188,7 @@ export function CityTools({ city, owner, offline }: { city: string; owner: strin
       dayCount: 1,
     });
     updateTrip(id, (trip) => ({ ...trip, days: [{ note: data.guide.map((s) => t(s)).join('\n'), placeIds: data.stops.map((s) => s.id) }] }));
+    countPlus('newTrip');
     Alert.alert(t('Geziler’e eklendi'), t('{city} keşfi', { city }));
   }
   return (
@@ -207,7 +207,7 @@ export function CityTools({ city, owner, offline }: { city: string; owner: strin
           title={offline ? (saved ? t('Paketi yenile') : t('Şehir paketini indir')) : t('Günü planla')}
           onPress={() => void generate()}
         />
-        <PlusQuota feature="dayPlan" />
+        <PlusOnly feature="dayPlan" />
         {busy && (
           <Button
             light

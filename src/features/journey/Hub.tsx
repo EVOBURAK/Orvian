@@ -16,6 +16,7 @@ import { Expenses, LocationSharing } from './Group';
 import { Community } from './Community';
 import { Movie } from './Movie';
 import { t } from '../../i18n';
+import { JellyGlyph } from '../../components/JellyIcon';
 
 const menus = {
   trips: ['expenses', 'nearby', 'planner', 'offline', 'movie', 'market', 'passport'],
@@ -111,7 +112,7 @@ export function Hub({
                 })}
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <Ionicons color={tint} size={25} name={icons[p]} />
+                  <JellyGlyph color={tint} size={27} name={icons[p]} />
                   <Ionicons color={tint} size={17} name="arrow-forward" />
                 </View>
                 <Text style={{ fontWeight: '700', fontSize: 16, letterSpacing: -0.3, color: '#241B3B' }}>

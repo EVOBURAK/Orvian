@@ -5,6 +5,8 @@ import { StyleSheet, View } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { jellySource } from '../data/jelly';
 import type { JellyName } from '../data/jelly';
+import { jellyFor } from '../data/jellyFor';
+import type { IconName } from '../icons';
 import { useReduceMotion } from './motion';
 
 /** Sıçrama kenara taşar: çizim kutunun bu kadar dışına uzanır (betikteki PAD ile aynı). */
@@ -41,6 +43,12 @@ export const JellyIcon = memo(function JellyIcon({ name, size = 28, play, autoPl
     <LottieView ref={view} source={jellySource(name)} autoPlay={autoPlay && !delay && !reduceMotion} loop={false} resizeMode="contain"
       style={[styles.canvas, { width: canvas, height: canvas, start: -size * PAD, top: -size * PAD }]} />
   </View>;
+});
+
+/** Çizgi simgenin renkli karşılığı varsa onu, yoksa simgenin kendisini çizer. Küçük düğmelerde (geri, kapat, ara) değil, içerik anlatan yerlerde kullanılır. */
+export const JellyGlyph = memo(function JellyGlyph({ name, size, color, play, autoPlay }: { name: IconName; size: number; color: string; play?: number | boolean; autoPlay?: boolean }) {
+  const jelly = jellyFor(name);
+  return jelly ? <JellyIcon name={jelly} size={Math.round(size * 1.24)} play={play} autoPlay={autoPlay} /> : <Ionicons name={name} size={size} color={color} />;
 });
 
 /** Kaydet düğmesinin simgesi: kaydedilince renkli yer işareti zıplayarak gelir, kayıtlı değilken ince çizgi durur. */

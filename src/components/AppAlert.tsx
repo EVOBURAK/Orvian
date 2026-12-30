@@ -11,6 +11,7 @@ import { ButtonMaterial } from './Glass';
 import { useReduceMotion } from './motion';
 import { Pressable } from './Pressable';
 import { travel } from './TravelUI';
+import { JellyGlyph } from './JellyIcon';
 
 /** Android'de geri tuşu önce açık soruyu kapatır (pencere içindeyken tuş pencereye gider, components/Modal sorar). */
 let backAnswer: (() => void) | undefined;
@@ -82,7 +83,7 @@ function AlertCard({ item, onClosed }: { item: AlertItem; onClosed: (item: Alert
     <Animated.View style={[styles.card, { maxHeight: height - top - bottom - 48, opacity: shown,
       transform: [{ scale: shown.interpolate({ inputRange: [0, 1], outputRange: [reduce ? 1 : 0.92, 1] }) }, { translateY: shown.interpolate({ inputRange: [0, 1], outputRange: [reduce ? 0 : 18, 0] }) }] }]}>
       <ScrollView bounces={false} showsVerticalScrollIndicator={false} contentContainerStyle={styles.body}>
-        <View style={[styles.icon, danger && styles.iconDanger]}><Ionicons name={icon} size={25} color={danger ? '#B4232E' : travel.pine} /></View>
+        <View style={[styles.icon, danger && styles.iconDanger]}>{danger ? <Ionicons name={icon} size={25} color="#B4232E" /> : <JellyGlyph name={icon} size={25} color={travel.pine} autoPlay />}</View>
         <Text accessibilityRole="header" style={styles.title}>{item.title}</Text>
         {item.message ? <Text style={styles.message}>{item.message}</Text> : null}
         <View style={[styles.buttons, row && styles.row]}>

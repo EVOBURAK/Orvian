@@ -131,3 +131,41 @@ test('sürüş raporu ve tablo', () => {
   assert.match(lines[1], /^03\.11\.2026;09:00;Yer 1;Araç;60;60;4,2;L;210;;İş$/);
   assert.ok(lines[2].includes('" =HYPERLINK(""x"");Kale"') && lines[2].includes(';12,3;21;1,25;L;;;Özel'), lines[2]);
 });
+
+test('ücretsiz haklar: hafta pazartesi, ay ayın birinde yenilenir', async () => {
+  const gate = src('services/plusGate.ts');
+  const { quotas } = src('data/plus.ts');
+  const opened = [];
+  const stop = gate.plusHosts.add((feature) => opened.push(feature));
+  const RealDate = Date;
+  const at = (text) => { const fixed = new RealDate(text).getTime(); globalThis.Date = class extends RealDate { constructor(...rest) { if (rest.length) super(...rest); else super(fixed); } static now() { return fixed; } }; };
+  const settle = () => new Promise((done) => setImmediate(done));
+  try {
+    at('2026-12-30T12:00:00+03:00'); // çarşamba
+    // Satış yokken ya da üyede sınır yok.
+    gate.setPlusGate(undefined);
+    assert.equal(gate.plusNeeded('newTrip'), false);
+    assert.equal(gate.plusOnly(true, 'dayPlan'), false);
+    gate.setPlusGate('ali');
+    for (let i = 0; i < quotas.newTrip.n; i += 1) { assert.equal(gate.newTripNeedsPlus([]), false); gate.countPlus('newTrip'); await settle(); }
+    assert.equal(gate.newTripNeedsPlus([]), true);
+    for (let i = 0; i < quotas.ask.n; i += 1) { assert.equal(gate.plusNeeded('ask'), false); gate.countPlus('ask'); await settle(); }
+    assert.equal(gate.plusNeeded('ask'), true);
+    assert.equal(gate.plusOnly(true, 'dayPlan'), true);
+    assert.deepEqual(opened, ['newTrip', 'ask', 'dayPlan']);
+    assert.equal(gate.renewsOn('ask').getDate(), 4);
+    assert.equal(gate.renewsOn('newTrip').getMonth(), 0);
+    // Öbür hesap kendi hakkıyla başlar.
+    gate.setPlusGate('veli'); assert.equal(gate.plusNeeded('ask'), false); gate.setPlusGate('ali');
+    at('2027-01-01T00:01:00+03:00'); // yeni ay, aynı hafta
+    assert.equal(gate.newTripNeedsPlus([]), false);
+    assert.equal(gate.plusNeeded('ask'), true);
+    // Aynı anda üç gezi duruyorsa aylık hak olsa da yenisi açılmaz; biten gezi sayılmaz.
+    const trip = (startDate) => ({ startDate, days: [{}, {}] });
+    assert.equal(gate.newTripNeedsPlus([trip('2027-02-01'), trip('2027-03-01'), trip('2026-01-01')]), false);
+    assert.equal(gate.newTripNeedsPlus([trip('2027-02-01'), trip('2027-03-01'), trip('2027-04-01')]), true);
+    at('2027-01-03T23:59:00+03:00'); assert.equal(gate.plusNeeded('ask'), true); // pazar
+    at('2027-01-04T00:01:00+03:00'); assert.equal(gate.plusNeeded('ask'), false); // pazartesi
+    assert.equal(gate.renewsOn('ask').getDate(), 11);
+  } finally { globalThis.Date = RealDate; stop?.(); gate.setPlusGate(undefined); }
+});

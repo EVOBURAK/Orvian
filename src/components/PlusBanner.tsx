@@ -2,7 +2,7 @@ import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, Text, View } from 'react-native';
 import { usePremium } from '../context/PremiumContext';
-import type { DailyFeature } from '../data/plus';
+import type { PlusFeature, QuotaFeature } from '../data/plus';
 import { currentLocale, t, tn } from '../i18n';
 import { haptics } from '../services/haptics';
 import { openPlus, usePlusLeft } from '../services/plusGate';
@@ -26,27 +26,38 @@ export function PlusBanner({ invite = false }: { invite?: boolean }) {
       <PlusBadge size={34} />
       <View style={styles.copy}>
         <Text style={styles.title}>Orvian Plus</Text>
-        <Text style={styles.detail}>{active ? membershipText(membership) : t('Mavi tik, yeni haritalar, sınırsız garaj')}</Text>
+        <Text style={styles.detail}>{active ? membershipText(membership) : t('Altın rozet, yeni haritalar, sınırsız garaj')}</Text>
       </View>
       <Ionicons name="chevron-forward" size={20} color="#FFFFFF" />
     </LinearGradient>
   </Pressable>;
 }
 
-const quotaText: Record<DailyFeature, string> = {
-  ask: 'Bugün {n} ücretsiz soru hakkın kaldı',
-  dayPlan: 'Bugün {n} ücretsiz plan hakkın kaldı',
-  roadTime: 'Bugün {n} ücretsiz hesap hakkın kaldı',
-  bestTime: 'Bugün {n} ücretsiz hesap hakkın kaldı',
+const quotaText: Record<QuotaFeature, string> = {
+  ask: 'Bu hafta {n} ücretsiz soru hakkın kaldı',
+  roadTime: 'Bu hafta {n} ücretsiz hesap hakkın kaldı',
+  bestTime: 'Bu hafta {n} ücretsiz hesap hakkın kaldı',
+  newTrip: 'Bu ay {n} ücretsiz gezi planın kaldı',
+  fills: 'Bu ay {n} ücretsiz dolum hakkın kaldı',
 };
-/** Ücretsiz hesapta bugün kalan hak; işin düğmesinin yanında durur, dolmadan haber verir. Plus'ta görünmez. */
-export function PlusQuota({ feature }: { feature: DailyFeature }) {
+/** Ücretsiz hesapta kalan hak; işin düğmesinin yanında durur, dolmadan haber verir. Plus'ta görünmez. */
+export function PlusQuota({ feature }: { feature: QuotaFeature }) {
   const left = usePlusLeft(feature);
   if (left === undefined) return null;
   return <Pressable accessibilityRole="button" accessibilityHint={t('Orvian Plus’ı incele')} onPress={() => { haptics.selection(); openPlus(left ? 'page' : feature); }}
     hitSlop={10} style={({ pressed }) => [styles.quota, pressed && styles.pressed]}>
     <PlusBadge size={15} />
-    <Text style={styles.quotaText}>{left ? tn(quotaText[feature], left) : t('Bugünkü ücretsiz hakkın doldu')}</Text>
+    <Text style={styles.quotaText}>{left ? tn(quotaText[feature], left) : t('Ücretsiz hakkın doldu')}</Text>
+  </Pressable>;
+}
+/** Yalnız Plus'ta olan işin düğmesinin altında durur: dokunmadan önce ne olduğunu söyler. Sınır uygulanmıyorsa görünmez. */
+export function PlusOnly({ feature }: { feature: PlusFeature }) {
+  const { limited } = usePremium();
+  if (!limited) return null;
+  return <Pressable accessibilityRole="button" accessibilityHint={t('Orvian Plus’ı incele')} onPress={() => openPlus(feature)} hitSlop={10}
+    style={({ pressed }) => [styles.quota, pressed && styles.pressed]}>
+    <PlusBadge size={15} />
+    <Text style={styles.quotaText}>{t('Orvian Plus üyelerine özel')}</Text>
   </Pressable>;
 }
 

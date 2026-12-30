@@ -21,7 +21,7 @@ import { MediaGlass } from '../Glass';
 import { GroupCard } from '../groups/GroupParts';
 import { liquid } from '../liquid';
 import { Modal } from '../Modal';
-import { PlusBadge } from '../PlusBadge';
+import { AccountBadge } from '../PlusBadge';
 import { Pressable } from '../Pressable';
 import { HighlightsRow } from '../story/Highlights';
 import { PostGrid } from '../profile/PostGrid';
@@ -181,12 +181,12 @@ export function PersonProfile({ person, onClose, back, onMessage, onBlocked, onD
         <Pressable accessibilityRole="button" accessibilityLabel={back ? t('Sohbete dön') : t('Kapat')} hitSlop={8} onPress={onClose} style={styles.barBack}><Ionicons name={back ? 'chevron-back' : 'chevron-down'} size={22} color={travel.ink} /></Pressable>
         <ProfilePortrait name={shown.name} uri={shown.avatar} accent={accent} size={34} rim={1} />
         <Text style={styles.barName} numberOfLines={1}>{shown.name}</Text>
-        {shown.plus ? <PlusBadge size={18} /> : null}
+        <AccountBadge of={shown} size={18} />
       </View>}>
-      <ProfileIdentity name={shown.name} plus={shown.plus} biz={shown.biz} uri={shown.avatar} accent={accent} handle={shown.handle} badge={relation === 'friend' ? 'Arkadaşın' : undefined} bio={shown.bio}
+      <ProfileIdentity name={shown.name} plus={shown.plus} biz={shown.biz} mark={shown.mark} uri={shown.avatar} accent={accent} handle={shown.handle} badge={relation === 'friend' ? 'Arkadaşın' : undefined} bio={shown.bio}
         link={<Facts joined={profile?.joined} plates={visits ? plates.length : 0} staff={profile?.staff} />} actions={actions} />
       <ProfileStats items={stats} />
-      {profile?.business ? <BusinessCard business={profile.business} memberId={relation === 'self' ? undefined : id} onDirections={onDirections} /> : null}
+      {profile?.business ? <BusinessCard business={profile.business} plus={shown.plus} memberId={relation === 'self' ? undefined : id} onDirections={onDirections} /> : null}
       <HighlightsRow author={shown} />
       <ProfileTabs items={tabs} value={tabs.some((item) => item.id === tab) ? tab : 'posts'} accent={accent} onChange={setTab} />
       <View style={styles.tabBody}>

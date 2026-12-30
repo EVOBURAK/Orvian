@@ -12,6 +12,7 @@ import { TravelPanel, travel } from './TravelUI';
 import { usePlacePhoto } from './usePlacePhoto';
 
 import { currentLocale, t, tArea, tType, tx } from '../i18n';
+import { JellyGlyph } from './JellyIcon';
 export function Stat({ value, label, onPress }: { value: string | number; label: string; onPress?: () => void }) {
   const text = typeof value === 'number' ? value.toLocaleString(currentLocale()) : value;
   const body = <>
@@ -64,7 +65,7 @@ export function Row({ icon, title, subtitle, value, onPress, last, trailing, des
 
 export function EmptyState({ icon, title, body, action }: { icon: IconName; title: string; body?: string; action?: ReactNode }) {
   return <TravelPanel style={styles.empty}>
-    <View style={[styles.rowIcon, styles.emptyIcon]}><Ionicons name={icon} size={24} color={travel.pine} /></View>
+    <View style={[styles.rowIcon, styles.emptyIcon]}><JellyGlyph name={icon} size={24} color={travel.pine} /></View>
     <Text style={[styles.rowTitle, styles.centerText]}>{tx(title)}</Text>
     {body ? <Text style={[styles.secondaryText, styles.centerText]}>{tx(body)}</Text> : null}
     {action}

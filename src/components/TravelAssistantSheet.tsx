@@ -16,7 +16,7 @@ import { haptics } from '../services/haptics';
 import { distanceMeters } from '../services/mapGeometry';
 import { findMentions, nearestTown, prepareNames, sameSpot, spotArea, townSpots, type Spot } from '../services/placeNames';
 import { isForeign } from '../services/travelFacts';
-import { newTripNeedsPlus } from '../services/plusGate';
+import { countPlus, newTripNeedsPlus } from '../services/plusGate';
 import { calculateTrip, gatherFacts, hereSpot, isEmptyResult, placesInAnswer, readQuestion, spotStop, startingRequest,
   type Reading, type TravelRequest, type TravelResult } from '../services/travelAssistant';
 import { AssistantComposer } from './assistant/AssistantComposer';
@@ -36,6 +36,7 @@ import { PlusQuota } from './PlusBanner';
 import { Pressable } from './Pressable';
 import { useShakeToAsk } from './ShakeToAsk';
 import { Notice } from './social/chat/ChatParts';
+import { JellyGlyph } from './JellyIcon';
 
 type Page = { page: 'chat' } | { page: 'history' } | { page: 'form'; start: TravelRequest; picking?: 'city' | 'from'; note?: string };
 const label = (spot: Spot) => [tx(spot.name), spot.kind === 'il' ? t('Türkiye') : spotArea(spot)].filter(Boolean).join(' · ');
@@ -184,6 +185,7 @@ export function TravelAssistantSheet({ close }: { close: () => void }) {
       registerPlaces(result.days.flatMap((day) => day.stops.map((stop) => stop.place)));
       const id = createTrip({ title: tx(r.city.name) + ' · ' + t('Gezi planı'), destination: r.city.name, destinationPoint: r.city.point, startDate: todayISO(), dayCount: result.days.length, color: '#5935B1' });
       updateTrip(id, (trip) => ({ ...trip, days: result.days.map((day) => ({ placeIds: day.stops.map((stop) => stop.place.id), note: '' })) }));
+      countPlus('newTrip');
       haptics.success();
       leave();
       nav.navigate('Geziler', { openTripId: id });
@@ -268,7 +270,7 @@ export function TravelAssistantSheet({ close }: { close: () => void }) {
                 <Text style={s.lead}>{t('Bir yer sor, plan iste ya da aklındakini sesli anlat.')}</Text>
               </View>
               {tools.map((tool) => <Pressable key={tool.kind} accessibilityRole="button" onPress={() => openForm(tool.kind)} style={s.tool}>
-                <View style={[s.toolIcon, { backgroundColor: tool.tint }]}><Ionicons name={tool.icon} size={22} color={tool.color} /></View>
+                <View style={[s.toolIcon, { backgroundColor: tool.tint }]}><JellyGlyph name={tool.icon} size={22} color={tool.color} /></View>
                 <View style={s.flex}><Text style={s.name}>{t(tool.title)}</Text><Text style={s.meta}>{t(tool.example)}</Text></View>
                 <Ionicons name="chevron-forward" size={17} color={tone.accent} />
               </Pressable>)}

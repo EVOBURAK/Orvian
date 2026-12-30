@@ -20,7 +20,7 @@ import { AddDiscoveryModal } from '../components/AddDiscoveryModal';
 import { CityBadgeCollection } from '../components/CityBadgeCollection';
 import { EmptyState, Group, PlaceRow, Row } from '../components/ProfileUI';
 import { BusinessCard } from '../components/business/BusinessCard';
-import { PlusBadge } from '../components/PlusBadge';
+import { AccountBadge } from '../components/PlusBadge';
 import { PlusBanner } from '../components/PlusBanner';
 import { usePremium } from '../context/PremiumContext';
 import { TravelButton as Button, TravelIconButton as IconButton, travel } from '../components/TravelUI';
@@ -211,6 +211,7 @@ const ProfileContent = memo(function ProfileContent({ homeProvince, tab, setTab,
     navigation.setParams({ openBusiness: undefined });
   }, [openBusiness, manageBusiness, navigation]);
   const business = useMyBusiness(Boolean(social.me?.biz));
+  const ownFace = business?.logo ?? profilePhotoUri;
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const coverHeight = useCoverHeight();
@@ -439,12 +440,12 @@ const ProfileContent = memo(function ProfileContent({ homeProvince, tab, setTab,
           <SettingsAction active={!panel} floating open={openSettings} />
         </>}
         title={<View style={styles.barTitle}>
-          <ProfilePortrait name={profileName} uri={profilePhotoUri} accent={profileAccent} size={34} rim={1} />
+          <ProfilePortrait name={profileName} uri={ownFace} accent={profileAccent} size={34} rim={1} />
           <Text style={styles.barName} numberOfLines={1}>{profileName || t('Gezgin')}</Text>
-          {premiumActive ? <PlusBadge size={18} /> : null}
+          <AccountBadge of={{ plus: premiumActive, biz: social.me?.biz, mark: social.me?.mark }} size={18} />
         </View>}
         action={<SettingsAction active={!panel} open={openSettings} />}>
-        <ProfileIdentity name={profileName} plus={premiumActive} biz={social.me?.biz} uri={profilePhotoUri} accent={profileAccent}
+        <ProfileIdentity name={profileName} plus={premiumActive} biz={social.me?.biz} mark={social.me?.mark} uri={ownFace} accent={profileAccent}
           handle={social.me?.handle} city={homeProvince || undefined} badge={level.title} bio={profileBio} onEdit={showEditRef}
           link={social.status === 'guest' ? null : <FriendsCard onChat={openChat} />}
           actions={<>
@@ -456,10 +457,10 @@ const ProfileContent = memo(function ProfileContent({ homeProvince, tab, setTab,
           </>} />
         <ProfileStats items={heroStats} />
         {business ? <View style={styles.business}>
-          <BusinessCard business={business} onDirections={(directionsTo) => navigation.navigate('Harita', { directionsTo })} />
+          <BusinessCard business={business} plus={premiumActive} onDirections={(directionsTo) => navigation.navigate('Harita', { directionsTo })} />
           <Button secondary title={t('Sayılarını gör ve düzenle')} icon="stats-chart-outline" onPress={manageBusiness} />
         </View> : null}
-        {social.status === 'ready' && social.me ? <HighlightsRow own author={{ id: social.me.id, name: profileName || social.me.name, handle: social.me.handle, avatar: profilePhotoUri ?? social.me.avatar, plus: premiumActive }}
+        {social.status === 'ready' && social.me ? <HighlightsRow own author={{ id: social.me.id, name: profileName || social.me.name, handle: social.me.handle, avatar: ownFace ?? social.me.avatar, plus: premiumActive }}
           onMap={({ name, ...point }) => openPlace(stopFromLocation({ id: 'story-' + point.latitude + ',' + point.longitude, name, fullName: name, subtitle: '', country: 'Türkiye', point }))} /> : null}
         {social.status === 'guest' ? <View style={styles.guest}><SignInPrompt icon="cloud-done-outline" title={t('Gezilerin seninle gelsin')}
           detail={t('Hesap açarsan gezilerin yedeklenir, yeni telefonunda da açılır; arkadaşlarınla mesajlaşıp birlikte plan yapabilirsin.')} /></View> : null}
@@ -481,7 +482,7 @@ const ProfileContent = memo(function ProfileContent({ homeProvince, tab, setTab,
             <SectionHeader title={t('Seyahat günlüğü')} note={String(memoryCount)} icon="add" action={t('Ekle')} onAction={openPanel('add')} />
             <MemoryGrid items={memoryPreview} width={inner} savedIds={savedIds} onOpen={openMemory} onSave={toggleSaved} />
             {memoryCount > memoryPreview.length ? <Button secondary title={t('Tüm anıları gör')} icon="images-outline" onPress={openAllMemories} /> : null}
-          </> : <TabEmpty icon="images-outline" title={t('Henüz anı yok')} body={t('Bir fotoğraf veya ziyaret kaydı ekle.')}
+          </> : <TabEmpty icon="images-outline" scene="foto" title={t('Henüz anı yok')} body={t('Bir fotoğraf veya ziyaret kaydı ekle.')}
             action={t('Anı ekle')} actionIcon="add" onAction={openPanel('add')} /> : null}
 
           {tab === 'badges' ? <BadgeWall cities={badges} seals={seals} width={inner} accent={profileAccent} onAll={openBadges} onExplore={explore} /> : null}
@@ -491,7 +492,7 @@ const ProfileContent = memo(function ProfileContent({ homeProvince, tab, setTab,
             <PostGrid posts={myPosts} onOpen={openPost} onAdd={() => compose('post')} />
             {myFeed.more ? <Button secondary title={t('Daha fazla')} icon="chevron-down" busy={myFeed.loading} onPress={() => { void myFeed.load('more'); }} /> : null}
           </> : myFeed.loading ? <Text style={styles.loading}>{t('Paylaşımlar yükleniyor…')}</Text>
-            : <TabEmpty icon="albums-outline" title={t('Henüz paylaşım yok')}
+            : <TabEmpty icon="albums-outline" scene="karavan" title={t('Henüz paylaşım yok')}
               body={t(social.status === 'guest' ? 'Akış’ta paylaşmak için hesabınla giriş yap.' : social.enabled ? 'Gezdiğin bir yeri fotoğrafıyla paylaş; paylaştıkların burada görünür.' : 'Paylaşımlar için topluluk bağlantısı gerekiyor.')}
               action={social.enabled && social.status !== 'guest' ? t('Yeni paylaşım') : undefined} actionIcon="add" onAction={() => compose('post')} /> : null}
         </Rise>
@@ -599,11 +600,11 @@ const ProfileContent = memo(function ProfileContent({ homeProvince, tab, setTab,
 
       {editMounted ? <Sheet appearance="minimal" title={t('Profili düzenle')} visible={panel === 'edit'} onClose={() => leave(edited, close)} avoidKeyboard
         footer={<Button title={t('Kaydet')} icon="checkmark" disabled={!edited} busy={pickingPhoto} onPress={saveProfile} />}>
-        <ProfileEditPanel cover={coverDraft} onCover={setCoverDraft} name={name} bio={bio} accent={accent} photo={photo} plus={premiumActive} accents={accents} handle={social.me?.handle}
+        <ProfileEditPanel cover={coverDraft} onCover={setCoverDraft} name={name} bio={bio} accent={accent} photo={photo} marks={{ plus: premiumActive, biz: social.me?.biz, mark: social.me?.mark }} accents={accents} handle={social.me?.handle}
           pickingPhoto={pickingPhoto} error={editError} onName={setName} onBio={setBio} onAccent={setAccent}
           onChoosePhoto={() => { void choosePhoto(); }} onRemovePhoto={() => { setPhoto(null); setPhotoChanged(true); }} />
       </Sheet> : null}
-      {ProfileShareSheet ? <ProfileShareSheet name={profileName || t('Gezgin')} photo={profilePhotoUri} bio={profileBio} design={passportStyle}
+      {ProfileShareSheet ? <ProfileShareSheet name={profileName || t('Gezgin')} photo={ownFace} bio={profileBio} design={passportStyle}
         cover={cover} level={level.title} visited={visited} visits={visited.length} cityCount={cityCount} provinces={provinceStamps}
         badges={badges} handle={social.me?.handle} onClose={close} /> : null}
       {SettingsSheet ? <SettingsSheet visible={panel === 'settings'} start={settingsPage} onClose={close} onEditProfile={showEditRef} shortcuts={[

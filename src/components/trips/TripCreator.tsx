@@ -7,6 +7,7 @@ import { useDiscovery } from '../../context/DiscoveryContext';
 import type { NewTrip } from '../../context/DiscoveryContext';
 import { destinationPhoto, getBundledPlacePhoto, placePhotos } from '../../data/placePhotos';
 import type { PlacePhoto } from '../../data/placePhotos';
+import { groupTopics } from '../../data/groupTopics';
 import { getPlaceCoordinates } from '../../data/places';
 import type { Place } from '../../data/places';
 import { isInTurkey } from '../../data/turkeyBorder';
@@ -18,17 +19,18 @@ import { addDays, parseISODate, toISODate, todayISO } from '../../services/dates
 import type { PlanInterest, PlanMode } from '../../services/dayPlanner';
 import type { GeoPoint } from '../../services/geocoding';
 import { haptics } from '../../services/haptics';
-import { countPlus, plusNeeded } from '../../services/plusGate';
 import { placeFame } from '../../services/placeScope';
 import { searchLocations } from '../../services/searchIndex';
 import { draftTripDays, refineDraft } from '../../services/tripPlanner';
 import type { DraftDay, TripPace } from '../../services/tripPlanner';
 import { Rise, useReduceMotion } from '../motion';
 import { PhotoCredit } from '../PhotoCredit';
+import { PlusQuota } from '../PlusBanner';
 import { Pressable } from '../Pressable';
 import { TravelButton, TravelPanel, travel } from '../TravelUI';
 import { usePlacePhoto } from '../usePlacePhoto';
 import { RangeCalendar, weekend } from './RangeCalendar';
+import { JellyGlyph } from '../JellyIcon';
 
 /*
  * GEZİ OLUŞTURMA (30 Aralık 2026)
@@ -81,7 +83,6 @@ export function TripCreator({ region, regionPoint, firstStop, places, onChrome, 
   const [rejected, setRejected] = useState<Place[]>([]);
   const request = useRef<AbortController>(undefined);
   const roads = useRef<AbortController>(undefined);
-  const counted = useRef(false);
   useEffect(() => () => { request.current?.abort(); roads.current?.abort(); }, []);
 
   const matches = useMemo(() => query.trim().length < 2 ? []
@@ -123,7 +124,7 @@ export function TripCreator({ region, regionPoint, firstStop, places, onChrome, 
 
   /** `only`: tek günü başka yerlerle yeniden kur. `next`: tempo, ilgi alanı ya da ulaşım değişti, bütün plan yenilensin. */
   async function plan(only?: number, next: Taste = taste) {
-    if (!destination || (only !== undefined && request.current) || (!counted.current && plusNeeded('dayPlan'))) return;
+    if (!destination || (only !== undefined && request.current)) return;
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
@@ -141,7 +142,6 @@ export function TripCreator({ region, regionPoint, firstStop, places, onChrome, 
       }, controller.signal).catch(() => new Map<number, DraftDay>());
       if (controller.signal.aborted) return;
       setDraft(only === undefined ? days : new Map([...draft ?? [], ...days].sort((a, b) => a[0] - b[0])));
-      if (!counted.current) { counted.current = true; countPlus('dayPlan'); }
       if (days.size) haptics.success();
       const online = new AbortController();
       roads.current = online;
@@ -197,6 +197,7 @@ export function TripCreator({ region, regionPoint, firstStop, places, onChrome, 
       <Pressable accessibilityRole="button" onPress={() => actions.current.save(true)} style={({ pressed }) => [styles.quiet, pressed && styles.pressed]}>
         <Text style={styles.quietText}>{t('Günleri kendim doldurayım')}</Text>
       </Pressable>
+      <PlusQuota feature="newTrip" />
     </View> });
     else onChrome({ page: step, title: busy === 'all' ? 'Planın hazırlanıyor' : total ? 'Planın hazır' : 'Yeni gezi', onBack: () => actions.current.leavePlan(),
       footer: <TravelButton icon="checkmark" title={t('Geziyi oluştur')} disabled={busy !== undefined} onPress={() => actions.current.save(false)} /> });
@@ -244,7 +245,7 @@ export function TripCreator({ region, regionPoint, firstStop, places, onChrome, 
     return <Rise key="when" style={styles.page}>
       <View style={styles.summary}>
         <View style={styles.summaryPhoto}>{photo ? <Image source={photo.source} accessible={false} resizeMode="cover" style={styles.fill} fadeDuration={0} />
-          : <Ionicons name="location" size={24} color={travel.accent} />}</View>
+          : <JellyGlyph name="location" size={24} color={travel.accent} />}</View>
         <View style={styles.flex}>
           <Text style={styles.summaryTitle} numberOfLines={1}>{destination.region ? tType(destination.name) : tx(destination.name)}</Text>
           <Text accessibilityLiveRegion="polite" style={styles.summaryLine}>{dateRange(start, dayCount) + ' · ' + tn('{n} gün', dayCount)}</Text>
@@ -270,7 +271,7 @@ export function TripCreator({ region, regionPoint, firstStop, places, onChrome, 
   return <Rise key="plan" style={styles.page}>
     <View style={styles.hero}>
       {heroPhoto ? <Image source={heroPhoto.source} accessible={false} resizeMode="cover" style={styles.fill} fadeDuration={0} />
-        : <LinearGradient pointerEvents="none" colors={['#6B44C9', '#2E1A66']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />}
+        : <Image source={groupTopics.karavan.art} accessible={false} resizeMode="cover" style={styles.fill} fadeDuration={0} />}
       <LinearGradient pointerEvents="none" colors={['#0A102214', '#0A1022D9']} locations={[0.2, 1]} style={StyleSheet.absoluteFill} />
       <Text accessibilityRole="header" style={styles.heroTitle} numberOfLines={2}>{t('{city} gezisi', { city: tx(destination.name) })}</Text>
       <Text style={styles.heroLine}>{[dateRange(start, dayCount, true), total ? tn('{n} durak', total) : undefined].filter(Boolean).join(' · ')}</Text>
@@ -278,7 +279,7 @@ export function TripCreator({ region, regionPoint, firstStop, places, onChrome, 
     {inTurkey ? <TravelPanel style={styles.list}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: tasteOpen }} accessibilityLabel={t('Planı ayarla')} onPress={() => { haptics.selection(); setTasteOpen(!tasteOpen); }}
         style={({ pressed }) => [styles.taste, pressed && styles.pressed]}>
-        <Ionicons name="options-outline" size={20} color={travel.accent} />
+        <JellyGlyph name="options-outline" size={20} color={travel.accent} />
         <Text style={[styles.strong, styles.flex]} numberOfLines={1}>{[t(taste.pace), t(taste.interest), t(modes.find((item) => item.value === taste.mode)!.label)].join(' · ')}</Text>
         <Ionicons name={tasteOpen ? 'chevron-up' : 'chevron-down'} size={18} color={travel.faint} />
       </Pressable>
@@ -290,7 +291,7 @@ export function TripCreator({ region, regionPoint, firstStop, places, onChrome, 
     </TravelPanel> : null}
     {busy === 'all' && !draft ? <Waiting count={Math.min(dayCount, 3)} />
       : !draft?.size ? <TravelPanel style={styles.none}>
-        <Ionicons name="map-outline" size={26} color={travel.accent} />
+        <JellyGlyph name="map-outline" size={26} color={travel.accent} />
         <Text style={styles.noneTitle}>{t('Hazır plan çıkmadı')}</Text>
         <Text style={styles.muted}>{t(inTurkey ? 'Burası için yeterli yer bulunamadı. Üstteki satırdan ilgi alanını değiştir ya da geziyi oluşturup durakları kendin ekle.'
           : 'Yurt dışında duraklar kendiliğinden gelmez. Geziyi oluştur, istediğin yerleri arayıp eklersin.')}</Text>
@@ -306,7 +307,7 @@ export function TripCreator({ region, regionPoint, firstStop, places, onChrome, 
 function Row({ icon, title, line, divided, onPress }: { icon: IconName; title: string; line?: string; divided?: boolean; onPress: () => void }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={[title, line].filter(Boolean).join(', ')} onPress={onPress}
     style={({ pressed }) => [styles.row, divided && styles.divided, pressed && styles.pressed]}>
-    <View style={styles.rowIcon}><Ionicons name={icon} size={18} color={travel.accent} /></View>
+    <View style={styles.rowIcon}><JellyGlyph name={icon} size={18} color={travel.accent} /></View>
     <View style={styles.flex}>
       <Text style={styles.strong} numberOfLines={1}>{title}</Text>
       {line ? <Text style={styles.muted} numberOfLines={1}>{line}</Text> : null}

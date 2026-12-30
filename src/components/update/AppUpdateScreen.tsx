@@ -15,6 +15,7 @@ import { SpringPressable, useReduceMotion } from '../motion';
 import { TravelMaterial } from '../TravelUI';
 
 import { t, tx } from '../../i18n';
+import { JellyGlyph } from '../JellyIcon';
 export type UpdateScreenKind = 'update' | 'store' | 'whatsNew';
 
 
@@ -187,7 +188,7 @@ function UpdateNotes({ notes, separate }: { notes: ReleaseNote[]; separate?: boo
           <TravelMaterial radius={20} />
           <View style={[styles.noteIcon, { backgroundColor: tint.background }]} accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants">
-            <Ionicons name={icon} size={18} color={tint.ink} />
+            <JellyGlyph name={icon} size={18} color={tint.ink} autoPlay />
           </View>
           <View style={styles.rowText}>
             <Text style={styles.noteTitle} numberOfLines={1}>{tx(title)}</Text>
@@ -203,7 +204,7 @@ function UpdateNotes({ notes, separate }: { notes: ReleaseNote[]; separate?: boo
       return <View key={index + '-' + title} style={[styles.row, index > 0 && styles.rowDivider]}>
         <View style={[styles.rowIcon, { backgroundColor: tint.background }]} accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants">
-          <Ionicons name={icon} size={20} color={tint.ink} />
+          <JellyGlyph name={icon} size={20} color={tint.ink} autoPlay />
         </View>
         <View style={styles.rowText}>
           <Text style={styles.rowTitle}>{tx(title)}</Text>

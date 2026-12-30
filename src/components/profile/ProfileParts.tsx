@@ -1,13 +1,16 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import type { GroupTopic } from '../../data/groupTopics';
 import { t } from '../../i18n';
 import type { IconName } from '../../icons';
 import { haptics } from '../../services/haptics';
 import { liquid } from '../liquid';
 import { Pressable } from '../Pressable';
+import { Scene } from '../Scene';
 import { SlidingSelection } from '../SlidingSelection';
 import { TravelButton, travel } from '../TravelUI';
+import { JellyGlyph } from '../JellyIcon';
 
 const { ink, muted, line } = travel;
 
@@ -20,7 +23,7 @@ export function ProfileTabs<T extends string>({ items, value, accent, onChange }
       const selected = id === value;
       return <Pressable key={id} accessibilityRole="tab" accessibilityLabel={t(label)} accessibilityState={{ selected }}
         onPress={() => { if (!selected) haptics.selection(); onChange(id); }} style={styles.tab}>
-        <Ionicons name={selected ? iconOn : icon} size={23} color={selected ? accent : travel.faint} />
+        {selected ? <JellyGlyph name={iconOn} size={20} color={accent} autoPlay /> : <Ionicons name={icon} size={23} color={travel.faint} />}
         <Text style={[styles.tabText, selected && { color: accent, fontWeight: '800' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{t(label)}</Text>
       </Pressable>;
     })}
@@ -41,11 +44,11 @@ export function SectionHeader({ title, note, action, icon, onAction }: { title: 
 }
 
 /** Boş bölüm: ne olduğunu söyler ve en çok bir eylem sunar. */
-export function TabEmpty({ icon, title, body, action, actionIcon, onAction }: {
-  icon: IconName; title: string; body: string; action?: string; actionIcon?: IconName; onAction?: () => void;
+export function TabEmpty({ icon, scene, title, body, action, actionIcon, onAction }: {
+  icon: IconName; scene?: GroupTopic; title: string; body: string; action?: string; actionIcon?: IconName; onAction?: () => void;
 }) {
   return <View style={styles.empty}>
-    <View style={styles.emptyIcon}><Ionicons name={icon} size={30} color={travel.pine} /></View>
+    {scene ? <Scene of={scene} /> : <View style={styles.emptyIcon}><JellyGlyph name={icon} size={30} color={travel.pine} /></View>}
     <Text accessibilityRole="header" style={styles.emptyTitle}>{title}</Text>
     <Text style={styles.emptyBody}>{body}</Text>
     {action && onAction ? <TravelButton title={action} icon={actionIcon} onPress={onAction} style={styles.emptyAction} /> : null}

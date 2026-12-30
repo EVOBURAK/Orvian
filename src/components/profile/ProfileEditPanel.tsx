@@ -6,7 +6,7 @@ import { dual } from '../../appearance/darkColors';
 import { t, tType, tx } from '../../i18n';
 import { Alert } from '../../services/appAlert';
 import { haptics } from '../../services/haptics';
-import { PlusBadge } from '../PlusBadge';
+import { AccountBadge, type Marked } from '../PlusBadge';
 import { Pressable } from '../Pressable';
 import { TravelPanel, TravelTabs, travel } from '../TravelUI';
 import { CoverChoices, ProfileCover } from './ProfileCover';
@@ -19,7 +19,7 @@ type Props = {
   bio: string;
   accent: string;
   photo?: string | null;
-  plus?: boolean;
+  marks: Marked;
   accents: readonly { color: string; name: string }[];
   pickingPhoto: boolean;
   error?: string;
@@ -54,7 +54,7 @@ function useKeyboardOpen() {
  * ekrana sığar. Klavye açılınca önizleme çekilir, bütün alanlar görünür kalır. "Kaydet" sayfanın altında sabittir.
  */
 export function ProfileEditPanel({
-  cover, onCover, name, bio, accent, photo, plus, accents, pickingPhoto, error, handle,
+  cover, onCover, name, bio, accent, photo, marks, accents, pickingPhoto, error, handle,
   onName, onBio, onAccent, onChoosePhoto, onRemovePhoto,
 }: Props) {
   const { fontScale, height } = useWindowDimensions();
@@ -88,7 +88,7 @@ export function ProfileEditPanel({
         </Pressable>
         <View style={styles.previewName}>
           <Text style={[styles.name, !name.trim() && styles.nameEmpty]} numberOfLines={1}>{shownName}</Text>
-          {plus ? <PlusBadge size={19} /> : null}
+          <AccountBadge of={marks} size={19} />
         </View>
         {handle ? <Text style={styles.previewHandle} numberOfLines={1}>@{handle}</Text> : null}
         {bio ? <Text style={styles.previewBio} numberOfLines={2}>{bio}</Text> : null}

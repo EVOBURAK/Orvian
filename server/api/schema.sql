@@ -344,6 +344,12 @@ CREATE TABLE IF NOT EXISTS business_accounts (
  lat REAL, lon REAL, status TEXT NOT NULL DEFAULT 'pending', note TEXT, place TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, reviewed_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS business_accounts_status ON business_accounts(status, updated_at);
+-- İşletmenin logosu: onaylı işletmede kişinin fotoğrafının yerine her yerde bu görünür.
+CREATE TABLE IF NOT EXISTS business_logos (member TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, media TEXT NOT NULL);
+-- Hesap işareti, yalnız yönetim konsolundan verilir. kind: verified (onaylı hesap) | creator (influencer).
+CREATE TABLE IF NOT EXISTS user_marks (member TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, at INTEGER NOT NULL);
+-- Yaş adımını geçen hesap: başka cihazda ve yeni kurulumda bir daha sorulmaz. Doğum tarihi ya da yaş yazılmaz.
+CREATE TABLE IF NOT EXISTS age_confirmed (member TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, at INTEGER NOT NULL);
 
 -- Gruplar (30 Aralık 2026, groups.js). Hazır grupların sahibi yoktur (official = 1). role: owner | admin | member | pending.
 CREATE TABLE IF NOT EXISTS travel_groups (

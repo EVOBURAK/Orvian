@@ -342,7 +342,7 @@ export function StoryViewer({ people: given, start, from, active = true, now, on
                 <PersonAvatar name={person.author.name} avatar={person.author.avatar} size={38} />
                 <View style={styles.whoText}>
                   <View style={styles.nameRow}>
-                    <View style={styles.shrink}><PersonName name={album ? album.title : person.own ? t('Hikâyen') : person.author.name} plus={person.author.plus} biz={person.author.biz} style={styles.name} size={15} /></View>
+                    <View style={styles.shrink}><PersonName name={album ? album.title : person.own ? t('Hikâyen') : person.author.name} plus={person.author.plus} biz={person.author.biz} mark={person.author.mark} style={styles.name} size={15} /></View>
                     <Text style={styles.time} numberOfLines={1}>{story.local ? t('Yalnız sende') : ageLabel(story.createdAt, now)}</Text>
                   </View>
                   {story.visibility === 'friends' ? <View style={styles.close}><Ionicons name="people" size={12} color="#FFFFFF" /><Text style={styles.closeText}>{t('Arkadaşlar')}</Text></View> : null}
@@ -466,7 +466,7 @@ function ViewersPanel({ story, height, bottom, onClose, onPerson, onRemove, onCo
         renderItem={({ item }) => <Pressable accessibilityRole="button" disabled={!onPerson} onPress={() => onPerson?.(item.person)} style={({ pressed }) => [styles.viewer, pressed && styles.pressed]}>
           <PersonAvatar name={item.person.name} avatar={item.person.avatar} size={46} />
           <View style={styles.viewerText}>
-            <PersonName name={item.person.name} plus={item.person.plus} biz={item.person.biz} style={styles.viewerName} />
+            <PersonName name={item.person.name} plus={item.person.plus} biz={item.person.biz} mark={item.person.mark} style={styles.viewerName} />
             <Text style={styles.viewerNote} numberOfLines={1}>{poll && item.choice !== null ? poll.options[item.choice] : '@' + item.person.handle}</Text>
           </View>
           {item.liked ? <Ionicons name="heart" size={20} color={pin('#FF4D67')} accessibilityLabel={t('Beğendi')} /> : null}

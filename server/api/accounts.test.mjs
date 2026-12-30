@@ -63,6 +63,25 @@ assert.equal((await call('/v1/users/mert', { as: 'zeynep' })).data.user.role, un
 assert.deepEqual((await manage('roles')).data.rows.map((row) => [row.member, row.role]), [['mert', 'admin'], ['ayse', 'mod']]);
 assert.deepEqual((await manage('users?q=mert')).data.rows.map((row) => row.role), ['admin']);
 
+// 1b) Hesap işareti yalnız konsoldan; herkes görür. Yaş onayı hesaba yazılır, yalnız kişinin kendisine döner.
+assert.equal((await call('/v1/console/set-mark', { as: 'ayse', method: 'POST', body: { target: 'user:ayse', mark: 'verified' } })).status, 403);
+assert.equal((await manage('set-mark', { target: 'user:can', mark: 'yıldız' })).status, 400);
+assert.equal((await manage('set-mark', { target: 'user:yok', mark: 'creator' })).status, 404);
+assert.equal((await manage('set-mark', { target: 'user:can', mark: 'creator' })).status, 200);
+assert.equal((await call('/v1/users/can', { as: 'zeynep' })).data.user.mark, 'creator');
+assert.equal((await manage('set-mark', { target: 'user:can', mark: 'verified' })).status, 200);
+assert.equal((await call('/v1/me', { as: 'can' })).data.user.mark, 'verified');
+assert.equal((await manage('users?q=can')).data.rows[0].mark, 'verified');
+assert.equal((await manage('set-mark', { target: 'user:can', mark: '' })).status, 200);
+assert.equal((await call('/v1/users/can', { as: 'zeynep' })).data.user.mark, undefined);
+assert.equal((await call('/v1/me', { as: 'can' })).data.user.ageConfirmed, false);
+assert.equal((await call('/v1/me', { as: 'can', method: 'PATCH', body: {} })).status, 400);
+assert.equal((await call('/v1/me', { as: 'can', method: 'PATCH', body: { ageConfirmed: true } })).status, 200);
+assert.equal((await call('/v1/me', { as: 'can', method: 'PATCH', body: { ageConfirmed: true } })).status, 200, 'ikinci kez de sorunsuz');
+assert.equal((await call('/v1/me', { as: 'can' })).data.user.ageConfirmed, true);
+assert.equal((await call('/v1/me', { as: 'can', method: 'PATCH', body: { bio: 'yol' } })).data.user.ageConfirmed, true);
+assert.equal((await call('/v1/users/can', { as: 'zeynep' })).data.user.ageConfirmed, undefined, 'başkasına söylenmez');
+
 // 2) Şikâyet kuyruğu: herkese açık içerik görünür, özel mesaj görünmez (yalnız sayısı).
 post('p1', 'can', ['ayse', 'zeynep']); post('p2', 'can', ['zeynep']);
 sql.prepare('INSERT INTO flags (target,reporter,reason,created_at) VALUES (?,?,?,?)').run('message:m1', 'zeynep', 'Taciz', Date.now());
@@ -134,6 +153,34 @@ assert.equal((await save({ ...shop, name: 'Orvian Resmî' })).data.business.stat
 await save(shop);
 await manage('review-business', { target: 'user:kafe', approve: true });
 
+// 6b) Logo: yalnız kendi yüklediği görsel; yeniden incelenir, onaylanınca fotoğrafın yerine her yerde görünür, değişince eskisi silinir.
+sql.exec('DELETE FROM rate');
+const upload = (id, owner) => { sql.prepare('INSERT INTO media (id,owner,type,size,created_at) VALUES (?,?,?,?,?)').run(id, owner, 'image/png', 3, Date.now());
+  sql.prepare('INSERT INTO media_parts (id,part,data) VALUES (?,?,?)').run(id, 0, new Uint8Array([1, 2, 3])); };
+const kept = (id) => sql.prepare('SELECT (SELECT count(*) FROM media WHERE id=?1) + (SELECT count(*) FROM media_parts WHERE id=?1) n').get(id).n;
+const face = async () => (await call('/v1/users/kafe', { as: 'zeynep' })).data.user;
+upload('yuz', 'kafe'); upload('logo1', 'kafe'); upload('logo2', 'kafe'); upload('yabanci', 'zeynep');
+sql.prepare("UPDATE users SET avatar='yuz' WHERE id='kafe'").run();
+assert.match((await face()).avatar, /\/m\/yuz$/);
+assert.equal((await save({ ...shop, logo: 'yabanci' })).status, 400, 'başkasının görseli logo olmaz');
+let branded = (await save({ ...shop, logo: 'http://x/m/logo1' })).data.business;
+assert.equal(branded.status, 'pending');
+assert.match(branded.logo, /\/m\/logo1$/);
+assert.match((await face()).avatar, /\/m\/yuz$/, 'onaydan önce logo görünmez');
+assert.equal((await manage('business')).data.rows[0].logo, 'logo1');
+await manage('review-business', { target: 'user:kafe', approve: true });
+assert.match((await face()).avatar, /\/m\/logo1$/);
+assert.match((await face()).business.logo, /\/m\/logo1$/);
+assert.equal((await save({ ...shop, hours: '7/24' })).data.business.status, 'approved', 'logo göndermeyen eski uygulama logoyu düşürmez');
+assert.match((await call('/v1/business/me', { as: 'kafe' })).data.business.logo, /\/m\/logo1$/);
+branded = (await save({ ...shop, logo: 'logo2' })).data.business;
+assert.deepEqual([branded.status, kept('logo1'), kept('logo2')], ['pending', 0, 2]);
+assert.match((await face()).avatar, /\/m\/yuz$/);
+await manage('review-business', { target: 'user:kafe', approve: true });
+branded = (await save({ ...shop, logo: null })).data.business;
+assert.deepEqual([branded.status, branded.logo, kept('logo2')], ['approved', null, 0], 'logoyu kaldırmak onay istemez');
+upload('logo3', 'kafe'); await save({ ...shop, logo: 'logo3' }); await manage('review-business', { target: 'user:kafe', approve: true });
+
 // 7) Sayılar: onaylı işletmeye sayılır, olmayan hesaba yazılmaz. Haritadaki yeri bağlanınca raporu panelde.
 const count = (t, e, n = 1) => call('/v1/sponsor-events', { method: 'POST', body: { items: [{ t, e, n }] } });
 await count('biz:kafe', 'view', 3); await count('biz:kafe', 'route'); await count('biz:zeynep', 'view', 5);
@@ -146,13 +193,15 @@ mine = (await call('/v1/business/me', { as: 'kafe' })).data;
 assert.deepEqual([mine.stats.view.total, mine.stats.view.days.at(-1), mine.stats.route.total, mine.days], [3, 3, 1, 30]);
 assert.deepEqual([mine.place.name, mine.place.tier, mine.place.stats.view.total], ['Mavi Kapı', 2, 4]);
 
+sql.exec('DELETE FROM rate');
 // 8) Yetki geri alınınca ekran kapanır; hesap silinince işletme, yetki ve sayılar da gider.
 await manage('set-role', { target: 'user:ayse', role: '' });
 assert.equal((await call('/v1/staff', { as: 'ayse' })).status, 404);
 assert.equal((await call('/v1/business', { as: 'kafe', method: 'DELETE' })).status, 200);
+assert.deepEqual([kept('logo3'), kept('yuz')], [0, 2], 'kapanınca logo gider, kişinin fotoğrafı kalır');
 assert.equal((await call('/v1/users/kafe', { as: 'zeynep' })).data.user.biz, undefined);
 await save(shop); await manage('review-business', { target: 'user:kafe', approve: true }); await manage('set-role', { target: 'user:kafe', role: 'mod' }); await count('biz:kafe', 'view');
 assert.equal((await call('/v1/me', { as: 'kafe', method: 'DELETE' })).status, 200);
-for (const [table, where] of [['business_accounts', "member='kafe'"], ['account_roles', "member='kafe'"], ['sponsor_stats', "target='biz:kafe'"]])
+for (const [table, where] of [['business_accounts', "member='kafe'"], ['business_logos', "member='kafe'"], ['account_roles', "member='kafe'"], ['sponsor_stats', "target='biz:kafe'"]])
   assert.equal(sql.prepare(`SELECT count(*) n FROM ${table} WHERE ${where}`).get().n, 0, table);
 console.log('accounts: tamam');

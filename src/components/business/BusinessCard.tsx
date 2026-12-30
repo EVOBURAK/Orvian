@@ -1,6 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useEffect } from 'react';
-import { Linking, StyleSheet, Text, View } from 'react-native';
+import { Image, Linking, StyleSheet, Text, View } from 'react-native';
+import { pin } from '../../appearance/darkColors';
 import { t } from '../../i18n';
 import type { IconName } from '../../icons';
 import { haptics } from '../../services/haptics';
@@ -8,7 +9,7 @@ import { openWebUrl } from '../../services/safeUrl';
 import { countSponsor } from '../../services/sponsorStats';
 import { businessKind, type BusinessProfile } from '../../services/social/accounts';
 import { liquid } from '../liquid';
-import { BusinessBadge } from '../PlusBadge';
+import { AccountBadge } from '../PlusBadge';
 import { Pressable } from '../Pressable';
 import { TravelPanel, travel } from '../TravelUI';
 
@@ -18,7 +19,7 @@ export type BusinessTarget = { name: string; latitude: number; longitude: number
  * İşletme profilinin kartı (30 Aralık 2026): türü, tanıtımı, adresi, saatleri ve ulaşma düğmeleri. `memberId` verilirse
  * görülme ve dokunmalar sayılır (yalnız adet, kimin yaptığı gitmez); kendi profilinde ve önizlemede verilmez.
  */
-export function BusinessCard({ business, memberId, onDirections }: { business: BusinessProfile; memberId?: string; onDirections?: (target: BusinessTarget) => void }) {
+export function BusinessCard({ business, plus, memberId, onDirections }: { business: BusinessProfile; plus?: boolean; memberId?: string; onDirections?: (target: BusinessTarget) => void }) {
   const kind = businessKind(business.kind);
   const { phone, url, point } = business;
   const count = (event: 'view' | 'route' | 'web' | 'call') => { if (memberId) countSponsor('biz-' + memberId, event); };
@@ -30,9 +31,10 @@ export function BusinessCard({ business, memberId, onDirections }: { business: B
   ].filter((item) => item !== undefined);
   return <TravelPanel style={styles.card}>
     <View style={styles.head}>
-      <View style={styles.icon}><Ionicons name={kind.icon} size={24} color={travel.pine} /></View>
+      {business.logo ? <Image source={{ uri: business.logo }} style={styles.logo} resizeMode="cover" accessible={false} />
+        : <View style={styles.icon}><Ionicons name={kind.icon} size={24} color={travel.pine} /></View>}
       <View style={styles.flex}>
-        <View style={styles.title}><Text accessibilityRole="header" style={styles.name}>{business.name}</Text><BusinessBadge size={19} explain /></View>
+        <View style={styles.title}><Text accessibilityRole="header" style={styles.name}>{business.name}</Text><AccountBadge of={{ biz: business.kind, plus }} size={20} explain /></View>
         <Text style={styles.kind}>{t(kind.label)}</Text>
       </View>
     </View>
@@ -56,6 +58,7 @@ function Line({ icon, text }: { icon: IconName; text: string }) {
 const styles = StyleSheet.create({
   card: { padding: 16, gap: 11, borderRadius: 26 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 13 },
+  logo: { width: 56, height: 56, borderRadius: 18, borderCurve: 'continuous', borderWidth: StyleSheet.hairlineWidth, borderColor: travel.line, backgroundColor: pin('#FFFFFF') },
   icon: { width: 50, height: 50, borderRadius: 17, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: travel.mint },
   flex: { flex: 1, minWidth: 0 },
   title: { flexDirection: 'row', alignItems: 'center', gap: 6 },

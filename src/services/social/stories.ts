@@ -16,7 +16,7 @@ export type Story = {
   /** Yalnız bu cihazda duran hikâye (gönderilirken ya da topluluğa bağlı değilken). */
   local?: FeedPost; place?: Place;
 };
-export type StoryAuthor = Pick<SocialUser, 'id' | 'name' | 'handle' | 'avatar' | 'plus' | 'biz'>;
+export type StoryAuthor = Pick<SocialUser, 'id' | 'name' | 'handle' | 'avatar' | 'plus' | 'biz' | 'mark'>;
 export type StoryPerson = { author: StoryAuthor; friend: boolean; own: boolean; stories: Story[]; /** Öne çıkan albümün adı ve kimliği. */ album?: { id: string; title: string } };
 export type StoryViewer = { person: SocialUser; at: number; liked: boolean; choice: number | null };
 export type Highlight = { id: string; title: string; stories: Story[] };

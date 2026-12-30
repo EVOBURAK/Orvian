@@ -1,5 +1,5 @@
 import { vehicleRoute } from './vehicle.js';
-import { FREE_ASKS, freeTier } from './plus.js';
+import { askQuota, freeTier } from './plus.js';
 
 /*
  * ORVIAN ASİSTANI (21 Aralık 2026): Cloudflare Workers AI ile yer hakkında soru-cevap.
@@ -320,9 +320,10 @@ export async function aiRoute(request, env, ctx, { me, method, path }, { json, f
     }
   }
 
-  // Mağaza açıksa ücretsiz hesap günde FREE_ASKS soru sorar; Plus'ın sınırı yalnız kötüye kullanıma karşıdır.
+  // Mağaza açıksa ücretsiz hesap haftada FREE_ASKS soru sorar (plus.js); Plus'ın sınırı yalnız kötüye kullanıma karşıdır.
   if (freeTier(env, me)) {
-    if (await limited(env, 'ai-free', me.id, FREE_ASKS, 86_400_000)) return json({ error: 'Bugünlük ücretsiz soru hakkın doldu.', plus: true }, 429);
+    const full = await askQuota(env, me.id, json);
+    if (full) return full;
   } else if (await limited(env, 'ai-hour', me.id, me.plus > Date.now() ? PLUS_HOURLY : HOURLY, 3_600_000)
     || await limited(env, 'ai-day', me.id, me.plus > Date.now() ? PLUS_DAILY : DAILY, 86_400_000)) {
     return fail(429, 'Bugünlük soru hakkın doldu, biraz sonra tekrar dene.');

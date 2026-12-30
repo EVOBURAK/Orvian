@@ -13,9 +13,10 @@ import { Alert } from '../../services/appAlert';
 import { aiEstimate, carColors, carName, listEstimate, measuredConsumption, useGarage, type AiEstimate, type Car, type CarColor } from '../../services/garage';
 import { haptics } from '../../services/haptics';
 import { pin } from '../../appearance/darkColors';
-import { plusNeededFor, plusOnly } from '../../services/plusGate';
+import { countPlus, plusNeeded, plusNeededFor, plusOnly } from '../../services/plusGate';
 import { fuelUnits, type FuelKind } from '../../services/tripInsights';
 import { PlusCorner } from '../PlusBadge';
+import { PlusQuota } from '../PlusBanner';
 import { CarArt } from './CarArt';
 import { Pressable } from '../Pressable';
 import { Sheet } from '../Sheet';
@@ -257,11 +258,12 @@ function FuelLog({ garage }: { garage: ReturnType<typeof useGarage> }) {
   const ready = readWhole(km) !== undefined && readNumber(amount) !== undefined;
   function add() {
     const at = readWhole(km), used = readNumber(amount);
-    if (!at || !used || plusNeededFor('fills', mine.length)) return;
+    if (!at || !used || plusNeeded('fills')) return;
     if (used > 400 || at > 3_000_000) { Alert.alert(t('Değerleri kontrol et'), t('Kilometre ya da miktar çok büyük görünüyor.')); return; }
     if (mine.some((fill) => fill.km === at)) { Alert.alert(t('Bu kilometre kayıtlı'), t('Aynı kilometrede bir dolum zaten var.')); return; }
     Keyboard.dismiss();
     haptics.success();
+    countPlus('fills');
     addFill({ car: car.id, at: Date.now(), km: at, amount: used, paid: readNumber(paid) });
     setKm(''); setAmount(''); setPaid('');
   }
@@ -283,6 +285,7 @@ function FuelLog({ garage }: { garage: ReturnType<typeof useGarage> }) {
       {input(t('Tutar ₺'), paid, setPaid, 'decimal-pad')}
     </View>
     <TravelButton secondary icon="add" title={t(electric ? 'Şarjı ekle' : 'Dolumu ekle')} disabled={!ready} onPress={add} />
+    <PlusQuota feature="fills" />
     {(all ? mine : mine.slice(0, 4)).map((fill) => <Pressable key={fill.id} accessibilityRole="button" accessibilityHint={t('Sil')} style={({ pressed }) => [styles.fill, pressed && styles.pressed]}
       onPress={() => Alert.alert(t('Kayıt silinsin mi?'), undefined, [{ text: t('Vazgeç'), style: 'cancel' }, { text: t('Sil'), style: 'destructive', onPress: () => removeFill(fill.id) }])}>
       <Text style={[styles.body, styles.flex]} numberOfLines={1}>{new Date(fill.at).toLocaleDateString(currentLocale(), { day: 'numeric', month: 'short' }) + ' · ' + fill.km.toLocaleString(currentLocale()) + ' km'}</Text>

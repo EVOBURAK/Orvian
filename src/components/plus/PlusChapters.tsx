@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { Animated, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { pin } from '../../appearance/darkColors';
 import { carBodies, type CarBody } from '../../data/carBodies';
-import { countLimits, dailyLimits, plusLooks } from '../../data/plus';
+import { countLimits, plusLooks, quotas } from '../../data/plus';
 import { t } from '../../i18n';
 import { carColors, type CarColor } from '../../services/garage';
 import { haptics } from '../../services/haptics';
@@ -27,7 +27,7 @@ export function PlusChapters() {
   return <View style={styles.chapters}>
     <MapLooks />
     <Garage />
-    <Chapter title={t('Orvian’a istediğin kadar sor')} detail={t('Rota, yer, süre, hava: ne merak edersen. Ücretsiz hesapta günde {n} soru var.', { n: dailyLimits.ask })}>
+    <Chapter title={t('Orvian’a istediğin kadar sor')} detail={t('Rota, yer, süre, hava: ne merak edersen. Ücretsiz hesapta haftada {n} soru var.', { n: quotas.ask.n })}>
       <View style={[styles.frame, styles.chat]}>
         <Image source={plusPhotos.cat} accessible={false} resizeMode="contain" fadeDuration={0} style={styles.cat} />
         <View style={styles.bubbles}>

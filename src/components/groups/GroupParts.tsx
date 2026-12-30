@@ -16,10 +16,11 @@ import { Pressable } from '../Pressable';
 import { travel } from '../TravelUI';
 
 /** Kapak: üyelerin fotoğrafı, yoksa konunun çizimi. */
-export function GroupCover({ group, style, shade, children }: { group: Pick<Group, 'topic' | 'cover'>; style?: StyleProp<ViewStyle>; shade?: boolean; children?: ReactNode }) {
+export function GroupCover({ group, style, shade, large, children }: { group: Pick<Group, 'topic' | 'cover'>; style?: StyleProp<ViewStyle>; shade?: boolean; large?: boolean; children?: ReactNode }) {
   const [failed, setFailed] = useState(false);
+  const topic = topicOf(group.topic);
   return <View style={[styles.cover, style]}>
-    <Image source={group.cover && !failed ? { uri: group.cover } : topicOf(group.topic).art} onError={() => setFailed(true)} resizeMode="cover" fadeDuration={0} accessible={false} style={styles.fill} />
+    <Image source={group.cover && !failed ? { uri: group.cover } : large ? topic.art : topic.small} onError={() => setFailed(true)} resizeMode="cover" fadeDuration={0} accessible={false} style={styles.fill} />
     {shade ? <LinearGradient pointerEvents="none" colors={[pin('#08122800'), pin('#081228D9')]} locations={[0.28, 1]} style={StyleSheet.absoluteFill} /> : null}
     {children}
   </View>;

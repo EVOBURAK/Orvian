@@ -129,17 +129,21 @@ function Root({ fontsReady }: { fontsReady: boolean }) {
     return <Fragment key={revision}><StatusBar style="dark" /><EmailVerifyGate /></Fragment>;
   }
 
-  // Topluluk hesabı yaş sınırlı (Resmî Gazete 33396 ve App Store 1.2.1): bir kez sorulur, tarih saklanmaz.
-  if (apiEnabled && !account.ageConfirmed) {
+  // Topluluk hesabı yaş sınırlı (Resmî Gazete 33396 ve App Store 1.2.1): hesap başına bir kez sorulur, tarih saklanmaz.
+  // Yanıtı sunucu da bilir (SocialContext); hesap başka cihazda geçtiyse sorulmasın diye önce cevabı beklenir.
+  if (apiEnabled && !account.ageConfirmed && !social.me?.ageConfirmed) {
+    if (social.status === 'connecting') return <Opening/>;
     const { AgeGate } = require('./src/components/account/AgeGate') as typeof import('./src/components/account/AgeGate');
     return <Fragment key={revision}><StatusBar style="dark" /><AgeGate /></Fragment>;
   }
 
+  // AccountHost iki durumda da aynı yerde durur: ekran değişirken sürmekte olan yedek eşitlemesi baştan başlamaz.
+  let screen = fontsReady ? signedInApp : <Opening/>;
   if (!onboarded || (apiEnabled && !social.me?.chosen)) {
     const { OnboardingScreen } = require('./src/screens/OnboardingScreen') as typeof import('./src/screens/OnboardingScreen');
-    return <Fragment key={revision}><StatusBar style="dark" /><OnboardingScreen /><AccountHost /></Fragment>;
+    screen = <Fragment key={revision}><StatusBar style="dark" /><OnboardingScreen /></Fragment>;
   }
-  return fontsReady ? <>{signedInApp}<AccountHost /></> : <Opening/>;
+  return <>{screen}<AccountHost /></>;
 }
 
 export default function App() {

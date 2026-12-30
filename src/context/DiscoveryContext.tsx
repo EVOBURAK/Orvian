@@ -19,6 +19,7 @@ import { clearPlaceCache, pruneMapRegionCache } from '../services/placeCache';
 import type { TravelPoint } from '../services/timelineImport';
 import { emptyTravelMemory, normalizeTravelMemory, rememberRoute } from '../services/travelMemory';
 import type { RouteMemory, TravelMemory } from '../services/travelMemory';
+import type { AccountMark } from '../services/social/accounts';
 import { createDiscoveryWriter } from './discoveryPersistence';
 
 export type SavedRoute = {
@@ -55,7 +56,7 @@ export type Trip = {
   shared?: SharedTripInfo;
 };
 export type TripRole = 'owner' | 'editor' | 'viewer';
-export type TripMember = { id: string; name: string; handle: string; avatar: string | null; role: TripRole; plus?: boolean };
+export type TripMember = { id: string; name: string; handle: string; avatar: string | null; role: TripRole; plus?: boolean; biz?: string; mark?: AccountMark };
 export type SharedTripInfo = {
   /** Sunucudaki gezi kimliği (yerel `Trip.id` ondan farklı olabilir: gezi önce bu cihazda açıldıysa). */
   id: string;

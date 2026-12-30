@@ -17,6 +17,7 @@ import { ButtonMaterial, Glass, Surface } from './Glass';
 
 import { currentLocale, tx, upper } from '../i18n';
 import { flow } from '../i18n/direction';
+import { JellyGlyph } from './JellyIcon';
 type ScreenProps = PropsWithChildren<ScrollViewProps & {
   ref?: Ref<ComponentRef<typeof ScrollView>>;
   /** Ekranın tepesinde, kenardan kenara uzanan kapak alanı. Verilirse üst güvenli alan kapağa bırakılır. */
@@ -248,7 +249,7 @@ export function Choice({ label, selected, onPress, icon }: { label: string; sele
 export function StatusCard({ icon, title, detail, action }: { icon: IconName; title: string; detail?: string; action?: ReactNode }) {
   return (
     <View style={ui.status}>
-      <View style={ui.statusIcon}><Ionicons name={icon} size={24} color={colors.green} /></View>
+      <View style={ui.statusIcon}><JellyGlyph name={icon} size={24} color={colors.green} /></View>
       <Text style={[ui.statusTitle, ui.center]}>{tx(title)}</Text>
       {detail ? <Text style={[ui.muted, ui.center]}>{tx(detail)}</Text> : null}
       {action}

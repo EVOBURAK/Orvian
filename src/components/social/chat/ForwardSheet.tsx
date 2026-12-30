@@ -37,7 +37,7 @@ export function ForwardSheet({ visible, preview, onClose, onSend }: { visible: b
         style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
         <PersonAvatar name={friend.name} avatar={friend.avatar} size={44} />
         <View style={styles.copy}>
-          <PersonName style={styles.name} name={friend.name} plus={friend.plus} biz={friend.biz} />
+          <PersonName style={styles.name} name={friend.name} plus={friend.plus} biz={friend.biz} mark={friend.mark} />
           <Text style={styles.handle} numberOfLines={1}>@{friend.handle}</Text>
         </View>
         <Ionicons name={selected ? 'checkmark-circle' : 'ellipse-outline'} size={26} color={selected ? chat.accent : '#C9BDD6'} />

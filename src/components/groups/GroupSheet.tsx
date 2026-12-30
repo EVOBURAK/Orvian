@@ -19,6 +19,7 @@ import { applyGroup, deleteEvent, deleteGroup, groupAbout, groupName, isManager,
   type Group, type GroupDetail, type GroupEvent, type GroupPerson } from '../../services/social/groups';
 import { useRemoteFeed } from '../../services/social/useRemoteFeed';
 import { AddDiscoveryModal } from '../AddDiscoveryModal';
+import { useOwnFace } from '../business/useOwnFace';
 import { PhotoViewer } from '../feed/FeedSheets';
 import { RemoteCommentsSheet } from '../feed/RemoteComments';
 import { remoteToPost, sharePost } from '../feed/postTools';
@@ -35,6 +36,7 @@ import { ComposeBar } from '../feed/ComposeBar';
 import { EventCard, EventEditor, SafetyNote } from './EventParts';
 import { GroupEditor } from './GroupEditor';
 import { Faces, GroupCover, JoinButton, memberText } from './GroupParts';
+import { JellyGlyph } from '../JellyIcon';
 
 const roleText = { owner: 'Kurucu', admin: 'Yönetici' } as const;
 const failure = (problem: unknown) => Alert.alert(t('Olmadı'), problem instanceof Error ? tx(problem.message) : t('Tekrar dene.'));
@@ -44,7 +46,8 @@ export function GroupSheet({ id, initial, onClose, onDirections }: { id: string;
   /** Verilmezse (profilin içinden açılınca) yol tarifi seçeneği çıkmaz. */ onDirections?: (target: DirectionsTarget) => void }) {
   const { top, bottom } = useSafeAreaInsets();
   const { me, report } = useSocial();
-  const { region, profileName, profilePhotoUri } = useDiscovery();
+  const { region, profileName } = useDiscovery();
+  const profilePhotoUri = useOwnFace();
   const [detail, setDetail] = useState<GroupDetail | undefined>(initial && { group: initial, people: [], events: [] });
   const [failed, setFailed] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -145,7 +148,7 @@ export function GroupSheet({ id, initial, onClose, onDirections }: { id: string;
 
   const people = detail?.people ?? [], events = detail?.events ?? [], waiting = detail?.waiting ?? [];
   const header = group ? <View>
-    <GroupCover key={group.cover} group={group} shade style={[styles.cover, { height: 268 + top }]}>
+    <GroupCover key={group.cover} group={group} shade large style={[styles.cover, { height: 268 + top }]}>
       <LinearGradient pointerEvents="none" colors={[pin('#08122699'), pin('#08122600')]} style={[styles.coverTop, { height: top + 84 }]} />
       <View style={styles.badge}><Ionicons name={topicOf(group.topic).icon} size={15} color={pin('#FFFFFF')} /><Text style={styles.badgeText}>{t(topicOf(group.topic).label)}</Text></View>
       <Text accessibilityRole="header" style={styles.name}>{groupName(group)}</Text>
@@ -163,7 +166,7 @@ export function GroupSheet({ id, initial, onClose, onDirections }: { id: string;
         <Text style={styles.sectionTitle}>{tn('{n} kişi katılmak istiyor', waiting.length)}</Text>
         {waiting.map((person) => <View key={person.id} style={styles.person}>
           <Pressable accessibilityRole="button" onPress={() => openPerson(person)} style={styles.personTap}><PersonAvatar name={person.name} avatar={person.avatar} size={44} />
-            <View style={styles.flex}><PersonName name={person.name} plus={person.plus} biz={person.biz} style={styles.personName} /><Text style={styles.personMeta} numberOfLines={1}>@{person.handle}</Text></View></Pressable>
+            <View style={styles.flex}><PersonName name={person.name} plus={person.plus} biz={person.biz} mark={person.mark} style={styles.personName} /><Text style={styles.personMeta} numberOfLines={1}>@{person.handle}</Text></View></Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={t('Reddet') + ', ' + person.name} disabled={busy} onPress={() => { void answer(person, 'remove'); }} style={[styles.round, liquid.quiet]}><Ionicons name="close" size={20} color={travel.ink} /></Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={t('Kabul et') + ', ' + person.name} disabled={busy} onPress={() => { void answer(person, 'accept'); }} style={[styles.round, liquid.primary]}><Ionicons name="checkmark" size={20} color="#FFFFFF" /></Pressable>
         </View>)}
@@ -182,7 +185,7 @@ export function GroupSheet({ id, initial, onClose, onDirections }: { id: string;
       {readable ? <View style={styles.section}>
         <Text accessibilityRole="header" style={styles.sectionTitle}>{t('Paylaşımlar')}</Text>
         {member ? <ComposeBar name={profileName || me?.name || ''} avatar={profilePhotoUri ?? me?.avatar} text={t('Gruba bir şey yaz')} onPress={() => setPanel({ kind: 'post' })} /> : null}
-      </View> : detail && !failed ? <View style={styles.locked}><Ionicons name="lock-closed-outline" size={26} color={travel.pine} />
+      </View> : detail && !failed ? <View style={styles.locked}><JellyGlyph name="lock-closed-outline" size={26} color={travel.pine} />
         <Text style={styles.lockedText}>{group.role === 'pending' ? t('Yönetici onaylayınca paylaşımlar ve buluşmalar burada açılır.') : t('Bu grubun paylaşımlarını ve buluşmalarını yalnız üyeler görür.')}</Text></View> : null}
     </View>
   </View> : undefined;
@@ -213,7 +216,7 @@ export function GroupSheet({ id, initial, onClose, onDirections }: { id: string;
       <View style={styles.people}>{people.map((person) => <Pressable key={person.id} accessibilityRole="button" disabled={person.id === me?.id} onPress={() => { haptics.selection(); if (manager) memberMenu(person); else leaveMembers(person); }}
         style={({ pressed }) => [styles.personTap, pressed && styles.pressed]}>
         <PersonAvatar name={person.name} avatar={person.avatar} size={48} />
-        <View style={styles.flex}><PersonName name={person.name} plus={person.plus} biz={person.biz} style={styles.personName} /><Text style={styles.personMeta} numberOfLines={1}>@{person.handle}</Text></View>
+        <View style={styles.flex}><PersonName name={person.name} plus={person.plus} biz={person.biz} mark={person.mark} style={styles.personName} /><Text style={styles.personMeta} numberOfLines={1}>@{person.handle}</Text></View>
         {person.role === 'owner' || person.role === 'admin' ? <Text style={styles.role}>{t(roleText[person.role])}</Text> : null}
       </Pressable>)}</View>
     </Sheet>

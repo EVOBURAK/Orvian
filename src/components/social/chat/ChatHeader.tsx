@@ -38,7 +38,7 @@ export function ChatHeader({ friend, state, muted, back, onBack, onProfile, onMo
       </View>
       <View style={styles.copy}>
         <View style={styles.nameRow}>
-          <PersonName style={styles.name} name={friend.name} plus={friend.plus} biz={friend.biz} />
+          <PersonName style={styles.name} name={friend.name} plus={friend.plus} biz={friend.biz} mark={friend.mark} />
           {muted ? <Ionicons accessibilityLabel={t('Sessizde')} name="notifications-off" size={13} color={chat.muted} /> : null}
         </View>
         <Text style={[styles.state, live && styles.live]} numberOfLines={1}>{state.typing ? t('yazıyor…') : state.online ? t('çevrimiçi') : state.seenAt ? lastSeen(state.seenAt) : '@' + friend.handle}</Text>

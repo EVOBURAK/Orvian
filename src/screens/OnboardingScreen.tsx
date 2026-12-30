@@ -1,6 +1,6 @@
 import { Scout } from '../components/WelcomeMotion';
 import { TravelOrb } from '../components/OrvianMotion';
-import { type ComponentRef, useRef, useState } from 'react';
+import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import { handleIssue, normalizeHandle } from '../services/social/identity';
 import { Image,KeyboardAvoidingView,ScrollView,StyleSheet,Text,TextInput,useWindowDimensions,View } from 'react-native';
 import { Pressable } from '../components/Pressable';
@@ -34,6 +34,13 @@ export function OnboardingScreen(){
   const valid=!!input&&!issue;
   const nameField=useRef<ComponentRef<typeof TextInput>>(null);
   const done=social.me?.chosen;
+  // Kullanıcı adı zaten seçilmiş hesap (başka cihazda açılmış ya da uygulama yeniden kurulmuş): bu adım gösterilmez.
+  const known=useRef(false);
+  useEffect(()=>{
+    if(!done||known.current||sending.current)return;
+    known.current=true;
+    completeOnboarding();
+  },[completeOnboarding,done]);
   async function save(){
     if(busy||connecting||sending.current)return;
     if(!online){social.connect();return;}
@@ -51,7 +58,7 @@ export function OnboardingScreen(){
       if(status===409 || status===400)nameField.current?.focus();
     }finally{sending.current=false;setBusy(false);}
   }
-  if(connecting)return <View style={{flex:1,alignItems:'center',justifyContent:'center',gap:24,backgroundColor:'#fff'}}><Orvian width={170}/><TravelOrb state="searching" size={32}/></View>;
+  if((connecting&&!done)||(done&&!busy))return <View style={{flex:1,alignItems:'center',justifyContent:'center',gap:24,backgroundColor:'#fff'}}><Orvian width={170}/><TravelOrb state="searching" size={32}/></View>;
   return <LinearGradient colors={['#F1EAFB','#FBF8FD','#F4EFFB']} style={{flex:1}}>
     <SafeAreaView style={{flex:1}}>
     <KeyboardAvoidingView style={{flex:1}} behavior="padding">

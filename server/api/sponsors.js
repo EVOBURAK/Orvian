@@ -88,7 +88,7 @@ export async function sponsorConsoleRead(action, url, db, { json, rows }) {
         ${count('posts')} posts,${count('posts', 'created_at>=?1')} posts_now,${count('posts', 'created_at>=?2 AND created_at<?1')} posts_before,
         ${count('direct_messages', 'created_at>=?1')} messages_now,${count('direct_messages', 'created_at>=?2 AND created_at<?1')} messages_before,
         ${count('comments', 'created_at>=?1')} comments_now,${count('likes', 'created_at>=?1')} likes_now,${count('friendships', "status='accepted'")} friends,
-        (SELECT count(DISTINCT target) FROM flags) flags,${count('journey_cards', 'approved=0 AND reports<1000000')} waiting,${count('suspended_accounts')} suspended,
+        (SELECT count(DISTINCT target) FROM flags) flags,${count('business_accounts', "status='pending'")} business,${count('journey_cards', 'approved=0 AND reports<1000000')} waiting,${count('suspended_accounts')} suspended,
         ${count('campaigns')} ads,${count('sponsored_places', 'ends_at=0 OR ends_at>?6')} places,${count('sponsored_places', 'ends_at BETWEEN ?6 AND ?7')} places_ending,
         ${count('sponsor_leads')} leads,${count('plus_members', 'max(until,gift)>?6')} plus,${count('road_reports', 'expires_at>?6')} road,${count('shared_trips')} trips,
         (SELECT coalesce(sum(size),0) FROM media) media_bytes`, from, before, now - DAY, now - 7 * DAY, now - 30 * DAY, now, now + 7 * DAY),

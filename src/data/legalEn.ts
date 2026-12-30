@@ -61,6 +61,7 @@ export function englishLegal({ contact, entity, address, minAge }: LegalFacts): 
         { title: '7. Orvian Plus and purchases', paragraphs: [
           'When the Orvian Plus subscription is on sale, it is sold through the store from which you downloaded the app. The store handles payment, renewal and refunds. '
             + 'A subscription renews automatically unless you cancel it at least 24 hours before the end of the current period. You can manage and cancel your subscription in the settings of your store account.',
+          'If a plan comes with a free trial, its length and the price that follows are shown before you confirm. Unless you cancel at least 24 hours before the trial ends, the plan you chose starts and is charged. The trial can be used once per store account.',
           'Free features and what Plus includes can change over time. What you bought stays available for the whole period you paid for.',
         ] },
         { title: '8. Advertising', paragraphs: [
@@ -113,7 +114,8 @@ export function englishLegal({ contact, entity, address, minAge }: LegalFacts): 
           'E-mail account: your name, your e-mail address and a one-way (salted) hash of your password are stored on your phone and on the Orvian server. Your password is never kept as plain text. '
             + 'To verify your e-mail address, to reset your password and to sign you in, 6-digit codes are sent to that address (from noreply@evocorp.dev).',
           'Sign in with Apple or Google: Apple or Google confirms who you are. Orvian receives the identifier of that account and, if you allow it, your name, e-mail address and profile photo.',
-          'Age: when you open an account you are asked for your date of birth. It is checked only on your phone, is not saved and is not sent to the server. Only the fact that you passed the age check is kept on your phone with your account.',
+          'Age: when you open an account you are asked for your date of birth. It is checked only on your phone, is not saved and is not sent to the server. Only the fact that you passed the age check (yes) is kept on your phone and with your Orvian account, so that you are not asked again on another phone or after reinstalling the app.',
+          'Account badge: the Orvian team can give your account a “verified” or “creator” badge. It is visible to everyone next to your name, and you can ask us to remove it at any time.',
           'The data of each account on the same phone is kept separate. When one account is signed in, the trips, visits and profile of another account are not shown.',
         ] },
         { title: '3. What is stored on your phone', paragraphs: [
@@ -172,7 +174,7 @@ export function englishLegal({ contact, entity, address, minAge }: LegalFacts): 
             + 'your phone makes this choice, and your location is not sent anywhere for it.',
           'How many times sponsored content was seen and tapped per day (directions, call, website, coupon) is kept only as a total number; your account, device and location are not written with it.',
           'Links marked “Partner” (such as hotels, tours and car rental) take you to another website; the link can contain the city you are looking at. We may earn a commission from bookings. That website’s own privacy rules apply there.',
-          'If you open a business account, the business name, type, description, phone number, website, address, location and opening hours you enter are shown to everyone on your profile once the Orvian team has approved them. '
+          'If you open a business account, the business name, logo, type, description, phone number, website, address, location and opening hours you enter are shown to everyone on your profile once the Orvian team has approved them. '
             + 'How many times per day your profile was opened and tapped is kept only as a total number; we do not record who looked. This information is deleted when you close the business account.',
           'If you send an advertising application, your business name, contact details and note are used only to reply to you; they are deleted when the matter is closed, after 180 days at the latest.',
           'In versions that show Google AdMob ads, only non-personalised ads are requested. In that case Google can process your IP address, approximate location, device information, ad interactions and diagnostic data to deliver and measure ads and to prevent abuse. '
@@ -225,7 +227,7 @@ export function englishLegal({ contact, entity, address, minAge }: LegalFacts): 
           'Feed, friends, messages, share links and the cloud backup that comes with your account and that you can switch off at any time: performing the contract (KVKK Art. 5/2-c; GDPR Art. 6(1)(b)).',
           'Sending notifications: performing the contract (KVKK Art. 5/2-c; GDPR Art. 6(1)(b)); notifications are sent only if you allow them on your phone.',
           'Recognising and managing an Orvian Plus subscription: performing the contract (KVKK Art. 5/2-c; GDPR Art. 6(1)(b)).',
-          'Reviewing your business account and showing it on your profile (business name, phone, website, address, location, hours) and replying to your advertising application (business name, contact details, note): entering into and performing a contract (KVKK Art. 5/2-c; GDPR Art. 6(1)(b)).',
+          'Reviewing your business account and showing it on your profile (business name, logo, phone, website, address, location, hours) and replying to your advertising application (business name, contact details, note): entering into and performing a contract (KVKK Art. 5/2-c; GDPR Art. 6(1)(b)).',
           'Writing answers with artificial intelligence and collecting speed samples for traffic density, and showing your visits to your friends if you turn that on: your explicit consent (KVKK Art. 5/1; GDPR Art. 6(1)(a)). You can withdraw any of them at any time in Settings › My data and privacy; this does not affect processing that took place before.',
           'Checking the age limit when an account is opened: our legal obligation under Turkish law (KVKK Art. 5/2-ç) and our legitimate interest in keeping the community closed to children (GDPR Art. 6(1)(f)).',
           'Keeping the service secure, preventing fraud, spam and abuse, and reviewing reports: our legitimate interest, as long as it does not harm your fundamental rights and freedoms (KVKK Art. 5/2-f; GDPR Art. 6(1)(f)).',

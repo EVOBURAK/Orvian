@@ -12,6 +12,7 @@ import { PlusCorner } from '../PlusBadge';
 import { Pressable } from '../Pressable';
 import { travel } from '../TravelUI';
 import { GroupCard, GroupRow } from './GroupParts';
+import { JellyIcon } from '../JellyIcon';
 
 const FEW = 6;
 
@@ -53,7 +54,7 @@ export const GroupsPanel = memo(function GroupsPanel({ mine, groups, failed, loa
       </ScrollView>
     </View> : null}
     {!words.length ? <Pressable accessibilityRole="button" onPress={() => { haptics.selection(); onCreate(); }} style={({ pressed }) => [styles.create, pressed && styles.pressed]}>
-      <View style={styles.createIcon}><Ionicons name="add" size={26} color="#FFFFFF" />{limited ? <PlusCorner /> : null}</View>
+      <View style={styles.createIcon}><JellyIcon name="Plus" size={36} />{limited ? <PlusCorner /> : null}</View>
       <View style={styles.flex}>
         <Text style={styles.createTitle}>{t('Kendi grubunu kur')}</Text>
         <Text style={styles.createText}>{t('Ekibini topla, buluşma günü belirle.')}</Text>
@@ -67,7 +68,7 @@ export const GroupsPanel = memo(function GroupsPanel({ mine, groups, failed, loa
           const selected = id === topic;
           return <Pressable key={id} accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLabel={t(groupTopics[id].label)} onPress={() => { haptics.selection(); setTopic(selected ? undefined : id); }}
             style={({ pressed }) => [styles.topic, pressed && styles.pressed]}>
-            <View style={[styles.topicRing, selected && styles.topicRingOn]}><Image source={groupTopics[id].art} resizeMode="cover" fadeDuration={0} accessible={false} style={styles.topicArt} /></View>
+            <View style={[styles.topicRing, selected && styles.topicRingOn]}><Image source={groupTopics[id].small} resizeMode="cover" fadeDuration={0} accessible={false} style={styles.topicArt} /></View>
             <Text style={[styles.topicText, selected && styles.topicTextOn]} numberOfLines={2}>{t(groupTopics[id].label)}</Text>
           </Pressable>;
         })}
@@ -99,7 +100,7 @@ const styles = StyleSheet.create({
   all: { minHeight: 46, alignItems: 'center', justifyContent: 'center', borderRadius: 23, backgroundColor: travel.mint },
   allText: { color: travel.pine, fontSize: 15, fontWeight: '800' },
   create: { flexDirection: 'row', alignItems: 'center', gap: 13, padding: 14, borderRadius: 26, borderCurve: 'continuous', backgroundColor: travel.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: travel.line },
-  createIcon: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: travel.pine },
+  createIcon: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: travel.mint },
   createTitle: { color: travel.ink, fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: -0.2 },
   createText: { color: travel.muted, fontSize: 14, lineHeight: 19 },
   flex: { flex: 1, minWidth: 0 },

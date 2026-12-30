@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
 import { ActivityIndicator, FlatList, Image, Keyboard, Platform, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useOwnFace } from '../components/business/useOwnFace';
 import { GuestPage } from '../components/account/GuestPage';
 import { AddDiscoveryModal } from '../components/AddDiscoveryModal';
 import { DiscoverNotifications } from '../components/DiscoverNotifications';
@@ -24,6 +25,7 @@ import { EnterRow } from '../components/motion';
 import { MotionGlyph } from '../components/OrvianMotion';
 import { Pressable } from '../components/Pressable';
 import { rootGlow } from '../components/screenGlow';
+import { Scene } from '../components/Scene';
 import { InboxAction } from '../components/social/InboxAction';
 import { PeopleSearchResults, PeopleSheet, PersonAvatar } from '../components/social/PeopleSheet';
 import { PersonProfileSheet } from '../components/social/PersonProfileSheet';
@@ -40,6 +42,7 @@ import type { FeedComment, NewDiscovery } from '../context/DiscoveryContext';
 import { usePremium } from '../context/PremiumContext';
 import { useSocial } from '../context/SocialContext';
 import { useCampaigns, type HouseAd } from '../data/houseAds';
+import type { GroupTopic } from '../data/groupTopics';
 import { placePhotos } from '../data/placePhotos';
 import { getPlaceCoordinates, parsePlaceCoordinates, places } from '../data/places';
 import type { FeedPost, Place } from '../data/places';
@@ -66,6 +69,7 @@ import { useRemoteFeed, type FeedScope } from '../services/social/useRemoteFeed'
 import { stopFromLocation } from '../services/stopSearch';
 
 import { t, tn, tx, currentLanguage } from '../i18n';
+import { JellyGlyph } from '../components/JellyIcon';
 
 /*
  * AKIŞ (30 Aralık 2026'da baştan yazıldı). Parmakla sürüklenen cam seçici: Herkes, Arkadaşlar, Gruplar, Sorular ve portre.
@@ -143,10 +147,11 @@ function CommunityFeed() {
   const toggleVisit = useVisitToggle();
 
   const {
-    region, regionPoint, userPlaces, catalogPlaces, userPosts, profileName, profilePhotoUri, savedPlaceIds, savedPostIds, plannedPlaceIds,
+    region, regionPoint, userPlaces, catalogPlaces, userPosts, profileName, savedPlaceIds, savedPostIds, plannedPlaceIds,
     likedPostIds, feedComments, addDiscovery, removeFeedPost, toggleLike, toggleSaved, toggleSavedPost,
     togglePlanned, addFeedComment, removeFeedComment, visitedPlaceIds, registerPlaces,
   } = useDiscovery();
+  const profilePhotoUri = useOwnFace();
   const social = useSocial();
   const online = social.status === 'ready';
   const [tab, setTab] = useState<Tab>('all');
@@ -451,7 +456,7 @@ function CommunityFeed() {
     if (shared) return remoteCard(shared, place);
     // Yalnız bu cihazda duran paylaşım (topluluğa bağlı değilken yazılan).
     const photo = localPhoto(item.entry), isLiked = liked.has(post.id);
-    return <FeedCard author={profileName || t('Gezgin')} plus={social.me?.plus} biz={social.me?.biz} avatar={profilePhotoUri} location={post.location || undefined} time={ageLabel(post.createdAt, now)}
+    return <FeedCard author={profileName || t('Gezgin')} plus={social.me?.plus} biz={social.me?.biz} mark={social.me?.mark} avatar={profilePhotoUri} location={post.location || undefined} time={ageLabel(post.createdAt, now)}
       note={social.enabled ? t('Yalnız sende') : undefined} title={post.title} body={post.text} photo={photo} photoAspectRatio={post.photoAspectRatio}
       liked={isLiked} likeCount={isLiked ? 1 : 0} commentCount={commentsByPost.get(post.id)?.length} saved={post.placeId ? saved.has(post.placeId) : savedPosts.has(post.id)}
       onLike={() => { haptics.light(); toggleLike(post.id); }} onSave={() => { haptics.light(); if (post.placeId) toggleSaved(post.placeId); else toggleSavedPost(post.id); }}
@@ -462,7 +467,7 @@ function CommunityFeed() {
           { text: t('Vazgeç'), style: 'cancel' }, { text: t('Sil'), style: 'destructive', onPress: () => { removeFeedPost(post.id); haptics.success(); } }]) },
         { text: t('Vazgeç'), style: 'cancel' }])}
       onPlace={place ? () => { haptics.light(); showPlace(place); } : undefined} onPhoto={photo ? () => setPanel({ kind: 'photo', photo }) : undefined} />;
-  }, [commentsByPost, liked, now, openPlace, profileName, profilePhotoUri, remoteCard, removeFeedPost, saved, savedPosts, showPlace, social.enabled, social.me?.biz, social.me?.plus, toggleLike, toggleSaved, toggleSavedPost]);
+  }, [commentsByPost, liked, now, openPlace, profileName, profilePhotoUri, remoteCard, removeFeedPost, saved, savedPosts, showPlace, social.enabled, social.me?.biz, social.me?.mark, social.me?.plus, toggleLike, toggleSaved, toggleSavedPost]);
 
   // Akış ilk dolduğunda kartlar sırayla yükselir; sonradan kaydırılıp gelenler düz çizilir.
   const rowsBorn = useRef(0);
@@ -485,7 +490,7 @@ function CommunityFeed() {
         <ComposeBar name={profileName || social.me?.name || ''} avatar={profilePhotoUri ?? social.me?.avatar} text={t('Bugün nereyi gezdin?')} onPress={() => setComposer('post')} />
         {tab === 'mine' ? null : <StoryRail name={profileName || social.me?.name || ''} avatar={profilePhotoUri ?? social.me?.avatar} people={stories} onAdd={() => setComposer('story')} onOpen={openStory} />}
         {tab === 'friends' || incoming ? <Pressable accessibilityRole="button" onPress={openPeople} style={({ pressed }) => [styles.friends, pressed && styles.pressed]}>
-          <View style={styles.friendsIcon}><Ionicons name={incoming ? 'person-add' : 'people'} size={20} color="#FFFFFF" /></View>
+          <View style={styles.friendsIcon}><JellyGlyph name={incoming ? 'person-add' : 'people'} size={25} color={travel.pine} /></View>
           <Text style={styles.friendsText}>{incoming ? tn('{n} arkadaşlık isteği bekliyor', incoming) : t('Arkadaş ara ve yönet')}</Text>
           <Ionicons name="chevron-forward" size={18} color={travel.muted} />
         </Pressable> : null}
@@ -674,6 +679,7 @@ function CommunityFeed() {
 }
 
 const emptyArtwork = require('../../assets/experience/orvian-feed-swallow.webp');
+const emptyScene: Record<Tab, GroupTopic> = { all: 'yuruyus', friends: 'diger', groups: 'dag', questions: 'bisiklet', saved: 'foto', mine: 'karavan' };
 
 function FeedEmpty({ tab, searching, onCompose, onPeople }: { tab: Tab; searching: boolean; onCompose: () => void; onPeople: () => void }) {
   const [title, body, action, icon, press]: [string, string, string?, IconName?, (() => void)?] = searching ? [t('Sonuç bulunamadı'), t('Başka bir yer adı veya etiket dene.')]
@@ -682,7 +688,7 @@ function FeedEmpty({ tab, searching, onCompose, onPeople }: { tab: Tab; searchin
         : tab === 'mine' ? [t('İlk paylaşımını yap'), t('Gezdiğin yerin fotoğrafını ya da kısa bir notu ekle.'), t('Paylaş'), 'add', onCompose]
           : [t('Henüz paylaşım yok'), t('Gezdiğin bir yeri paylaş, akışı sen başlat.'), t('Paylaş'), 'add', onCompose];
   return <View style={styles.empty}>
-    <Image source={emptyArtwork} resizeMode="contain" fadeDuration={0} style={styles.emptyArtwork} accessible={false} />
+    {searching ? <Image source={emptyArtwork} resizeMode="contain" fadeDuration={0} style={styles.emptyArtwork} accessible={false} /> : <Scene of={emptyScene[tab]} />}
     <Text accessibilityRole="header" style={styles.emptyTitle}>{title}</Text>
     <Text style={styles.emptyBody}>{body}</Text>
     {action && press ? <TravelButton title={action} icon={icon} onPress={press} style={styles.emptyAction} /> : null}
@@ -712,9 +718,9 @@ const styles = StyleSheet.create({
   row: { paddingBottom: 16 },
   section: { color: ink, fontSize: 22, lineHeight: 28, fontWeight: '800', letterSpacing: -0.5 },
   friends: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 10, borderRadius: 29, backgroundColor: travel.mint },
-  friendsIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: travel.pine },
+  friendsIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: travel.mint },
   friendsText: { flex: 1, color: travel.ink, fontSize: 16, lineHeight: 21, fontWeight: '700' },
-  empty: { alignItems: 'center', gap: 6, paddingHorizontal: 22, paddingTop: 26, paddingBottom: 30 },
+  empty: { alignItems: 'center', gap: 6, paddingTop: 10, paddingBottom: 30 },
   emptyArtwork: { width: 128, height: 112, marginBottom: 6 },
   emptyTitle: { color: ink, fontSize: 21, lineHeight: 27, fontWeight: '800', letterSpacing: -0.4, textAlign: 'center' },
   emptyBody: { color: travel.muted, fontSize: 16, lineHeight: 22, textAlign: 'center' },

@@ -10,7 +10,7 @@ import { useDiscovery } from '../../context/DiscoveryContext';
 import { usePremium } from '../../context/PremiumContext';
 import { useSocial } from '../../context/SocialContext';
 import type { LegalKind } from '../../data/legal';
-import { countLimits, dailyLimits, groupsPerPerson, plannedPrices, plusDailyAsks, plusLooks } from '../../data/plus';
+import { countLimits, groupsPerPerson, plannedPrices, plusDailyAsks, plusLooks, quotas, type QuotaFeature } from '../../data/plus';
 import { t, tn, tx } from '../../i18n';
 import { carColors } from '../../services/garage';
 import { haptics } from '../../services/haptics';
@@ -37,21 +37,22 @@ const NONE = '–';
 const open = (ids: string[], locked: (id: string) => boolean) => ids.filter((id) => !locked(id)).length;
 
 function comparison(): Array<{ title: string; rows: Row[] }> {
-  const daily = (n: number) => t('Günde {n}', { n });
+  const free = (feature: QuotaFeature) => t(quotas[feature].per === 'week' ? 'Haftada {n}' : 'Ayda {n}', { n: quotas[feature].n });
   const has = t('Var');
   return [
     { title: t('Plan ve yapay zekâ'), rows: [
-      { title: t('Orvian’a sor'), free: daily(dailyLimits.ask) },
-      { title: t('Otomatik gün planı'), free: daily(dailyLimits.dayPlan) },
-      { title: t('En iyi kalkış saati'), free: daily(dailyLimits.bestTime) },
-      { title: t('Yol süresi araçları'), free: daily(dailyLimits.roadTime) },
-      { title: t('Planlanan gezi'), free: String(countLimits.trips) },
+      { title: t('Sana özel gün planı'), free: NONE, plus: has },
+      { title: t('Yeni gezi planı'), free: free('newTrip') },
+      { title: t('Aynı anda gezi'), free: String(countLimits.trips) },
+      { title: t('Orvian’a sor'), free: free('ask') },
+      { title: t('En iyi kalkış saati'), free: free('bestTime') },
+      { title: t('Yol süresi araçları'), free: free('roadTime') },
       { title: t('Çevrimdışı bölge'), free: String(countLimits.offline) },
       { title: t('Gezi dosyası ve GPX'), free: NONE, plus: has },
     ] },
     { title: t('Araç ve yol'), rows: [
       { title: t('Garajdaki araç'), free: String(countLimits.garage) },
-      { title: t('Yakıt defteri'), free: t('{n} dolum', { n: countLimits.fills }) },
+      { title: t('Yakıt defteri'), free: free('fills') },
       { title: t('Sürüş raporu ve tablo'), free: t('Bu ay'), plus: t('Hepsi') },
     ] },
     { title: t('Görünüm'), rows: [
@@ -61,7 +62,7 @@ function comparison(): Array<{ title: string; rows: Row[] }> {
     ] },
     { title: t('Topluluk'), rows: [
       { title: t('Kendi grubunu kur'), free: NONE, plus: tn('{n} grup', groupsPerPerson) },
-      { title: t('Mavi tik'), free: NONE, plus: has },
+      { title: t('Plus rozeti'), free: NONE, plus: has },
       { title: t('Sesli mesaj'), free: t('{n} dk', { n: 1 }), plus: t('{n} dk', { n: 3 }) },
       { title: t('Arkadaşına 7 gün hediye'), free: NONE, plus: t('Ayda 1') },
       { title: t('Banner ve sesli reklam yok'), free: NONE, plus: has },
@@ -70,6 +71,7 @@ function comparison(): Array<{ title: string; rows: Row[] }> {
 }
 
 const questions = [
+  { ask: 'Ücretsiz deneme nasıl işliyor?', answer: 'İlk iki hafta bütün Plus özellikleri açık, ücret alınmaz. Bitmeden en az 24 saat önce iptal etmezsen seçtiğin plan başlar. Deneme her mağaza hesabında bir kez kullanılır.' },
   { ask: 'İstediğim zaman iptal edebilir miyim?', answer: 'Evet, mağaza hesabından. Ödediğin sürenin sonuna kadar üyeliğin açık kalır.' },
   { ask: 'Üyeliğim biterse kayıtlarım silinir mi?', answer: 'Hayır. Gezilerin, araçların ve grupların yerinde kalır. Yalnız yenisini eklerken ücretsiz sınırlar geçerli olur.' },
   { ask: 'Başka telefonumda da geçer mi?', answer: 'Evet. Orvian hesabınla giriş yapınca üyeliğin de gelir.' },
@@ -87,27 +89,28 @@ function periodLabel(period?: string | null) {
 }
 
 /** Ekranda gösterilen plan: mağazadan gelen ya da satış açılmadan önceki tanıtım fiyatı. */
-type Plan = { id: string; title: string; price: string; monthly?: string; saving?: number; item?: PurchasesPackage };
+type Plan = { id: string; title: string; price: string; monthly?: string; saving?: number; /** Bu kişiye açık ücretsiz deneme. */ trialDays?: number; item?: PurchasesPackage };
 
-function storePlan(item: PurchasesPackage, all: readonly PurchasesPackage[]): Plan {
+function storePlan(item: PurchasesPackage, all: readonly PurchasesPackage[], trials: Record<string, number>): Plan {
   const { product } = item;
   const yearly = product.subscriptionPeriod === 'P1Y';
   const month = all.find((other) => other.product.subscriptionPeriod === 'P1M')?.product;
   const saving = yearly && month && month.currencyCode === product.currencyCode ? Math.round((1 - product.price / 12 / month.price) * 100) : 0;
-  return { id: item.identifier, item, price: product.priceString, saving: saving >= 5 ? saving : undefined,
+  return { id: item.identifier, item, price: product.priceString, saving: saving >= 5 ? saving : undefined, trialDays: trials[product.identifier],
     title: yearly ? t('Yıllık') : product.subscriptionPeriod === 'P1M' ? t('Aylık') : periodLabel(product.subscriptionPeriod) ?? product.title,
     monthly: yearly ? product.pricePerMonthString ?? undefined : undefined };
 }
 
 export function PlusPage({ onClosed }: { onClosed: () => void }) {
   const store = usePremium();
-  const { loadPlans, status, active } = store;
+  const { loadPlans, loadTrials, status, active } = store;
   const { top } = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const cover = Math.min(Math.round(height * 0.62), 620);
   /** Kapak fotoğrafı yukarı kaydı: durum çubuğu sayfanın renginde yazılır. */
   const [past, setPast] = useState(false);
   const [items, setItems] = useState<PurchasesPackage[]>();
+  const [trials, setTrials] = useState<Record<string, number>>({});
   const [selectedId, setSelectedId] = useState<string>();
   const [plansError, setPlansError] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -120,25 +123,31 @@ export function PlusPage({ onClosed }: { onClosed: () => void }) {
     let current = true;
     setItems(undefined);
     setPlansError(false);
-    void loadPlans().then((list) => {
+    void loadPlans().then(async (list) => {
+      const free = await loadTrials(list);
       if (!current) return;
+      setTrials(free);
       // Yıllık solda ve seçili gelir; ödenecek tutar düğmenin üstünde de yazar.
       const sorted = [...list].sort((a, b) => Number(b.product.subscriptionPeriod === 'P1Y') - Number(a.product.subscriptionPeriod === 'P1Y'));
       setItems(sorted);
       setSelectedId(sorted[0]?.identifier);
     }).catch(() => { if (current) setPlansError(true); });
     return () => { current = false; };
-  }, [active, status, loadPlans, retry]);
+  }, [active, status, loadPlans, loadTrials, retry]);
 
   const preview = status === 'preview';
   const plans: Plan[] | undefined = preview
     ? plannedPrices.map((plan) => ({ ...plan, title: t(plan.title) }))
-    : items?.map((item) => storePlan(item, items));
+    : items?.map((item) => storePlan(item, items, trials));
   const chosen = plans?.find((plan) => plan.id === (selectedId ?? plans[0]?.id));
   const period = chosen?.item?.product.subscriptionPeriod;
   // "₺599,99 / yıl": düğmede hep ödenecek tutar yazar.
   const billed = !chosen ? '' : period === 'P1Y' ? t('{price} / yıl', { price: chosen.price }) : period === 'P1M' ? t('{price} / ay', { price: chosen.price })
     : [chosen.price, periodLabel(period)].filter(Boolean).join(' / ');
+
+  const trial = chosen?.trialDays;
+  // Denemede düğmenin hemen üstünde ne zaman ne kadar ödeneceği yazar: tutar, süreden daha belirgin.
+  const later = trial ? tn('İlk {n} gün ücretsiz, sonra {price}', trial, { price: billed }) : '';
 
   async function buy() {
     if (!chosen?.item) return;
@@ -158,14 +167,15 @@ export function PlusPage({ onClosed }: { onClosed: () => void }) {
 
   const footer = active ? <TravelButton secondary title={t('Üyeliği yönet')}
     onPress={() => { void store.manage().catch(() => setFeedback('Üyelik ayarları açılamadı. Mağaza hesabını kontrol et.')); }} />
-    : preview ? <><TravelButton title={t('Çok yakında')} disabled onPress={() => undefined} /><Text style={styles.small}>{t('Orvian Plus çok yakında açılıyor. O güne kadar bütün özellikler herkese ücretsiz ve sınırsız.')}</Text></>
+    : preview ? <>{later ? <Text style={styles.due}>{later}</Text> : null}<TravelButton title={t('Çok yakında')} disabled onPress={() => undefined} /><Text style={styles.small}>{t('Orvian Plus çok yakında açılıyor. O güne kadar bütün özellikler herkese ücretsiz ve sınırsız.')}</Text></>
       : status === 'error' ? <TravelButton secondary title={t('Mağazaya yeniden bağlan')} onPress={store.reconnect} />
         : plansError ? <TravelButton secondary title={t('Planları yeniden yükle')} onPress={() => setRetry((value) => value + 1)} />
           : !plans ? <TravelButton title={t('Mağaza planları yükleniyor…')} disabled busy onPress={() => undefined} />
             : !chosen ? <Text style={styles.small}>{t('Mağazada şu anda bir abonelik planı bulunamadı.')}</Text>
               : <>
-                <TravelButton title={t('Abone ol') + ' · ' + billed} busy={store.busy} onPress={() => { haptics.selection(); void buy(); }} />
-                <Text style={styles.small}>{t(chosen.item?.product.defaultOption?.isPrepaid ? 'Ön ödemeli plan otomatik yenilenmez.' : 'Abonelik iptal edilene kadar yenilenir.')} {t('Üyeliğini mağaza hesabından yönetebilirsin.')}</Text>
+                {later ? <Text style={styles.due}>{later}</Text> : null}
+                <TravelButton title={trial ? t('Ücretsiz dene') : t('Abone ol') + ' · ' + billed} busy={store.busy} onPress={() => { haptics.selection(); void buy(); }} />
+                <Text style={styles.small}>{trial ? t('Deneme bitmeden en az 24 saat önce iptal edersen ücret alınmaz.') : null} {t(chosen.item?.product.defaultOption?.isPrepaid ? 'Ön ödemeli plan otomatik yenilenmez.' : 'Abonelik iptal edilene kadar yenilenir.')} {t('Üyeliğini mağaza hesabından yönetebilirsin.')}</Text>
               </>;
 
   return <GateCard full title="Orvian Plus" onClosed={onClosed} statusBar={past && !isDark() ? 'dark' : 'light'}
@@ -200,7 +210,7 @@ export function PlusPage({ onClosed }: { onClosed: () => void }) {
           {plans.map((plan) => {
             const on = plan.id === chosen?.id;
             return <Pressable key={plan.id} accessibilityRole="radio" accessibilityState={{ checked: on, disabled: store.busy }} disabled={store.busy}
-              accessibilityLabel={[plan.title, plan.price, plan.saving ? t('%{n} kazanç', { n: plan.saving }) : ''].filter(Boolean).join(', ')}
+              accessibilityLabel={[plan.title, plan.price, plan.trialDays ? tn('{n} gün ücretsiz', plan.trialDays) : '', plan.saving ? t('%{n} kazanç', { n: plan.saving }) : ''].filter(Boolean).join(', ')}
               onPress={() => { haptics.selection(); setSelectedId(plan.id); }} style={[styles.plan, on && styles.planOn]}>
               <Ionicons name={on ? 'checkmark-circle' : 'ellipse-outline'} size={27} color={on ? travel.accent : travel.faint} />
               <View style={styles.planWords}>
@@ -209,6 +219,7 @@ export function PlusPage({ onClosed }: { onClosed: () => void }) {
                   {plan.saving ? <View style={styles.saving}><Text style={styles.savingText}>{t('%{n} kazanç', { n: plan.saving })}</Text></View> : null}
                 </View>
                 <Text style={styles.monthly}>{plan.monthly ? t('ayda {price}', { price: plan.monthly }) : t('Her ay yenilenir')}</Text>
+                {plan.trialDays ? <Text style={styles.trial}>{tn('{n} gün ücretsiz', plan.trialDays)}</Text> : null}
               </View>
               <Text style={styles.price} numberOfLines={1}>{plan.price}</Text>
             </Pressable>;
@@ -229,7 +240,7 @@ export function PlusPage({ onClosed }: { onClosed: () => void }) {
             <JellyIcon name="Navigation" size={36} autoPlay delay={900} />
             <Text style={styles.freeText}>{t('Harita, arama, rota, navigasyon, yol uyarıları, mesajlar ve acil durum araçları herkese ücretsiz ve sınırsız.')}</Text>
           </View>
-          <Text style={styles.small}>{t('Sınırsız kullanım kötüye kullanıma karşı korunur: Orvian’a günde en çok {n} soru sorulabilir. Mavi tik üyeliği gösterir, kimlik doğrulaması değildir.', { n: plusDailyAsks })}</Text>
+          <Text style={styles.small}>{t('Sınırsız kullanım kötüye kullanıma karşı korunur: Orvian’a günde en çok {n} soru sorulabilir. Plus rozeti üyeliği gösterir, kimlik doğrulaması değildir.', { n: plusDailyAsks })}</Text>
           <View style={styles.links}>
             {status === 'ready' ? <Link label={t('Satın alımları geri yükle')} onPress={() => { if (!store.busy) void restore(); }} /> : null}
             <Link label={t('Kullanım koşulları')} url={termsUrl} onPress={() => setLegal('terms')} />
@@ -331,6 +342,8 @@ const styles = StyleSheet.create({
   cellPlus: { color: travel.pine, fontWeight: '800' },
   free: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingHorizontal: 4 },
   freeText: { flex: 1, color: travel.ink, fontSize: 15.5, lineHeight: 22 },
+  due: { color: travel.ink, fontSize: 16, lineHeight: 21, fontWeight: '700', textAlign: 'center' },
+  trial: { color: travel.accent, fontSize: 14.5, lineHeight: 20, fontWeight: '700' },
   small: { color: travel.muted, fontSize: 13, lineHeight: 18, textAlign: 'center' },
   links: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 18, rowGap: 10, paddingVertical: 6 },
   link: { color: travel.pine, fontSize: 14.5, lineHeight: 20, fontWeight: '600' },

@@ -16,6 +16,7 @@ import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useSta
 import type { ComponentProps, ComponentRef } from 'react';
 import { Image, Platform, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Pressable } from '../components/Pressable';
+import { PlusBadge, PlusCorner } from '../components/PlusBadge';
 import type { ImageSourcePropType, NativeScrollEvent, NativeSyntheticEvent, StyleProp, ViewStyle } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GuestBanner } from '../components/account/GuestBanner';
@@ -57,7 +58,7 @@ import { rootGlow } from '../components/screenGlow';
 import { useTabScrollToTop } from '../navigation/useTabScrollToTop';
 import { NEAR_ME, getLastLocation, getLocationInTurkey, isAbroad, isFresh, nearestProvince, reversePlaceName, setNearMeMode, useCurrentLocation, useNearMeMode } from '../services/currentLocation';
 import { accountNeeded } from '../services/accountGate';
-import { plusNeeded } from '../services/plusGate';
+import { plusOnly } from '../services/plusGate';
 import type { GeoPoint } from '../services/geocoding';
 import { haptics } from '../services/haptics';
 import { distanceMeters } from '../services/mapGeometry';
@@ -132,7 +133,7 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
   /* ── Konum: "Yakınında" modu ── */
   const broad = region === 'Türkiye' || region === 'Tüm dünya';
   const requestLink=useExternalLink();
-  const { active: adFree } = usePremium();
+  const { active: adFree, limited } = usePremium();
   const campaigns = useCampaigns(!adFree && active, region);
   const houseAds = useMemo(() => adFree ? [] : campaigns ?? defaultAds, [adFree, campaigns]);
   const nearMe = useNearMeMode() && !broad;
@@ -495,7 +496,7 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
   const savedRoutes = useMemo(() => new Set(savedRouteIds), [savedRouteIds]);
   const openRoute = useCallback((id: string) => { haptics.selection(); requestRoutePlan(id); navigation.navigate('Harita'); }, [navigation, requestRoutePlan]);
   const planFor = useCallback((interest: PlaceTheme, mode?: 'Araç' | 'Yaya') => {
-    if (accountNeeded('plan') || plusNeeded('dayPlan')) return;
+    if (accountNeeded('plan') || plusOnly(true, 'dayPlan')) return;
     const origin = broad || nearMe ? undefined : { name: region, point: regionPoint };
     navigation.navigate('Harita', {dayPlan:{origin, interest, mode, request: Date.now()}});
   }, [broad, nearMe, region, regionPoint, navigation]);
@@ -666,7 +667,7 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
             <ActionTile tile={editorialShortcuts.nature} active={animateEditorial} index={0} largeText={fontScale > 1.25} onPress={() => browsePlaces('nature')} />
             <ActionTile tile={editorialShortcuts.history} active={animateEditorial} index={1} largeText={fontScale > 1.25} onPress={() => browsePlaces('history')} />
             <ActionTile tile={editorialShortcuts.city} active={animateEditorial} index={2} largeText={fontScale > 1.25} onPress={() => browsePlaces('forYou')} />
-            <ActionTile tile={editorialShortcuts.plan} active={animateEditorial} index={3} largeText={fontScale > 1.25} onPress={openPlanner} />
+            <ActionTile tile={editorialShortcuts.plan} active={animateEditorial} index={3} largeText={fontScale > 1.25} plus={limited} onPress={openPlanner} />
           </View>
 
           <View style={{marginTop:16}}><TravelAssistant /></View>
@@ -729,6 +730,7 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
             onPress={() => chooseRouteAction(() => openIdea(idea))} style={({ pressed }) => [styles.idea, pressed && styles.pressed]}>
             <View style={[styles.ideaIcon, { backgroundColor: idea.tint + '1F' }]}><Ionicons name={idea.icon} size={17} color={idea.tint} /></View>
             <Text style={styles.ideaText}>{tx(idea.label)}</Text>
+            {limited ? <PlusBadge size={15} /> : null}
           </Pressable>)}
         </ScrollView>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.routes}
@@ -838,7 +840,7 @@ const editorialShortcuts: Record<'nature' | 'history' | 'city' | 'plan', Editori
   nature: { label: 'Doğa', image: require('../../assets/animations/shortcut-nature.webp'), colors: ['#E3F5E8', '#D9EEE5', '#F3F4FB'] },
   history: { label: 'Tarih', image: require('../../assets/animations/shortcut-history.webp'), colors: ['#FFF4E8', '#FBE4DA', '#FAF3F8'] },
   city: { label: 'Şehir', image: require('../../assets/animations/shortcut-city.webp'), colors: ['#EBE7FB', '#E9E3FA', '#F7F4FE'] },
-  plan: { label: 'Rota Planla', image: require('../../assets/animations/shortcut-plan.webp'), colors: ['#FCEAF3', '#F4E9FB', '#FAF7FF'] },
+  plan: { label: 'Gün planı', image: require('../../assets/animations/shortcut-plan.webp'), colors: ['#FCEAF3', '#F4E9FB', '#FAF7FF'] },
 };
 
 const routeArt: Record<string, ImageSourcePropType> = {
@@ -873,8 +875,8 @@ function useSettledTrue(value: boolean, delayMs: number) {
 const mintCloud = [dual('#C0F0C2', '#2F80663D'), dual('#D8EEDC', '#2F6B6A24'), dual('#F7EBC100', '#1B142900')] as const;
 const skyCloud = [dual('#A8DCF2D0', '#2B6C8F33'), dual('#BAB4F1CB', '#5B45B03D')] as const;
 
-function ActionTile({ tile, active, index, largeText, onPress }: {
-  tile: EditorialTile; active:boolean; index: number; largeText: boolean; onPress: () => void;
+function ActionTile({ tile, active, index, largeText, plus = false, onPress }: {
+  tile: EditorialTile; active:boolean; index: number; largeText: boolean; plus?: boolean; onPress: () => void;
 }) {
   return <Pressable accessibilityRole="button" onPress={onPress}
     style={({ pressed }) => [styles.action, largeText && styles.actionLarge, pressed && styles.pressed]}>
@@ -886,6 +888,7 @@ function ActionTile({ tile, active, index, largeText, onPress }: {
       <ShortcutArt source={tile.image} index={index} active={active}/>
     </View>
     <Text style={styles.actionText} numberOfLines={2} maxFontSizeMultiplier={1.65}>{tx(tile.label)}</Text>
+    {plus ? <PlusCorner /> : null}
   </Pressable>;
 }
 

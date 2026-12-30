@@ -8,6 +8,7 @@ import { useSocial } from '../../context/SocialContext';
 import { haptics } from '../../services/haptics';
 import type { Relation, SocialPerson } from '../../services/social/api';
 import { SignInPrompt } from '../account/SignInPrompt';
+import { Scene } from '../Scene';
 import { Sheet } from '../Sheet';
 import { useKeepMounted } from '../useKeepMounted';
 import { TravelMaterial, travel } from '../TravelUI';
@@ -15,6 +16,7 @@ import { liquid } from '../liquid';
 
 import { t, tx, tSplit } from '../../i18n';
 import { PersonName } from '../PlusBadge';
+import { JellyGlyph } from '../JellyIcon';
 /*
  * ARKADAŞLAR (8 Aralık 2026): kişi arama (ad ya da @kullanıcıadı), gelen istekler, arkadaşlar, gönderilen istekler.
  * Profil ekranındaki "Arkadaşlar" kartından ve Akış'taki kişi düğmesinden açılır. Sunucu yoksa açıklama gösterir.
@@ -61,7 +63,7 @@ export function PeopleSheet({ visible, onClose, onDismiss, startWithSearch, onCh
               <Group title={social.friends.length ? t('Arkadaşların') + ' · ' + social.friends.length : undefined}>
                 {social.friends.length ? social.friends.map((person, index) => <PersonRow key={person.id} person={person} divider={index > 0} onChat={onChat} />)
                   : <View style={styles.emptyBlock}>
-                    <Ionicons name="people-outline" size={26} color={travel.pine} />
+                    <Scene of="diger" />
                     <Text style={styles.emptyTitle}>{t('Henüz arkadaşın yok')}</Text>
                     <Text style={styles.muted}>{t('Yukarıdan adını yazarak arkadaşlarını bul. Arkadaşların, yalnız arkadaşlara açık paylaşımlarını görür.')}</Text>
                   </View>}
@@ -178,7 +180,7 @@ export function PersonRow({ person, divider, onChat }: { person: SocialPerson; d
     </Pressable>
     <Pressable accessibilityRole="button" accessibilityLabel={t('{name} profilini aç', { name: person.name })} accessibilityHint={t('Seçenekler için basılı tut')}
       onPress={() => { haptics.selection(); setProfileOpen(true); }} onLongPress={more} style={styles.copy}>
-      <PersonName style={styles.name} name={person.name} plus={person.plus} biz={person.biz} />
+      <PersonName style={styles.name} name={person.name} plus={person.plus} biz={person.biz} mark={person.mark} />
       <Text style={styles.muted} numberOfLines={1}>@{person.handle}{relation === 'incoming' ? ' · ' + t('seni eklemek istiyor') : ''}</Text>
     </Pressable>
     {onChat && relation === 'friend' ? <Pressable accessibilityRole="button" accessibilityLabel={t('{name} ile mesajlaş', { name: person.name })}
@@ -204,7 +206,7 @@ function Group({ title, children }: { title?: string; children: React.ReactNode 
 
 function Notice({ icon, title, detail, action }: { icon: 'cloud-offline-outline' | 'wifi-outline'; title: string; detail: string; action?: [string, () => void] }) {
   return <View style={styles.emptyBlock}>
-    <Ionicons name={icon} size={28} color={travel.pine} />
+    <JellyGlyph name={icon} size={28} color={travel.pine} />
     <Text style={styles.emptyTitle}>{tx(title)}</Text>
     <Text style={styles.muted}>{tx(detail)}</Text>
     {action ? <Pressable accessibilityRole="button" onPress={action[1]} style={[styles.action, styles.actionPrimary, styles.noticeAction]}>

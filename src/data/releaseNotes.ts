@@ -9,13 +9,13 @@ export type ReleaseNote = { icon: IconName; title: string; detail: string };
 export type Release = { id: string; title: string; notes: ReleaseNote[] };
 
 export const currentRelease: Release = {
-  id: 'orvian-hikaye-2026-12-30',
-  title: 'Yeni rota ekranı ve hikâyeler',
+  id: 'orvian-rozet-2026-12-30',
+  title: 'Yeni rozetler, renkli ikonlar',
   notes: [
-    { icon: 'navigate-outline', title: 'Rota planlamak daha kolay', detail: 'Varışını seç, durakları biz en kısa sıraya dizelim.' },
-    { icon: 'aperture-outline', title: 'Hikâyeler yenilendi', detail: 'Yazı, çıkartma, anket ve yer ekle; kimler görmüş bak.' },
-    { icon: 'briefcase-outline', title: 'Gezini üç adımda kur', detail: 'Yeri ve günleri seç, planın hazır gelsin.' },
-    { icon: 'card-outline', title: 'MüzeKart nerede geçiyor?', detail: 'Müze ve ören yerlerinde artık yazıyor.' },
-    { icon: 'storefront-outline', title: 'İşletme hesabı', detail: 'İşletmeni Orvian’da aç, gezginler seni bulsun.' },
+    { icon: 'ribbon-outline', title: 'Her hesabın kendi rozeti', detail: 'Onaylı hesaplar, influencerlar ve işletmeler ayrı renkte.' },
+    { icon: 'sparkles-outline', title: 'İkonlar canlandı', detail: 'Geziler, profil ve araçlar daha renkli, bulması daha kolay.' },
+    { icon: 'people-outline', title: 'Grupların yeni kapakları', detail: 'Dağcılıktan karavana her grubun kendi çizimi var.' },
+    { icon: 'storefront-outline', title: 'İşletmene logo ekle', detail: 'Onaylanınca profilinde ve paylaşımlarında görünür.' },
+    { icon: 'log-in-outline', title: 'Giriş daha kısa', detail: 'Doğum tarihi yalnız bir kez sorulur, her girişte değil.' },
   ],
 };

@@ -9,7 +9,7 @@ export const plusPhotos = {
   hero: require('../../../assets/experience/orvian-entry-lycian.webp') as ImageRequireSource,
   offline: require('../../../assets/experience/veroya-feed-aegean.webp') as ImageRequireSource,
   cat: require('../../../assets/orvian/cat-hello.webp') as ImageRequireSource,
-  groups: [require('../../../assets/groups/kamp.webp'), require('../../../assets/groups/yuruyus.webp'), require('../../../assets/groups/deniz.webp')] as ImageRequireSource[],
+  groups: [require('../../../assets/groups/kamp-k.webp'), require('../../../assets/groups/yuruyus-k.webp'), require('../../../assets/groups/deniz-k.webp')] as ImageRequireSource[],
 };
 
 /** Görünümün harita karesi ve seçme düğmesindeki küçük kesiti. */

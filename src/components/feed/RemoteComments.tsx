@@ -247,7 +247,7 @@ export function RemoteCommentsSheet({ post, onClose, onDismiss, onCountChange, o
             disabled={!onAuthorPress} onPress={onAuthorPress} style={({ pressed }) => [styles.authorRow, pressed && onAuthorPress && styles.pressed]}>
             <PersonAvatar name={name} avatar={authorAvatar !== undefined ? authorAvatar : post.author.avatar} size={46} />
             <View style={styles.copy}>
-              <PersonName style={styles.authorName} name={name} plus={post.author.plus} biz={post.author.biz} />
+              <PersonName style={styles.authorName} name={name} plus={post.author.plus} biz={post.author.biz} mark={post.author.mark} />
               <Text style={styles.meta} numberOfLines={1}>@{post.author.handle} · {timeAgo(post.createdAt)}</Text>
             </View>
             {post.visibility === 'friends' ? <View style={styles.badge}>
@@ -395,7 +395,7 @@ function CommentRow({ comment, reply, postAuthor, onReply, onLike, onOptions }: 
     <View style={styles.bubbleColumn}>
       <View style={[styles.bubble, comment.mine && styles.bubbleMine]}>
         <View style={styles.nameRow}>
-          <PersonName style={styles.strong} name={comment.author.name} plus={comment.author.plus} biz={comment.author.biz} size={14} />
+          <PersonName style={styles.strong} name={comment.author.name} plus={comment.author.plus} biz={comment.author.biz} mark={comment.author.mark} size={14} />
           {author ? <View style={styles.authorBadge}><Text style={styles.authorBadgeText}>{t('Yazar')}</Text></View>
             : comment.mine ? <View style={[styles.authorBadge, styles.meBadge]}><Text style={[styles.authorBadgeText, styles.meBadgeText]}>{t('Sen')}</Text></View> : null}
         </View>

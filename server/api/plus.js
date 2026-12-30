@@ -1,7 +1,7 @@
 import { storeEnabled, subscriber } from './journeyStore.js';
 
 /*
- * ORVIAN PLUS (29 Aralık 2026): mavi tik, reklamsız kullanım ve kalkan sınırlar.
+ * ORVIAN PLUS (29 Aralık 2026): Plus rozeti, reklamsız kullanım ve kalkan sınırlar.
  * - Üyelik yalnız RevenueCat'in sunucu cevabından yazılır (`plus_members.until`); uygulamanın "aldım" demesi yetmez.
  *   `gift`: hesaba elle verilen süre (ekip, deneme). İkisinden hangisi uzunsa o geçerlidir.
  * - Mağaza bağlı değilken (JOURNEY_STORE=1 ve REVENUECAT_V1_SECRET yoksa) ücretsiz hesaba sınır uygulanmaz:
@@ -9,12 +9,25 @@ import { storeEnabled, subscriber } from './journeyStore.js';
  * - Deneme ortamı (sandbox) alımları sayılır: TestFlight ve App Store incelemesi yalnız orada alabilir.
  */
 /** Ücretsiz hesabın sınırları (uygulamadaki karşılığı: src/data/plus.ts). */
-export const FREE_ASKS = 5;
+export const FREE_ASKS = 10;
 export const FREE_VOICE_MS = 60_000;
 
-/** `users u` satırına eklenen sütunlar: Plus'ın bittiği an ya da null; onaylı işletme hesabının türü ya da null (accounts.js). */
-export const PLUS = "(SELECT max(until, gift) FROM plus_members WHERE member = u.id) AS plus, (SELECT kind FROM business_accounts WHERE member = u.id AND status = 'approved') AS biz";
-export const plusOf = (row) => ({ ...(Number(row?.plus) > Date.now() ? { plus: true } : {}), ...(row?.biz ? { biz: row.biz } : {}) });
+/** `users u` satırına eklenen sütunlar: Plus'ın bittiği an, onaylı işletmenin türü ve logosu (accounts.js), hesap işareti (moderation.js set-mark); yoksa null. */
+export const PLUS = "(SELECT max(until, gift) FROM plus_members WHERE member = u.id) AS plus, (SELECT kind FROM business_accounts WHERE member = u.id AND status = 'approved') AS biz, (SELECT l.media FROM business_logos l JOIN business_accounts b ON b.member = l.member WHERE l.member = u.id AND b.status = 'approved') AS logo, (SELECT kind FROM user_marks WHERE member = u.id) AS mark";
+/** Kişinin herkese görünen resmi: onaylı işletmede logosu, yoksa profil fotoğrafı. */
+export const faceOf = (row) => row.logo ?? row.avatar;
+export const plusOf = (row) => ({ ...(Number(row?.plus) > Date.now() ? { plus: true } : {}), ...(row?.biz ? { biz: row.biz } : {}), ...(row?.mark ? { mark: row.mark } : {}) });
+const WEEK = 7 * 86_400_000;
+/** 1 Ocak 1970 perşembeydi: hafta Türkiye saatiyle pazartesi 00.00'da başlasın (uygulamadaki sayaç da öyle). */
+const MONDAY = 3 * 86_400_000 + 3 * 3_600_000;
+/** Ücretsiz hesabın haftalık soru hakkından düşer; hak dolduysa reddeden cevabı verir, dolmadıysa null. */
+export async function askQuota(env, member, json, now = Date.now()) {
+  const week = Math.floor((now + MONDAY) / WEEK);
+  const row = await env.DB.prepare('INSERT INTO rate (key, count, until) VALUES (?1, 1, ?2) ON CONFLICT(key) DO UPDATE SET count = count + 1 RETURNING count')
+    .bind('ai-free:' + member + ':h' + week, (week + 1) * WEEK - MONDAY).first();
+  return (row?.count ?? 0) > FREE_ASKS ? json({ error: 'Bu haftaki ücretsiz soru hakkın doldu.', plus: true }, 429) : null;
+}
+
 /** Bu hesaba ücretsiz sınırlar uygulanır mı. `me`: `authenticate` satırı. */
 export const freeTier = (env, me) => storeEnabled(env) && !(Number(me?.plus) > Date.now());
 

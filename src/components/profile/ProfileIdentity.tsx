@@ -4,7 +4,7 @@ import { dual } from '../../appearance/darkColors';
 import { profileInitials } from '../../context/DiscoveryContext';
 import { currentLocale, t, tx } from '../../i18n';
 import { haptics } from '../../services/haptics';
-import { BusinessBadge, PlusBadge } from '../PlusBadge';
+import { AccountBadge, AccountLabel, badgeOf, type Marked, PlusBadge } from '../PlusBadge';
 import { Pressable } from '../Pressable';
 import { travel } from '../TravelUI';
 
@@ -14,14 +14,15 @@ const { ink, muted, line } = travel;
  * Profilin üst bölümü, kapağın hemen altında: portre, ad, tek satır künye, kısa tanıtım ve eylemler. Kendi profilin ve
  * başkasının profili aynı bileşeni kullanır. Portre kapağın üstüne taşar.
  */
-export function ProfileIdentity({ name, plus, biz, uri, accent, handle, city, badge, bio, onEdit, link, actions }: {
-  name: string; plus?: boolean; /** Onaylı işletme hesabı. */ biz?: string; uri?: string | null; accent: string; handle?: string; city?: string;
+export function ProfileIdentity({ name, plus, biz, mark, uri, accent, handle, city, badge, bio, onEdit, link, actions }: {
+  name: string; uri?: string | null; accent: string; handle?: string; city?: string;
   /** Künyenin vurgulu son parçası: gezgin seviyesi ya da "Arkadaşın". */
   badge?: string; bio?: string | null;
   /** Yalnız kendi profilinde: portreye ve boş tanıtıma dokununca düzenleme açılır. */
   onEdit?: () => void;
   link?: ReactNode; actions?: ReactNode;
-}) {
+} & Marked) {
+  const marks = { plus, biz, mark }, kind = badgeOf(marks);
   const { width, height } = useWindowDimensions();
   // Küçük telefonda sekme adları ilk ekranda, alt çubuğun üstünde kalsın.
   const size = width < 360 || height < 700 ? 96 : 116;
@@ -34,9 +35,10 @@ export function ProfileIdentity({ name, plus, biz, uri, accent, handle, city, ba
     </View>
     <View style={styles.nameRow}>
       <Text accessibilityRole="header" style={[styles.name, shown.length > 18 && styles.longName]}>{shown}</Text>
-      {plus ? <PlusBadge size={25} explain /> : null}
-      {biz ? <BusinessBadge size={24} explain /> : null}
+      <AccountBadge of={marks} size={25} explain />
+      {plus && (kind === 'verified' || kind === 'creator') ? <PlusBadge size={25} explain /> : null}
     </View>
+    <AccountLabel of={marks} />
     {facts || badge ? <Text style={styles.facts}>{facts}{facts && badge ? ' · ' : ''}{badge ? <Text style={[styles.badge, { color: accent }]}>{tx(badge)}</Text> : null}</Text> : null}
     {bio ? <Text style={styles.bio}>{bio}</Text>
       : onEdit ? <Pressable accessibilityRole="button" onPress={onEdit} hitSlop={8} style={({ pressed }) => [styles.noBio, pressed && styles.pressed]}>

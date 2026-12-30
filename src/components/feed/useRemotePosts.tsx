@@ -10,6 +10,7 @@ import { haptics } from '../../services/haptics';
 import type { RemotePost, SocialPerson } from '../../services/social/api';
 import { groupName, removeGroupPost } from '../../services/social/groups';
 import type { useRemoteFeed } from '../../services/social/useRemoteFeed';
+import { useOwnFace } from '../business/useOwnFace';
 import { FeedCard } from './FeedCard';
 import { remoteToPost, sharePost } from './postTools';
 
@@ -23,14 +24,15 @@ export function useRemoteCard({ toggleLike, now, onComments, onMenu, onPerson, o
   /** Verilmezse grubun adı kartta yazmaz (grubun kendi sayfası). */
   onGroup?: (group: { id: string; name: string }) => void; onPlace?: (place: Place) => void;
 }) {
-  const { profileName, profilePhotoUri, savedPostIds, toggleSavedPost } = useDiscovery();
+  const { profileName, savedPostIds, toggleSavedPost } = useDiscovery();
+  const profilePhotoUri = useOwnFace();
   const { me, relationOf, setFriend } = useSocial();
   const saved = useMemo(() => new Set(savedPostIds), [savedPostIds]);
   return useCallback((shared: RemotePost, place?: Place) => {
     const post = remoteToPost(shared), own = shared.author.id === me?.id;
     const person: SocialPerson = { ...shared.author, bio: null };
     const relation = own || !onPerson ? 'self' : relationOf(shared.author.id);
-    return <FeedCard author={own ? profileName || shared.author.name : shared.author.name} plus={own ? me?.plus : shared.author.plus} biz={own ? me?.biz : shared.author.biz}
+    return <FeedCard author={own ? profileName || shared.author.name : shared.author.name} plus={own ? me?.plus : shared.author.plus} biz={own ? me?.biz : shared.author.biz} mark={own ? me?.mark : shared.author.mark}
       avatar={own ? profilePhotoUri ?? shared.author.avatar : shared.author.avatar} time={ageLabel(shared.createdAt, now)}
       note={shared.visibility === 'friends' ? t('Arkadaşlar') : undefined} group={shared.group && onGroup ? groupName(shared.group) : undefined}
       location={shared.location ?? undefined} title={shared.title ?? undefined} body={shared.text}

@@ -43,7 +43,7 @@ type Social = FriendLists & {
   me?: SocialUser;
   error?: string;
   chooseHandle: (handle:string)=>Promise<void>;
-  /** Orvian Plus üyeliği değişti: kendi mavi tikin. */
+  /** Orvian Plus üyeliği değişti: kendi rozetin. */
   markPlus: (plus: boolean) => void;
   /** Bağlantıyı yeniden dener; misafirde giriş ekranını açar. */
   connect: () => void;
@@ -92,7 +92,7 @@ const SocialContext = createContext<Social>({
 const storeKey = socialStoreKey;
 
 export function SocialProvider({ children }: PropsWithChildren) {
-  const { status: authStatus, account, signOut, openSignIn } = useAuth();
+  const { status: authStatus, account, signOut, openSignIn, confirmAge } = useAuth();
   const { profileName, profilePhotoUri, updateProfile } = useDiscovery();
   const foreground = useAppForeground();
   const [connection, setStatus] = useState<Status>(apiEnabled ? 'connecting' : 'off');
@@ -124,12 +124,15 @@ export function SocialProvider({ children }: PropsWithChildren) {
       try {
         const raw = await SecureStore.getItemAsync(storeKey(accountId));
         let value = raw ? JSON.parse(raw) as Stored : undefined;
-        let offline = false;
+        let offline = false, asked = false;
         if (value) {
           if(!active)return;
           setApiToken(value.token);
+          // Tanınan hesap sunucuyu beklemeden açılır; cevap gelince bilgiler tazelenir.
+          if (value.user.chosen) setMe(value.user);
           try {
             const fresh = await api<{ user: SocialUser }>('/v1/me');
+            asked = true;
             value = { ...value, user: fresh.user };
           } catch (problem) {
             if (problem instanceof ApiError && problem.status === 401) {
@@ -192,7 +195,7 @@ export function SocialProvider({ children }: PropsWithChildren) {
           return;
         }
         if (!active) return;
-        if(value.user.chosen===undefined && !offline){
+        if((value.user.chosen===undefined || value.user.ageConfirmed===undefined) && !offline && !asked){
           const fresh=await api<{user:SocialUser}>('/v1/me');
           value={...value,user:fresh.user};
         }
@@ -222,6 +225,15 @@ export function SocialProvider({ children }: PropsWithChildren) {
     },2000);
     return ()=>clearTimeout(timer);
   },[status]);
+
+  // Yaş adımı hesaba bağlıdır: bir kez geçen, başka cihazda ve yeni kurulumda yeniden sorulmaz. Yalnız "geçti" bilgisi gider.
+  const ageHere = account?.ageConfirmed, ageThere = me?.ageConfirmed;
+  useEffect(() => {
+    if (status !== 'ready' || Boolean(ageHere) === Boolean(ageThere)) return;
+    if (ageThere) { void confirmAge().catch(() => undefined); return; }
+    void api('/v1/me', { method: 'PATCH', body: { ageConfirmed: true } })
+      .then(() => setMe((current) => current && { ...current, ageConfirmed: true })).catch(() => undefined);
+  }, [ageHere, ageThere, confirmAge, status]);
 
   // Bağlantı koptuysa uygulama öne gelince yeniden dene.
   useEffect(() => {
@@ -454,7 +466,7 @@ export function SocialProvider({ children }: PropsWithChildren) {
     if(stored.current?.token!==session.token)throw new Error(t('Oturum değişti'));
     setMe(user);
   },[save]);
-  /** Üyelik değişince mavi tik hemen yansır (PremiumContext). */
+  /** Üyelik değişince Plus rozeti hemen yansır (PremiumContext). */
   const markPlus = useCallback((plus: boolean) => setMe((user) => user && Boolean(user.plus) !== plus ? { ...user, plus } : user), []);
   const value = useMemo<Social>(() => ({
     chooseHandle, markPlus,

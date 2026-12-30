@@ -15,6 +15,7 @@ import { SignInPrompt } from '../../account/SignInPrompt';
 import { SpringPressable } from '../../motion';
 import { PersonName } from '../../PlusBadge';
 import { Pressable } from '../../Pressable';
+import { Scene } from '../../Scene';
 import { Sheet } from '../../Sheet';
 import { TravelPanel } from '../../TravelUI';
 import { ChatMark } from '../ChatMark';
@@ -204,7 +205,7 @@ export function Inbox({ open, bearer, onClose, onOpen }: { open: boolean; bearer
       renderSectionHeader={({ section }) => <Text accessibilityRole="header" style={styles.group}>{section.title}</Text>}
       ListEmptyComponent={error ? undefined : status === 'guest' ? <SignInPrompt bare icon="chatbubble-ellipses-outline" title={t('Arkadaşlarınla mesajlaş')}
         detail={t('Sohbet etmek ve fotoğraf paylaşmak için hesabınla giriş yap.')} /> : <View style={styles.empty}>
-        {(loading || searching) && bearer ? <ActivityIndicator color={chat.accent} /> : <View style={styles.emptyMark}><ChatMark size={34} /></View>}
+        {(loading || searching) && bearer ? <ActivityIndicator color={chat.accent} /> : term || !bearer ? <View style={styles.emptyMark}><ChatMark size={34} /></View> : <Scene of="kamp" />}
         <Text style={styles.emptyTitle}>{!bearer ? enabled ? t('Topluluk bağlantısı bekleniyor') : t('Topluluk bağlantısı kapalı')
           : term ? searching ? t('Aranıyor') : t('Sonuç bulunamadı') : loading ? t('Sohbetler yükleniyor') : t('Henüz sohbet yok')}</Text>
         {(!loading && !searching) || !bearer ? <Text style={styles.emptyHint}>{!bearer ? t('Arkadaşlarınla sohbet etmek için topluluk bağlantısı gerekiyor.')
@@ -244,7 +245,7 @@ const ConversationRow = memo(function ConversationRow({ row, meId, modern, draft
     </View>
     <View style={styles.spread}>
       <View style={styles.nameRow}>
-        <PersonName style={styles.name} name={friend.name} plus={friend.plus} biz={friend.biz} />
+        <PersonName style={styles.name} name={friend.name} plus={friend.plus} biz={friend.biz} mark={friend.mark} />
         {muted ? <Ionicons name="notifications-off" size={13} color="#9187A0" /> : null}
       </View>
       {conversation?.typing ? <Text numberOfLines={1} style={[styles.meta, styles.typing]}>{t('yazıyor…')}</Text>
@@ -278,7 +279,7 @@ const FoundRow = memo(function FoundRow({ row, query, meId, actions }: { row: Ro
   return <SpringPressable accessibilityRole="button" accessibilityLabel={row.friend.name + ': ' + text} onPress={() => actions.open(row)} scaleTo={0.97} style={styles.row}>
     <PersonAvatar name={row.friend.name} avatar={row.friend.avatar} size={42} />
     <View style={styles.spread}>
-      <PersonName style={styles.name} name={row.friend.name} plus={row.friend.plus} biz={row.friend.biz} />
+      <PersonName style={styles.name} name={row.friend.name} plus={row.friend.plus} biz={row.friend.biz} mark={row.friend.mark} />
       <Text numberOfLines={2} style={styles.meta}>{message.senderId === meId ? t('Sen') + ': ' : ''}{message.photo ? '📷 ' : ''}
         {highlightParts(text, query).map((part, index) => part.hit ? <Text key={index} style={styles.hit}>{part.text}</Text> : part.text)}</Text>
     </View>

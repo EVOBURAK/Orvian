@@ -47,7 +47,7 @@ import { useVisitCelebration } from '../components/PassportStamp';
 import { useVisitToggle } from '../components/useVisit';
 import { offlinePlacesForMap, prepareMapCatalog, reconcileLivePlaces } from '../data/turkeyPlaces';
 import { PhotoCredit } from '../components/PhotoCredit';
-import { SaveGlyph } from '../components/JellyIcon';
+import { JellyGlyph, SaveGlyph } from '../components/JellyIcon';
 import { MuseumCardRow } from '../components/place/MuseumCardRow';
 import { PlaceBadges } from '../components/PlaceBadges';
 import { CartoonIcon, cartoonIcons, type CartoonIconName } from '../components/CartoonIcon';
@@ -136,7 +136,7 @@ import type { CalculatedRoute } from '../services/routing';
 import { parkingNear } from '../services/arrivalAccess';
 import { useStored } from '../features/storage';
 import { accountNeeded, canDriveAsGuest, guestDrivesLeft, isGuest, withGuestDrive } from '../services/accountGate';
-import { countPlus, plusNeeded, plusNeededFor } from '../services/plusGate';
+import { plusNeededFor, plusOnly } from '../services/plusGate';
 import type { GuestDrive } from '../services/accountGate';
 import { useDriveLog, usePersonalPace } from '../services/driveLog';
 import { carName, driveFuel } from '../services/garage';
@@ -924,7 +924,7 @@ export function MapScreen({ navigation, route }: {
   const [dayPlanOpen, setDayPlanOpen] = useState(false);
   const [dayPlanPreset, setDayPlanPreset] = useState<DayPlanRequest>();
   const openDayPlan = useCallback(() => {
-    if (accountNeeded('plan') || plusNeeded('dayPlan')) return;
+    if (accountNeeded('plan') || plusOnly(true, 'dayPlan')) return;
     haptics.selection();
     const interest = filter === 'Tarih' || filter === 'Doğa' || filter === 'Manzara' || filter === 'Müze' ? filter : 'Karışık';
     setDayPlanPreset({interest, request: Date.now()});
@@ -1413,7 +1413,7 @@ export function MapScreen({ navigation, route }: {
     const request = route.params?.dayPlan;
     if (!focused || !request) return;
     navigation.setParams({ dayPlan: undefined });
-    if (navigatingRef.current || accountNeeded('plan') || plusNeeded('dayPlan')) return;
+    if (navigatingRef.current || accountNeeded('plan') || plusOnly(true, 'dayPlan')) return;
     setScope('Keşif');
     setSelected(null);
     setLayersOpen(false);
@@ -3010,7 +3010,6 @@ export function MapScreen({ navigation, route }: {
   function startDayPlan(plan: { stops: Array<{ place: Place; point: GeoPoint }> }, mode: 'Araç' | 'Yaya', start: PlanOrigin) {
     const last = plan.stops.at(-1);
     if (!last || navigatingRef.current) return;
-    countPlus('dayPlan');
     haptics.success();
     clearRoute();
     setPin(null);
@@ -3840,7 +3839,7 @@ export function MapScreen({ navigation, route }: {
           {mapSettingsTab === 'offline' ? <>
             <View style={styles.offlineCard}>
               <View style={styles.offlineHeader}>
-                <View style={styles.offlineIcon}><Ionicons name="cloud-download-outline" size={23} color={travel.pine} /></View>
+                <View style={styles.offlineIcon}><JellyGlyph name="cloud-download-outline" size={23} color={travel.pine} /></View>
                 <View style={styles.flex}>
                   <Text accessibilityRole="header" style={styles.offlineTitle}>{tx(areaName)}</Text>
                   <Text accessibilityLiveRegion="polite" style={styles.offlineCopy}>

@@ -17,6 +17,7 @@ import { usePlacePhoto } from '../usePlacePhoto';
 
 import { t, tArea, tType, tx, upper } from '../../i18n';
 import { placeDescription } from '../../i18n/places';
+import { JellyGlyph } from '../JellyIcon';
 /*
  * VEYORA × APPLE LIQUID GLASS TASARIM KİTİ (2 Aralık 2026) — bütün ekranların ortak dili, sıfırdan.
  *
@@ -274,7 +275,7 @@ export const PlaceListRow = memo(function PlaceListRow({ place, distance, saved,
 /** Boş durum: büyük simge, başlık, açıklama, isteğe bağlı eylem. */
 export function EmptyGlass({ icon, title, body, action }: { icon: IconName; title: string; body?: string; action?: ReactNode }) {
   return <View style={styles.empty}>
-    <Glass style={styles.emptyIcon}><View style={styles.center}><Ionicons name={icon} size={30} color={colors.green} /></View></Glass>
+    <Glass style={styles.emptyIcon}><View style={styles.center}><JellyGlyph name={icon} size={30} color={colors.green} /></View></Glass>
     <Text style={styles.emptyTitle}>{tx(title)}</Text>
     {body ? <Text style={styles.emptyBody}>{tx(body)}</Text> : null}
     {action}

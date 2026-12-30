@@ -53,7 +53,7 @@ export function GroupEditor({ group, onClose, onSaved }: { group?: Group; onClos
     footer={<TravelButton title={group ? t('Kaydet') : t('Grubu kur')} icon="checkmark" busy={busy} onPress={() => { void save(); }} />}>
     <View style={styles.form}>
       <Pressable accessibilityRole="button" accessibilityLabel={t('Kapak fotoğrafı seç')} onPress={() => { void choose(); }} style={({ pressed }) => pressed && styles.pressed}>
-        <GroupCover group={{ topic, cover: photo ?? group?.cover ?? null }} key={photo ?? topic} shade style={styles.cover}>
+        <GroupCover group={{ topic, cover: photo ?? group?.cover ?? null }} key={photo ?? topic} shade large style={styles.cover}>
           <View style={styles.coverRow}><Ionicons name="camera" size={19} color="#FFFFFF" /><Text style={styles.coverText}>{t('Kapak fotoğrafı seç')}</Text></View>
         </GroupCover>
       </Pressable>
@@ -66,7 +66,7 @@ export function GroupEditor({ group, onClose, onSaved }: { group?: Group; onClos
               const selected = id === topic;
               return <Pressable key={id} accessibilityRole="radio" accessibilityState={{ selected }} accessibilityLabel={t(groupTopics[id].label)} onPress={() => { haptics.selection(); setTopic(id); }}
                 style={({ pressed }) => [styles.topic, selected && styles.topicOn, pressed && styles.pressed]}>
-                <Image source={groupTopics[id].art} resizeMode="cover" fadeDuration={0} style={styles.topicArt} />
+                <Image source={groupTopics[id].small} resizeMode="cover" fadeDuration={0} style={styles.topicArt} />
                 <Text style={[styles.topicText, selected && styles.topicTextOn]} numberOfLines={2}>{t(groupTopics[id].label)}</Text>
               </Pressable>;
             })}

@@ -5,7 +5,6 @@ import type { Place } from '../data/places';
 import { cartoonPlaceIcon } from '../data/cartoonPlaceIcon';
 import { offlinePlacesIn } from '../data/turkeyPlaces';
 import { planDay, refinePlanWithRoads } from '../services/dayPlanner';
-import { PlusQuota } from './PlusBanner';
 import type { DayPlan, PlanInterest, PlanMode } from '../services/dayPlanner';
 import { locationStatus } from '../services/coordinateRefine';
 import { inProvince, provinceFor, type PlanOrigin } from '../services/placeScope';
@@ -191,7 +190,6 @@ export function DayPlanSheet({ visible, initial, current, onLocate, places, visi
         {t('{total} duraktan {n} tanesi seçimine uyuyor.', { total: count, n: shown.stops.length })} {hours ? t('Süreyi uzatabilir veya ilgi alanını değiştirebilirsin.') : t('Dilersen ilgi alanını değiştirebilirsin.')}
       </Text>}
       <TravelButton icon="navigate" title={t('Bu planla rotayı çiz')} onPress={() => onStart(shown, mode, origin)} />
-      <PlusQuota feature="dayPlan" />
       {shown.stops.map((stop, index) => <View key={stop.place.id} style={styles.stop}>
         <View style={styles.rail}>
           <Text style={styles.time}>{clock(beginsAt + stop.arriveMin)}</Text>

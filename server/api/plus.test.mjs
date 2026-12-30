@@ -68,10 +68,19 @@ assert.equal((await call(closed, '/v1/journey/customer')).data.alias, null);
 for (let i = 0; i < FREE_ASKS + 2; i += 1) assert.equal((await call(closed, '/v1/ai/ask', { method: 'POST', body: { question: 'Soru ' + i } })).status, 200);
 assert.equal(asked, 0);
 
-// 3) Mağaza açılınca ücretsiz hesap: günde FREE_ASKS soru, 1 dakikalık ses. Cevap uygulamaya Plus kartını açtırır.
+// 3) Mağaza açılınca ücretsiz hesap: haftada FREE_ASKS soru, 1 dakikalık ses. Cevap uygulamaya Plus kartını açtırır.
 for (let i = 0; i < FREE_ASKS; i += 1) assert.equal((await call(open, '/v1/ai/ask', { method: 'POST', body: { question: 'Soru ' + i } })).status, 200);
 const full = await call(open, '/v1/ai/ask', { method: 'POST', body: { question: 'Bir tane daha' } });
 assert.deepEqual([full.status, full.data.plus], [429, true]);
+// Hafta pazartesi 00.00'da (Türkiye) yenilenir; perşembe değil.
+{
+  const { askQuota } = await import('./plus.js');
+  const answer = (body, status) => ({ body, status });
+  const count = async (at, times) => { let last; for (let i = 0; i < times; i += 1) last = await askQuota(open, 'hafta-deneme', answer, Date.parse(at)); return last; };
+  assert.equal(await count('2027-01-04T00:01:00+03:00', FREE_ASKS), null);
+  assert.equal((await count('2027-01-10T23:59:00+03:00', 1)).status, 429);
+  assert.equal(await count('2027-01-11T00:01:00+03:00', 1), null);
+}
 const clip = new Uint8Array(4_000).fill(7); clip.set([0, 0, 0, 24, 102, 116, 121, 112, 77, 52, 65, 32]);
 const speak = (ms) => call(open, '/v1/messages/mert/voice?photos=1&v=2&clientId=' + randomUUID() + '&ms=' + ms + '&wave=0f', { method: 'POST', raw: clip, type: 'audio/mp4' });
 assert.equal((await speak(FREE_VOICE_MS)).status, 201);

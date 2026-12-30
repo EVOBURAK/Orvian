@@ -5,31 +5,20 @@ Metinler doğrudan yapıştırılmak üzere yazıldı ve Apple'ın karakter sın
 
 ## 0. Sıra
 
-App Store Connect'te taslak hazır (28 Aralık): 11 dilde mağaza sayfası, sayfa başı görseli, kategori, yaş, fiyat, 104 ülke, içerik hakları, Çin beyanları, gizlilik yanıtları ve inceleme notu. Hiçbir şey Apple'a gönderilmedi.
-
-**Taslağa işlenecekler (30 Aralık; App Store Connect oturumu kapalı):**
-- 11 dildeki tanıtım metni, açıklama ve inceleme notu aşağıdaki yeni hâlleriyle değiştirilecek: gruplar, garaj ve kendi dilinde sesli yönlendirme girdi; “şehir seç” ve “yola çıkmadan navigasyonu izle” çıktı (uygulamada artık yok).
-- Arapça mağaza sayfası eklenecek (§3.1; metnin tamamı en altta, §8).
-- Arapçanın resmî dil olduğu 16 ülke açılacak: Bahreyn, BAE, Cezayir, Fas, Irak, Katar, Kuveyt, Libya, Lübnan, Mısır, Moritanya, Suudi Arabistan, Tunus, Umman, Ürdün, Yemen.
-- Gizlilik yanıtlarına **Ses verisi, Reklam verileri ve Telefon numarası** eklenecek (§3.7).
-- Derleme seçilecek: numarası 32 ya da üstü (§2).
+App Store Connect'te 1.0.0 taslağı dolu (30 Aralık): 12 dilde mağaza sayfası, görseller, 120 ülke, derleme 32, iletişim bilgisi, inceleme notu, 16 satırlık gizlilik yanıtı. Hiçbir şey Apple'a gönderilmedi.
 
 Bütün dillerin metinleri: `docs/magaza/metinler.json`.
-
-Sen App Store Connect'e giriş yapınca bunları Claude doldurur.
 
 | # | İş | Kim |
 |---|---|---|
 | 1 | Sunucu | ✔ Yayında (30 Aralık) |
-| 2 | ☐ İnceleme hesabı ve Apple anahtarı sırları (§1) | Sen |
-| 3 | Mağaza derlemesi (§2) | Claude |
-| 4 | ☐ iPhone'dan 6 ekran görüntüsü (§3.6) | Sen; başlıklı hâllerini Claude hazırlar ve yükler |
-| 5 | ☐ Sözleşme ve AB tüccar beyanı (§3.5) | Sen |
-| 6 | ☐ Gizlilik yanıtlarını yayınla: App Privacy › **Publish** (§3.7) | Claude, senin onayınla |
-| 7 | ☐ İletişim bilgisi, inceleme hesabının e-postası, şifresi ve kodu (§3.8) | Sen |
-| 8 | Son kontrol ve “Submit for Review” | Birlikte: gönderme anında senin onayın |
+| 2 | Mağaza derlemesi (§2) | ✔ Derleme 32 |
+| 3 | Ekran görüntüleri, metinler, iletişim bilgisi, inceleme notu | ✔ Taslakta |
+| 4 | ☐ AB tüccar beyanı (§3.5): cevaplanmadan gönderilemez | Sen |
+| 5 | ☐ Gizlilik yanıtlarını yayınla: App Privacy › **Publish** (§3.7) | Claude, senin onayınla |
+| 6 | ☐ “Submit for Review” | Claude, gönderme anında senin onayınla |
 
-İlk sürümde **abonelik (Orvian Plus) ve AdMob yok**: mağaza ürünü ve gerçek reklam kimliği tanımlı olmadığı için uygulama ikisini de gizliyor. Sonraki sürüm için §7.
+İlk sürümde **abonelik (Orvian Plus) ve AdMob yok**: abonelikler mağazada satışa açılana ve gerçek reklam kimliği tanımlanana kadar uygulama ikisini de gizler. Sonraki sürüm için §7.
 
 ## 1. Sunucu sırları (Cloudflare)
 
@@ -270,16 +259,17 @@ Taslakta 11 veri türü var, **henüz yayınlanmadı**; aşağıdaki tablo eksik
 | Ürün etkileşimi (Product Interaction) | uygulamanın en son kullanıldığı saat (kişi araması sırası), mesajda okundu ve yazıyor bilgisi, hikâyeyi görenler ve anket oyları | Evet |
 | Telefon numarası (Phone Number) | işletme hesabında ve reklam başvurusunda işletmenin kendi yazdığı telefon | Evet |
 | Fiziksel adres (Physical Address) | işletme hesabında yazılan iş yeri adresi (`app.json` bildirimine sonraki derlemede eklenir) | Evet |
+| Diğer veriler (Other Data Types) | 18 yaşını doldurduğu bilgisi (yalnız “evet”, tarih yok; `app.json` bildirimine sonraki derlemede eklenir) | Evet |
 | Reklam verileri (Advertising Data) | sponsorlu içeriğin toplam görülme ve dokunma sayısı; amaç Third-Party Advertising | Hayır |
 
 (Satın alma geçmişi yalnız Orvian Plus açılınca eklenir; `app.json` bildiriminde şimdiden var, sorun olmaz.)
 
 ### 3.8 İnceleme bilgisi
-- ☐ İletişim: ad, soyad, telefon **uluslararası biçimde** (+90…), e-posta.
-- ☐ Sign-In Information: “Sign-in required” işaretli; inceleme hesabının e-postasını ve şifresini yaz. Notun en altındaki `EMAIL CODE FOR THE DEMO ACCOUNT:` satırının yanına REVIEW_CODE'u ekle.
+- İletişim bilgisi taslakta (depoya yazılmaz).
+- Sign-In Information: “Sign-in required” **işaretsiz**. Hesap gerekmez; inceleyen Apple ile ya da kendi e-postasıyla girer. (Sabit kodlu inceleme hesabı istenirse §1'deki `REVIEW_EMAIL` ve `REVIEW_CODE`.)
 - Sürüm yayını: **onaylanınca kendiliğinden yayınlanır**. Günü sen seçmek istersen aynı sayfada “Manually release this version”.
 
-**Notes** (3044/4000)
+**Notes** (2995/4000)
 ```
 WHAT IT IS
 Orvian is a discovery, trip planning and turn-by-turn navigation app for Türkiye. The map and routing cover Türkiye only. Everything except the community features works without an account.
@@ -290,11 +280,8 @@ First launch: short intro > "Continue without an account". Explore, Map, navigat
 IF YOU ARE OUTSIDE TÜRKİYE
 The app notices this, shows Istanbul as a sample city and says why. To see navigation without driving: Map tab > search "Galata" > open the place > Get directions > Get route > Preview route. It plays the real turn-by-turn screen with voice.
 
-DEMO ACCOUNT (community features only)
-Use the user name (email) and password from Sign-In Information.
-If a 6-digit email code is requested, enter the code written at the end of these notes. This account receives no email; the fixed code works only for it.
-If a date of birth is requested (accounts are 18+), enter any adult date, e.g. 01.01.1990.
-Sign in with Apple also works.
+COMMUNITY FEATURES (optional account)
+No demo account is needed: use Sign in with Apple, or any email address (a 6-digit code is sent to it). A new account works at once. Accounts are 18+; if a date of birth is requested, enter any adult date, e.g. 01.01.1990.
 
 PERMISSIONS (asked only when the feature is used; the rest keeps working if denied)
 - Location, When In Use: position on the map, nearby places, routes. Background location runs only during active navigation, so directions continue with the screen locked. Background audio is used only for the spoken directions of that same navigation.
@@ -316,9 +303,7 @@ ACCOUNT DELETION
 Profile > Settings > Account and profile > Delete account. Removes the profile, posts, messages and backup from the server.
 
 PAYMENTS AND ADS
-No purchases or subscriptions in this version. No ad network, no tracking. Local businesses may appear as places or cards; they are always labelled "Sponsored" or "Ad" and are chosen on the device, so the user's location is not sent. We count only total views and taps. "Advertise" opens a contact form for business owners; nothing is priced, sold or paid for in the app.
-
-EMAIL CODE FOR THE DEMO ACCOUNT:
+No purchases or subscriptions in this version. No ad network, no tracking. Local businesses may appear as places or cards; they are always labelled "Sponsored" or "Ad" and are chosen on the device, so the user's location is not sent. We count only total views and taps. "Advertise" opens a contact form for business owners; nothing is priced, sold or paid for in the app. A business can apply for a free business profile; we review each application by hand before it appears.
 ```
 `.p8` sırları girildiyse “ACCOUNT DELETION” sonuna ekle: `For Sign in with Apple accounts the Apple token is revoked.`
 
@@ -365,11 +350,11 @@ Bu bölüm hukuki görüş değil, sorulacak konuların listesi.
 
 ## 7. Sonraki sürüm
 
-**Orvian Plus.** Karar (29 Aralık): ilk sürüm **ücretsiz** çıkar, Plus gizli kalır; satış sonra açılır. Uygulama ve sunucu hazır: üyelik sayfası, mavi tik, ücretsiz sınırlar, sunucuda doğrulama. Mağaza bağlanana kadar Plus görünmez ve hiçbir şey sınırlanmaz (`src/data/plus.ts › plusPreview = false`; uygulama mağazadayken uygulama içi güncellemeyle açma, 2.3.1). Bağlamak için sırayla:
-1. ☐ App Store Connect › Business: **Paid Apps** sözleşmesi, banka ve vergi bilgisi (sen).
-2. ☐ Subscriptions: “Orvian Plus” grubu; aylık ve yıllık ürün, fiyat, adlar ve inceleme görüntüsü. Fiyat (29 Aralık'ta karar verildi): **aylık 79,99 ₺, yıllık 599,99 ₺**. Alanları Claude doldurur.
-3. ☐ RevenueCat hesabı (sen): iki ürünü ekle, yetki (entitlement) adı **`veyora_plus`**, ürünler geçerli “offering” içinde.
-4. ☐ Uygulama anahtarı (derlemeye girer):
+**Orvian Plus.** Karar (29 Aralık): ilk sürüm **ücretsiz** çıkar, Plus gizli kalır; satış sonra açılır. Uygulama ve sunucu hazır: üyelik sayfası, Plus rozeti, 14 günlük ücretsiz deneme, ücretsiz sınırlar, sunucuda doğrulama. Mağaza bağlanana kadar Plus görünmez ve hiçbir şey sınırlanmaz (`src/data/plus.ts › plusPreview = false`; uygulama mağazadayken uygulama içi güncellemeyle açma, 2.3.1). Bağlamak için sırayla:
+1. ☐ App Store Connect › Business: hukuki bilgi, **Paid Apps** sözleşmesi, banka ve vergi (sen). Bitmeden mağaza plan döndürmez, uygulama da Plus'ı satışa açmaz ve kimseyi sınırlamaz (`PremiumContext` `forSale`).
+2. ✔ “Orvian Plus” grubu (22783519): `orvian_plus_monthly` 79,99 ₺ ve `orvian_plus_yearly` 599,99 ₺, ikisinde 14 gün ücretsiz deneme, İngilizce ve Türkçe ad, inceleme görseli ve notu.
+3. ✔ RevenueCat: iki ürün, yetki **`veyora_plus`**, geçerli “offering” `default` ($rc_monthly, $rc_annual).
+4. ☐ Uygulama anahtarı (uygulama içi güncellemeyle girer; RevenueCat › Apps & providers › Orvian (App Store) › Public API key):
 ```
 npx eas-cli@latest env:create production --name EXPO_PUBLIC_REVENUECAT_IOS_KEY --value appl_XXXX --visibility plaintext
 ```
@@ -380,13 +365,14 @@ npx eas-cli@latest env:create production --name EXPO_PUBLIC_REVENUECAT_IOS_KEY -
 | | Ücretsiz | Orvian Plus |
 |---|---|---|
 | Harita, arama, rota, navigasyon, yol uyarıları, mesajlar, acil durum | Sınırsız | Sınırsız |
-| Orvian'a sor | Günde 5 | Sınırsız (kötüye kullanıma karşı günlük üst sınır var) |
-| Otomatik gün planı | Günde 2 | Sınırsız |
-| Kaç Saatlik Yol?, Ortada Buluşalım | Günde 3 | Sınırsız |
-| Planlanan gezi | 3 | Sınırsız |
+| Orvian'a sor | Haftada 10 | Sınırsız (kötüye kullanıma karşı günlük üst sınır var) |
+| Yeni gezi planı | Ayda 2, aynı anda en çok 3 | Sınırsız |
+| Sana özel gün planı, gezide otomatik doldurma | Yok | Var |
+| En iyi kalkış saati | Haftada 3 | Sınırsız |
+| Kaç Saatlik Yol?, Ortada Buluşalım | Haftada 3 | Sınırsız |
 | Çevrimdışı bölge | 1 | Sınırsız |
 | Sesli mesaj | 1 dk | 3 dk |
-| Gezi dosyası, GPX, bütün kapak ve renkler, mavi tik, reklamsız | – | Var |
+| Gezi dosyası, GPX, bütün kapak ve renkler, Plus rozeti, reklamsız | – | Var |
 
 **AdMob.** admob.google.com › uygulama ve Banner birimi (sözleşme ve ödeme sende). Uygulama kimliği yeni derleme ister:
 ```

@@ -23,6 +23,7 @@ import { countSponsor } from '../services/sponsorStats';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TravelButton, TravelIconButton, TravelMaterial, TravelPanel, TravelScrollChrome, travel, type ScrollTracker } from '../components/TravelUI';
 import { Sheet } from '../components/Sheet';
+import { Scene } from '../components/Scene';
 import { TripTabs } from '../components/trips/TripControls';
 import { TripCover } from '../components/trips/TripCover';
 import { TripRouteRecommendations } from '../components/trips/TripRouteRecommendations';
@@ -44,7 +45,7 @@ import type { RootTabParamList } from '../navigation/types';
 import { rootGlow } from '../components/screenGlow';
 import { useTabScrollToTop } from '../navigation/useTabScrollToTop';
 import { accountNeeded } from '../services/accountGate';
-import { newTripNeedsPlus } from '../services/plusGate';
+import { countPlus, newTripNeedsPlus } from '../services/plusGate';
 import { addDays, parseISODate, todayISO, toISODate } from '../services/dates';
 import { haptics } from '../services/haptics';
 import { searchAddresses } from '../services/geocoding';
@@ -54,7 +55,9 @@ import { sameStop, stopFromLocation } from '../services/stopSearch';
 import { useAppForeground } from '../services/appForeground';
 
 import { currentLanguage, t, tArea, tx, tType } from '../i18n';
-import { railX } from '../i18n/direction';
+import { railX } from '../i18n/direction';
+import { JellyIcon } from '../components/JellyIcon';
+import type { JellyName } from '../data/jelly';
 const tripFilters = ['Planlar', 'Geçmiş'] as const;
 type TripFilter = typeof tripFilters[number];
 const tripFilterIcons: Record<TripFilter, IconName> = { Planlar: 'calendar-outline', Geçmiş: 'time-outline' };
@@ -222,6 +225,7 @@ function Trips({ navigation, route }: BottomTabScreenProps<RootTabParamList, 'Ge
     const stops = days.flat();
     if (stops.length) registerPlaces(stops);
     const id = createTrip(input);
+    countPlus('newTrip');
     if (stops.length) updateTrip(id, (trip) => ({ ...trip, days: trip.days.map((day, index) => ({ ...day, placeIds: days[index]?.map((place) => place.id) ?? [] })) }));
     haptics.success();
     revealInList(input.startDate, input.dayCount);
@@ -294,14 +298,14 @@ function Trips({ navigation, route }: BottomTabScreenProps<RootTabParamList, 'Ge
     dayPlan: {interest: 'Karışık', request: Date.now()},
   }), [navigation]);
   const tools = useMemo(() => [
-    { icon: 'bookmark-outline', title: 'Kaydedilenler', tint: '#F1E7FF', onPress: () => navigation.navigate('Profil', { openArchive: true }) },
-    { icon: 'download-outline', title: 'Çevrimdışı Harita', tint: '#E0EEFA', onPress: () => navigation.navigate('Harita', { openOffline: true }) },
-    planning ? { icon: 'apps-outline', title: 'Tüm Araçlar', tint: '#FCEBD7', onPress: () => setExtra({ id: 'all', open: true }) }
-      : { icon: 'map-outline', title: 'Rota Planla', tint: '#FCEBD7', onPress: planRoute },
-    { icon: 'git-merge-outline', title: 'Ortada Buluşalım', tint: '#E1F4EA', onPress: () => { if (!accountNeeded('tools')) setExtra({ id: 'meet', open: true }); } },
-    { icon: 'speedometer-outline', title: 'Kaç Saatlik Yol?', tint: '#FBE6EE', onPress: () => { if (!accountNeeded('tools')) setExtra({ id: 'reach', open: true }); } },
-    { icon: 'sparkles-outline', title: 'Yılın Özeti', tint: '#EAE3FF', onPress: () => { if (!accountNeeded('journey')) setExtra({ id: 'recap', open: true }); } },
-  ] satisfies { icon: IconName; title: string; tint: string; onPress: () => void }[], [navigation, planRoute, planning]);
+    { icon: 'Bookmark', title: 'Kaydedilenler', tint: '#F1E7FF', onPress: () => navigation.navigate('Profil', { openArchive: true }) },
+    { icon: 'Map', title: 'Çevrimdışı Harita', tint: '#E0EEFA', onPress: () => navigation.navigate('Harita', { openOffline: true }) },
+    planning ? { icon: 'Layers', title: 'Tüm Araçlar', tint: '#FCEBD7', onPress: () => setExtra({ id: 'all', open: true }) }
+      : { icon: 'Navigation', title: 'Rota Planla', tint: '#FCEBD7', onPress: planRoute },
+    { icon: 'Users', title: 'Ortada Buluşalım', tint: '#E1F4EA', onPress: () => { if (!accountNeeded('tools')) setExtra({ id: 'meet', open: true }); } },
+    { icon: 'Clock', title: 'Kaç Saatlik Yol?', tint: '#FBE6EE', onPress: () => { if (!accountNeeded('tools')) setExtra({ id: 'reach', open: true }); } },
+    { icon: 'Sparkles', title: 'Yılın Özeti', tint: '#EAE3FF', onPress: () => { if (!accountNeeded('journey')) setExtra({ id: 'recap', open: true }); } },
+  ] satisfies { icon: JellyName; title: string; tint: string; onPress: () => void }[], [navigation, planRoute, planning]);
 
   const listHeader = useMemo(() => <View style={styles.listHeader}>
     {!split && <TravelAssistant />}
@@ -319,9 +323,7 @@ function Trips({ navigation, route }: BottomTabScreenProps<RootTabParamList, 'Ge
     </View>
   </View>, [planning, planRoute, showAll, tools, upcoming.length, split]);
   const empty = useMemo(() => <View style={styles.empty}>
-    <View style={styles.emptyIcon}>
-      <Ionicons name={planning ? 'calendar-outline' : 'time-outline'} size={23} color={accent} />
-    </View>
+    <Scene small of={planning ? 'karavan' : 'foto'} />
     <View style={styles.flex}>
       <Text style={styles.emptyLabel}>{t(planning ? 'Henüz yaklaşan gezi yok' : 'Henüz geçmiş gezi yok')}</Text>
       {planning ? <Text style={styles.meta}>{t('Yeni Gezi ile ilk planını oluşturabilirsin.')}</Text> : null}
@@ -504,7 +506,7 @@ function TripPrimaryAction({ icon, title, onPress, trailing }: { icon: IconName;
   </Pressable>;
 }
 
-function QuickTools({ tools }: { tools: { icon: IconName; title: string; tint: string; onPress: () => void }[] }) {
+function QuickTools({ tools }: { tools: { icon: JellyName; title: string; tint: string; onPress: () => void }[] }) {
   const { width, fontScale } = useWindowDimensions();
   const wideLabels = width < 340 || fontScale > 1.3;
   return <View style={styles.section}>
@@ -514,9 +516,7 @@ function QuickTools({ tools }: { tools: { icon: IconName; title: string; tint: s
         style={({ pressed }) => [styles.tool, wideLabels && styles.wideTool, pressed && styles.pressed]}>
         <LinearGradient pointerEvents="none" colors={['#FFFFFF', tint]} start={{ x: 0.04, y: 0.05 }} end={{ x: 0.96, y: 0.97 }}
           style={StyleSheet.absoluteFill} />
-        <View style={[styles.toolIcon, { backgroundColor: tint }]}>
-          <Ionicons name={icon} size={22} color={accent} />
-        </View>
+        <View style={styles.toolIcon}><JellyIcon name={icon} size={32} /></View>
         <Text style={styles.toolLabel}>{tx(title)}</Text>
       </Pressable>
     ))}</View>
@@ -698,10 +698,9 @@ const styles = StyleSheet.create({
   toolIcon: { width: 35, height: 35, borderRadius: 12, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
   wideTool: { flexBasis: '46%' },
   toolLabel: { color: ink, fontSize: 11.5, lineHeight: 14, fontWeight: '800', textAlign: 'center' },
-  empty: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 66, borderRadius: 20,
-    paddingVertical: 9, paddingHorizontal: 11, backgroundColor: '#FFFFFFC9', borderWidth: 1, borderColor: '#FFFFFF' },
-  emptyIcon: { width: 43, height: 43, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: '#EFE8FF' },
-  emptyLabel: { color: ink, fontSize: 14, lineHeight: 18, fontWeight: '800' },
+  empty: { flexDirection: 'row', alignItems: 'center', gap: 13, minHeight: 66, borderRadius: 27,
+    paddingVertical: 8, paddingStart: 8, paddingEnd: 14, backgroundColor: '#FFFFFFC9', borderWidth: 1, borderColor: '#FFFFFF' },
+  emptyLabel: { color: ink, fontSize: 16, lineHeight: 21, fontWeight: '800' },
   emptyTitle: { color: travel.ink, fontSize: 19, lineHeight: 23, fontWeight: '800', letterSpacing: -0.3 },
   meta: { flexShrink: 1, color: travel.muted, fontSize: 13, lineHeight: 19 },
   recommendations: { marginTop: 16 },

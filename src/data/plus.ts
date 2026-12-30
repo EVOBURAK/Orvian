@@ -32,8 +32,8 @@ export const plusDailyAsks = 300;
  * App Store'a gönderilen sürümde `false`: Apple satılmayan üyelik ekranını geri çeviriyor (2.1). Uygulama mağazadayken uygulama içi
  * güncellemeyle de açılmaz (2.3.1: incelenmemiş özellik). Satış bağlanınca (`sold`) ekranlar kendiliğinden görünür.
  */
-// 30 Aralık 2026: kullanıcı isteğiyle açıldı. App Store incelemesine göndermeden önce false yapıp güncelleme yolla (Apple 2.1).
-export const plusPreview: boolean = true;
+// 30 Aralık'ta kullanıcı isteğiyle açılmıştı; 31 Aralık 2026'da satış bağlandığı ve sürüm 2.5 incelemeye gittiği için kapandı. Açma: Apple 2.1.
+export const plusPreview: boolean = false;
 /** Ücretsiz deneme (30 Aralık 2026, kullanıcı isteği): iki planda da 14 gün. Mağazada tanıtım teklifi olarak tanımlanır (docs/APP_STORE.md §7). */
 export const plannedTrialDays = 14;
 /** Satış açılana kadar gösterilen fiyatlar; satış açılınca fiyat ve deneme süresi mağazadan gelir. */

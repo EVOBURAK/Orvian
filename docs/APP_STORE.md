@@ -12,11 +12,11 @@ Bütün dillerin metinleri: `docs/magaza/metinler.json`.
 | # | İş | Kim |
 |---|---|---|
 | 1 | Sunucu | ✔ Yayında (30 Aralık) |
-| 2 | Mağaza derlemesi (§2) | ✔ Derleme 32 |
+| 2 | Mağaza derlemesi (§2) | Derleme 34, sürüm 2.5 |
 | 3 | Ekran görüntüleri, metinler, iletişim bilgisi, inceleme notu | ✔ Taslakta |
 | 4 | ✔ AB tüccar beyanı (§3.5): tüccar değil, AB ülkeleri kapalı | Sen |
 | 5 | ☐ Gizlilik yanıtlarını yayınla: App Privacy › **Publish** (§3.7) | Claude, senin onayınla |
-| 5b | ☐ Plus “Çok yakında” olarak açık: `src/data/plus.ts` `plusPreview = false` yapılıp uygulama içi güncelleme gönderilir (Apple bitmemiş özelliği reddeder) | Claude |
+| 5b | ✔ `plusPreview = false` (31 Aralık): Plus yalnız mağaza plan döndürünce görünür | Claude |
 | 6 | ☐ “Submit for Review” | Claude, gönderme anında senin onayınla |
 
 İlk sürümde **abonelik (Orvian Plus) ve AdMob yok**: abonelikler mağazada satışa açılana ve gerçek reklam kimliği tanımlanana kadar uygulama ikisini de gizler. Sonraki sürüm için §7.
@@ -51,7 +51,7 @@ Derlemeler GitHub'ın Mac'inde yapılır (`.github/workflows/ios-testflight.yml`
 - **31:** gruplar, garaj, yeni Akış. Plus “Çok yakında” olarak göründüğü için **yalnız TestFlight** içindir.
 - **32: mağaza derlemesi.** Ekran kilitliyken de sesli yönlendirme, Plus gizli, reklam başvurusu yalnız iletişim formu, gizlilik bildirimi eksiksiz.
 - **33 (31 Aralık): yalnız TestFlight.** Ana ekran ve kilit ekranı widget'ları, iPad. Plus “Çok yakında” göründüğü ve mağaza anahtarı içinde olmadığı için mağazaya gönderilmez.
-- **34: abonelikli mağaza derlemesi.** Önce RevenueCat anahtarı EAS'e eklenir ve Paid Apps sözleşmesi “Active” olur, `plusPreview = false` yapılır, sonra derlenir: inceleyen ilk açılışta satışı görmeli (uygulama içi güncelleme ancak ikinci açılışta gelir). iPad ekran görüntüleri de istenir.
+- **34 (sürüm 2.5): abonelikli mağaza derlemesi.** RevenueCat anahtarı EAS'te, Paid Apps sözleşmesi, banka ve vergi formları “Active” (31 Aralık), `plusPreview = false`: inceleyen ilk açılışta satışı görmeli (uygulama içi güncelleme ancak ikinci açılışta gelir). iPad ekran görüntüleri de istenir.
 
 Yedek yol: Expo'nun Mac'i, `npx eas-cli@latest build -p ios --profile production --auto-submit` (ücretsiz hak 1 Ocak'ta yenilenir).
 
@@ -361,7 +361,7 @@ Bu bölüm hukuki görüş değil, sorulacak konuların listesi.
 ```
 npx eas-cli@latest env:create production --name EXPO_PUBLIC_REVENUECAT_IOS_KEY --value appl_XXXX --visibility plaintext
 ```
-5. ✔ Sunucu (`server/api`): `REVENUECAT_V1_SECRET` ve `JOURNEY_STORE = "1"` yayında (31 Aralık). Android'de mağaza bağlı olmadığı için sınır uygulanmaz (`plus.js` `canBuyOn`). İsteğe bağlı kalan: `REVENUECAT_WEBHOOK` (en az 16 karakter, kendin uydur). Yokken üyelik uygulama her açıldığında mağazadan sorulur.
+5. ✔ Sunucu (`server/api`): `REVENUECAT_V1_SECRET` ve `JOURNEY_STORE = "1"` yayında (31 Aralık). Sınır yalnız uygulamanın `X-Orvian-Limits: 1` başlığı gönderdiği, yani mağazanın o telefonda gerçekten plan sattığı durumda uygulanır (`plus.js` `canBuyOn`; bu kural kodda hazır, sunucuya henüz yayınlanmadı). İsteğe bağlı kalan: `REVENUECAT_WEBHOOK` (en az 16 karakter, kendin uydur). Yokken üyelik uygulama her açıldığında mağazadan sorulur.
 6. ☐ RevenueCat › Webhooks: `https://orvian-api.burakhusta.workers.dev/v1/plus/webhook`, Authorization başlığı 5'teki `REVENUECAT_WEBHOOK` değeri.
 7. Aboneliği o sürümle birlikte gönder. Açıklamaya EULA bağlantısı (https://www.apple.com/legal/internet-services/itunes/dev/stdeula/), gizliliğe “Satın alma geçmişi”, inceleme notuna satın alma yolu eklenir (Profil › Ayarlar › Orvian Plus).
 

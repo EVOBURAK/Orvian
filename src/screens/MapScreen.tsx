@@ -963,6 +963,9 @@ export function MapScreen({ navigation, route }: {
     return inside;
   }, [plate]);
   const savedMapPlaces = useMemo(() => new Set(savedPlaceIds), [savedPlaceIds]);
+  // Birleştirme sırasında bakılır (flushFetched): kaydedilen ya da gidilen kayıt ikizi yüzünden gizlenmez.
+  const markedIds = useRef({ saved: savedMapPlaces, visited: visitedMapPlaces });
+  markedIds.current = { saved: savedMapPlaces, visited: visitedMapPlaces };
   const mapCatalogue = useMemo(() => [...new Map([...seedPlaces, ...userPlaces, ...fetched].map((place) => [place.id, place])).values()],
     [userPlaces, fetched]);
   const filterCatalogue = filter === 'Kaydedilen' || filter === 'Gittiğim' ? places : mapCatalogue;
@@ -1587,7 +1590,9 @@ export function MapScreen({ navigation, route }: {
       // durumu değiştirme, koca harita ekranı boşuna yeniden çizilmesin.
       if (!changed) return previous;
       // Aynı yerin başka kaynaktaki (çoğu zaman şehir merkezine yapışmış) kopyası, kesin konumlu kayıt gelince atılır.
-      let next = collapseTwins(Array.from(byId.values()));
+      let next = collapseTwins(Array.from(byId.values()), (id) => markedIds.current.saved.has(id) || markedIds.current.visited.has(id));
+      // Elenen kopya her taramada yeniden gelir: geriye aynı liste kaldıysa harita yeniden çizilmesin.
+      if (next.length === previous.length && next.every((place, index) => place === previous[index])) return previous;
       if (next.length > 1500) {
         const center = viewportRef.current;
         next = next.map((place) => {

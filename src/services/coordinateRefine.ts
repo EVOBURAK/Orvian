@@ -531,7 +531,7 @@ export function placeNameKey(name: string) {
  * aynı adlı Wikidata/Wikipedia/OpenTripMap kaydı 15 km'ye kadar uzakta olsa da atılır (o kayıt büyük ihtimalle
  * yerleşim merkezine yapışmıştır). Aynı ad ama 15 km'den uzak: farklı yer sayılır.
  */
-export function collapseTwins(places: Place[]) {
+export function collapseTwins(places: Place[], keep?: (id: string) => boolean) {
   if (places.length < 2) return places;
   // Wikidata kimlikleri sayıya çevrilir (aynı kimlik aynı sayı); karar Rust'ta (twins.rs collapse_twins).
   const ids = new Map<string, number>();
@@ -548,6 +548,24 @@ export function collapseTwins(places: Place[]) {
   const mask = collapseTwinMask(places.map((place) => place.name), places.map(getPlaceCoordinates), trustedFlags, qids);
   const drop = new Set<string>();
   mask.forEach((value, index) => { if (value) drop.add(places[index].id); });
+  // Konumu doğrulanmış gömülü yer ile aynı yerin canlı OSM kaydı: ikisi de kesin konumlu olduğundan yukarıdaki kural
+  // birini seçemiyor, Ayasofya haritada ve kartlarda iki kez görünüyordu. Kimliği sabit olan (kayıt, ziyaret, tanınırlık) kalır.
+  // Kullanıcının kaydettiği ya da gittiği OSM kaydı (keep) gizlenmez.
+  const verified = new Map<string, Place[]>();
+  places.forEach((place, index) => {
+    if (!trustedFlags[index] || !place.id.startsWith('wd-')) return;
+    for (const key of ['#' + qids[index], lowerTr(place.name.trim())]) verified.set(key, [...(verified.get(key) ?? []), place]);
+  });
+  if (verified.size) places.forEach((place, index) => {
+    if (!place.id.startsWith('osm-') || place.author || drop.has(place.id) || keep?.(place.id)) return;
+    if (qids[index] && verified.has('#' + qids[index])) { drop.add(place.id); return; }
+    const point = getPlaceCoordinates(place);
+    if (!point || qids[index]) return;
+    if (verified.get(lowerTr(place.name.trim()))?.some((other) => {
+      const anchor = getPlaceCoordinates(other);
+      return anchor && distanceMeters(anchor, point) <= 150;
+    })) drop.add(place.id);
+  });
   return drop.size ? places.filter((place) => !drop.has(place.id)) : places;
 }
 

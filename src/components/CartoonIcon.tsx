@@ -3,6 +3,7 @@ import type { ImageSourcePropType } from 'react-native';
 
 export const cartoonIcons = {
   temple: require('../../assets/cartoon-hd/temple.png'),
+  village: require('../../assets/cartoon-hd/village.png'),
   museum: require('../../assets/cartoon-hd/museum.png'),
   castle: require('../../assets/cartoon-hd/castle.png'),
   viewpoint: require('../../assets/cartoon-hd/viewpoint.png'),

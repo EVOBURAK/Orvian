@@ -624,7 +624,7 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
   }, [planFor]);
   // Yakındaki kartlar ilk geldiklerinde sırayla yükselir.
   const nearbyBorn = useRef(0);
-  const closest = useMemo(() => distinctPlaces((nearMe ? all : famousFirst(localPlaces)).slice(0, 40), savedSet, visitedSet).slice(0, split ? 8 : 3),
+  const closest = useMemo(() => distinctPlaces((nearMe ? all : famousFirst(localPlaces)).slice(0, 40), savedSet, visitedSet).slice(0, split ? 7 : 3),
     [all, localPlaces, nearMe, savedSet, visitedSet, split]);
   if (closest.length && !nearbyBorn.current) nearbyBorn.current = Date.now();
   // Eskiden şehir merkezine en yakın altı yer geliyordu; artık açılan yerin gerçekten yakınındakiler.
@@ -685,8 +685,8 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
 
           <View style={{marginTop:16}}><TravelAssistant /></View>
           <GuestBanner />
-          <View style={styles.editorialFeature}>
-            <DiscoverFeaturedCarousel items={featureItems} width={Math.max(1, frameWidth - 20)} onOpen={openFeature} advance={animateEditorial} />
+          <View style={[styles.editorialFeature, split && { marginHorizontal: 0 }]}>
+            <DiscoverFeaturedCarousel items={featureItems} width={Math.max(1, frameWidth - (split ? 36 : 20))} onOpen={openFeature} advance={animateEditorial} />
           </View>
           {split ? null : routeShelf(frameWidth)}
 

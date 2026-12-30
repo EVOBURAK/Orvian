@@ -6,7 +6,7 @@ import { t } from '../../i18n';
 import { useAppForeground } from '../../services/appForeground';
 import { haptics } from '../../services/haptics';
 import { listFriendConversations } from '../../services/social/messages';
-import { MotionGlyph } from '../OrvianMotion';
+import { JellyIcon } from '../JellyIcon';
 import { Pressable } from '../Pressable';
 import { useKeepMounted } from '../useKeepMounted';
 import { rememberInbox } from './chat/memory';
@@ -52,7 +52,7 @@ export const InboxAction = memo(function InboxAction({ onOpen, showing, size = 4
       onPress={() => { Keyboard.dismiss(); haptics.selection(); if (onOpen) onOpen(); else setOpen(true); }}
       style={[styles.button, { width: size, height: size, borderRadius: size / 2 }]}>
       <TravelMaterial radius={size / 2} floating />
-      <MotionGlyph name="MessageCircle" trigger={unread + 1} size={23} color="#281D43" />
+      <JellyIcon name="Thread" size={25} play={unread || undefined} />
       {unread > 0 && <View style={styles.badge}><Text style={styles.count}>{unread > 9 ? '9+' : unread}</Text></View>}
     </Pressable>
     {Inbox && <Inbox visible={open} onClose={() => setOpen(false)} />}

@@ -36,7 +36,6 @@ import { TravelCanvas, journal } from '../components/TravelCanvas';
 import { TravelButton, TravelIconButton, TravelScrollChrome, TravelTabs, travel, type ScrollTracker } from '../components/TravelUI';
 import { useKeepMounted } from '../components/useKeepMounted';
 import { useVisitToggle } from '../components/useVisit';
-import { windowLayout } from '../components/windowLayout';
 import { useDiscovery } from '../context/DiscoveryContext';
 import type { FeedComment, NewDiscovery } from '../context/DiscoveryContext';
 import { usePremium } from '../context/PremiumContext';
@@ -140,7 +139,8 @@ function CommunityFeed() {
   const active = useAppForeground() && focused && !inboxOpen;
   const { bottom, top, left, right } = useSafeAreaInsets();
   const { width: windowWidth, fontScale } = useWindowDimensions();
-  const { split, canvas, rail } = windowLayout(windowWidth - left - right, fontScale);
+  // Tablette de tek sütun: iki sütunda sol taraf paylaşım kutusu ve hikâyelerden sonra bomboş kalıyordu.
+  const canvas = Math.min(690, windowWidth - left - right);
   const list = useRef<FlatList<FeedRow>>(null);
   const chromeTrack = useRef<ScrollTracker>(undefined);
   useTabScrollToTop(list);
@@ -575,9 +575,9 @@ function CommunityFeed() {
     setSearching(false);
     goTop();
   };
-  // Büyük "Akış" başlığı ve sekmeler: telefonda listeyle kayar (iOS 26), aramada ve geniş ekranda üstte sabit.
-  const introFixed = split || searching;
-  const intro = <View style={[styles.intro, split && { maxWidth: canvas }]}>
+  // Büyük "Akış" başlığı ve sekmeler listeyle kayar (iOS 26), aramada üstte sabit.
+  const introFixed = searching;
+  const intro = <View style={styles.intro}>
     <View style={styles.topRow}>
       <Text accessibilityRole="header" style={[styles.title, fontScale >= 1.65 && styles.titleAlone]}>{t('Akış')}</Text>
       <View style={styles.topActions}>
@@ -606,16 +606,12 @@ function CommunityFeed() {
       {introFixed ? null : <View style={styles.introInList}>{intro}</View>}
       <TravelNotes home={homeCity} openProfile={(handle) => navigation.navigate('Akış', { openProfile: { handle, request: Date.now() } })} />
     </ScrollView> : <View style={{ flex: 1, width: canvas, alignSelf: 'center', flexDirection: 'row' }}>
-      {split ? <ScrollView style={{ width: rail, flexGrow: 0 }} keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingLeft: 18, paddingRight: 4, paddingBottom: bottom + 100 }}>
-        {header}
-      </ScrollView> : null}
       <FlatList style={styles.flex} ref={list} data={rows} keyExtractor={rowKey} renderItem={enterRow}
         initialNumToRender={3} maxToRenderPerBatch={4} windowSize={7} showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
         onScroll={(event) => chromeTrack.current?.(event)} scrollEventThrottle={32}
         contentContainerStyle={listContentStyle} ListEmptyComponent={empty}
-        ListHeaderComponent={split ? undefined : introFixed ? header : <><View style={styles.introInList}>{intro}</View>{header}</>}
+        ListHeaderComponent={introFixed ? header : <><View style={styles.introInList}>{intro}</View>{header}</>}
         ListFooterComponent={footer} refreshControl={refresh}
         onEndReachedThreshold={0.6} onEndReached={() => {
           if (online && remote.more && !remote.loading && remote.failedMode !== 'more') void loadRemote('more');

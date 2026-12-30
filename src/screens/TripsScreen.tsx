@@ -351,7 +351,7 @@ function Trips({ navigation, route }: BottomTabScreenProps<RootTabParamList, 'Ge
         </View> : null}
         <View style={{ flex: 1, width: canvas, alignSelf: 'center', flexDirection: 'row' }}>
         {split ? <ScrollView style={{ width: rail, flexGrow: 0 }} showsVerticalScrollIndicator={false}
-          contentContainerStyle={[styles.listHeader, { paddingLeft: 18, paddingTop: 12, paddingBottom: bottom + 105 }]}>
+          contentContainerStyle={[styles.listHeader, { paddingLeft: 18, paddingTop: 18, paddingBottom: bottom + 105 }]}>
           <TravelAssistant />
           {planning ? <TripPlannerStrip onStart={planRoute} /> : null}
           <QuickTools tools={tools} />

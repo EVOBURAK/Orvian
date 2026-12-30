@@ -77,12 +77,18 @@ const speak = (ms) => call(open, '/v1/messages/mert/voice?photos=1&v=2&clientId=
 assert.equal((await speak(FREE_VOICE_MS)).status, 201);
 const long = await speak(FREE_VOICE_MS + 5_000);
 assert.deepEqual([long.status, long.data.plus], [403, true]);
+// Grup kurmak Plus'ta; mağaza kapalıyken herkese açık, hazır gruba katılmak her zaman ücretsiz.
+const group = (env, name) => call(env, '/v1/groups', { method: 'POST', body: { name, topic: 'dag' } });
+const refused = await group(open, 'Spil Ekibi');
+assert.deepEqual([refused.status, refused.data.plus], [403, true]);
+assert.equal((await group(closed, 'Bozdağ Ekibi')).status, 201);
 
 // 4) Üyelik alınınca: eşitlemeyle tik yanar, sınırlar kalkar, herkes tiki görür.
 const { alias } = (await call(open, '/v1/journey/customer')).data;
 store.set(alias, membership(now + 30 * 24 * HOUR));
 assert.deepEqual((await call(open, '/v1/plus/sync', { method: 'POST' })).data, { plus: true });
 assert.equal((await call(open, '/v1/me')).data.user.plus, true);
+assert.equal((await group(open, 'Spil Ekibi')).status, 201);
 assert.equal((await call(open, '/v1/ai/ask', { method: 'POST', body: { question: 'Artık sorabilirim' } })).status, 200);
 assert.equal((await speak(FREE_VOICE_MS * 3)).status, 201);
 assert.equal((await call(open, '/v1/posts/p1/comments', { method: 'POST', body: { text: 'Harika' } })).data.comment.author.plus, true);

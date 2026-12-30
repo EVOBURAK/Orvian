@@ -15,6 +15,7 @@
  *   POST   /v1/groups/:id/events               { title, text?, place?, lat?, lon?, at }
  *   POST   /v1/group-events/:id/going · DELETE · DELETE /v1/group-events/:id
  */
+import { freeTier } from './plus.js';
 export const GROUP_TOPICS = ['dag', 'yuruyus', 'kamp', 'bisiklet', 'motosiklet', 'karavan', 'foto', 'tarih', 'lezzet', 'deniz', 'kis', 'aile', 'diger'];
 const ACTIVE = "('owner','admin','member')";
 const EVENT_KEEP = 6 * 3_600_000, EVENT_AHEAD = 370 * 86_400_000;
@@ -136,6 +137,8 @@ export async function groupRoute(request, env, ctx, { me, segments, method, url,
       if (!name || name.length < 3) return fail(400, 'Grubun adı en az 3 harf olmalı.');
       if (!GROUP_TOPICS.includes(body.topic)) return fail(400, 'Grubun konusunu seç.');
       if ([name, about, city].some((text) => text && offensive(text))) return fail(400, 'Grup bilgisinde uygunsuz bir ifade var.');
+      // Kurmak Plus'ta, katılmak herkese açık. Mağaza bağlı değilken sınır yok (plus.js freeTier).
+      if (freeTier(env, me)) return json({ error: 'Grup kurmak için Orvian Plus üyesi olmalısın.', plus: true }, 403);
       if (await limited(env, 'group-new', meId, 3, 86_400_000)) return tooMany();
       const owned = await db.prepare('SELECT COUNT(*) AS n FROM travel_groups WHERE owner = ?1').bind(meId).first();
       if (owned.n >= MAX_OWNED) return fail(409, 'En çok 5 grup kurabilirsin.');

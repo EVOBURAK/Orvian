@@ -5,10 +5,12 @@
  *    araçları, akış ve mesajlaşma. Yolda ve tehlikede ödeme istenmez.
  *  - Günlük hak: Orvian'a maliyeti olan işler (yapay zekâ, yol süresi tabloları, gün planı).
  *  - Aynı anda: çok gezi ve çok bölge isteyenler için.
- *  - Yalnız Plus: görünüm seçenekleri (harita, araç ve rota rengi, kapaklar), plan dosyaları, sürüş raporunun geçmişi, uzun sesli mesaj, mavi tik, banner ve sesli reklamın kalkması (haritadaki sponsorlu yer kalır).
+ *  - Yalnız Plus: grup kurmak (30 Aralık 2026, kullanıcı isteği), görünüm seçenekleri (harita, araç ve rota rengi, kapaklar), plan dosyaları, sürüş raporunun geçmişi, uzun sesli mesaj, mavi tik, banner ve sesli reklamın kalkması (haritadaki sponsorlu yer kalır).
  */
 /** `dayPlan`: Günün planı, gezide otomatik plan, Akıllı gün planı ve Şehir paketi. `roadTime`: Kaç Saatlik Yol? ve Ortada Buluşalım. `bestTime`: En iyi kalkış saati. */
 export const dailyLimits = { ask: 5, dayPlan: 2, roadTime: 3, bestTime: 2 } as const;
+/** Bir kişinin kurabileceği grup (yalnız Plus; katılmak herkese açık). Sunucudaki karşılığı: server/api/groups.js MAX_OWNED. */
+export const groupsPerPerson = 5;
 /** Bitmemiş gezi, indirilmiş bölge, garajdaki araç ve yakıt defterindeki dolum. */
 export const countLimits = { trips: 3, offline: 1, garage: 1, fills: 5 } as const;
 export const freeVoiceMs = 60_000;
@@ -29,7 +31,7 @@ export const plannedPrices = [
 
 export type DailyFeature = keyof typeof dailyLimits;
 export type CountFeature = keyof typeof countLimits;
-export type PlusFeature = DailyFeature | CountFeature | 'voice' | 'files' | 'looks' | 'report';
+export type PlusFeature = DailyFeature | CountFeature | 'groups' | 'voice' | 'files' | 'looks' | 'report';
 
 /** Yalnız Plus'ta seçilen görünümler. Üyelik bitince seçili olan kalır, yenisi seçilemez. */
 export const plusLooks = {

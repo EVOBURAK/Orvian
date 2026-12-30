@@ -1,12 +1,14 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { usePremium } from '../../context/PremiumContext';
 import { groupTopics, topicIds, type GroupTopic } from '../../data/groupTopics';
 import { normalizeSearch } from '../../data/searchCatalog';
 import { t, tn, tx } from '../../i18n';
 import { Alert } from '../../services/appAlert';
 import { haptics } from '../../services/haptics';
 import { groupAbout, groupName, setMembership, type Group, type useGroups } from '../../services/social/groups';
+import { PlusCorner } from '../PlusBadge';
 import { Pressable } from '../Pressable';
 import { travel } from '../TravelUI';
 import { GroupCard, GroupRow } from './GroupParts';
@@ -17,6 +19,7 @@ const FEW = 6;
 export const GroupsPanel = memo(function GroupsPanel({ mine, groups, failed, load, query, onOpen, onCreate }: Pick<ReturnType<typeof useGroups>, 'mine' | 'groups' | 'failed' | 'load'> & {
   query: string; onOpen: (group: Group) => void; onCreate: () => void;
 }) {
+  const { limited } = usePremium();
   const [topic, setTopic] = useState<GroupTopic>();
   const [all, setAll] = useState(false);
   const [busy, setBusy] = useState<string>();
@@ -50,7 +53,7 @@ export const GroupsPanel = memo(function GroupsPanel({ mine, groups, failed, loa
       </ScrollView>
     </View> : null}
     {!words.length ? <Pressable accessibilityRole="button" onPress={() => { haptics.selection(); onCreate(); }} style={({ pressed }) => [styles.create, pressed && styles.pressed]}>
-      <View style={styles.createIcon}><Ionicons name="add" size={26} color="#FFFFFF" /></View>
+      <View style={styles.createIcon}><Ionicons name="add" size={26} color="#FFFFFF" />{limited ? <PlusCorner /> : null}</View>
       <View style={styles.flex}>
         <Text style={styles.createTitle}>{t('Kendi grubunu kur')}</Text>
         <Text style={styles.createText}>{t('Ekibini topla, buluşma günü belirle.')}</Text>

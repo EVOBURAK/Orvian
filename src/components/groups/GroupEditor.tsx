@@ -6,7 +6,8 @@ import { groupTopics, topicIds, type GroupTopic } from '../../data/groupTopics';
 import { findProvince } from '../../data/provinces';
 import { t, tx } from '../../i18n';
 import { haptics } from '../../services/haptics';
-import { api, uploadPhoto } from '../../services/social/api';
+import { openPlus } from '../../services/plusGate';
+import { api, ApiError, uploadPhoto } from '../../services/social/api';
 import { applyGroup, createGroup, type Group } from '../../services/social/groups';
 import { liquid } from '../liquid';
 import { Pressable } from '../Pressable';
@@ -42,7 +43,10 @@ export function GroupEditor({ group, onClose, onSaved }: { group?: Group; onClos
       applyGroup(saved.id, saved);
       haptics.success();
       onSaved(saved);
-    } catch (problem) { setError(problem instanceof Error ? tx(problem.message) : t('Tekrar dene.')); } finally { setBusy(false); }
+    } catch (problem) {
+      if (problem instanceof ApiError && problem.plus) openPlus('groups');
+      setError(problem instanceof Error ? tx(problem.message) : t('Tekrar dene.'));
+    } finally { setBusy(false); }
   }
 
   return <Sheet title={group ? t('Grubu düzenle') : t('Grup kur')} visible onClose={onClose} appearance="minimal" avoidKeyboard

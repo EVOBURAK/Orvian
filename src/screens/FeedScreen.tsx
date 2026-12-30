@@ -57,6 +57,7 @@ import { Alert } from '../services/appAlert';
 import { useAppForeground } from '../services/appForeground';
 import { haptics } from '../services/haptics';
 import { storePhoto } from '../services/localPhotos';
+import { plusOnly } from '../services/plusGate';
 import { api } from '../services/social/api';
 import type { RemotePost, SocialPerson } from '../services/social/api';
 import { groupName, useGroups, type Group } from '../services/social/groups';
@@ -298,6 +299,7 @@ function CommunityFeed() {
     actionAfterDismiss.current = undefined;
     setPanel(undefined);
   }, []);
+  const startGroup = useCallback(() => { if (!plusOnly(true, 'groups')) setCreating(true); }, []);
   const openGroup = useCallback((target: { id: string } | Group) => {
     Keyboard.dismiss();
     haptics.selection();
@@ -478,7 +480,7 @@ function CommunityFeed() {
   }, [loadRemote, social.connect, social.status]);
   const header = useMemo(() => <View style={styles.listHeader}>
     {searching && tab !== 'groups' && query.trim().length >= 2 ? <PeopleSearchResults query={query} /> : null}
-    {tab === 'groups' ? <GroupsPanel mine={groups.mine} groups={groups.groups} failed={groups.failed || social.status === 'error'} load={groups.load} query={searching ? query : ''} onOpen={openGroup} onCreate={() => setCreating(true)} />
+    {tab === 'groups' ? <GroupsPanel mine={groups.mine} groups={groups.groups} failed={groups.failed || social.status === 'error'} load={groups.load} query={searching ? query : ''} onOpen={openGroup} onCreate={startGroup} />
       : searching || tab === 'saved' ? null : <>
         <ComposeBar name={profileName || social.me?.name || ''} avatar={profilePhotoUri ?? social.me?.avatar} text={t('Bugün nereyi gezdin?')} onPress={() => setComposer('post')} />
         {tab === 'mine' ? null : <StoryRail name={profileName || social.me?.name || ''} avatar={profilePhotoUri ?? social.me?.avatar} people={stories} onAdd={() => setComposer('story')} onOpen={openStory} />}

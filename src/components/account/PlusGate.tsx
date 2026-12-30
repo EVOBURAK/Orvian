@@ -25,6 +25,7 @@ const copy: Record<PlusFeature, { title: string; n?: number; detail: string }> =
   report: { title: 'Bütün yolculukların bir arada', detail: 'Geçmiş ayların raporu ve tablo dosyası Orvian Plus’ta.' },
   voice: { title: 'Ücretsiz hesapta sesli mesaj 1 dakika', detail: 'Orvian Plus’ta 3 dakikaya kadar konuşabilirsin.' },
   files: { title: 'Gezini dosya olarak al', detail: 'Plan dosyası ve GPX durakları Orvian Plus’ta.' },
+  groups: { title: 'Grup kurmak Orvian Plus’ta', detail: 'Gruplara katılmak, yazmak ve buluşmalara gitmek herkese ücretsiz.' },
   looks: { title: 'Bu görünüm Orvian Plus’ta', detail: 'Üyelikle bütün haritalar, araç renkleri, kapaklar ve rota renkleri açılır.' },
 };
 const mascot = require('../../../assets/experience/orvian-profile-mascot.webp');
@@ -40,27 +41,27 @@ function PlusCard({ feature, onClosed }: { feature: PlusFeature | 'page'; onClos
   const [plans, setPlans] = useState(feature === 'page');
   const text = copy[feature === 'page' ? 'looks' : feature];
   const title = t(text.title, text.n === undefined ? undefined : { n: text.n });
-  // PremiumPanel yasal metinler için pencere açar; pencere de bu kartı içerir. Döngü olmasın diye gerekince yüklenir.
-  const { PremiumPanel } = plans ? require('../PremiumPanel') as typeof import('../PremiumPanel') : {};
-  return <GateCard key={plans ? 'sayfa' : 'kart'} full={plans} title={plans ? 'Orvian Plus' : title} onClosed={onClosed} footer={(close) => <>
-    {plans ? null : <TravelButton title={t('Orvian Plus’ı incele')} onPress={() => { haptics.selection(); setPlans(true); }} />}
+  // Sayfa yasal metinler için pencere açar; pencere de bu kartı içerir. Döngü olmasın diye gerekince yüklenir.
+  if (plans) {
+    const { PlusPage } = require('../plus/PlusPage') as typeof import('../plus/PlusPage');
+    return <PlusPage key="sayfa" onClosed={onClosed} />;
+  }
+  return <GateCard title={title} onClosed={onClosed} footer={(close) => <>
+    <TravelButton title={t('Orvian Plus’ı incele')} onPress={() => { haptics.selection(); setPlans(true); }} />
     <Pressable accessibilityRole="button" onPress={close} style={({ pressed }) => [styles.later, pressed && styles.pressed]}>
-      <Text style={styles.laterText}>{t(plans ? 'Kapat' : 'Şimdi değil')}</Text>
+      <Text style={styles.laterText}>{t('Şimdi değil')}</Text>
     </Pressable>
   </>}>
-    {PremiumPanel ? <View style={styles.panel}><PremiumPanel /></View> : <>
-      <View>
-        <Image source={mascot} accessible={false} resizeMode="contain" style={styles.art} />
-        <View pointerEvents="none" style={styles.badge}><PlusBadge size={44} /></View>
-      </View>
-      <Text accessibilityRole="header" style={styles.title}>{title}</Text>
-      <Text style={styles.detail}>{t(text.detail)}</Text>
-    </>}
+    <View>
+      <Image source={mascot} accessible={false} resizeMode="contain" style={styles.art} />
+      <View pointerEvents="none" style={styles.badge}><PlusBadge size={44} /></View>
+    </View>
+    <Text accessibilityRole="header" style={styles.title}>{title}</Text>
+    <Text style={styles.detail}>{t(text.detail)}</Text>
   </GateCard>;
 }
 
 const styles = StyleSheet.create({
-  panel: { alignSelf: 'stretch', paddingTop: 8 },
   art: { width: 148, height: 132, marginTop: 4, marginBottom: 12 },
   badge: { position: 'absolute', right: 6, bottom: 12 },
   title: { color: travel.ink, fontSize: 25, lineHeight: 31, fontWeight: '800', letterSpacing: -0.6, textAlign: 'center' },

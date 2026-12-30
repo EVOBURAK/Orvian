@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { useSocial } from '../context/SocialContext';
+import { PinnedStyles } from '../appearance/pinned';
 import { t } from '../i18n';
 import { Alert } from '../services/appAlert';
 import { haptics } from '../services/haptics';
 import { api, apiEnabled, type SocialPerson } from '../services/social/api';
 import { Pressable } from './Pressable';
 import { PersonAvatar } from './social/PeopleSheet';
-import { TravelPanel, travel } from './TravelUI';
 
 /** Üyenin aylık hediyesi: bir arkadaşına 7 gün Orvian Plus (server/api/plus.js giftRoute). Sunucu bilmiyorsa görünmez. */
 export function PlusGift() {
@@ -33,7 +33,7 @@ export function PlusGift() {
       Alert.alert(t('Hediye gönderilemedi'), error instanceof Error ? t(error.message) : t('Biraz sonra tekrar dene.'));
     } finally { setBusy(undefined); }
   }
-  return <TravelPanel style={styles.card}>
+  return <View style={styles.card}>
     <Text style={styles.title}>{t(left ? 'Bir arkadaşına 7 gün hediye et' : 'Bu ayki hediyeni gönderdin')}</Text>
     <Text style={styles.detail}>{t(left ? 'Her ay bir hediyen var. Kime gitsin?' : 'Yenisi gelecek ayın ilk günü açılır.')}</Text>
     {left ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.people}>
@@ -45,15 +45,15 @@ export function PlusGift() {
         <Text style={styles.name} numberOfLines={1}>{person.name}</Text>
       </Pressable>)}
     </ScrollView> : null}
-  </TravelPanel>;
+  </View>;
 }
 
-const styles = StyleSheet.create({
-  card: { padding: 16, gap: 3, borderRadius: 26 },
-  title: { color: travel.ink, fontSize: 17, lineHeight: 22, fontWeight: '800' },
-  detail: { color: travel.muted, fontSize: 14, lineHeight: 19 },
+const styles = PinnedStyles.create({
+  card: { padding: 16, gap: 3, borderRadius: 26, borderCurve: 'continuous', borderWidth: 1, borderColor: '#FFFFFF17', backgroundColor: '#FFFFFF0D' },
+  title: { color: '#FFFFFF', fontSize: 17, lineHeight: 22, fontWeight: '800' },
+  detail: { color: '#B9C7E2', fontSize: 14, lineHeight: 19 },
   people: { gap: 12, paddingTop: 10 },
   person: { width: 72, alignItems: 'center', gap: 5 },
-  name: { color: travel.ink, fontSize: 13, fontWeight: '600' },
+  name: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
   pressed: { opacity: 0.55 },
 });

@@ -6,7 +6,7 @@ import { currentLanguage, t } from '../i18n';
 import { todayISO } from './dates';
 import type { Spot } from './placeNames';
 import { formatDuration } from './routing';
-import { api, apiBase, ApiError, apiToken, serverText } from './social/api';
+import { api, apiBase, ApiError, apiToken, limitHeader, serverText } from './social/api';
 import { isEmptyResult, type gatherFacts, type Reading, type TravelRequest, type TravelResult } from './travelAssistant';
 import { stopLine } from './routeStops';
 import { asks, placeFacts, seasonLine, SUMMARY_MAX, themedPlaces, todayLine } from './travelFacts';
@@ -85,7 +85,7 @@ async function request(payload: Record<string, unknown>, { signal, onText, fresh
     const token = apiToken();
     const response = await send(apiBase + '/v1/ai/ask', {
       method: 'POST', credentials: 'omit', signal: controller.signal, body: JSON.stringify({ ...body, stream: true }),
-      headers: { Accept: 'text/event-stream, application/json', 'Content-Type': 'application/json', 'X-Orvian-Lang': currentLanguage(), ...(token && { Authorization: 'Bearer ' + token }) },
+      headers: { Accept: 'text/event-stream, application/json', 'Content-Type': 'application/json', 'X-Orvian-Lang': currentLanguage(), ...limitHeader(), ...(token && { Authorization: 'Bearer ' + token }) },
     });
     if (!response.ok) {
       const data = await response.json().catch(() => ({})) as Raw;

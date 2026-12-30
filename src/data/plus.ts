@@ -43,6 +43,16 @@ export const plannedPrices = [
 ] as const;
 
 export type QuotaFeature = keyof typeof quotas;
+/** Kalan hak yazısı: düğmenin yanında ve üstten gelen uyarıda. */
+export const quotaText: Record<QuotaFeature, string> = {
+  ask: 'Bu hafta {n} ücretsiz soru hakkın kaldı',
+  roadTime: 'Bu hafta {n} ücretsiz hesap hakkın kaldı',
+  bestTime: 'Bu hafta {n} ücretsiz hesap hakkın kaldı',
+  newTrip: 'Bu ay {n} ücretsiz gezi planın kaldı',
+  fills: 'Bu ay {n} ücretsiz dolum hakkın kaldı',
+};
+/** Kaç hak kalınca haber verilir: bir tane kalınca ve bitince; çok haklı işte (soru) üç kalınca da. */
+export const quotaWarnsAt = (feature: QuotaFeature, left: number) => left <= 1 || (left === 3 && quotas[feature].n >= 8);
 export type CountFeature = keyof typeof countLimits;
 /** `dayPlan`: Günün planı, gezide otomatik doldurma, Akıllı gün planı ve Şehir paketi. */
 export type PlusFeature = QuotaFeature | CountFeature | 'dayPlan' | 'groups' | 'voice' | 'files' | 'looks' | 'report';

@@ -63,6 +63,11 @@ export function serverText(error: string) {
   return limit ? t('Bir geziye en çok {n}' + limit[2], { n: limit[1] }) : error;
 }
 
+/** Ücretsiz sınır bu telefonda uygulanıyor mu (mağaza satıyor, üyelik yok). Sunucu da yalnız o zaman sayar: alınamayanın sınırı olmaz. */
+let freeLimits = false;
+export function setFreeLimits(on: boolean) { freeLimits = on; }
+export const limitHeader = (): Record<string, string> => freeLimits ? { 'X-Orvian-Limits': '1' } : {};
+
 /** Zaman aşımlı JSON isteği. Sunucunun Türkçe hata metni ApiError olarak döner. */
 export async function api<T>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal; auth?: boolean; timeoutMs?: number; bearer?: string } = {}): Promise<T> {
   if (!apiBase) throw new ApiError('Sunucu tanımlı değil', 0);
@@ -79,6 +84,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
         Accept: 'application/json',
         // Sunucunun göndereceği e-postanın dili (doğrulama, giriş ve sıfırlama kodları).
         'X-Orvian-Lang': currentLanguage(),
+        ...limitHeader(),
         ...(init.body === undefined ? {} : { 'Content-Type': 'application/json' }),
         ...(init.auth !== false && (init.bearer ?? token) ? { Authorization: 'Bearer ' + (init.bearer ?? token) } : {}),
       },

@@ -1,8 +1,9 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, Text, View } from 'react-native';
+import { dual } from '../appearance/darkColors';
 import { usePremium } from '../context/PremiumContext';
-import type { PlusFeature, QuotaFeature } from '../data/plus';
+import { quotaText, type PlusFeature, type QuotaFeature } from '../data/plus';
 import { currentLocale, t, tn } from '../i18n';
 import { haptics } from '../services/haptics';
 import { openPlus, usePlusLeft } from '../services/plusGate';
@@ -33,13 +34,6 @@ export function PlusBanner({ invite = false }: { invite?: boolean }) {
   </Pressable>;
 }
 
-const quotaText: Record<QuotaFeature, string> = {
-  ask: 'Bu hafta {n} ücretsiz soru hakkın kaldı',
-  roadTime: 'Bu hafta {n} ücretsiz hesap hakkın kaldı',
-  bestTime: 'Bu hafta {n} ücretsiz hesap hakkın kaldı',
-  newTrip: 'Bu ay {n} ücretsiz gezi planın kaldı',
-  fills: 'Bu ay {n} ücretsiz dolum hakkın kaldı',
-};
 /** Ücretsiz hesapta kalan hak; işin düğmesinin yanında durur, dolmadan haber verir. Plus'ta görünmez. */
 export function PlusQuota({ feature }: { feature: QuotaFeature }) {
   const left = usePlusLeft(feature);
@@ -47,7 +41,7 @@ export function PlusQuota({ feature }: { feature: QuotaFeature }) {
   return <Pressable accessibilityRole="button" accessibilityHint={t('Orvian Plus’ı incele')} onPress={() => { haptics.selection(); openPlus(left ? 'page' : feature); }}
     hitSlop={10} style={({ pressed }) => [styles.quota, pressed && styles.pressed]}>
     <PlusBadge size={15} />
-    <Text style={styles.quotaText}>{left ? tn(quotaText[feature], left) : t('Ücretsiz hakkın doldu')}</Text>
+    <Text style={[styles.quotaText, left <= 1 && styles.quotaLow]}>{left ? tn(quotaText[feature], left) : t('Ücretsiz hakkın doldu')}</Text>
   </Pressable>;
 }
 /** Yalnız Plus'ta olan işin düğmesinin altında durur: dokunmadan önce ne olduğunu söyler. Sınır uygulanmıyorsa görünmez. */
@@ -68,5 +62,7 @@ const styles = StyleSheet.create({
   detail: { color: '#D6E4FB', fontSize: 14, lineHeight: 19 },
   quota: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 5 },
   quotaText: { color: travel.muted, fontSize: 13.5, lineHeight: 18, fontWeight: '600', flexShrink: 1 },
+  /** Son hak ya da dolmuş hak: göze çarpar. */
+  quotaLow: { color: dual('#B4470B', '#FFB27A') },
   pressed: { opacity: 0.75 },
 });

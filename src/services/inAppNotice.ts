@@ -10,6 +10,8 @@ export type InAppNotice = {
   id: string; title: string; detail?: string;
   /** Kişiden geldiyse fotoğrafı (yoksa adının baş harfleri), değilse simge. */
   person?: { name: string; avatar?: string | null }; icon?: IconName;
+  /** Orvian Plus uyarısı: rozetle çizilir, dokununca kart bulunduğu pencerede açılır (pencere kapanmaz). */
+  plus?: boolean;
   onPress?: () => void;
 };
 export const noticeHosts = gateHosts<InAppNotice | undefined>();

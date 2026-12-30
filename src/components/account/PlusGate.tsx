@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Image, Keyboard, StyleSheet, Text, View } from 'react-native';
-import { countLimits, quotas, type PlusFeature } from '../../data/plus';
-import { currentLocale, t } from '../../i18n';
+import { countLimits, quotas, quotaText, type PlusFeature, type QuotaFeature } from '../../data/plus';
+import { currentLocale, t, tn } from '../../i18n';
+import { isNavigationRunning } from '../../navigation/chrome';
 import { haptics } from '../../services/haptics';
-import { plusHosts, renewsOn } from '../../services/plusGate';
+import { showNotice } from '../../services/inAppNotice';
+import { openPlus, plusHosts, plusSpent, renewsOn } from '../../services/plusGate';
 import { PlusBadge } from '../PlusBadge';
 import { Pressable } from '../Pressable';
 import { TravelButton, travel } from '../TravelUI';
@@ -34,12 +36,25 @@ const mascot = require('../../../assets/experience/orvian-profile-mascot.webp');
 export function PlusGateHost() {
   const [feature, setFeature] = useState<PlusFeature | 'page'>();
   useEffect(() => plusHosts.add((next) => { Keyboard.dismiss(); haptics.selection(); setFeature(next); }), []);
+  useEffect(() => plusSpent.add(warnQuota), []);
   const close = useCallback(() => setFeature(undefined), []);
   return feature ? <PlusCard key={feature} feature={feature} onClosed={close} /> : null;
 }
 
 /** "5 Ocak Pazartesi" */
 const renewDate = (feature: keyof typeof quotas) => renewsOn(feature).toLocaleDateString(currentLocale(), { day: 'numeric', month: 'long', weekday: 'long' });
+
+/** Hak azalınca üstten kısa bir uyarı: kaç tane kaldığı ve ne zaman yenileneceği. Önce işin sonucu ekrana gelir, kapanan pencere kapanır. */
+function warnQuota({ feature, left }: { feature: QuotaFeature; left: number }) {
+  setTimeout(() => {
+    if (isNavigationRunning()) return;
+    const { title, n } = copy[feature];
+    showNotice({ id: ['plus', feature, renewsOn(feature).getTime(), left].join(':'), plus: true,
+      title: left ? tn(quotaText[feature], left) : t(title, { n: n ?? 0 }),
+      detail: t('Ücretsiz hakkın yenilenir: {date}', { date: renewDate(feature) }),
+      onPress: () => openPlus(left ? 'page' : feature) });
+  }, 900);
+}
 
 function PlusCard({ feature, onClosed }: { feature: PlusFeature | 'page'; onClosed: () => void }) {
   const [plans, setPlans] = useState(feature === 'page');

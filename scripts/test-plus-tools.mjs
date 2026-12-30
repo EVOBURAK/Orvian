@@ -137,6 +137,8 @@ test('ücretsiz haklar: hafta pazartesi, ay ayın birinde yenilenir', async () =
   const { quotas } = src('data/plus.ts');
   const opened = [];
   const stop = gate.plusHosts.add((feature) => opened.push(feature));
+  const warned = [];
+  const quiet = gate.plusSpent.add(({ feature, left }) => warned.push(feature + left));
   const RealDate = Date;
   const at = (text) => { const fixed = new RealDate(text).getTime(); globalThis.Date = class extends RealDate { constructor(...rest) { if (rest.length) super(...rest); else super(fixed); } static now() { return fixed; } }; };
   const settle = () => new Promise((done) => setImmediate(done));
@@ -153,6 +155,11 @@ test('ücretsiz haklar: hafta pazartesi, ay ayın birinde yenilenir', async () =
     assert.equal(gate.plusNeeded('ask'), true);
     assert.equal(gate.plusOnly(true, 'dayPlan'), true);
     assert.deepEqual(opened, ['newTrip', 'ask', 'dayPlan']);
+    // Haber: iki haklı işte sonuncudan önce ve bitince, on haklı soruda üç kalınca da.
+    assert.deepEqual(warned, ['newTrip1', 'newTrip0', 'ask3', 'ask1', 'ask0']);
+    // Sunucu "doldu" dediyse kart açılır, ayrıca haber gelmez.
+    assert.equal(gate.plusRefusal({ plus: true }, 'fills'), true); await settle();
+    assert.equal(opened.pop(), 'fills'); assert.equal(warned.length, 5);
     assert.equal(gate.renewsOn('ask').getDate(), 4);
     assert.equal(gate.renewsOn('newTrip').getMonth(), 0);
     // Öbür hesap kendi hakkıyla başlar.
@@ -167,5 +174,5 @@ test('ücretsiz haklar: hafta pazartesi, ay ayın birinde yenilenir', async () =
     at('2027-01-03T23:59:00+03:00'); assert.equal(gate.plusNeeded('ask'), true); // pazar
     at('2027-01-04T00:01:00+03:00'); assert.equal(gate.plusNeeded('ask'), false); // pazartesi
     assert.equal(gate.renewsOn('ask').getDate(), 11);
-  } finally { globalThis.Date = RealDate; stop?.(); gate.setPlusGate(undefined); }
+  } finally { globalThis.Date = RealDate; stop?.(); quiet?.(); gate.setPlusGate(undefined); }
 });

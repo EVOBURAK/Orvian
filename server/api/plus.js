@@ -28,8 +28,11 @@ export async function askQuota(env, member, json, now = Date.now()) {
   return (row?.count ?? 0) > FREE_ASKS ? json({ error: 'Bu haftaki ücretsiz soru hakkın doldu.', plus: true }, 429) : null;
 }
 
-/** İstek üyeliğin satın alınabildiği bir telefondan mı geliyor. Android'de mağaza henüz bağlı değil: alınamayanın sınırı da olmaz. */
-export const canBuyOn = (userAgent) => !/okhttp|android/i.test(userAgent ?? '');
+/**
+ * Üyelik bu telefonda satın alınabiliyor mu: uygulama, mağaza gerçekten plan verdiğinde `X-Orvian-Limits` başlığını yollar.
+ * Android'de ya da Apple fiyatları daha vermemişken başlık gelmez: alınamayanın sınırı da olmaz.
+ */
+export const canBuyOn = (headers) => headers.get('X-Orvian-Limits') === '1';
 /** Bu hesaba ücretsiz sınırlar uygulanır mı. `me`: `authenticate` satırı (`noStore`: istek satışın olmadığı telefondan). */
 export const freeTier = (env, me) => storeEnabled(env) && !me?.noStore && !(Number(me?.plus) > Date.now());
 

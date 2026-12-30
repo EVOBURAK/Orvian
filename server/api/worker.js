@@ -632,7 +632,7 @@ async function authenticate(request, env) {
   // Ek cihaz anahtarları (Google ile başka cihazdan giriş). Tablo henüz kurulmadıysa yok sayılır.
   if (!user) user = await env.DB.prepare(`SELECT u.*, ${PLUS} FROM tokens t JOIN users u ON u.id = t.user WHERE t.hash = ?1`).bind(hash).first().catch(() => null);
   if (user) await checkAccount(env, user.id);
-  if (user && !canBuyOn(request.headers.get('User-Agent'))) user.noStore = true;
+  if (user && !canBuyOn(request.headers)) user.noStore = true;
   if (user && (!user.seen_at || Date.now() - user.seen_at > 3_600_000)) {
     await env.DB.prepare('UPDATE users SET seen_at = ?2 WHERE id = ?1').bind(user.id, Date.now()).run();
   }

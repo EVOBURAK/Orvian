@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import { Animated, I18nManager, Linking, PanResponder, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Alert } from '../../../services/appAlert';
-import { t } from '../../../i18n';
+import { t, tn } from '../../../i18n';
 import { haptics } from '../../../services/haptics';
 import { messageMaxLength } from '../../../services/social/messages';
 import { freeVoiceMs } from '../../../data/plus';
@@ -226,7 +226,7 @@ function RecordingStrip({ recording, locked, slide, onStop }: { recording?: Voic
   const left = longest - ms;
   return <View style={styles.strip} accessibilityLabel={t('Kaydediliyor') + ', ' + voiceTime(ms)}>
     <View style={styles.dot} />
-    <Text style={[styles.time, left < 10_000 && styles.timeEnding]}>{voiceTime(ms)}</Text>
+    <Text style={[styles.time, left < 10_000 && styles.timeEnding]}>{left < 10_000 ? tn('{n} sn kaldı', Math.max(0, Math.ceil(left / 1000))) : voiceTime(ms)}</Text>
     {locked ? <>
       <View style={styles.live}>{levels.map((level, index) => <View key={index} style={[styles.liveBar, { height: 3 + level * 22 }]} />)}</View>
       <Ionicons accessibilityRole="button" accessibilityLabel={t('Kaydı durdur ve dinle')} name="stop-circle" size={30} color={chat.danger} suppressHighlighting onPress={onStop} />

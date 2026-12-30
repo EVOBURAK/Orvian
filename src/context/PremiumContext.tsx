@@ -1,4 +1,4 @@
-import { api } from '../services/social/api';
+import { api, setFreeLimits } from '../services/social/api';
 import { useSocial } from './SocialContext';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
@@ -113,7 +113,7 @@ export function PremiumProvider({ children }: PropsWithChildren) {
 
   // Sınırlar yalnız mağaza plan satıyorken ve "üyelik yok" dediğinde uygulanır.
   const limited = status === 'ready' && forSale === true && !active;
-  useEffect(() => { setPlusGate(limited ? memberId ?? 'guest' : undefined); }, [limited, memberId]);
+  useEffect(() => { setPlusGate(limited ? memberId ?? 'guest' : undefined); setFreeLimits(limited); }, [limited, memberId]);
 
   useEffect(() => {
     if (!supported) return;

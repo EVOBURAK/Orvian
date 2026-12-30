@@ -43,7 +43,7 @@ globalThis.fetch = async (address) => {
 };
 const call = async (env, path, { method = 'GET', body, raw, as = 'ayse', headers = {}, type = 'application/json' } = {}) => {
   const response = await worker.fetch(new Request('https://local' + path, { method, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
-    headers: { ...(as && { Authorization: 'Bearer ' + tokens[as] }), 'Content-Type': type, ...headers } }), env, { waitUntil: () => undefined });
+    headers: { ...(as && { Authorization: 'Bearer ' + tokens[as] }), 'Content-Type': type, 'X-Orvian-Limits': '1', ...headers } }), env, { waitUntil: () => undefined });
   return { status: response.status, data: await response.json().catch(() => ({})) };
 };
 const membership = (ends, extra = {}, proof = {}) => ({
@@ -72,9 +72,9 @@ assert.equal(asked, 0);
 for (let i = 0; i < FREE_ASKS; i += 1) assert.equal((await call(open, '/v1/ai/ask', { method: 'POST', body: { question: 'Soru ' + i } })).status, 200);
 const full = await call(open, '/v1/ai/ask', { method: 'POST', body: { question: 'Bir tane daha' } });
 assert.deepEqual([full.status, full.data.plus], [429, true]);
-// Android'de mağaza bağlı değil: alınamayan üyeliğin sınırı orada uygulanmaz.
-assert.equal((await call(open, '/v1/ai/ask', { method: 'POST', body: { question: 'Android sorusu' }, headers: { 'User-Agent': 'okhttp/4.12.0' } })).status, 200);
-assert.equal((await call(open, '/v1/ai/ask', { method: 'POST', body: { question: 'iPhone sorusu' }, headers: { 'User-Agent': 'Orvian/33 CFNetwork/3860 Darwin/27.0.0' } })).status, 429);
+// Üyeliğin satın alınamadığı telefonda (Android, ya da Apple fiyat vermiyorken) sınır da uygulanmaz.
+assert.equal((await call(open, '/v1/ai/ask', { method: 'POST', body: { question: 'Satışsız telefon' }, headers: { 'X-Orvian-Limits': '' } })).status, 200);
+assert.equal((await call(open, '/v1/ai/ask', { method: 'POST', body: { question: 'Satış olan telefon' } })).status, 429);
 // Hafta pazartesi 00.00'da (Türkiye) yenilenir; perşembe değil.
 {
   const { askQuota } = await import('./plus.js');

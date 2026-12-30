@@ -7,6 +7,7 @@ import { haptics } from '../services/haptics';
 import { noticeHosts, type InAppNotice } from '../services/inAppNotice';
 import { appleSpring } from '../theme';
 import { useReduceMotion } from './motion';
+import { PlusBadge } from './PlusBadge';
 import { Pressable } from './Pressable';
 import { TravelMaterial, travel } from './TravelUI';
 
@@ -51,9 +52,10 @@ function NoticeCard({ notice, onClosed, leave }: { notice: InAppNotice; onClosed
     haptics.selection();
     close();
     if (!notice.onPress) return;
-    leave?.();
+    const leaves = notice.plus ? undefined : leave;
+    leaves?.();
     // Pencere kapanırken açılan yeni sayfa iOS'ta gösterilemiyor: kapanma bitsin.
-    setTimeout(notice.onPress, leave ? 420 : 0);
+    setTimeout(notice.onPress, leaves ? 420 : 0);
   }
   const { person } = notice;
   const initials = person?.name.trim().split(/\s+/).slice(0, 2).map((word) => Array.from(word)[0]).join('');
@@ -61,13 +63,13 @@ function NoticeCard({ notice, onClosed, leave }: { notice: InAppNotice; onClosed
     transform: reduce ? [] : [{ translateY: Animated.add(drag, shown.interpolate({ inputRange: [0, 1], outputRange: [-(top + 130), 0] })) }] }]}>
     <Pressable accessibilityRole={notice.onPress ? 'button' : undefined} onPress={open} style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
       <TravelMaterial radius={26} />
-      {person?.avatar && !broken ? <Image source={{ uri: person.avatar }} onError={() => setBroken(true)} style={styles.face} accessibilityIgnoresInvertColors />
+      {notice.plus ? <View style={[styles.face, styles.icon]}><PlusBadge size={26} /></View> : person?.avatar && !broken ? <Image source={{ uri: person.avatar }} onError={() => setBroken(true)} style={styles.face} accessibilityIgnoresInvertColors />
         : <View style={[styles.face, styles.icon]}>{person ? <Text style={styles.initials}>{initials}</Text> : <Ionicons name={notice.icon ?? 'notifications'} size={21} color={travel.pine} />}</View>}
       <View style={styles.copy}>
         <Text style={styles.title} numberOfLines={2}>{notice.title}</Text>
         {notice.detail ? <Text style={styles.detail} numberOfLines={2}>{notice.detail}</Text> : null}
       </View>
-      <Text style={styles.now}>{t('şimdi')}</Text>
+      {notice.plus ? <Ionicons name="chevron-forward" size={18} color={travel.muted} /> : <Text style={styles.now}>{t('şimdi')}</Text>}
     </Pressable>
   </Animated.View>;
 }

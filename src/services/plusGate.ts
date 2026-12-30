@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
 import type { Trip } from '../context/DiscoveryContext';
-import { countLimits, quotas, type CountFeature, type PlusFeature, type QuotaFeature } from '../data/plus';
+import { countLimits, quotas, quotaWarnsAt, type CountFeature, type PlusFeature, type QuotaFeature } from '../data/plus';
 import { gateHosts } from './accountGate';
 import { addDays, parseISODate, todayISO, toISODate } from './dates';
 
@@ -13,6 +13,8 @@ import { addDays, parseISODate, todayISO, toISODate } from './dates';
 const KEY = 'roamly.tool.plus.usage';
 /** 'page': üyelik sayfası; gerisi dolan sınırın kartı. */
 export const plusHosts = gateHosts<PlusFeature | 'page'>();
+/** Hak azalınca ya da bitince: uyarıyı açık olan en üst pencere gösterir (components/account/PlusGate.tsx). */
+export const plusSpent = gateHosts<{ feature: QuotaFeature; left: number }>();
 export const openPlus = (view: PlusFeature | 'page' = 'page') => plusHosts.show(view);
 
 let account: string | undefined;
@@ -72,7 +74,7 @@ export function plusOnly(locked: boolean, feature: PlusFeature = 'looks') {
   return true;
 }
 
-/** Haktan düşer. */
+/** Haktan düşer; hak azaldıysa haber verir. */
 export function countPlus(feature: QuotaFeature, amount = 1) {
   if (account === undefined) return;
   const slot = account + ':' + feature;
@@ -81,6 +83,8 @@ export function countPlus(feature: QuotaFeature, amount = 1) {
     const [period, count] = usage[slot] ?? ['', 0];
     usage = { ...usage, [slot]: [now, (period === now ? count : 0) + amount] };
     changed();
+    const left = plusLeft(feature);
+    if (amount === 1 && left !== undefined && quotaWarnsAt(feature, left)) plusSpent.show({ feature, left });
     return AsyncStorage.setItem(KEY, JSON.stringify({ v: 2, used: usage }));
   }).catch(() => undefined);
 }

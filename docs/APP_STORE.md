@@ -5,7 +5,7 @@ Metinler doğrudan yapıştırılmak üzere yazıldı ve Apple'ın karakter sın
 
 ## 0. Sıra
 
-App Store Connect'te 1.0.0 taslağı dolu (30 Aralık): 12 dilde mağaza sayfası, görseller, 120 ülke, derleme 32, iletişim bilgisi, inceleme notu, 16 satırlık gizlilik yanıtı. Hiçbir şey Apple'a gönderilmedi.
+App Store Connect'te 1.0.0 taslağı dolu (30 Aralık): 12 dilde mağaza sayfası, görseller, 110 ülke, derleme 32, iletişim bilgisi, inceleme notu, 16 satırlık gizlilik yanıtı. Hiçbir şey Apple'a gönderilmedi.
 
 Bütün dillerin metinleri: `docs/magaza/metinler.json`.
 
@@ -14,7 +14,7 @@ Bütün dillerin metinleri: `docs/magaza/metinler.json`.
 | 1 | Sunucu | ✔ Yayında (30 Aralık) |
 | 2 | Mağaza derlemesi (§2) | ✔ Derleme 32 |
 | 3 | Ekran görüntüleri, metinler, iletişim bilgisi, inceleme notu | ✔ Taslakta |
-| 4 | ☐ AB tüccar beyanı (§3.5): cevaplanmadan gönderilemez | Sen |
+| 4 | ✔ AB tüccar beyanı (§3.5): tüccar değil, AB ülkeleri kapalı | Sen |
 | 5 | ☐ Gizlilik yanıtlarını yayınla: App Privacy › **Publish** (§3.7) | Claude, senin onayınla |
 | 5b | ☐ Plus “Çok yakında” olarak açık: `src/data/plus.ts` `plusPreview = false` yapılıp uygulama içi güncelleme gönderilir (Apple bitmemiş özelliği reddeder) | Claude |
 | 6 | ☐ “Submit for Review” | Claude, gönderme anında senin onayınla |
@@ -219,13 +219,13 @@ Apple'ın verdiği sonuç: **13+** (171 ülke), Avustralya ve Vietnam **16+**, K
 
 ### 3.5 Fiyat, ülkeler, sözleşmeler
 - Fiyat: **Ücretsiz**. Mac ve Vision Pro'da gösterilmez (iPhone için tasarlandı, denenmedi).
-- **120 ülke** seçili: uygulamanın 12 dilinden birinin resmî dil olduğu ülkeler. Yeni ülkeler kendiliğinden eklenmez.
-  - Kuzey Amerika ve Avrupa: ABD, Kanada, Türkiye, Almanya, Avusturya, Belarus, Belçika, Birleşik Krallık, Fransa, İrlanda, İspanya, İsviçre, İtalya, Kıbrıs, Lüksemburg, Malta, Rusya
+- **110 ülke** seçili: uygulamanın 12 dilinden birinin resmî dil olduğu ülkeler. Yeni ülkeler kendiliğinden eklenmez. **AB ülkeleri 31 Aralık'ta çıkarıldı** (Almanya, Avusturya, Belçika, Fransa, İrlanda, İspanya, İtalya, Kıbrıs, Lüksemburg, Malta): tüccar beyanı orada adres, telefon ve e-postayı herkese açıyor.
+  - Kuzey Amerika ve Avrupa: ABD, Kanada, Türkiye, Belarus, Birleşik Krallık, İsviçre, Rusya
   - Asya ve Okyanusya: Azerbaycan, Hindistan, Hong Kong, Japonya, Kazakistan, Kırgızistan, Kore, Makao, Pakistan, Filipinler, Singapur, Tayvan, Avustralya, Yeni Zelanda, Fiji, Mikronezya, Nauru, Palau, Papua Yeni Gine, Solomon Adaları, Tonga, Vanuatu
   - Afrika: İngilizce ya da Fransızca konuşulan 30 ülke (Benin'den Zimbabve'ye)
   - Latin Amerika ve Karayipler: Brezilya ve Surinam dışında 35 ülke
 - **Çin ana karası kapalı:** Apple orada ICP kaydı istiyor, harita uygulaması için ayrıca Çin'den izin gerekiyor. App Compliance sayfasındaki iki Çin sorusuna bu yüzden “Hayır” dendi (orada yapay zekâ hizmeti sunulmuyor, güvenlik değerlendirmesi gerekmiyor).
-- ☐ **AB tüccar (trader) beyanı:** App Compliance › Digital Services Act › Set Up. Yapmazsan uygulama AB ülkelerinde görünmez. Tüccarsan adres, telefon ve e-postan orada mağazada görünür.
+- ✔ **AB tüccar (trader) beyanı** (31 Aralık, hesap sahibi yaptı): tüccar değil / AB'de dağıtılmıyor. **AB ülkelerini yeniden açmadan önce beyan değişmeli:** Plus satılıyorsa tüccar sayılırsın; adres ya da posta kutusu, telefon, e-posta ve belge ister.
 - ☐ **Business › Agreements:** ücretsiz uygulama sözleşmesini kabul et (yalnız hesap sahibi yapabilir).
 
 ### 3.6 Görseller

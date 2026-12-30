@@ -77,7 +77,11 @@ jobs:
           [ "$now" -ge 28 ] || { echo "::error title=Derleme numarası::Expo sayacı $now, en az 28 olmalı"; exit 1; }
           echo "::notice title=Derleme numarası::sıradaki $((now + 1))"
 
+      # Intel Mac yavaş: Xcode proje ayarlarını fastlane'in 3 saniyelik varsayılan süresinde okuyamayabiliyor (30 Aralık 2026, derleme 30 böyle düştü).
       - name: Derle (.ipa)
+        env:
+          FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT: '120'
+          FASTLANE_XCODEBUILD_SETTINGS_RETRIES: '3'
         run: |
           set -o pipefail
           eas build --platform ios --profile production --local --non-interactive --output ${{ github.workspace }}/orvian.ipa 2>&1 | tee build.log

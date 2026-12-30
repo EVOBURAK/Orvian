@@ -16,6 +16,7 @@ Bütün dillerin metinleri: `docs/magaza/metinler.json`.
 | 3 | Ekran görüntüleri, metinler, iletişim bilgisi, inceleme notu | ✔ Taslakta |
 | 4 | ☐ AB tüccar beyanı (§3.5): cevaplanmadan gönderilemez | Sen |
 | 5 | ☐ Gizlilik yanıtlarını yayınla: App Privacy › **Publish** (§3.7) | Claude, senin onayınla |
+| 5b | ☐ Plus “Çok yakında” olarak açık: `src/data/plus.ts` `plusPreview = false` yapılıp uygulama içi güncelleme gönderilir (Apple bitmemiş özelliği reddeder) | Claude |
 | 6 | ☐ “Submit for Review” | Claude, gönderme anında senin onayınla |
 
 İlk sürümde **abonelik (Orvian Plus) ve AdMob yok**: abonelikler mağazada satışa açılana ve gerçek reklam kimliği tanımlanana kadar uygulama ikisini de gizler. Sonraki sürüm için §7.

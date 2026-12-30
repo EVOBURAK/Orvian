@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSocial } from '../context/SocialContext';
-import { PinnedStyles } from '../appearance/pinned';
 import { t } from '../i18n';
 import { Alert } from '../services/appAlert';
 import { haptics } from '../services/haptics';
 import { api, apiEnabled, type SocialPerson } from '../services/social/api';
 import { Pressable } from './Pressable';
 import { PersonAvatar } from './social/PeopleSheet';
+import { travel } from './TravelUI';
 
 /** Üyenin aylık hediyesi: bir arkadaşına 7 gün Orvian Plus (server/api/plus.js giftRoute). Sunucu bilmiyorsa görünmez. */
 export function PlusGift() {
@@ -48,12 +48,12 @@ export function PlusGift() {
   </View>;
 }
 
-const styles = PinnedStyles.create({
-  card: { padding: 16, gap: 3, borderRadius: 26, borderCurve: 'continuous', borderWidth: 1, borderColor: '#FFFFFF17', backgroundColor: '#FFFFFF0D' },
-  title: { color: '#FFFFFF', fontSize: 17, lineHeight: 22, fontWeight: '800' },
-  detail: { color: '#B9C7E2', fontSize: 14, lineHeight: 19 },
+const styles = StyleSheet.create({
+  card: { padding: 16, gap: 3, borderRadius: 26, borderCurve: 'continuous', borderWidth: 1, borderColor: travel.line, backgroundColor: travel.surface },
+  title: { color: travel.ink, fontSize: 17, lineHeight: 22, fontWeight: '800' },
+  detail: { color: travel.muted, fontSize: 14, lineHeight: 19 },
   people: { gap: 12, paddingTop: 10 },
   person: { width: 72, alignItems: 'center', gap: 5 },
-  name: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
+  name: { color: travel.ink, fontSize: 13, fontWeight: '600' },
   pressed: { opacity: 0.55 },
 });

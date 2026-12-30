@@ -2,14 +2,13 @@ import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useState } from 'react';
 import type { PurchasesPackage } from 'react-native-purchases';
-import { ActivityIndicator, Linking, Platform, Text, View } from 'react-native';
+import { Image, Linking, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { isDark } from '../../appearance/appearance';
 import { pin } from '../../appearance/darkColors';
-import { PinnedStyles } from '../../appearance/pinned';
 import { useDiscovery } from '../../context/DiscoveryContext';
 import { usePremium } from '../../context/PremiumContext';
 import { useSocial } from '../../context/SocialContext';
-import type { JellyName } from '../../data/jelly';
 import type { LegalKind } from '../../data/legal';
 import { countLimits, dailyLimits, groupsPerPerson, plannedPrices, plusDailyAsks, plusLooks } from '../../data/plus';
 import { t, tn, tx } from '../../i18n';
@@ -19,36 +18,23 @@ import { GateCard } from '../account/GateCard';
 import { JellyIcon } from '../JellyIcon';
 import { LegalSheet } from '../LegalSheet';
 import { mapLooks } from '../map/mapLooks';
-import { PlusBadge, plusCover } from '../PlusBadge';
+import { PlusBadge } from '../PlusBadge';
 import { membershipText } from '../PlusBanner';
 import { PlusGift } from '../PlusGift';
 import { Pressable } from '../Pressable';
-import { PlusScene, plusNight } from './PlusScene';
+import { TravelButton, travel } from '../TravelUI';
+import { lookArt, plusPhotos } from './plusArt';
+import { PlusChapters } from './PlusChapters';
 
 /*
- * ORVIAN PLUS SAYFASI (30 Aralık 2026, kullanıcı: "Plus ekranını daha iyi yap, farklı").
- * Yaşayan harita → üyelikle açılanlar (bugünkü sınır → Plus) → planlar → tam karşılaştırma → sorular. Abone ol düğmesi hep altta.
- * Üyede: üyelik kartı, aylık hediye ve açık olan her şey. Sayılar uygulanan sınırların kendisinden gelir (data/plus.ts).
+ * ORVIAN PLUS SAYFASI (30 Aralık 2026, ikinci tasarım; kullanıcı: "adam akıllı tasarla").
+ * Fotoğraf kapak → denenebilen bölümler (PlusChapters) → planlar → karşılaştırma ve sorular. Abone ol düğmesi hep altta. Uygulamanın temasına uyar.
+ * Üyede: üyelik kartı ve aylık hediye. Sayılar uygulanan sınırların kendisinden gelir (data/plus.ts).
  * Mağaza kuralı: ödenecek tutar en belirgin fiyat olmalı; aylığa bölünmüş tutar küçük yazılır.
  */
 type Row = { title: string; free: string; plus?: string };
-type Tile = Row & { jelly: JellyName };
 const NONE = '–';
 const open = (ids: string[], locked: (id: string) => boolean) => ids.filter((id) => !locked(id)).length;
-
-function tiles(): Tile[] {
-  const daily = (n: number) => t('Günde {n}', { n });
-  return [
-    { jelly: 'Agent', title: t('Orvian’a sor'), free: daily(dailyLimits.ask) },
-    { jelly: 'Calendar', title: t('Otomatik gün planı'), free: daily(dailyLimits.dayPlan) },
-    { jelly: 'Map', title: t('Harita görünümü'), free: String(open(Object.keys(mapLooks), plusLooks.mapLook)), plus: String(Object.keys(mapLooks).length) },
-    { jelly: 'Car', title: t('Garajdaki araç'), free: String(countLimits.garage) },
-    { jelly: 'Users', title: t('Kendi grubunu kur'), free: NONE, plus: tn('{n} grup', groupsPerPerson) },
-    { jelly: 'Verified', title: t('Mavi tik'), free: NONE, plus: t('Var') },
-    { jelly: 'Globe', title: t('Çevrimdışı bölge'), free: String(countLimits.offline) },
-    { jelly: 'Briefcase', title: t('Planlanan gezi'), free: String(countLimits.trips) },
-  ];
-}
 
 function comparison(): Array<{ title: string; rows: Row[] }> {
   const daily = (n: number) => t('Günde {n}', { n });
@@ -117,6 +103,10 @@ export function PlusPage({ onClosed }: { onClosed: () => void }) {
   const store = usePremium();
   const { loadPlans, status, active } = store;
   const { top } = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const cover = Math.min(Math.round(height * 0.62), 620);
+  /** Kapak fotoğrafı yukarı kaydı: durum çubuğu sayfanın renginde yazılır. */
+  const [past, setPast] = useState(false);
   const [items, setItems] = useState<PurchasesPackage[]>();
   const [selectedId, setSelectedId] = useState<string>();
   const [plansError, setPlansError] = useState(false);
@@ -166,95 +156,90 @@ export function PlusPage({ onClosed }: { onClosed: () => void }) {
     } catch { setFeedback('Satın alımlar geri yüklenemedi. Biraz sonra tekrar dene.'); }
   }
 
-  const footer = active ? <Button secondary title={t('Üyeliği yönet')}
+  const footer = active ? <TravelButton secondary title={t('Üyeliği yönet')}
     onPress={() => { void store.manage().catch(() => setFeedback('Üyelik ayarları açılamadı. Mağaza hesabını kontrol et.')); }} />
-    : preview ? <><Button title={t('Çok yakında')} disabled /><Text style={styles.small}>{t('Orvian Plus çok yakında açılıyor. O güne kadar bütün özellikler herkese ücretsiz ve sınırsız.')}</Text></>
-      : status === 'error' ? <Button secondary title={t('Mağazaya yeniden bağlan')} onPress={store.reconnect} />
-        : plansError ? <Button secondary title={t('Planları yeniden yükle')} onPress={() => setRetry((value) => value + 1)} />
-          : !plans ? <Button title={t('Mağaza planları yükleniyor…')} disabled busy />
+    : preview ? <><TravelButton title={t('Çok yakında')} disabled onPress={() => undefined} /><Text style={styles.small}>{t('Orvian Plus çok yakında açılıyor. O güne kadar bütün özellikler herkese ücretsiz ve sınırsız.')}</Text></>
+      : status === 'error' ? <TravelButton secondary title={t('Mağazaya yeniden bağlan')} onPress={store.reconnect} />
+        : plansError ? <TravelButton secondary title={t('Planları yeniden yükle')} onPress={() => setRetry((value) => value + 1)} />
+          : !plans ? <TravelButton title={t('Mağaza planları yükleniyor…')} disabled busy onPress={() => undefined} />
             : !chosen ? <Text style={styles.small}>{t('Mağazada şu anda bir abonelik planı bulunamadı.')}</Text>
               : <>
-                <Button title={t('Abone ol') + ' · ' + billed} busy={store.busy} onPress={() => { void buy(); }} />
+                <TravelButton title={t('Abone ol') + ' · ' + billed} busy={store.busy} onPress={() => { haptics.selection(); void buy(); }} />
                 <Text style={styles.small}>{t(chosen.item?.product.defaultOption?.isPrepaid ? 'Ön ödemeli plan otomatik yenilenmez.' : 'Abonelik iptal edilene kadar yenilenir.')} {t('Üyeliğini mağaza hesabından yönetebilirsin.')}</Text>
               </>;
 
-  return <GateCard full title="Orvian Plus" onClosed={onClosed} footer={(close) => <>
-    <View style={styles.footer}>
-      {feedback ? <Text accessibilityLiveRegion="polite" style={styles.feedback}>{tx(feedback)}</Text> : null}
-      {footer}
+  return <GateCard full title="Orvian Plus" onClosed={onClosed} statusBar={past && !isDark() ? 'dark' : 'light'}
+    onScroll={({ nativeEvent }) => { const next = nativeEvent.contentOffset.y > cover - top - 40; if (next !== past) setPast(next); }} footer={(close) => <>
+      <View style={styles.footer}>
+        {feedback ? <Text accessibilityLiveRegion="polite" style={styles.feedback}>{tx(feedback)}</Text> : null}
+        {footer}
+      </View>
+      {past ? <View pointerEvents="none" style={[styles.status, { height: top + 6 }]} /> : null}
+      <Pressable accessibilityRole="button" accessibilityLabel={t('Kapat')} onPress={close} hitSlop={8} style={[styles.close, { top: top + 8 }]}>
+        <Ionicons name="close" size={23} color="#FFFFFF" />
+      </Pressable>
+    </>}>
+    <View style={{ height: cover }}>
+      <Image source={plusPhotos.hero} accessible={false} fadeDuration={0} resizeMode="cover" style={styles.photo} />
+      <LinearGradient pointerEvents="none" colors={[pin('#04101F73'), pin('#04101F00'), pin('#04101F1F'), pin('#04101FD9')]} locations={[0, 0.24, 0.5, 1]} style={styles.photo} />
+      <View style={styles.cover}>
+        <View style={styles.brand}>
+          <Text accessibilityRole="header" style={styles.brandText}>Orvian Plus</Text>
+          <PlusBadge size={34} />
+        </View>
+        <Text style={styles.lead}>{t(active ? 'Her şey açık. İyi yolculuklar!' : 'Haritanı seç, garajını doldur, istediğin kadar plan yap.')}</Text>
+      </View>
     </View>
-    <LinearGradient pointerEvents="none" colors={[pin(plusNight), pin('#070E1FC8'), pin('#070E1F00')]} style={[styles.status, { height: top + 18 }]} />
-    <Pressable accessibilityRole="button" accessibilityLabel={t('Kapat')} onPress={close} hitSlop={8} style={[styles.close, { top: top + 8 }]}>
-      <Ionicons name="close" size={23} color="#FFFFFF" />
-    </Pressable>
-  </>}>
-    <PlusScene detail={active ? t('Her şey açık. İyi yolculuklar!') : t('Haritanı giydir, garajını kur, sınırlara takılmadan gez.')} />
-    <View style={styles.body}>
-      {active ? <><MemberCard /><PlusGift /></> : null}
+    <View style={styles.sheet}>
+      <View style={styles.body}>
+        {active ? <><MemberCard /><PlusGift /></> : null}
+        <PlusChapters />
 
-      <Text accessibilityRole="header" style={styles.heading}>{t(active ? 'Üyeliğinde açık olanlar' : 'Üyelikle açılanlar')}</Text>
-      <View style={styles.grid}>{tiles().map((tile, index) => <FeatureTile key={tile.title} tile={tile} index={index} />)}</View>
-
-      {active || !plans?.length ? null : <>
-        <Text accessibilityRole="header" style={styles.heading}>{t('Planını seç')}</Text>
-        <View style={styles.plans} accessibilityRole="radiogroup">
+        {active || !plans?.length ? null : <View style={styles.block} accessibilityRole="radiogroup">
+          <Text accessibilityRole="header" style={styles.heading}>{t('Planını seç')}</Text>
           {plans.map((plan) => {
             const on = plan.id === chosen?.id;
             return <Pressable key={plan.id} accessibilityRole="radio" accessibilityState={{ checked: on, disabled: store.busy }} disabled={store.busy}
               accessibilityLabel={[plan.title, plan.price, plan.saving ? t('%{n} kazanç', { n: plan.saving }) : ''].filter(Boolean).join(', ')}
               onPress={() => { haptics.selection(); setSelectedId(plan.id); }} style={[styles.plan, on && styles.planOn]}>
-              <View style={styles.planTop}>
-                <Text style={styles.planTitle} numberOfLines={1}>{plan.title}</Text>
-                <Ionicons name={on ? 'checkmark-circle' : 'ellipse-outline'} size={23} color={pin(on ? '#5AA7FF' : '#5E6E90')} />
+              <Ionicons name={on ? 'checkmark-circle' : 'ellipse-outline'} size={27} color={on ? travel.accent : travel.faint} />
+              <View style={styles.planWords}>
+                <View style={styles.planTop}>
+                  <Text style={styles.planTitle}>{plan.title}</Text>
+                  {plan.saving ? <View style={styles.saving}><Text style={styles.savingText}>{t('%{n} kazanç', { n: plan.saving })}</Text></View> : null}
+                </View>
+                <Text style={styles.monthly}>{plan.monthly ? t('ayda {price}', { price: plan.monthly }) : t('Her ay yenilenir')}</Text>
               </View>
-              <Text style={styles.price} numberOfLines={1} adjustsFontSizeToFit>{plan.price}</Text>
-              <Text style={styles.monthly}>{plan.monthly ? t('ayda {price}', { price: plan.monthly }) : t('Her ay yenilenir')}</Text>
-              {plan.saving ? <View style={styles.saving}><Text style={styles.savingText}>{t('%{n} kazanç', { n: plan.saving })}</Text></View> : null}
+              <Text style={styles.price} numberOfLines={1}>{plan.price}</Text>
             </Pressable>;
           })}
+        </View>}
+
+        <View style={styles.panel}>
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: compare }} motion="none" onPress={() => { haptics.selection(); setCompare((value) => !value); }} style={styles.question}>
+            <Text style={styles.ask}>{t('Ücretsiz ile karşılaştır')}</Text>
+            <Ionicons name={compare ? 'chevron-up' : 'chevron-down'} size={20} color={travel.faint} />
+          </Pressable>
+          {compare ? <Comparison /> : null}
+          {questions.map((item) => <Question key={item.ask} ask={t(item.ask)} answer={t(item.answer)} />)}
         </View>
-      </>}
 
-      <View style={styles.panel}>
-        <Pressable accessibilityRole="button" accessibilityState={{ expanded: compare }} motion="none" onPress={() => { haptics.selection(); setCompare((value) => !value); }} style={styles.question}>
-          <Text style={styles.ask}>{t('Ücretsiz ile karşılaştır')}</Text>
-          <Ionicons name={compare ? 'chevron-up' : 'chevron-down'} size={20} color={pin('#8D9DBD')} />
-        </Pressable>
-        {compare ? <Comparison /> : null}
-        {questions.map((item) => <Question key={item.ask} ask={t(item.ask)} answer={t(item.answer)} />)}
-      </View>
-
-      <View style={styles.free}>
-        <JellyIcon name="Navigation" size={34} autoPlay delay={900} />
-        <Text style={styles.freeText}>{t('Harita, arama, rota, navigasyon, yol uyarıları, mesajlar ve acil durum araçları herkese ücretsiz ve sınırsız.')}</Text>
-      </View>
-      <Text style={styles.small}>{t('Sınırsız kullanım kötüye kullanıma karşı korunur: Orvian’a günde en çok {n} soru sorulabilir. Mavi tik üyeliği gösterir, kimlik doğrulaması değildir.', { n: plusDailyAsks })}</Text>
-      <View style={styles.links}>
-        {status === 'ready' ? <Link label={t('Satın alımları geri yükle')} onPress={() => { if (!store.busy) void restore(); }} /> : null}
-        <Link label={t('Kullanım koşulları')} url={termsUrl} onPress={() => setLegal('terms')} />
-        <Link label={t('Gizlilik')} url={privacyUrl} onPress={() => setLegal('privacy')} />
+        <View style={styles.block}>
+          <View style={styles.free}>
+            <JellyIcon name="Navigation" size={36} autoPlay delay={900} />
+            <Text style={styles.freeText}>{t('Harita, arama, rota, navigasyon, yol uyarıları, mesajlar ve acil durum araçları herkese ücretsiz ve sınırsız.')}</Text>
+          </View>
+          <Text style={styles.small}>{t('Sınırsız kullanım kötüye kullanıma karşı korunur: Orvian’a günde en çok {n} soru sorulabilir. Mavi tik üyeliği gösterir, kimlik doğrulaması değildir.', { n: plusDailyAsks })}</Text>
+          <View style={styles.links}>
+            {status === 'ready' ? <Link label={t('Satın alımları geri yükle')} onPress={() => { if (!store.busy) void restore(); }} /> : null}
+            <Link label={t('Kullanım koşulları')} url={termsUrl} onPress={() => setLegal('terms')} />
+            <Link label={t('Gizlilik')} url={privacyUrl} onPress={() => setLegal('privacy')} />
+          </View>
+        </View>
       </View>
     </View>
     <LegalSheet kind={legal} onClose={() => setLegal(null)} />
   </GateCard>;
-}
-
-/** Bir özellik: ikonu, bugünkü ücretsiz sınır ve Plus'taki karşılığı. Dokununca ikon oynar. */
-function FeatureTile({ tile, index }: { tile: Tile; index: number }) {
-  const [play, setPlay] = useState(0);
-  const plus = tile.plus ?? t('Sınırsız');
-  return <Pressable accessible accessibilityLabel={tile.title + '. ' + t('Ücretsiz') + ': ' + (tile.free === NONE ? t('Yok') : tile.free) + '. Plus: ' + plus}
-    onPress={() => { haptics.selection(); setPlay((value) => value + 1); }} style={styles.tile}>
-    <JellyIcon name={tile.jelly} size={40} play={play} autoPlay delay={350 + index * 130} />
-    <Text style={styles.tileTitle} numberOfLines={2}>{tile.title}</Text>
-    <View style={styles.change}>
-      {tile.free === NONE ? null : <>
-        <Text style={styles.before}>{tile.free}</Text>
-        <Ionicons name="arrow-forward" size={13} color={pin('#5E6E90')} />
-      </>}
-      <Text style={styles.after}>{plus}</Text>
-    </View>
-  </Pressable>;
 }
 
 function Comparison() {
@@ -281,7 +266,7 @@ function Question({ ask, answer }: { ask: string; answer: string }) {
   return <View style={styles.divided}>
     <Pressable accessibilityRole="button" accessibilityState={{ expanded: shown }} motion="none" onPress={() => { haptics.selection(); setShown((value) => !value); }} style={styles.question}>
       <Text style={styles.ask}>{ask}</Text>
-      <Ionicons name={shown ? 'chevron-up' : 'chevron-down'} size={20} color={pin('#8D9DBD')} />
+      <Ionicons name={shown ? 'chevron-up' : 'chevron-down'} size={20} color={travel.faint} />
     </Pressable>
     {shown ? <Text style={styles.answer}>{answer}</Text> : null}
   </View>;
@@ -292,8 +277,9 @@ function MemberCard() {
   const { membership } = usePremium();
   const { me } = useSocial();
   const { profileName } = useDiscovery();
-  return <LinearGradient colors={plusCover} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.member}>
-    <View pointerEvents="none" style={styles.shine} />
+  return <View style={styles.member}>
+    <Image source={lookArt.gece.map} accessible={false} fadeDuration={0} resizeMode="cover" style={styles.photo} />
+    <LinearGradient pointerEvents="none" colors={[pin('#0A1A3CF2'), pin('#123F8FB8'), pin('#1D7FE066')]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.photo} />
     <View style={styles.memberTop}>
       <Text style={styles.memberBrand}>Orvian Plus</Text>
       <PlusBadge size={34} />
@@ -302,16 +288,7 @@ function MemberCard() {
       <Text style={styles.memberName} numberOfLines={1}>{me?.name || profileName || t('Gezgin')}</Text>
       <Text style={styles.memberUntil}>{membershipText(membership)}</Text>
     </View>
-  </LinearGradient>;
-}
-
-function Button({ title, onPress, disabled = false, busy = false, secondary = false }: { title: string; onPress?: () => void; disabled?: boolean; busy?: boolean; secondary?: boolean }) {
-  return <Pressable accessibilityRole="button" accessibilityState={{ disabled: disabled || busy, busy }} disabled={disabled || busy}
-    onPress={() => { haptics.selection(); onPress?.(); }} style={[styles.button, secondary && styles.buttonSecondary, disabled && styles.buttonOff]}>
-    {secondary || disabled ? null : <LinearGradient pointerEvents="none" colors={[pin('#4C9BFF'), pin('#1F6BFF')]} style={styles.buttonFill} />}
-    {busy ? <ActivityIndicator color="#FFFFFF" /> : null}
-    <Text style={styles.buttonText} numberOfLines={1} adjustsFontSizeToFit>{title}</Text>
-  </Pressable>;
+  </View>;
 }
 
 /** Dış adres tanımlıysa onu, değilse uygulama içindeki tam metni açar. */
@@ -321,55 +298,49 @@ function Link({ label, url, onPress }: { label: string; url?: string; onPress: (
   </Pressable>;
 }
 
-const card = { backgroundColor: '#FFFFFF0D', borderWidth: 1, borderColor: '#FFFFFF17', borderCurve: 'continuous' } as const;
-const styles = PinnedStyles.create({
-  body: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: 18, paddingTop: 22, gap: 14 },
-  heading: { color: '#FFFFFF', fontSize: 23, lineHeight: 29, fontWeight: '800', letterSpacing: -0.5, marginTop: 8 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  tile: { ...card, flexGrow: 1, flexBasis: '46%', minHeight: 142, borderRadius: 26, padding: 15 },
-  tileTitle: { color: '#FFFFFF', fontSize: 16, lineHeight: 20, fontWeight: '700', marginTop: 11 },
-  change: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5, marginTop: 'auto', paddingTop: 6 },
-  before: { color: '#8D9DBD', fontSize: 14.5, lineHeight: 19 },
-  after: { color: '#7DBBFF', fontSize: 16, lineHeight: 21, fontWeight: '800' },
-  plans: { flexDirection: 'row', gap: 10 },
-  plan: { ...card, flex: 1, borderWidth: 2, borderRadius: 26, padding: 15, gap: 2 },
-  planOn: { backgroundColor: '#2B7BFF26', borderColor: '#5AA7FF' },
-  planTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
-  planTitle: { flexShrink: 1, color: '#C6D4EE', fontSize: 16, lineHeight: 21, fontWeight: '700' },
-  price: { color: '#FFFFFF', fontSize: 27, lineHeight: 34, fontWeight: '800', letterSpacing: -0.7, marginTop: 6 },
-  monthly: { color: '#8D9DBD', fontSize: 14, lineHeight: 19 },
-  saving: { alignSelf: 'flex-start', marginTop: 8, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, backgroundColor: '#FFB02E' },
-  savingText: { color: '#2A1B00', fontSize: 13.5, lineHeight: 18, fontWeight: '800' },
-  panel: { ...card, borderRadius: 26, paddingHorizontal: 16, marginTop: 14 },
-  divided: { borderTopWidth: 1, borderTopColor: '#FFFFFF14' },
-  question: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 12 },
-  ask: { flex: 1, color: '#FFFFFF', fontSize: 16, lineHeight: 21, fontWeight: '700' },
-  answer: { color: '#B9C7E2', fontSize: 15, lineHeight: 21, paddingBottom: 16 },
+const styles = StyleSheet.create({
+  photo: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, width: 'auto', height: 'auto' },
+  cover: { flex: 1, width: '100%', maxWidth: 600, alignSelf: 'center', justifyContent: 'flex-end', gap: 6, paddingHorizontal: 24, paddingBottom: 58 },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  brandText: { color: pin('#FFFFFF'), fontSize: 42, lineHeight: 50, fontWeight: '800', letterSpacing: -1.4 },
+  lead: { color: pin('#F1F6FC'), fontSize: 19, lineHeight: 26, fontWeight: '500', maxWidth: 420 },
+  sheet: { marginTop: -32, borderTopLeftRadius: 32, borderTopRightRadius: 32, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: travel.background },
+  body: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 20, gap: 34 },
+  block: { gap: 12 },
+  heading: { color: travel.ink, fontSize: 25, lineHeight: 31, fontWeight: '800', letterSpacing: -0.6, paddingHorizontal: 4 },
+  plan: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 84, paddingHorizontal: 16, paddingVertical: 14, borderRadius: 26, borderCurve: 'continuous', borderWidth: 2, borderColor: travel.line, backgroundColor: travel.surface },
+  planOn: { borderColor: travel.accent },
+  planWords: { flex: 1, minWidth: 0, gap: 2 },
+  planTop: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 4 },
+  planTitle: { color: travel.ink, fontSize: 18, lineHeight: 24, fontWeight: '700' },
+  monthly: { color: travel.muted, fontSize: 14.5, lineHeight: 20 },
+  price: { color: travel.ink, fontSize: 25, lineHeight: 32, fontWeight: '800', letterSpacing: -0.6 },
+  saving: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 11, backgroundColor: pin('#FFB02E') },
+  savingText: { color: pin('#2A1B00'), fontSize: 13, lineHeight: 17, fontWeight: '800' },
+  panel: { borderRadius: 26, borderCurve: 'continuous', borderWidth: 1, borderColor: travel.line, backgroundColor: travel.surface, paddingHorizontal: 16 },
+  divided: { borderTopWidth: 1, borderTopColor: travel.line },
+  question: { minHeight: 58, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 12 },
+  ask: { flex: 1, color: travel.ink, fontSize: 16.5, lineHeight: 22, fontWeight: '700' },
+  answer: { color: travel.muted, fontSize: 15.5, lineHeight: 22, paddingBottom: 16 },
   table: { paddingBottom: 14 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36 },
-  section: { color: '#8D9DBD', fontSize: 13, lineHeight: 17, fontWeight: '700', paddingTop: 14, paddingBottom: 4 },
-  label: { flex: 1, minWidth: 0, color: '#E7EEFB', fontSize: 15, lineHeight: 20 },
-  cell: { width: 78, color: '#8D9DBD', fontSize: 14, lineHeight: 18, textAlign: 'center' },
-  cellHead: { color: '#C6D4EE', fontWeight: '700' },
-  cellPlus: { color: '#7DBBFF', fontWeight: '800' },
-  free: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingHorizontal: 4, paddingTop: 8 },
-  freeText: { flex: 1, color: '#C6D4EE', fontSize: 15, lineHeight: 21 },
-  small: { color: '#8D9DBD', fontSize: 13, lineHeight: 18, textAlign: 'center' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 38 },
+  section: { color: travel.faint, fontSize: 13.5, lineHeight: 18, fontWeight: '700', paddingTop: 14, paddingBottom: 4 },
+  label: { flex: 1, minWidth: 0, color: travel.ink, fontSize: 15, lineHeight: 20 },
+  cell: { width: 78, color: travel.faint, fontSize: 14, lineHeight: 18, textAlign: 'center' },
+  cellHead: { color: travel.muted, fontWeight: '700' },
+  cellPlus: { color: travel.pine, fontWeight: '800' },
+  free: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingHorizontal: 4 },
+  freeText: { flex: 1, color: travel.ink, fontSize: 15.5, lineHeight: 22 },
+  small: { color: travel.muted, fontSize: 13, lineHeight: 18, textAlign: 'center' },
   links: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 18, rowGap: 10, paddingVertical: 6 },
-  link: { color: '#C6D4EE', fontSize: 14, lineHeight: 19, textDecorationLine: 'underline' },
-  footer: { width: '100%', maxWidth: 600, alignSelf: 'center', gap: 8, paddingHorizontal: 18, paddingTop: 12, backgroundColor: plusNight, borderTopWidth: 1, borderTopColor: '#FFFFFF14' },
-  feedback: { color: '#FFFFFF', fontSize: 15, lineHeight: 20, fontWeight: '600', textAlign: 'center' },
-  button: { minHeight: 56, borderRadius: 28, borderCurve: 'continuous', overflow: 'hidden', flexDirection: 'row', gap: 9, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20 },
-  buttonFill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
-  buttonSecondary: { backgroundColor: '#FFFFFF1C' },
-  buttonOff: { backgroundColor: '#FFFFFF1C', opacity: 0.75 },
-  buttonText: { flexShrink: 1, color: '#FFFFFF', fontSize: 18, lineHeight: 24, fontWeight: '800', letterSpacing: -0.2 },
-  status: { position: 'absolute', left: 0, right: 0, top: 0 },
-  close: { position: 'absolute', end: 14, width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: '#0B1220A6', borderWidth: 1, borderColor: '#FFFFFF26' },
-  member: { height: 196, borderRadius: 30, borderCurve: 'continuous', overflow: 'hidden', padding: 20, justifyContent: 'space-between', borderWidth: 1, borderColor: '#FFFFFF33' },
-  shine: { position: 'absolute', width: 260, height: 260, borderRadius: 130, right: -70, top: -120, backgroundColor: '#FFFFFF1F' },
+  link: { color: travel.pine, fontSize: 14.5, lineHeight: 20, fontWeight: '600' },
+  footer: { width: '100%', maxWidth: 600, alignSelf: 'center', gap: 8, paddingHorizontal: 20, paddingTop: 12, backgroundColor: travel.background, borderTopWidth: 1, borderTopColor: travel.line },
+  feedback: { color: travel.ink, fontSize: 15, lineHeight: 20, fontWeight: '600', textAlign: 'center' },
+  status: { position: 'absolute', left: 0, right: 0, top: 0, backgroundColor: travel.background },
+  close: { position: 'absolute', end: 16, width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: pin('#0B1220B3'), borderWidth: 1, borderColor: pin('#FFFFFF33') },
+  member: { height: 204, borderRadius: 30, borderCurve: 'continuous', overflow: 'hidden', padding: 20, justifyContent: 'space-between', backgroundColor: pin('#0A1A3C') },
   memberTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  memberBrand: { color: '#FFFFFF', fontSize: 20, lineHeight: 26, fontWeight: '800', letterSpacing: -0.4 },
-  memberName: { color: '#FFFFFF', fontSize: 25, lineHeight: 32, fontWeight: '800', letterSpacing: -0.6 },
-  memberUntil: { color: '#D6E4FB', fontSize: 15, lineHeight: 20 },
+  memberBrand: { color: pin('#FFFFFF'), fontSize: 20, lineHeight: 26, fontWeight: '800', letterSpacing: -0.4 },
+  memberName: { color: pin('#FFFFFF'), fontSize: 26, lineHeight: 33, fontWeight: '800', letterSpacing: -0.6 },
+  memberUntil: { color: pin('#D6E4FB'), fontSize: 15, lineHeight: 20 },
 });

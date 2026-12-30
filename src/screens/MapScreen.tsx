@@ -4108,7 +4108,7 @@ export function MapScreen({ navigation, route }: {
                     onPress={() => setServicesExpanded((value) => !value)} /> : null}
                   {servicesStatus === 'error' ? <TravelButton secondary icon="refresh-outline" title={t('Yol üstü hizmetleri yeniden yükle')}
                     onPress={() => { haptics.selection(); servicesAttempt.current = 0; setServicesRetry((value) => value + 1); }} /> : null}
-                    {allowRouteEnrichment && !shownServices.length && servicesStatus === 'idle' ? <Text style={styles.note}>{t('Bu rota çevresinde kayıtlı ' + serviceMeta[serviceKind].short.toLocaleLowerCase('tr-TR') + ' noktası bulunamadı.')}</Text> : null}
+                    {allowRouteEnrichment && !shownServices.length && servicesStatus === 'idle' ? <Text style={styles.note}>{t('Bu rota çevresinde kayıtlı nokta bulunamadı.')}</Text> : null}
                   </>}
                 </> : null}
 

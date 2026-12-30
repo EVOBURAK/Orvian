@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
+import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 import { AccessibilityInfo, Animated, BackHandler, Easing, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { pin } from '../../appearance/darkColors';
 import { PinnedStatusBar } from '../../appearance/pinned';
 import { springs } from '../../theme';
 import { useReduceMotion } from '../motion';
@@ -20,9 +20,11 @@ export function closeGateCard() {
   return true;
 }
 
-export function GateCard({ title, onClosed, children, footer, full = false }: {
+export function GateCard({ title, onClosed, children, footer, full = false, statusBar = 'light', onScroll }: {
   /** Açılınca ekran okuyucuya okunur. */
-  title: string; /** Orvian Plus sayfası: ekranın tamamını kaplar, iki temada da gece laciverti; kenardan kenara içerik kendi boşluğunu verir. */ full?: boolean; onClosed: () => void; children: ReactNode; footer?: (close: () => void) => ReactNode;
+  title: string; onClosed: () => void; children: ReactNode; footer?: (close: () => void) => ReactNode;
+  /** Orvian Plus sayfası: ekranın tamamını kaplar, kenardan kenara içerik kendi boşluğunu verir. Durum çubuğunun rengini sayfa söyler. */
+  full?: boolean; statusBar?: 'light' | 'dark'; onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
 }) {
   const { height } = useWindowDimensions();
   const { bottom } = useSafeAreaInsets();
@@ -51,8 +53,8 @@ export function GateCard({ title, onClosed, children, footer, full = false }: {
     </Animated.View>
     <Animated.View style={[styles.card, full ? styles.full : { maxHeight: height * 0.9 }, { paddingBottom: Math.max(bottom, 14) + 8,
       transform: [{ translateY: shown.interpolate({ inputRange: [0, 1], outputRange: [full ? height : height * 0.6, 0] }) }] }]}>
-      {full ? <PinnedStatusBar style="light" /> : <View style={styles.grabber} />}
-      <ScrollView bounces={full} showsVerticalScrollIndicator={false} contentContainerStyle={full ? styles.page : styles.content}>{children}</ScrollView>
+      {full ? <PinnedStatusBar style={statusBar} /> : <View style={styles.grabber} />}
+      <ScrollView bounces={full} onScroll={onScroll} scrollEventThrottle={32} showsVerticalScrollIndicator={false} contentContainerStyle={full ? styles.page : styles.content}>{children}</ScrollView>
       {footer?.(close)}
     </Animated.View>
   </View>;
@@ -63,7 +65,7 @@ const styles = StyleSheet.create({
   scrim: { backgroundColor: '#1A112A73' },
   card: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: 22, paddingTop: 10, backgroundColor: '#FCFAFF',
     borderTopLeftRadius: 34, borderTopRightRadius: 34, borderCurve: 'continuous' },
-  full: { flex: 1, maxWidth: undefined, paddingHorizontal: 0, paddingTop: 0, borderTopLeftRadius: 0, borderTopRightRadius: 0, backgroundColor: pin('#070E1F') },
+  full: { flex: 1, maxWidth: undefined, paddingHorizontal: 0, paddingTop: 0, borderTopLeftRadius: 0, borderTopRightRadius: 0, backgroundColor: '#F8F5FE' },
   page: { paddingBottom: 22 },
   grabber: { alignSelf: 'center', width: 36, height: 5, borderRadius: 3, backgroundColor: '#CFC3E2', marginBottom: 6 },
   content: { alignItems: 'center', paddingBottom: 18 },

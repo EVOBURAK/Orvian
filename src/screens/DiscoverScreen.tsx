@@ -35,6 +35,7 @@ import { countSponsor } from '../services/sponsorStats';
 import { ShortcutArt } from '../components/AnimatedArtwork';
 import { LocationProbe } from '../components/LocationProbe';
 import { placeImage } from '../components/PlaceInsights';
+import { getBundledPlacePhoto } from '../data/placePhotos';
 import { DiscoverNearby } from '../components/place/DiscoverNearby';
 import { TravelButton, TravelIconButton, TravelScrollChrome, travel, type ScrollTracker } from '../components/TravelUI';
 import { liquid } from '../components/liquid';
@@ -552,8 +553,9 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
     const metadata = lead ? [lead.route.province, formatDistance(lead.distance)].join(' · ') : '';
     const places = featuredPlaces.map<DiscoverEditorialItem>((place) => {
       const point = getPlaceCoordinates(place);
+      const source = localArtwork[place.id] ?? getBundledPlacePhoto(place)?.source;
       return { id: place.id, kind: 'place', title: place.id === sultanPlace.id ? 'Sultan Camii' : place.name,
-        metadata: placeMeta(place, point && distanceMeters(from, point)), source: localArtwork[place.id] ?? placeImage(place) };
+        metadata: placeMeta(place, point && distanceMeters(from, point)), source, place: source ? undefined : place };
     });
     // Reklam kartı ikinci sırada (data/houseAds.ts): şerit akarken araya girer, aynı boy ve stil, "Reklam" etiketli.
     const ads = houseAds.map<DiscoverEditorialItem>((ad) => ({ id: ad.id, kind: 'ad', title: ad.title, metadata: ad.subtitle, source: ad.source }));

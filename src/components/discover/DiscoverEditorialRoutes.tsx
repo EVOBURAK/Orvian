@@ -7,6 +7,8 @@ import { Pressable } from '../Pressable';
 import type { ImageSourcePropType, LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent, StyleProp, ViewStyle } from 'react-native';
 import { haptics } from '../../services/haptics';
 import { useReduceMotion } from '../motion';
+import { usePlacePhoto } from '../usePlacePhoto';
+import type { Place } from '../../data/places';
 
 import { t, tx } from '../../i18n';
 import { railX } from '../../i18n/direction';
@@ -15,6 +17,8 @@ export type DiscoverEditorialItem = {
   title: string;
   metadata?: string;
   source?: ImageSourcePropType;
+  /** Hazır görseli olmayan yer: fotoğraf yer kartlarındaki yoldan aranır (Wikimedia'nın tam boy adresi Android'de 403 veriyor). */
+  place?: Place;
   saved?: boolean;
   /** 'ad': Reklam kartı (data/houseAds.ts); rozet "Reklam", konum simgesi yok. */
   kind?: 'route' | 'place' | 'ad';
@@ -42,6 +46,10 @@ function EditorialImage({ source }: { source?: ImageSourcePropType }) {
     start={{ x: 0.05, y: 0.1 }} end={{ x: 0.91, y: 0.95 }} style={styles.fallback}>
     <Ionicons name="image-outline" size={25} color="#FCFAFFA8" />
   </LinearGradient>;
+}
+
+function PlaceImage({ place }: { place: Place }) {
+  return <EditorialImage source={usePlacePhoto(place).source} />;
 }
 
 function Favorite({ item, onSave }: { item: DiscoverEditorialItem; onSave: (id: string) => void }) {
@@ -109,7 +117,7 @@ export const DiscoverFeaturedCarousel = memo(function DiscoverFeaturedCarousel({
             accessibilityHint={item.kind === 'ad' ? t('Reklam; reklamı verenin sayfasını açar') : item.kind === 'place' ? t('Yer ayrıntılarını aç') : t('Öne çıkan rotayı aç')}
             onPress={() => onOpen(item.id)} style={StyleSheet.absoluteFill}>
             {({ pressed }) => <>
-              <EditorialImage source={item.source} />
+              {item.place ? <PlaceImage place={item.place} /> : <EditorialImage source={item.source} />}
               <LinearGradient pointerEvents="none" colors={['#15122600', '#15122510', '#2E1D3660', '#30203489']}
                 locations={[0, 0.43, 0.83, 1]} style={StyleSheet.absoluteFill} />
               <View pointerEvents="none" style={styles.featureBadge}>
@@ -172,7 +180,7 @@ export const DiscoverEditorialRoutes = memo(function DiscoverEditorialRoutes({ i
         <Pressable accessibilityRole="button" accessibilityLabel={[tx(item.title), tx(item.metadata)].filter(Boolean).join(', ')}
           accessibilityHint={t('Rotayı aç')} onPress={() => onOpen(item.id)} style={StyleSheet.absoluteFill}>
           {({ pressed }) => <>
-            <EditorialImage source={item.source} />
+            {item.place ? <PlaceImage place={item.place} /> : <EditorialImage source={item.source} />}
             <LinearGradient pointerEvents="none" colors={['#00000020', '#08081800', '#1C142C19', '#191821D6']}
               locations={[0, 0.27, 0.53, 1]} style={StyleSheet.absoluteFill} />
             <Text pointerEvents="none" style={styles.tileTitle} numberOfLines={2} maxFontSizeMultiplier={1.45}>{tx(item.title)}</Text>

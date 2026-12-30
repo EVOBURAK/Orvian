@@ -40,9 +40,10 @@ jobs:
 
   ios:
     needs: hazirlik
-    # Xcode 27.1 gerekir: iPhone Duo'da tam ekran çizim iOS 27.1 SDK'sıyla geliyor (eskisiyle uygulama ortada küçük kalır).
-    # Bu makinede yer bulunmazsa yedek: macos-26-intel (Xcode 26.6, 30 Aralık 2026'ya kadarki derlemeler onunla yapıldı).
-    runs-on: xcode-27
+    # Intel Mac (Xcode 26.6): işi hemen alan tek havuz. iPhone Duo'da tam ekran çizim iOS 27.1 SDK'sı ister (xcode-27 makinesi), ama
+    # 30-31 Aralık 2026'daki iki denemede GitHub o makineyi veremedi ("The job was not acquired by Runner"). Yeniden denemek için:
+    # runs-on: xcode-27 ve xcode-version: '27.1'. Bu derlemede Duo'da uygulama ortada küçük durur, gerisi aynıdır.
+    runs-on: macos-26-intel
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
@@ -52,10 +53,10 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Xcode 27.1
+      - name: Xcode (en yeni kararlı)
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: '27.1'
+          xcode-version: latest-stable
 
       - name: Paketler
         run: npm ci

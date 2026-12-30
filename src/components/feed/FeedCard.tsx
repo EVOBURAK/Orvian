@@ -8,6 +8,7 @@ import type { PlacePhoto } from '../../data/placePhotos';
 import { currentLocale, t, tArea, tx } from '../../i18n';
 import type { IconName } from '../../icons';
 import { useReduceMotion } from '../motion';
+import { SaveGlyph } from '../JellyIcon';
 import { PhotoCredit } from '../PhotoCredit';
 import { PersonName } from '../PlusBadge';
 import { Pressable } from '../Pressable';
@@ -151,7 +152,7 @@ export const FeedCard = memo(function FeedCard({ author, plus, avatar, time, not
       <Action icon="chatbubble-outline" count={commentCount} label={t('Yorumlar')} onPress={onComment} />
       <Action icon="arrow-redo-outline" label={t('Paylaş')} onPress={onShare} />
       <View style={styles.grow} />
-      <Action icon={saved ? 'bookmark' : 'bookmark-outline'} on={saved} label={saved ? t('Kayıttan çıkar') : t('Kaydet')} onPress={onSave} />
+      <Action icon="bookmark-outline" on={saved} label={saved ? t('Kayıttan çıkar') : t('Kaydet')} onPress={onSave} />
     </View>
   </View>;
 });
@@ -160,7 +161,7 @@ function Action({ icon, count, on, label, onPress }: { icon: IconName; count?: n
   const text = count ? count.toLocaleString(currentLocale()) : '';
   return <Pressable accessibilityRole="button" accessibilityLabel={text ? label + ', ' + text : label} accessibilityState={on === undefined ? undefined : { selected: on }} onPress={onPress}
     style={({ pressed }) => [styles.action, pressed && styles.pressed]}>
-    <Ionicons name={icon} size={23} color={on ? travel.pine : travel.ink} />
+    {on === undefined ? <Ionicons name={icon} size={23} color={travel.ink} /> : <SaveGlyph saved={on} size={23} color={travel.ink} />}
     {text ? <Text style={styles.count}>{text}</Text> : null}
   </Pressable>;
 }

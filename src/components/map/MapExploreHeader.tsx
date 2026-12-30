@@ -1,9 +1,10 @@
 import { InboxAction } from '../social/InboxAction';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import { Fragment, memo } from 'react';
-import type { ReactElement } from 'react';
+import { Fragment, memo, useEffect, useRef } from 'react';
+import type { ComponentRef, ReactElement } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Pressable } from '../Pressable';
+import { isRTL } from '../../i18n/direction';
 import type { IconName } from '../../icons';
 import { ButtonMaterial, GlassScope } from '../Glass';
 import { liquid } from '../liquid';
@@ -87,9 +88,17 @@ type LensRailProps<T extends string> = {
   wide: boolean; lenses: readonly MapExploreLens<T>[]; selectedLens: T; onLens: (value: T) => void; hotelsOn: boolean; onHotels?: () => void;
 };
 const LensRail = memo(function LensRail<T extends string>({ wide, lenses, selectedLens, onLens, hotelsOn, onHotels }: LensRailProps<T>) {
+  // Seçilen süzgeç yarım kalmasın: şerit onu solundaki komşusuyla birlikte görünür yere kaydırır.
+  const rail = useRef<ComponentRef<typeof ScrollView>>(null);
+  const starts = useRef(new Map<string, number>());
+  useEffect(() => {
+    if (isRTL) return;
+    const start = starts.current.get(selectedLens);
+    if (start !== undefined) rail.current?.scrollTo({ x: Math.max(0, start - 72), animated: true });
+  }, [selectedLens]);
   return <View style={[styles.rail, wide && styles.wideRail]}>
     <TravelMaterial radius={24} floating />
-    <ScrollView horizontal accessibilityRole="tablist" showsHorizontalScrollIndicator={false} style={styles.railScroll} contentContainerStyle={styles.lenses}>
+    <ScrollView ref={rail} horizontal accessibilityRole="tablist" showsHorizontalScrollIndicator={false} style={styles.railScroll} contentContainerStyle={styles.lenses}>
       {onHotels ? <>
         <Pressable accessibilityRole="switch" accessibilityState={{ checked: hotelsOn }} accessibilityLabel={t('Oteller')}
           onPress={onHotels} style={[styles.lens, hotelsOn && liquid.primary, hotelsOn && styles.flat]}>
@@ -100,7 +109,7 @@ const LensRail = memo(function LensRail<T extends string>({ wide, lenses, select
       </> : null}
       {lenses.map(({ value, label, icon }) => {
         const active = selectedLens === value;
-        return <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={tx(label)}
+        return <Pressable key={value} onLayout={({ nativeEvent }) => starts.current.set(value, nativeEvent.layout.x)} accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={tx(label)}
           onPress={() => onLens(value)} style={[styles.lens, active && liquid.selected, active && styles.flat]}>
           <Ionicons name={icon} size={17} color={active ? travel.pine : travel.muted} />
           <Text style={[styles.lensLabel, active && styles.lensLabelActive]}>{tx(label)}</Text>

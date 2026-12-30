@@ -26,7 +26,9 @@ export type RootTabParamList = {
     /** Mesaj bildirimine dokununca bu arkadaşla sohbet açılır. */
     openChat?: { id: string; request: number };
     /** Grup bildirimine dokununca grubun sayfası. */
-    openGroup?: { id: string; request: number } } | undefined;
+    openGroup?: { id: string; request: number };
+    /** Profil › Paylaşımlar: yeni paylaşım ya da hikâye penceresi açık gelir. */
+    compose?: { mode: 'post' | 'story'; request: number } } | undefined;
   Profil: { openArchive?: boolean } | undefined;
 };
 

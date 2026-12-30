@@ -51,14 +51,14 @@ const body = (at: Partial<Body['at']> = {}): Body => {
 const PHOTO = 0;
 
 export function StoryEditor({ initial, audience = true, onClose, onShare }: {
-  /** Hazır fotoğrafla açılır (paylaşılan gönderi gibi). */
-  initial?: StoryPhoto & { place?: StoryPlace }; /** Topluluk açıksa kitle seçilir. */ audience?: boolean; onClose: () => void; onShare: (story: NewStory) => void;
+  /** Hazır fotoğrafla açılır (paylaşılan gönderi); `credit` başkasının gönderisinde sahibinin adı, fotoğrafın altına yazılır. */
+  initial?: StoryPhoto & { place?: StoryPlace; credit?: string }; /** Topluluk açıksa kitle seçilir. */ audience?: boolean; onClose: () => void; onShare: (story: NewStory) => void;
 }) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [photo, setPhoto] = useState<StoryPhoto | undefined>(initial);
   const [paint, setPaint] = useState(0);
-  const [items, setItems] = useState<Item[]>([]);
+  const [items, setItems] = useState<Item[]>(() => initial?.credit ? [{ id: 1, kind: 'text', text: initial.credit, look: 'plain', color: '#FFFFFF', filled: false }] : []);
   const [place, setPlace] = useState<StoryPlace | undefined>(initial?.place);
   const [poll, setPoll] = useState<NewPoll>();
   const [friendsOnly, setFriendsOnly] = useState(false);
@@ -70,8 +70,9 @@ export function StoryEditor({ initial, audience = true, onClose, onShare }: {
   const [overBin, setOverBin] = useState(false);
   const canvas = useRef<ComponentRef<typeof View>>(null);
   const stage = useRef<ComponentRef<typeof View>>(null);
-  const bodies = useRef(new Map<number, Body>());
-  const count = useRef(0);
+  const [firstBodies] = useState(() => new Map<number, Body>(initial?.credit ? [[1, body({ y: height * 0.27, s: 0.62 })]] : []));
+  const bodies = useRef(firstBodies);
+  const count = useRef(initial?.credit ? 1 : 0);
 
   const footer = 70;
   const room = height - insets.top - 8 - footer - Math.max(insets.bottom, 12);

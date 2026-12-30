@@ -1,4 +1,5 @@
 import { isLittleKnown } from '../../services/littleKnown';
+import { SaveGlyph } from '../JellyIcon';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { memo, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
@@ -235,7 +236,7 @@ const Row = memo(function Row({ item, divided, saved, visited, onOpen, onSave, o
     </Pressable>
     <Pressable accessibilityRole="button" accessibilityLabel={saved ? t('Kayıttan çıkar') : t('Kaydet')} motion="wobble" hitSlop={4}
       onPress={() => { haptics.light(); onSave(place); }} style={styles.action}>
-      <Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={20} color={travel.pine} />
+      <SaveGlyph saved={saved} size={20} color={travel.pine} />
     </Pressable>
     <Pressable accessibilityRole="button" accessibilityLabel={t('Yol tarifi')} motion="wobble" hitSlop={4}
       onPress={() => { haptics.selection(); onDirections(place); }} style={[styles.action, styles.go]}>

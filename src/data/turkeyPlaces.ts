@@ -352,7 +352,7 @@ export function catalogRow(index: number) {
   const row = rows[index];
   if (!row) return undefined;
   const { districts, types } = getCatalog();
-  return { name: row[1], point: { latitude: row[2] / 1e5, longitude: row[3] / 1e5 }, type: types[row[4]], links: rowLinks(row),
+  return { id: row[0], name: row[1], point: { latitude: row[2] / 1e5, longitude: row[3] / 1e5 }, type: types[row[4]], links: rowLinks(row),
     plate: row[7], district: row[8] >= 0 ? districts[row[8]] : undefined, unesco: (row[6] & 2) !== 0, modern: (row[6] & 32) !== 0, photo: Boolean(row[9]) };
 }
 export function catalogPlace(index: number): Place | undefined {

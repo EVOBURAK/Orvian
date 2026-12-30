@@ -5,14 +5,21 @@ import { Image, StyleSheet, Text, View } from 'react-native';
 import { t, tn, tx } from '../../i18n';
 import { haptics } from '../../services/haptics';
 import type { RemotePost } from '../../services/social/api';
+import { JellyIcon } from '../JellyIcon';
 import { Pressable } from '../Pressable';
+import { travel } from '../TravelUI';
 
 const GAP = 4;
 /** Üç sütunlu paylaşım ızgarası. Genişliğini kendi ölçer: yüzdeyle verilen kare Android'de sıfır yüksekliğe çöküyordu. */
-export const PostGrid = memo(function PostGrid({ posts, onOpen }: { posts: readonly RemotePost[]; onOpen: (post: RemotePost) => void }) {
+export const PostGrid = memo(function PostGrid({ posts, onOpen, onAdd }: { posts: readonly RemotePost[]; onOpen: (post: RemotePost) => void; /** Verilirse ilk kare "Yeni paylaşım"dır. */ onAdd?: () => void }) {
   const [width, setWidth] = useState(0);
   const size = Math.floor((width - GAP * 2) / 3);
   return <View style={styles.grid} onLayout={(event) => setWidth(Math.floor(event.nativeEvent.layout.width))}>
+    {size > 0 && onAdd ? <Pressable accessibilityRole="button" accessibilityLabel={t('Yeni paylaşım')} onPress={() => { haptics.selection(); onAdd(); }}
+      style={({ pressed }) => [styles.add, { width: size, height: size }, pressed && styles.pressed]}>
+      <JellyIcon name="Camera" size={38} autoPlay delay={500} />
+      <Text style={styles.addText} numberOfLines={2}>{t('Yeni paylaşım')}</Text>
+    </Pressable> : null}
     {size > 0 ? posts.map((post) => <Pressable key={post.id} accessibilityRole="button"
       accessibilityLabel={(post.title || post.location || t('Paylaşım')) + ', ' + tn('{n} beğeni', post.likes) + ', ' + tn('{n} yorum', post.comments)}
       onPress={() => { haptics.selection(); onOpen(post); }} style={({ pressed }) => [styles.cell, { width: size, height: size }, pressed && styles.pressed]}>
@@ -34,6 +41,8 @@ export const PostGrid = memo(function PostGrid({ posts, onOpen }: { posts: reado
 const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP, borderRadius: 22, borderCurve: 'continuous', overflow: 'hidden', minHeight: 60 },
   cell: { overflow: 'hidden', backgroundColor: '#8E6FD8', borderRadius: 6 },
+  add: { alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 6, paddingHorizontal: 8, backgroundColor: travel.mint },
+  addText: { color: travel.ink, fontSize: 13, lineHeight: 17, fontWeight: '700', textAlign: 'center' },
   pressed: { opacity: 0.75 },
   text: { flex: 1, color: '#FFFFFF', fontSize: 14, lineHeight: 18, fontWeight: '700', padding: 11 },
   shade: { position: 'absolute', start: 0, end: 0, bottom: 0, height: 44 },

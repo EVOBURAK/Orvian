@@ -8,6 +8,7 @@ import type { Place } from '../data/places';
 import { haptics } from '../services/haptics';
 import { colors, radius, spacing, type } from '../theme';
 import { SpringPressable } from './motion';
+import { SaveGlyph } from './JellyIcon';
 import { PlaceBadges } from './PlaceBadges';
 import { PhotoCredit } from './PhotoCredit';
 import { travel } from './TravelUI';
@@ -53,7 +54,7 @@ export function DiscoveryRow({ place, onOpen, saved, onSave, last, visited, dist
       {onSave ? <Pressable accessibilityRole="button" accessibilityLabel={saved ? t('{name} kaydını kaldır', { name: place.name }) : t('{name} yerini kaydet', { name: place.name })}
         accessibilityState={{ selected: saved }} onPress={() => { haptics.light(); onSave(); }}
         style={({ pressed }) => [styles.save, saved && (minimal ? styles.neutralSaved : styles.saved), pressed && styles.pressed]}>
-        <Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={19} color={saved ? (minimal ? travel.ink : colors.greenDark) : muted} />
+        <SaveGlyph saved={Boolean(saved)} size={19} color={muted} />
       </Pressable> : null}
     </View>
   );

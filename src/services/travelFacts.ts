@@ -1,3 +1,4 @@
+import { museumCardFact, placeCardFact, rowMuseumCard } from '../data/museumCard';
 import { getPlaceCoordinates, type Place } from '../data/places';
 import { provinces } from '../data/provinces';
 import { regionalDishes } from '../data/regionalDishes';
@@ -35,6 +36,9 @@ export const isForeign = (text = '') => !['tr', 'az'].includes(currentLanguage()
 export const questionText = (value: string) => value.normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f\u064b-\u0652\u0670]/g, '')
   .normalize('NFC').replace(/ı/g, 'i').replace(/['’]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
+/** Müze kartı soruluyor: "MüzeKart nerede geçiyor", "museum pass". */
+const CARD = /\bmuze ?kart|\bmuseum ?pass|\bmuseums? ?card|\bmuseumskarte|\bpass musee|ミュージアムパス|博物馆通票|박물관 ?패스|بطاقة المتاحف/;
+
 export const asks = (question: string) => {
   const text = questionText(question);
   return {
@@ -43,6 +47,7 @@ export const asks = (question: string) => {
     now: /\b(?:bugun|yarin|su an|simdi|hafta sonu|bu hafta|bu ay|bu aksam|bu mevsim|now|today|tomorrow|tonight|weekend|this week|this month|heute|morgen|wochenende|aujourd|demain|hoy|manana|oggi|domani)|сегодня|завтра|выходн|今日|明日|週末|今天|明天|周末|오늘|내일|주말|اليوم|غدا|الآن|نهاية الأسبوع/.test(text),
     /** Başka yer önerisi: "Bodrum'dan daha sakin", "Kaş gibi bir yer". */
     instead: /\b(?:daha|yerine|benzer|alternatif|gibi|baska (?:bir )?(?:yer|neresi|nere)|sakin|kalabalik|quiet|less crowded|similar|instead|alternative|like|ruhig|statt|ahnlich|calme|similaire|tranquil|parecid|tranquill|simil)|спокойн|похож|静か|似た|安静|类似|조용|비슷|هادئ|مشابه|بديل|بدلا/.test(text),
+    card: CARD.test(text) || /\b(?:bilet|giris ucret|ucretli|ucretsiz|kac (?:tl|lira)|ticket|admission|entry fee|entrance fee|eintritt|billet|tarif|entrada|biglietto|ingresso)|билет|入場|チケット|门票|票价|입장|티켓|تذكرة|تذاكر/.test(text),
     around: /\b(?:yakin|cevre|civar|baska n|oradan|sonra|near|around|else|next|nahe|umgebung|autour|cerca|vicin)|рядом|поблизости|近く|周辺|附近|周边|근처|주변|قريب|بالقرب|حول|بجوار/.test(text),
   };
 };
@@ -128,11 +133,13 @@ const THEMES: Array<[asked: RegExp, label: RegExp, name: string]> = [
   [/\b(?:milli park|tabiat park|doga yuruyus|trekking|hiking|national park|nationalpark|parc national|parque nacional|parco nazionale|wander)|национальн|国立公園|国家公园|국립공원/, /^(?:Milli park|Tabiat parkı|Kanyon)$/, 'national and nature parks'],
   [/\b(?:kilise|manastir|church|monastery|kirche|kloster|eglise|monastere|iglesia|monasterio|chiesa|monastero)|церк|монастыр|教会|修道院|教堂|교회|수도원|كنيسة/, /ilise|^Manastır$/, 'churches and monasteries'],
 ];
+const CARD_THEME: (typeof THEMES)[number] = [CARD, /./, 'places where MüzeKart or MuseumPass Türkiye is valid (official list, muze.gov.tr)'];
 let labels: Map<string, string> | undefined;
 /** Soruda bir tür geçiyorsa ("Muğla'nın plajları", "hangi antik kentler") o türün uygulamadaki en bilinen yerleri. */
 export function themedPlaces(question: string, spot?: Pick<Spot, 'point' | 'plate' | 'plates' | 'kind'>, limit = 10) {
   const text = questionText(question);
-  const theme = THEMES.find(([asked]) => asked.test(text));
+  const byCard = CARD.test(text);
+  const theme = byCard ? CARD_THEME : THEMES.find(([asked]) => asked.test(text));
   if (!theme) return '';
   const wide = spot && (spot.kind === 'il' || spot.kind === 'bölge');
   const rows = catalogTop(!spot ? { minLinks: 1 } : wide ? { plates: spot.plates ?? [spot.plate], minLinks: 0 } : { point: spot.point, meters: 45_000, minLinks: 0 }, 20_000);
@@ -141,7 +148,7 @@ export function themedPlaces(question: string, spot?: Pick<Spot, 'point' | 'plat
   const list: string[] = [];
   for (const index of rows) {
     const row = catalogRow(index);
-    if (!row) continue;
+    if (!row || (byCard && !(rowMuseumCard(row.id)?.card || rowMuseumCard(row.id)?.pass))) continue;
     let label = labels.get(row.type);
     if (label === undefined) { label = catalogPlace(index)?.typeLabel ?? ''; labels.set(row.type, label); }
     if (!theme[1].test(label) || seen.has(nameKey(row.name))) continue;
@@ -188,6 +195,7 @@ export async function spotFacts(spot: Spot, question: string, signal: AbortSigna
   const parts = [
     weather && 'Weather forecast (Open-Meteo): ' + weather,
     (want.weather || want.now) && todayLine(),
+    want.card && spot.row !== undefined && museumCardFact(spot.name, catalogRow(spot.row)?.id),
     themedPlaces(question, spot, max > 900 ? 9 : 5),
     want.food && local && 'Regional dishes of ' + province?.name + ': ' + local + '.',
     towns && (wide ? 'Holiday towns and villages in the region: ' : 'Other holiday towns and villages around, as alternatives: ') + towns + '.',
@@ -223,6 +231,7 @@ export async function placeFacts(place: Place, question: string, summary: string
     if (weather) lines.push('Weather forecast (Open-Meteo): ' + weather);
   }
   lines.push(want.weather || want.now ? todayLine() : seasonLine());
+  if (want.card && placeCardFact(place)) lines.push(placeCardFact(place));
   if (want.food && home && dishes(home.plate)) lines.push('Regional dishes of ' + home.name + ': ' + dishes(home.plate) + '.');
   const themed = point && themedPlaces(question, { point, plate: home?.plate ?? 0, kind: 'yer' }, 7);
   if (themed) lines.push(themed);

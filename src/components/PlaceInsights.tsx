@@ -92,7 +92,7 @@ export function PlaceInsights({ place, appearance, summary, summaryLoading, near
   if (details?.heritageRef) rows.push({ icon: 'document-text-outline', label: 'Tescil no', value: details.heritageRef });
 
   return <View style={styles.root}>
-    <PlaceBadges place={place} max={6} size="md" minimal={minimal} />
+    <PlaceBadges place={place} max={6} size="md" minimal={minimal} card={false} />
 
     {summaryLoading ? <ActivityIndicator style={styles.loader} color={colors.green} /> : null}
     {summary ? <View style={styles.summary}>

@@ -4,6 +4,7 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ComponentProps } from 'react';
 import { ActivityIndicator, FlatList, Image, Keyboard, Platform, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GuestPage } from '../components/account/GuestPage';
@@ -172,6 +173,8 @@ function CommunityFeed() {
   const [now, setNow] = useState(Date.now);
   const [panel, setPanel] = useState<Panel>();
   const [composer, setComposer] = useState<FeedComposerMode>();
+  /** Hikâye düzenleyicisi bir gönderinin fotoğrafıyla açılacaksa. */
+  const [storyPhoto, setStoryPhoto] = useState<ComponentProps<typeof import('../components/story/StoryEditor').StoryEditor>['initial']>();
   const [viewer, setViewer] = useState<{ people: readonly StoryPerson[]; start: number; from?: string }>();
   const [highlighting, setHighlighting] = useState<Story>();
   const keepInbox = useKeepMounted(inboxOpen);
@@ -270,7 +273,8 @@ function CommunityFeed() {
     const words = tab === 'groups' ? [] : normalizeSearch(query).split(' ').filter(Boolean);
     const visible = entries.filter(({ post, remote: shared, local }) => {
       if (shared?.story && !local && now - shared.createdAt >= storyDuration) return false;
-      if (post.isStory && tab !== 'mine' && tab !== 'saved') return false;
+      // Hikâyeler gönderiler arasında durmaz: şeritte, sonra Öne çıkanlar'da (30 Aralık 2026'ya dek Paylaşımlarım'da gönderi gibi görünüyordu).
+      if (post.isStory && tab !== 'saved') return false;
       if (tab === 'mine' && !local && shared?.author.id !== social.me?.id) return false;
       if (tab === 'friends' && shared?.author.id === social.me?.id) return false;
       if (tab === 'saved' && !(shared || !post.placeId ? savedPosts.has(post.id) : saved.has(post.placeId))) return false;
@@ -330,6 +334,13 @@ function CommunityFeed() {
       });
     return () => controller.abort();
   }, [focused, navigation, online, openPostRequest, sheetOpen, social.me?.id, stories]);
+  // Profil › Paylaşımlar'daki "Yeni paylaşım" ve "Hikâye".
+  const composeRequest = route.params?.compose;
+  useEffect(() => {
+    if (!focused || sheetOpen || !composeRequest) return;
+    navigation.setParams({ compose: undefined });
+    setComposer(composeRequest.mode);
+  }, [composeRequest, focused, navigation, sheetOpen]);
   // Grup bildirimine dokununca (istek, onay, yeni buluşma): Gruplar sekmesi ve grubun sayfası.
   const openGroupRequest = route.params?.openGroup;
   useEffect(() => {
@@ -412,13 +423,24 @@ function CommunityFeed() {
   const openRemote = useCallback((post: RemotePost) => setPanel({ kind: 'remoteComments', post, place: localTwin(post)?.place }), [localTwin]);
   const openRemotePhoto = useCallback((post: RemotePost) => { if (post.photo) setPanel({ kind: 'photo', photo: { source: { uri: post.photo }, label: post.title ?? undefined } }); }, []);
   const remoteMenu = useRemoteMenu(remote);
+  /** Gönderiyi hikâyeye taşır: kendininki ya da herkese açık olan. Başkasınınkinde sahibinin adı fotoğrafın altına yazılır. */
+  const toStory = useCallback((shared: RemotePost) => {
+    const own = shared.author.id === social.me?.id, width = 1080;
+    if (!shared.photo) return;
+    haptics.light();
+    setStoryPhoto({ uri: shared.photo, width, height: Math.round(width / (shared.aspect || 1)), credit: own ? undefined : '@' + shared.author.handle,
+      place: shared.point ? { name: shared.location || shared.title || t('Konum'), latitude: shared.point.latitude, longitude: shared.point.longitude } : undefined });
+    setComposer('story');
+  }, [social.me?.id]);
   const openRemoteMenu = useCallback((shared: RemotePost) => {
     const { place, local } = localTwin(shared) ?? {}, point = shared.point;
+    const shareable = shared.photo && !shared.group && (shared.visibility === 'public' || shared.author.id === social.me?.id);
     remoteMenu(shared, { onRemoved: () => { if (local) removeFeedPost(local.id); }, extra: [
+      ...(shareable ? [{ text: t('Hikâyene ekle'), onPress: () => toStory(shared) }] : []),
       ...(place ? [{ text: t('Haritada göster'), onPress: () => openPlace(place) }] : []),
       ...(!place && point ? [{ text: t('Yol tarifi al'), onPress: () => directions({ name: shared.title || shared.location || t('{name} konumu', { name: shared.author.name }), ...point }) }] : []),
     ] });
-  }, [directions, localTwin, openPlace, remoteMenu, removeFeedPost]);
+  }, [directions, localTwin, openPlace, remoteMenu, removeFeedPost, social.me?.id, toStory]);
   const remoteCard = useRemoteCard({ toggleLike: toggleRemoteLike, now, onComments: openRemote, onMenu: openRemoteMenu, onPhoto: openRemotePhoto, onPerson: openPerson, onGroup: openGroup, onPlace: showPlace });
 
   const renderRow = useCallback(({ item }: { item: FeedRow }) => {
@@ -602,7 +624,7 @@ function CommunityFeed() {
         if (tab !== 'mine') setTab('all');
         afterShare();
       }} />
-    {StoryEditor ? <StoryEditor audience={social.enabled} onClose={() => setComposer(undefined)} onShare={(story) => { setComposer(undefined); submitStory(story); haptics.success(); afterShare(); }} /> : null}
+    {StoryEditor ? <StoryEditor initial={storyPhoto} audience={social.enabled} onClose={() => { setComposer(undefined); setStoryPhoto(undefined); }} onShare={(story) => { setComposer(undefined); setStoryPhoto(undefined); submitStory(story); haptics.success(); afterShare(); }} /> : null}
     {panel?.kind === 'comments' ? <FeedCommentsSheet key={panel.post.id} heading={panel.post.title || 'Paylaşım'}
       comments={commentsByPost.get(panel.post.id) ?? noComments} onClose={closePanel}
       onAdd={(text) => addFeedComment(panel.post.id, text)} onRemove={removeFeedComment} /> : null}

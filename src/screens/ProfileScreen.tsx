@@ -311,6 +311,10 @@ const ProfileContent = memo(function ProfileContent({ homeProvince, tab, setTab,
   const openPassport = useMemo(() => openPanel('passport'), [openPanel]);
   const openBadges = useMemo(() => openPanel('badges'), [openPanel]);
   const explore = useCallback(() => navigation.navigate('Harita'), [navigation]);
+  // Hikâyelerin yeri burası değil: kendi şeridinde ve Öne çıkanlar'da durur.
+  const myPosts = useMemo(() => myFeed.posts.filter((post) => !post.story), [myFeed.posts]);
+  /** Paylaşım penceresi Akış'tadır: kitle, grup ve hikâye seçimi orada; paylaşılan hemen akışta görünür. */
+  const compose = (mode: 'post' | 'story') => navigation.navigate('Akış', { compose: { mode, request: Date.now() } });
   const openPost = useCallback((post: RemotePost) => navigation.navigate('Akış', { openPost: { id: post.id, request: Date.now() } }), [navigation]);
   const openDesign = useCallback(() => { setPassportDraft(passportStyle); setPanel('design'); }, [passportStyle]);
   const openShare = useMemo(() => openPanel('share'), [openPanel]);
@@ -468,14 +472,14 @@ const ProfileContent = memo(function ProfileContent({ homeProvince, tab, setTab,
 
           {tab === 'badges' ? <BadgeWall cities={badges} seals={seals} width={inner} accent={profileAccent} onAll={openBadges} onExplore={explore} /> : null}
 
-          {tab === 'shares' ? myFeed.posts.length ? <>
-            <SectionHeader title={t('Paylaşımların')} note={String(myFeed.posts.length) + (myFeed.more ? '+' : '')} icon="albums-outline" action={t('Akış')} onAction={() => navigation.navigate('Akış')} />
-            <PostGrid posts={myFeed.posts} onOpen={openPost} />
+          {tab === 'shares' ? myPosts.length ? <>
+            <SectionHeader title={t('Paylaşımların')} note={String(myPosts.length) + (myFeed.more ? '+' : '')} icon="add" action={t('Hikâye')} onAction={() => compose('story')} />
+            <PostGrid posts={myPosts} onOpen={openPost} onAdd={() => compose('post')} />
             {myFeed.more ? <Button secondary title={t('Daha fazla')} icon="chevron-down" busy={myFeed.loading} onPress={() => { void myFeed.load('more'); }} /> : null}
           </> : myFeed.loading ? <Text style={styles.loading}>{t('Paylaşımlar yükleniyor…')}</Text>
             : <TabEmpty icon="albums-outline" title={t('Henüz paylaşım yok')}
-              body={t(social.status === 'guest' ? 'Akış’ta paylaşmak için hesabınla giriş yap.' : social.enabled ? 'Akış’ta paylaştıkların burada görünür.' : 'Paylaşımlar için topluluk bağlantısı gerekiyor.')}
-              action={social.enabled && social.status !== 'guest' ? t('Akışı aç') : undefined} actionIcon="albums-outline" onAction={() => navigation.navigate('Akış')} /> : null}
+              body={t(social.status === 'guest' ? 'Akış’ta paylaşmak için hesabınla giriş yap.' : social.enabled ? 'Gezdiğin bir yeri fotoğrafıyla paylaş; paylaştıkların burada görünür.' : 'Paylaşımlar için topluluk bağlantısı gerekiyor.')}
+              action={social.enabled && social.status !== 'guest' ? t('Yeni paylaşım') : undefined} actionIcon="add" onAction={() => compose('post')} /> : null}
         </Rise>
       </ProfileCanvas>
 
@@ -590,15 +594,15 @@ const ProfileContent = memo(function ProfileContent({ homeProvince, tab, setTab,
         badges={badges} handle={social.me?.handle} onClose={close} /> : null}
       {SettingsSheet ? <SettingsSheet visible={panel === 'settings'} onClose={close} onEditProfile={showEditRef} shortcuts={[
         { title: 'Arşivim', items: [
-          { icon: 'bookmark-outline', title: 'Kaydedilenler', detail: saved.length ? tn('{n} yer', saved.length) : undefined, onPress: () => setPanel('places') },
-          { icon: 'git-branch-outline', title: 'Kaydedilen rotalar', detail: routeCount ? tn('{n} rota', routeCount) : undefined, onPress: () => setPanel('routes') },
-          { icon: 'journal-outline', title: 'Rota notlarım', onPress: () => setPanel('routeNotes') },
-          { icon: 'flag-outline', title: 'Gittiklerim', detail: visited.length ? tn('{n} yer', visited.length) : undefined, onPress: () => setPanel('visited') },
+          { icon: 'bookmark-outline', jelly: 'Bookmark', title: 'Kaydedilenler', detail: saved.length ? tn('{n} yer', saved.length) : undefined, onPress: () => setPanel('places') },
+          { icon: 'git-branch-outline', jelly: 'Pin', title: 'Kaydedilen rotalar', detail: routeCount ? tn('{n} rota', routeCount) : undefined, onPress: () => setPanel('routes') },
+          { icon: 'journal-outline', jelly: 'Knowledge', title: 'Rota notlarım', onPress: () => setPanel('routeNotes') },
+          { icon: 'flag-outline', jelly: 'Location', title: 'Gittiklerim', detail: visited.length ? tn('{n} yer', visited.length) : undefined, onPress: () => setPanel('visited') },
         ] },
         { title: 'Gezgin araçları', items: [
-          { icon: 'compass-outline', title: 'Yol ve keşif araçları', detail: 'Sesli rehber, yakın hizmetler ve daha fazlası', onPress: () => setPanel('tools') },
-          { icon: 'color-palette-outline', title: 'Kapak ve çerçeve', onPress: openDesign },
-          { icon: 'ribbon-outline', title: 'Şehir rozetleri', detail: cityProgress.size ? tn('{n} rozet', cityProgress.size) : undefined, onPress: () => setPanel('badges') },
+          { icon: 'compass-outline', jelly: 'Compass', title: 'Yol ve keşif araçları', detail: 'Sesli rehber, yakın hizmetler ve daha fazlası', onPress: () => setPanel('tools') },
+          { icon: 'color-palette-outline', jelly: 'Image', title: 'Kapak ve çerçeve', onPress: openDesign },
+          { icon: 'ribbon-outline', jelly: 'Medal', title: 'Şehir rozetleri', detail: cityProgress.size ? tn('{n} rozet', cityProgress.size) : undefined, onPress: () => setPanel('badges') },
         ] },
       ]} /> : null}
       {TravelToolsSheet ? <TravelToolsSheet visible={panel === 'tools'} onClose={close} onOpenPlace={openPlace}

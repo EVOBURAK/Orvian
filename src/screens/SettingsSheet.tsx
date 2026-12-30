@@ -30,6 +30,8 @@ import { useSocial } from '../context/SocialContext';
 import { BackupSettings } from '../components/account/BackupSettings';
 import { SignInPrompt } from '../components/account/SignInPrompt';
 import { useAiPermission } from '../components/AiConsent';
+import { JellyIcon } from '../components/JellyIcon';
+import type { JellyName } from '../data/jelly';
 import { useShakeToAsk } from '../components/ShakeToAsk';
 import { openSystemNotificationSettings } from '../services/pushNotifications';
 import { loadNotificationTopics, notificationTopics, onNotificationTopics, setNotificationTopic, topicEnabled, type NotificationTopic } from '../services/smartNotifications';
@@ -73,9 +75,9 @@ import type { MapDensity } from '../services/navPreferences';
 
 import { languages, t, tx, useLanguage } from '../i18n';
 /** Açık kaynak atfı: lisans ve ürün adları olduğu için çevrilmez (MIT, ISC ve BSD lisansları adın anılmasını ister). */
-const OPEN_SOURCE_CREDIT = 'Icons: Lucide (ISC), AnimateIcons (MIT). Map engine: MapLibre GL JS (BSD-3-Clause). Place index: GeoNames (CC BY 4.0).';
+const OPEN_SOURCE_CREDIT = 'Icons: Lucide (ISC), AnimateIcons (MIT), Made of Jelly (MIT). Map engine: MapLibre GL JS (BSD-3-Clause). Place index: GeoNames (CC BY 4.0).';
 /** Ayarlar ana sayfasında gösterilen kısayol grupları (12 Aralık 2026: Profil'deki Arşiv ve Gezgin araçları buraya taşındı). */
-export type SettingsShortcutGroup = { title: string; items: { icon: IconName; title: string; detail?: string; onPress: () => void }[] };
+export type SettingsShortcutGroup = { title: string; items: { icon: IconName; jelly?: JellyName; title: string; detail?: string; onPress: () => void }[] };
 type Props = { visible: boolean; onClose: () => void; onEditProfile: () => void; shortcuts?: SettingsShortcutGroup[] };
 type PageId = 'account' | 'notifications' | 'look' | 'language' | 'assistant' | 'route' | 'sound' | 'vehicle' | 'drives' | 'map' | 'history' | 'data' | 'help' | 'about' | 'licenses' | 'business';
 
@@ -83,23 +85,23 @@ type PageId = 'account' | 'notifications' | 'look' | 'language' | 'assistant' | 
  * 30 Aralık 2026: sayfalar kullanıcının aradığı işe göre ayrıldı (bildirimler hesabın, ses ve araç rotanın içindeydi).
  * "Hesap ve profil", "Verilerim ve gizlilik" ve "Hakkında" adları yasal metinlerde geçer (data/legal.ts): değişirse metinler de değişmeli.
  */
-const pages: Record<PageId, { title: string; icon: IconName; tint?: string; color?: string }> = {
-  account: { title: 'Hesap ve profil', icon: 'person-outline' },
-  notifications: { title: 'Bildirimler', icon: 'notifications-outline', tint: '#FDE7E3', color: '#B23A2B' },
-  look: { title: 'Görünüm', icon: 'contrast-outline', tint: '#EFE7FF', color: '#6C3BC4' },
-  language: { title: 'Dil', icon: 'language-outline', tint: '#E0EEFA', color: '#1F62A8' },
-  assistant: { title: 'Orvian’a sor', icon: 'sparkles-outline', tint: '#FBE6EE', color: '#A8316A' },
-  route: { title: 'Rota tercihleri', icon: 'navigate-outline', tint: '#E0EEFA', color: '#1F62A8' },
-  sound: { title: 'Ses ve uyarılar', icon: 'volume-high-outline', tint: '#FCEBD7', color: '#95510F' },
-  vehicle: { title: 'Garajım', icon: 'car-outline', tint: '#E1F4EA', color: '#1C7049' },
-  drives: { title: 'Sürüş raporu', icon: 'stats-chart-outline', tint: '#E3EEFC', color: '#1F55A8' },
-  map: { title: 'Harita', icon: 'map-outline', tint: '#DAF3EF', color: '#0B6A61' },
-  history: { title: 'Gezi geçmişi', icon: 'footsteps-outline', tint: '#EFE7FF', color: '#6C3BC4' },
-  data: { title: 'Verilerim ve gizlilik', icon: 'lock-closed-outline', tint: '#E1F4EA', color: '#1C7049' },
-  help: { title: 'Yardım', icon: 'help-buoy-outline', tint: '#FCEBD7', color: '#95510F' },
-  about: { title: 'Hakkında', icon: 'information-circle-outline', tint: '#E0EEFA', color: '#1F62A8' },
+const pages: Record<PageId, { title: string; icon: IconName; jelly?: JellyName; tint?: string; color?: string }> = {
+  account: { title: 'Hesap ve profil', icon: 'person-outline', jelly: 'User' },
+  notifications: { title: 'Bildirimler', icon: 'notifications-outline', jelly: 'Bell', tint: '#FDE7E3', color: '#B23A2B' },
+  look: { title: 'Görünüm', icon: 'contrast-outline', jelly: 'Palette', tint: '#EFE7FF', color: '#6C3BC4' },
+  language: { title: 'Dil', icon: 'language-outline', jelly: 'Translate', tint: '#E0EEFA', color: '#1F62A8' },
+  assistant: { title: 'Orvian’a sor', icon: 'sparkles-outline', jelly: 'Sparkles', tint: '#FBE6EE', color: '#A8316A' },
+  route: { title: 'Rota tercihleri', icon: 'navigate-outline', jelly: 'Navigation', tint: '#E0EEFA', color: '#1F62A8' },
+  sound: { title: 'Ses ve uyarılar', icon: 'volume-high-outline', jelly: 'Volume', tint: '#FCEBD7', color: '#95510F' },
+  vehicle: { title: 'Garajım', icon: 'car-outline', jelly: 'Car', tint: '#E1F4EA', color: '#1C7049' },
+  drives: { title: 'Sürüş raporu', icon: 'stats-chart-outline', jelly: 'TokenUsage', tint: '#E3EEFC', color: '#1F55A8' },
+  map: { title: 'Harita', icon: 'map-outline', jelly: 'Map', tint: '#DAF3EF', color: '#0B6A61' },
+  history: { title: 'Gezi geçmişi', icon: 'footsteps-outline', jelly: 'History', tint: '#EFE7FF', color: '#6C3BC4' },
+  data: { title: 'Verilerim ve gizlilik', icon: 'lock-closed-outline', jelly: 'Lock', tint: '#E1F4EA', color: '#1C7049' },
+  help: { title: 'Yardım', icon: 'help-buoy-outline', jelly: 'Lightbulb', tint: '#FCEBD7', color: '#95510F' },
+  about: { title: 'Hakkında', icon: 'information-circle-outline', jelly: 'Info', tint: '#E0EEFA', color: '#1F62A8' },
   licenses: { title: 'Kaynaklar ve lisanslar', icon: 'ribbon-outline' },
-  business: { title: 'Orvian’da reklam ver', icon: 'megaphone-outline', tint: '#FBE6EE', color: '#A8316A' },
+  business: { title: 'Orvian’da reklam ver', icon: 'megaphone-outline', jelly: 'Announce', tint: '#FBE6EE', color: '#A8316A' },
 };
 /** Ana sayfadaki sıra. */
 const groups: ReadonlyArray<{ title: string; items: readonly PageId[] }> = [
@@ -687,7 +689,7 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
     </View>
 
     {folded ? (results.length ? <Group title={t('Arama sonuçları')}>
-      {results.map((item, index) => <Row key={item.label} icon={pages[item.page].icon} title={item.label} subtitle={pages[item.page].title}
+      {results.map((item, index) => <Row key={item.label} icon={pages[item.page].icon} jelly={pages[item.page].jelly} title={item.label} subtitle={pages[item.page].title}
         onPress={() => open(item.page)} last={index === results.length - 1} />)}
     </Group> : <View accessibilityLiveRegion="polite" style={[styles.panel, styles.empty]}>
       <Ionicons name="search-outline" size={25} color={settingsColors.icon} accessible={false} />
@@ -710,7 +712,7 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
         <Text accessibilityRole="header" style={styles.groupTitle}>{t(tiles.title)}</Text>
         <View style={styles.tiles}>{tiles.items.map((item) => <Pressable key={item.title} accessibilityRole="button" accessibilityLabel={[t(item.title), item.detail].filter(Boolean).join(', ')}
           onPress={() => { haptics.selection(); runAfterClose(item.onPress); }} style={({ pressed }) => [styles.panel, styles.tile, pressed && styles.pressed]}>
-          <Ionicons name={item.icon} size={21} color={settingsColors.icon} accessible={false} />
+          {item.jelly ? <JellyIcon name={item.jelly} size={27} /> : <Ionicons name={item.icon} size={21} color={settingsColors.icon} accessible={false} />}
           <View style={styles.tileCopy}>
             <Text numberOfLines={2} style={styles.tileTitle}>{t(item.title)}</Text>
             {item.detail ? <Text numberOfLines={1} style={styles.rowDetail}>{item.detail}</Text> : null}
@@ -721,13 +723,13 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
       {groups.map((group) => {
         const items = group.items.filter((id) => id !== 'notifications' || showPush);
         return <Group key={group.title} title={group.title}>
-          {items.map((id, index) => <Row key={id} icon={pages[id].icon} title={pages[id].title} summary={summaries[id]} tint={pages[id].tint} color={pages[id].color}
+          {items.map((id, index) => <Row key={id} icon={pages[id].icon} jelly={pages[id].jelly} title={pages[id].title} summary={summaries[id]} tint={pages[id].tint} color={pages[id].color}
             onPress={() => open(id)} last={index === items.length - 1} />)}
         </Group>;
       })}
 
       {shortcuts?.filter((group) => group !== tiles).map((group) => <Group key={group.title} title={group.title}>
-        {group.items.map((item, index) => <Row key={item.title} icon={item.icon} title={item.title} subtitle={item.detail}
+        {group.items.map((item, index) => <Row key={item.title} icon={item.icon} jelly={item.jelly} title={item.title} subtitle={item.detail}
           onPress={() => runAfterClose(item.onPress)} last={index === group.items.length - 1} />)}
       </Group>)}
     </>}
@@ -769,8 +771,9 @@ const animatedRows:Partial<Record<IconName,GlyphName>>={
   'compass-outline':'Compass','navigate-outline':'Navigation','map-outline':'Map','footsteps-outline':'History','language-outline':'Languages',
   'person-outline':'User','lock-closed-outline':'LockKeyhole','information-circle-outline':'Info',
 };
-function Row({ icon, title: rawTitle, subtitle: rawSubtitle, value: rawValue, onPress, last, trailing, destructive, summary, tint, color }: {
-  icon: IconName; title: string; subtitle?: string; value?: string; onPress?: () => void; last?: boolean; trailing?: ReactNode; destructive?: boolean;
+function Row({ icon, jelly, title: rawTitle, subtitle: rawSubtitle, value: rawValue, onPress, last, trailing, destructive, summary, tint, color }: {
+  icon: IconName; /** Ana sayfadaki renkli, dokununca zıplayan simge (components/JellyIcon). */ jelly?: JellyName;
+  title: string; subtitle?: string; value?: string; onPress?: () => void; last?: boolean; trailing?: ReactNode; destructive?: boolean;
   /** Sağda, okun solunda duran kısa durum (ana sayfa). */
   summary?: string; tint?: string; color?: string;
 }) {
@@ -781,9 +784,9 @@ function Row({ icon, title: rawTitle, subtitle: rawSubtitle, value: rawValue, on
   const subtitle = rawSubtitle === undefined ? undefined : t(rawSubtitle);
   const value = rawValue === undefined ? undefined : t(rawValue);
   const content = <>
-    <View style={{width:36,height:36,borderRadius:13,backgroundColor:destructive?'#FDECEC':tint??settingsColors.accentWash,alignItems:'center',justifyContent:'center'}}>
+    {jelly ? <View style={styles.rowJelly}><JellyIcon name={jelly} size={29} play={tap} /></View> : <View style={{width:36,height:36,borderRadius:13,backgroundColor:destructive?'#FDECEC':tint??settingsColors.accentWash,alignItems:'center',justifyContent:'center'}}>
       {glyph&&!destructive?<MotionGlyph name={glyph} color={color??settingsColors.icon} trigger={tap}/>:<Ionicons name={icon} size={20} color={destructive ? settingsColors.danger : color ?? settingsColors.icon} accessible={false} />}
-    </View>
+    </View>}
     <View style={styles.rowCopy}>
       <Text style={[styles.rowTitle, destructive && styles.dangerText]}>{tx(title)}</Text>
       {subtitle ? <Text style={styles.rowDetail}>{tx(subtitle)}</Text> : null}
@@ -793,7 +796,7 @@ function Row({ icon, title: rawTitle, subtitle: rawSubtitle, value: rawValue, on
     {trailing === undefined && onPress ? <Ionicons name="chevron-forward" size={16} color={settingsColors.icon} accessible={false} /> : trailing}
   </>;
   const rowStyle = [styles.row, !last && styles.divider];
-  return onPress ? <Pressable onPressIn={glyph?()=>setTap(n=>n+1):undefined} accessibilityRole="button" accessibilityLabel={[title, subtitle, summary, value].filter(Boolean).join(', ')}
+  return onPress ? <Pressable onPressIn={glyph||jelly?()=>setTap(n=>n+1):undefined} accessibilityRole="button" accessibilityLabel={[title, subtitle, summary, value].filter(Boolean).join(', ')}
     onPress={() => { haptics.selection(); onPress(); }} style={({ pressed }) => [...rowStyle, pressed && styles.pressed]}>{content}</Pressable>
     : <View style={rowStyle}>{content}</View>;
 }
@@ -901,6 +904,7 @@ const styles = StyleSheet.create({
   groupTitle: { paddingHorizontal: 2, color: settingsColors.icon, fontSize: 15, fontWeight: '700' },
   rows: { overflow: 'hidden' },
   row: { minHeight: 66, paddingHorizontal: 14, paddingVertical: 12, gap: 12, flexDirection: 'row', alignItems: 'center' },
+  rowJelly: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   rowCopy: { flex: 1, minWidth: 0, gap: 4 },
   divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: settingsColors.line },
   pressed: { backgroundColor: settingsColors.pressed },

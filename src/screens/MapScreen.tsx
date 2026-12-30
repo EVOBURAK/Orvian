@@ -47,6 +47,8 @@ import { useVisitCelebration } from '../components/PassportStamp';
 import { useVisitToggle } from '../components/useVisit';
 import { offlinePlacesForMap, prepareMapCatalog, reconcileLivePlaces } from '../data/turkeyPlaces';
 import { PhotoCredit } from '../components/PhotoCredit';
+import { SaveGlyph } from '../components/JellyIcon';
+import { MuseumCardRow } from '../components/place/MuseumCardRow';
 import { PlaceBadges } from '../components/PlaceBadges';
 import { CartoonIcon, cartoonIcons, type CartoonIconName } from '../components/CartoonIcon';
 import { cartoonPlaceIcon } from '../data/cartoonPlaceIcon';
@@ -107,6 +109,7 @@ import { ServiceCard } from '../components/navigation/ServiceCard';
 import { usePlacePhoto } from '../components/usePlacePhoto';
 import { getPlaceCoordinates, places as allSeedPlaces } from '../data/places';
 import type { Place, PlaceCategory } from '../data/places';
+import { acceptsMuseumCard } from '../data/museumCard';
 import { popularityOf } from '../data/popularity';
 import { getBundledNearbyPhoto } from '../data/placeGalleryPhotos';
 import { routeExamples } from '../data/routes';
@@ -208,10 +211,11 @@ function shade(hex: string, factor = 0.62) {
   return '#' + channel(16) + channel(8) + channel(0);
 }
 
-type MapFilter = 'Müze' | 'Tümü' | 'Az bilinen' | 'Tarih' | 'İbadet' | 'Doğa' | 'Manzara' | 'Kaydedilen' | 'Gittiğim' | 'Notlarım';
+type MapFilter = 'Müze' | 'MüzeKart' | 'Tümü' | 'Az bilinen' | 'Tarih' | 'İbadet' | 'Doğa' | 'Manzara' | 'Kaydedilen' | 'Gittiğim' | 'Notlarım';
 const mapFilters: Array<{ value: MapFilter; label: string; icon: IconName }> = [
   { value: 'Tümü', label: 'Öne çıkanlar', icon: 'star-outline' },
   { value: 'Müze', label: 'Müze', icon: 'library-outline' },
+  { value: 'MüzeKart', label: 'MüzeKart', icon: 'ticket-outline' },
   { value: 'Tarih', label: 'Tarih', icon: 'business-outline' },
   { value: 'Doğa', label: 'Doğa', icon: 'leaf-outline' },
   { value: 'Manzara', label: 'Manzara', icon: 'eye-outline' },
@@ -238,6 +242,7 @@ function isFamous(place: Place) {
 
 function matchesPlaceFilter(place: Place, filter: MapFilter, saved: boolean, visited: boolean, selected = false) {
   if (filter === 'Tarih' || filter === 'Doğa' || filter === 'Manzara' || filter === 'Müze') return placeMatches(place, filter);
+  if (filter === 'MüzeKart') return acceptsMuseumCard(place);
   if (filter === 'Az bilinen' && !isLittleKnown(place)) return false;
   if (filter === 'Kaydedilen') return saved;
   if (filter === 'Gittiğim') return visited;
@@ -4422,17 +4427,18 @@ function PlaceDetailContents({ place, point, distance, saved, visited, planned, 
           </View>
           <Text accessibilityRole="header" style={styles.detailTitle} numberOfLines={2}>{tx(place.name)}</Text>
           <Text style={styles.detailSub} numberOfLines={1}>{[area, distance].filter(Boolean).join(' · ')}</Text>
-          {place.sponsored ? null : <PlaceBadges place={place} max={2} />}
+          {place.sponsored ? null : <PlaceBadges place={place} max={2} card={false} />}
         </View>
       </Pressable>
       {about ? <Text style={styles.detailAbout} numberOfLines={expanded ? undefined : 2}>{about}</Text> : null}
+      <MuseumCardRow place={place} compact />
       {place.sponsored ? <SponsorOffer place={place} /> : <FriendsHere placeId={place.id} />}
 
       <View style={styles.detailActions}>
         <DetailAction primary icon="navigate" title={t('Yol tarifi')} label={t('Yol tarifi al')} onPress={() => { haptics.light(); countSponsor(place.id, 'route'); onDirections(); }} />
         {website ? <DetailAction icon="globe-outline" title={t('Web sitesi')} onPress={() => { countSponsor(place.id, 'web'); openWebUrl(website); }} /> : null}
         {phone ? <DetailAction icon="call-outline" title={t('Ara')} onPress={() => { countSponsor(place.id, 'call'); void Linking.openURL('tel:' + phone.replace(/[^+\d]/g, '')).catch(() => undefined); }} /> : null}
-        {place.sponsored ? null : <DetailAction icon={saved ? 'bookmark' : 'bookmark-outline'} title={saved ? t('Kayıtlı') : t('Kaydet')}
+        {place.sponsored ? null : <DetailAction icon="bookmark-outline" glyph={<SaveGlyph saved={saved} size={21} color={travel.pine} />} title={saved ? t('Kayıtlı') : t('Kaydet')}
           label={saved ? t('Yeri kayıtlardan çıkar') : t('Yeri kaydet')} selected={saved} onPress={onSave} />}
         {onImmersive ? <DetailAction icon="cube-outline" title={t('3B gez')} onPress={onImmersive} /> : null}
         {onOpenDetails ? <DetailAction icon="document-text-outline" title={t('Detaylar')} label={t('Yer detayları')} onPress={onOpenDetails} /> : null}
@@ -4450,13 +4456,13 @@ function PlaceDetailContents({ place, point, distance, saved, visited, planned, 
 }
 
 /** Yer kartının eylemi: üstte simge, altta kısa ad (29 Aralık 2026). İlki dolu renktedir. */
-function DetailAction({ icon, title, label, primary, selected, onPress }: {
-  icon: IconName; title: string; label?: string; primary?: boolean; selected?: boolean; onPress: () => void;
+function DetailAction({ icon, glyph, title, label, primary, selected, onPress }: {
+  icon: IconName; glyph?: ReactNode; title: string; label?: string; primary?: boolean; selected?: boolean; onPress: () => void;
 }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={label ?? title} accessibilityState={selected === undefined ? undefined : { selected }}
     onPress={onPress} style={[styles.detailAction, primary && styles.detailActionPrimary]}>
     <ButtonMaterial radius={19} tone={primary ? 'primary' : selected ? 'selected' : 'quiet'} />
-    <Ionicons name={icon} size={21} color={primary ? travel.inverse : travel.pine} />
+    {glyph ?? <Ionicons name={icon} size={21} color={primary ? travel.inverse : travel.pine} />}
     <Text style={[styles.detailActionText, primary && styles.detailActionTextOn]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={1.15}>{title}</Text>
   </Pressable>;
 }

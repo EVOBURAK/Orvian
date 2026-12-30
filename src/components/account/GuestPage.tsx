@@ -1,30 +1,30 @@
-import { Ionicons } from '@react-native-vector-icons/ionicons';
 import type { ReactNode } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import type { ImageSourcePropType } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
 import { t } from '../../i18n';
-import type { IconName } from '../../icons';
+import type { JellyName } from '../../data/jelly';
 import { haptics } from '../../services/haptics';
+import { JellyIcon } from '../JellyIcon';
 import { rootGlow } from '../screenGlow';
 import { TravelButton, TravelMaterial, TravelScreen, travel } from '../TravelUI';
 
-type Row = { icon: IconName; title: string; detail: string };
+type Row = { icon: JellyName; title: string; detail: string };
 const pages: Record<'feed' | 'trips' | 'profile', { name: string; title: string; art: ImageSourcePropType; topColor: string; rows: Row[] }> = {
   feed: { name: 'Akış', title: 'Gezginlerin arasına katıl', art: require('../../../assets/experience/orvian-feed-swallow.webp'), topColor: '#F3F0FD', rows: [
-    { icon: 'images-outline', title: 'Gönderiler', detail: 'Bulduğun yeri fotoğrafıyla ekle, gezginler görsün.' },
-    { icon: 'chatbubbles-outline', title: 'Topluluk', detail: 'Gideceğin yeri orayı bilenlere sor.' },
-    { icon: 'people-outline', title: 'Arkadaşlar', detail: 'Mesajlaş ve aynı geziyi birlikte planla.' },
+    { icon: 'Image', title: 'Gönderiler', detail: 'Bulduğun yeri fotoğrafıyla ekle, gezginler görsün.' },
+    { icon: 'Reply', title: 'Topluluk', detail: 'Gideceğin yeri orayı bilenlere sor.' },
+    { icon: 'Users', title: 'Arkadaşlar', detail: 'Mesajlaş ve aynı geziyi birlikte planla.' },
   ] },
   trips: { name: 'Geziler', title: 'Gezilerini burada planla', art: require('../../../assets/experience/orvian-trips-mascot.webp'), topColor: '#F0EAFF', rows: [
-    { icon: 'calendar-outline', title: 'Gün gün plan', detail: 'Durakları ekle, Orvian en uygun sıraya koysun.' },
-    { icon: 'people-outline', title: 'Birlikte planla', detail: 'Arkadaşlarını ekle, herkes aynı planı görsün.' },
-    { icon: 'sparkles-outline', title: "Orvian'a sor", detail: 'Kaç gün kalacağını yaz, planın hazır gelsin.' },
+    { icon: 'Calendar', title: 'Gün gün plan', detail: 'Durakları ekle, Orvian en uygun sıraya koysun.' },
+    { icon: 'Users', title: 'Birlikte planla', detail: 'Arkadaşlarını ekle, herkes aynı planı görsün.' },
+    { icon: 'Sparkles', title: "Orvian'a sor", detail: 'Kaç gün kalacağını yaz, planın hazır gelsin.' },
   ] },
   profile: { name: 'Profil', title: 'Gezgin profilini oluştur', art: require('../../../assets/experience/orvian-passport-clay.webp'), topColor: '#F0EAFF', rows: [
-    { icon: 'ribbon-outline', title: 'Pasaport', detail: 'Her ziyaret bir damga, her şehir bir rozet olur.' },
-    { icon: 'bookmark-outline', title: 'Kaydettiklerin', detail: 'Yerlerin, rotaların ve anıların tek yerde durur.' },
-    { icon: 'cloud-done-outline', title: 'Yedek', detail: 'Telefonunu değiştirsen de gezilerin seninle gelir.' },
+    { icon: 'Medal', title: 'Pasaport', detail: 'Her ziyaret bir damga, her şehir bir rozet olur.' },
+    { icon: 'Bookmark', title: 'Kaydettiklerin', detail: 'Yerlerin, rotaların ve anıların tek yerde durur.' },
+    { icon: 'Cloud', title: 'Yedek', detail: 'Telefonunu değiştirsen de gezilerin seninle gelir.' },
   ] },
 };
 
@@ -43,8 +43,8 @@ export function GuestPage({ page, action }: { page: keyof typeof pages; action?:
         <Image source={art} accessible={false} resizeMode="contain" style={styles.artwork} />
         <Text accessibilityRole="header" style={styles.title}>{t(title)}</Text>
         <View style={styles.rows}>
-          {rows.map((row) => <View key={row.title} style={styles.row}>
-            <View style={styles.icon}><Ionicons name={row.icon} size={22} color={travel.pine} /></View>
+          {rows.map((row, index) => <View key={row.title} style={styles.row}>
+            <View style={styles.icon}><JellyIcon name={row.icon} size={31} autoPlay delay={500 + index * 160} /></View>
             <View style={styles.copy}>
               <Text style={styles.rowTitle}>{t(row.title)}</Text>
               <Text style={styles.detail}>{t(row.detail)}</Text>
@@ -67,7 +67,7 @@ const styles = StyleSheet.create({
   title: { color: travel.ink, fontSize: 24, lineHeight: 29, fontWeight: '800', letterSpacing: -0.6, textAlign: 'center' },
   rows: { gap: 14, marginTop: 4 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 13 },
-  icon: { width: 44, height: 44, borderRadius: 15, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: travel.mint },
+  icon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   copy: { flex: 1, gap: 1 },
   rowTitle: { color: travel.ink, fontSize: 16, lineHeight: 21, fontWeight: '700' },
   detail: { color: travel.muted, fontSize: 14, lineHeight: 19 },

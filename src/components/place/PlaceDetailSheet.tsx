@@ -15,6 +15,8 @@ import type { IconName } from '../../icons';
 import { formatDistance } from '../../i18n/routeUnits';
 import { useReduceMotion } from '../motion';
 import { PassportStampHost } from '../PassportStamp';
+import { SaveGlyph } from '../JellyIcon';
+import { MuseumCardRow } from './MuseumCardRow';
 import { PlaceInsights, usePlaceSummary } from '../PlaceInsights';
 import { FriendsHere } from '../social/FriendsHere';
 import { PlacePhotoGallery } from '../PlacePhotoGallery';
@@ -159,13 +161,14 @@ function PlaceDetail({ place, top, bottom, topGap, largeText, distance, saved, v
           </View> : null}
           {place.description ? <Text style={styles.description}>{placeDescription(place.description)}</Text> : null}
         </View>
+        <MuseumCardRow place={place} />
         <FriendsHere placeId={place.id} />
 
         <View style={[styles.leadActions, largeText && styles.stacked]}>
           {point ? <TravelButton title={t('Yol tarifi al')} icon="navigate-outline" onPress={onDirections} style={styles.directions} /> : null}
           <Pressable accessibilityRole="button" accessibilityLabel={saved ? t('Kayıttan çıkar') : t('Kaydet')} accessibilityState={{ selected: saved }}
             onPress={onSave} style={({ pressed }) => [styles.save, saved && styles.saveActive, pressed && styles.pressed]}>
-            <Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={20} color={travel.pine} />
+            <SaveGlyph saved={saved} size={20} color={travel.pine} />
             <Text style={styles.saveText}>{saved ? t('Kayıtlı') : t('Kaydet')}</Text>
           </Pressable>
         </View>

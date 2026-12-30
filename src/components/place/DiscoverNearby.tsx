@@ -8,6 +8,7 @@ import { Pressable } from '../Pressable';
 import { normalizeSearch } from '../../data/searchCatalog';
 import { CartoonIcon, type CartoonIconName } from '../CartoonIcon';
 import { cartoonPlaceIcon } from '../../data/cartoonPlaceIcon';
+import { SaveGlyph } from '../JellyIcon';
 import { useReduceMotion } from '../motion';
 import { TravelCanvas, journal as j } from '../TravelCanvas';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -226,7 +227,7 @@ const PlaceTile = memo(function PlaceTile({item:{place,distance},hero,saved,visi
     accessibilityLabel={place.name+', '+t(saved?'Kayıttan çıkar':'Kaydet')}
     style={({pressed})=>[styles.book,hero && styles.floating,pressed&&styles.pressed]}
     onPress={()=>{haptics.selection();onSave(place);}}>
-    <Ionicons name={saved?'bookmark':'bookmark-outline'} size={21} color={saved?j.accent:j.ink}/>
+    <SaveGlyph saved={saved} size={21} color={j.ink}/>
   </Pressable>;
   const art=photo?<Image source={source} style={styles.fill} accessible={false} onError={()=>setFailed(uri)}/>
     : <LinearGradient colors={place.category==='Doğa'?['#D7F3E6','#EDFAF0']:['#F5E8DA','#EFE5FF']}

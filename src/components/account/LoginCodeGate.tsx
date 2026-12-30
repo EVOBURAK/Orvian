@@ -73,7 +73,7 @@ export function LoginCodeGate() {
   }
 
   const lead = tSplit('{email} adresine 6 haneli bir kod gönderdik. Gelmediyse istenmeyen klasörüne bak.', 'email');
-  return <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
+  return <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.badge}><Ionicons name="shield-checkmark-outline" size={34} color={colors.green} /></View>

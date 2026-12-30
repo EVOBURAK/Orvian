@@ -93,7 +93,7 @@
     ],
     "scheme": "orvian",
     "ios": {
-      "supportsTablet": false,
+      "supportsTablet": true,
       "buildNumber": "2",
       "icon": "./assets/brand/orvian-icon.png",
       "config": {

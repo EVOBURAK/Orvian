@@ -31,8 +31,9 @@ export function ProfileCanvas({ ref, cover, coverHeight, toolbar, title, action,
   title: ReactNode; action?: ReactNode; glow?: ViewStyle;
   /** Sekme değil, üstte açılan sayfa (kişi profili): alt çubuk payı yok, kaydırma çubuğu küçültmez. */ page?: boolean; children: ReactNode;
 }) {
-  const { top, bottom } = useSafeAreaInsets();
+  const { top, bottom, left, right } = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  const sides = { paddingLeft: left, paddingRight: right };
   const [scrollY] = useState(() => new Animated.Value(0));
   const [over, setOver] = useState(false);
   const [compact, setCompact] = useState(false);
@@ -60,9 +61,9 @@ export function ProfileCanvas({ ref, cover, coverHeight, toolbar, title, action,
           { translateY: scrollY.interpolate({ inputRange: [-coverHeight, 0, coverHeight], outputRange: [-coverHeight / 2, 0, coverHeight * 0.36] }) },
           { scale: scrollY.interpolate({ inputRange: [-coverHeight, 0], outputRange: [2, 1], extrapolateRight: 'clamp' }) },
         ] }]}>{cover}</Animated.View>
-        <View style={[styles.toolbar, { top: top + 6 }]} pointerEvents="box-none">{toolbar}</View>
+        <View style={[styles.toolbar, { top: top + 6 }, sides]} pointerEvents="box-none">{toolbar}</View>
       </View>
-      <View style={[styles.sheet, { minHeight: height - coverHeight + OVERLAP }]}><View style={styles.column}>{children}</View></View>
+      <View style={[styles.sheet, { minHeight: height - coverHeight + OVERLAP }, sides]}><View style={styles.column}>{children}</View></View>
     </Animated.ScrollView>
 
     {/* Gövde durum çubuğunun altına girince üst kenar zeminle kapanır, içerik altında yumuşakça solar. */}

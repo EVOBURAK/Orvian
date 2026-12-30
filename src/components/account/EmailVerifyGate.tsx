@@ -15,7 +15,7 @@ import { t, tSplit } from '../../i18n';
 export function EmailVerifyGate() {
   const { account, signOut } = useAuth();
   const lead = tSplit('Hesabını açmak için {email} gönderdiğimiz 6 haneli kodu gir.', 'email');
-  return <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
+  return <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.badge}><Ionicons name="mail-unread-outline" size={34} color={colors.green} /></View>

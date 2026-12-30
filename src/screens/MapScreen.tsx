@@ -2,7 +2,7 @@ import { TravelOrb } from '../components/OrvianMotion';
 import { preloadNavigationSponsor } from '../data/houseAds';
 import { preloadVoice, warmVoice } from '../services/modelSpeech';
 import { arrivalTime, durationDelta, formatDistance, formatDuration, routeLabel } from '../i18n/routeUnits';
-import { physicalIcon, railX } from '../i18n/direction';
+import { isRTL, physicalIcon, railX } from '../i18n/direction';
 import { shortDate, weekday } from '../i18n/dates';
 import { navText } from '../i18n/navigation';
 import { latitudeIndex } from '../services/latitudeIndex';
@@ -56,6 +56,7 @@ import { SearchResultRow, SearchSheet } from '../components/SearchSheet';
 import { Sheet } from '../components/Sheet';
 import { TravelButton, TravelIconButton, TravelMaterial, travel } from '../components/TravelUI';
 import { useAuth } from '../context/AuthContext';
+import { windowLayout } from '../components/windowLayout';
 import { useDiscovery } from '../context/DiscoveryContext';
 import { useUndo } from '../context/UndoContext';
 import { spotAge, spotKinds, spotMeta, useSavedSpots } from '../services/savedSpots';
@@ -282,6 +283,8 @@ const NAV_LINE_M = 1.2;
 const WALK_ROUTE_DASH = [3, 3];
 const TREK_ROUTE_DASH = [10, 6];
 const CARD_GAP = 10;
+/** Yatay geniş ekranda rota kartlarının durduğu yan sütun. */
+const SIDE_ROUTE_WIDTH = 400;
 
 const orderIndex = (order: readonly string[], id: string) => { const at = order.indexOf(id); return at < 0 ? order.length : at; };
 
@@ -782,17 +785,26 @@ export function MapScreen({ navigation, route }: {
   // Rota paneli kademeleri ekrana göre; durum değişince (başka yerden açılıp kapanınca da) panel yaylanarak oturur.
   const composing = !routes.length || endpointsOpen;
   const panelCap = Math.max(90, screenHeight - bottomOffset - headerHeight - 154);
+  // Yatay iPad ve açık katlanır telefon: rota kartları yanda bir sütunda durur, harita yanında bütün kalır.
+  const sideRoute = scope === 'Rota' && screenWidth > screenHeight && windowLayout(screenWidth - insets.left - insets.right, 1).split;
+  const sideSpace = 14 + SIDE_ROUTE_WIDTH + 14;
+  const routeEdges = sideRoute
+    ? { top: insets.top + 12, bottom: bottomOffset, left: isRTL ? 0 : insets.left + sideSpace, right: isRTL ? insets.right + sideSpace : 0 }
+    : { top: headerHeight, bottom: bottomHeight, left: 0, right: 0 };
   useEffect(() => {
     const g = panelGeometry.current;
     // Rota kurarken panel daha uzun açılır (durak listesi + öneriler); sonuçta harita ve çizilen yol görünsün diye kısa.
-    g.medium = Math.min(Math.round(screenHeight * (composing ? 0.46 : 0.3)), panelCap);
-    g.tall = Math.min(Math.round(screenHeight * 0.62), panelCap);
+    g.medium = sideRoute ? panelCap : Math.min(Math.round(screenHeight * (composing ? 0.46 : 0.3)), panelCap);
+    g.tall = sideRoute ? panelCap : Math.min(Math.round(screenHeight * 0.62), panelCap);
     springPanel(!panelOpen ? 0 : panelTall ? 2 : 1);
     if (!panelTall && g.scrollY > 0) { panelScroll.current?.scrollTo({ y: 0, animated: false }); g.scrollY = 0; }
-  }, [panelOpen, panelTall, panelCap, screenHeight, springPanel, composing]);
+  }, [panelOpen, panelTall, panelCap, screenHeight, springPanel, composing, sideRoute]);
   const explorePadding = scope === 'Keşif' && !pin && !fixing;
   // Fotoğraf ve kart boyutu değişse de dokunulabilen harita hedefleri yerinde kalır.
   const cameraBottom = explorePadding ? bottomOffset + (zoomedOut ? 0 : CARD_HEIGHT + 8) : bottomHeight;
+  const mapInset = navigating ? { top: insets.top + 200, right: 0, bottom: 150, left: 0 }
+    : sideRoute ? { ...routeEdges, bottom: Math.max(0, routeEdges.bottom - insets.bottom) }
+    : { top: headerHeight, right: 0, bottom: Math.max(0, cameraBottom - insets.bottom), left: 0 };
   // Haritanın sağındaki cam sütun: gün planı, katmanlar, konum. Açık kart yüzünden yer daralınca üstten eksilir, konum hep kalır.
   const sideBottom = screenHeight - Math.max(bottomHeight, cameraBottom) - 10;
   const sideCount = [4, 3, 2].find((count) => sideBottom - sideStackHeight(count) >= headerHeight + 8) ?? 1;
@@ -2896,7 +2908,7 @@ export function MapScreen({ navigation, route }: {
     if (target.coordinates.length < 2) return;
     if (arm) { refitUntil.current = Date.now() + 2000; refitTarget.current = target; }
     map.current?.fitToCoordinates(routeFitCoordinates(target.coordinates), {
-      edgePadding: { top: headerHeight + 30, right: 60, bottom: bottomHeight + 30, left: 30 }, animated: true,
+      edgePadding: { top: routeEdges.top + 30, right: routeEdges.right + 60, bottom: routeEdges.bottom + 30, left: routeEdges.left + 30 }, animated: true,
     });
   }
 
@@ -3582,7 +3594,7 @@ export function MapScreen({ navigation, route }: {
       {webMap ? <OpenMapSurface key={veyora ? 'veyora' : 'leaflet'} ref={attachMap} initialRegion={pendingCamera} engine={veyora ? 'veyora' : 'leaflet'}
         renderingEnabled={mapRendering} navigating={navigating} arrow={veyora ? mapArrow : null} reveal={routeReveal}
         theme={nightMap ? 'night' : navigating ? 'drive' : 'day'} look={mapLookPaint(mapLook)} prefetch={veyora ? ahead ?? startAhead : undefined} focus={veyora ? mapFocus : null}
-        padding={navigating ? { top: insets.top + 200, right: 0, bottom: 150, left: 0 } : { top: headerHeight, right: 0, bottom: Math.max(0, cameraBottom - insets.bottom), left: 0 }}
+        padding={mapInset}
         onMapReady={onMapReady} onRegionChange={onRegionChange} onPress={() => { revealNav(); if (pin) clearPin(); else if (selected && !fixing) setSelected(null); }}
         onLongPress={onMapLongPress} onDrag={onMapDrag} markerPressCutoff={markerPressCutoff}
         immersive={veyora ? immersive : null}>{mapContent}</OpenMapSurface> : <MapView
@@ -3593,7 +3605,7 @@ export function MapScreen({ navigation, route }: {
         mapType={nativeMapType}
         userInterfaceStyle={nightMap ? 'dark' : 'light'}
         pointsOfInterestFilter={appleMap ? poiFilter : undefined}
-        mapPadding={navigating ? { top: insets.top + 200, right: 0, bottom: 150, left: 0 } : { top: headerHeight, right: 0, bottom: Math.max(0, cameraBottom - insets.bottom), left: 0 }}
+        mapPadding={mapInset}
         onMapReady={onMapReady}
         onRegionChangeComplete={onRegionChange}
         onPress={(event) => {
@@ -3629,7 +3641,7 @@ export function MapScreen({ navigation, route }: {
       {/* Navigasyonda hiç gösterilmez (10 Aralık 2026, ekran görüntüsü: açılan kart hız göstergesi ve levhanın üstüne
           biniyordu). Kaynak gösterimi keşif haritasında ⓘ ve Ayarlar › Hakkında'da (ODbL, OpenFreeMap). */}
       {!navigating && (webMap || overlays.trails || overlays.cycling) ? <View pointerEvents="box-none" style={[styles.mapAttribution, {
-        left: insets.left + 14, bottom: bottomHeight + 8,
+        left: (sideRoute ? routeEdges.left : insets.left) + 14, bottom: (sideRoute ? bottomOffset : bottomHeight) + 8,
       }]}>
         {creditOpen ? <Pressable accessibilityRole="link" onPress={() => { void Linking.openURL('https://www.openstreetmap.org/copyright').catch(() => undefined); }}
           style={styles.mapAttributionCard}>
@@ -3704,7 +3716,7 @@ export function MapScreen({ navigation, route }: {
           plannedStopCount={plannedPlaceIds.length}
           lenses={mapFilters} selectedLens={filter} onLens={chooseFilter} hotelsOn={overlays.lodging} onHotels={toggleHotels}
           onRetry={() => { haptics.selection(); setRefresh((value) => value + 1); }} onSearch={openPlaceSearch}
-          onRoute={routeScope} /> : <View pointerEvents="box-none" style={styles.routeTop}>
+          onRoute={routeScope} /> : <View pointerEvents="box-none" style={[styles.routeTop, sideRoute && styles.routeSide]}>
           <View pointerEvents="box-none" style={styles.routeToolbar}>
             <TravelIconButton icon="chevron-back" label={t('Keşfe dön')} floating color={travel.pine} onPress={() => changeScope('Keşif')} />
             {current ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: endpointsOpen }}
@@ -3937,8 +3949,8 @@ export function MapScreen({ navigation, route }: {
           visited={visitedMapPlaces} location={userPoint} onSelect={selectFromCard} onFocus={focusFromCarousel} /> : null}
 
         {scope === 'Rota' && !pin ? <Animated.View style={[styles.sheetCard, styles.routePanel, {
-          width: Math.min(screenWidth - insets.left - insets.right - 28, 660),
-        }]}>
+          width: sideRoute ? SIDE_ROUTE_WIDTH : Math.min(screenWidth - insets.left - insets.right - 28, 660),
+        }, sideRoute && [styles.routeSide, { marginStart: 14 + (isRTL ? insets.right : insets.left) }]]}>
           <LinearGradient pointerEvents="none" colors={['#FEFCFF', '#F2EBFC']} start={{ x: 0.15, y: 0 }} end={{ x: 0.9, y: 1 }} style={StyleSheet.absoluteFill} />
           <View style={styles.routePanelHeader} {...panelPan.panHandlers}>
             <View pointerEvents="none" style={styles.routeGrabber} />
@@ -4696,6 +4708,7 @@ const styles = StyleSheet.create({
   top: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 3 },
   topFade: { position: 'absolute', top: 0, left: 0, right: 0 },
   routeTop: { width: '100%', maxWidth: 660, alignSelf: 'center', gap: 8 },
+  routeSide: { maxWidth: SIDE_ROUTE_WIDTH, alignSelf: 'flex-start' },
   routeToolbar: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   endpointsPill: { flex: 1, minWidth: 0, minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 15, paddingRight: 13, borderRadius: 23, borderCurve: 'continuous', boxShadow: '0px 4px 18px #25144321' },
   pillLines: { flex: 1, minWidth: 0 },

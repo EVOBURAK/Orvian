@@ -38,14 +38,15 @@ export function Sheet(props: Props) {
 
 function NativeSheet({ title, titleIcon, visible, onClose, onDismiss, onBack, appearance, footer, page, children }: Props) {
   const { ref, key } = usePageScroll(title, page);
-  const { top, bottom } = useSafeAreaInsets();
+  // iPhone Duo'da sistem çubukları yanda durur: içerik iki yandan da güvenli alana çekilir.
+  const { top, bottom, left, right } = useSafeAreaInsets();
   const minimal = appearance === 'minimal';
   const paper = appearance === 'paper';
   const Button = minimal || paper ? TravelIconButton : IconButton;
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="overFullScreen" onRequestClose={onClose} onDismiss={onDismiss}>
       {visible ? <StatusBar style="dark" /> : null}
-      <KeyboardAvoidingView style={[styles.native, minimal && styles.minimalSurface, paper && styles.paperSurface]} behavior="padding">
+      <KeyboardAvoidingView style={[styles.native, minimal && styles.minimalSurface, paper && styles.paperSurface, { paddingLeft: left, paddingRight: right }]} behavior="padding">
         {minimal ? <TravelBackdrop /> : null}
         <View style={[styles.header, styles.nativeHeader, (minimal || paper) && styles.minimalHeader, { marginTop: Math.max(top, 14) + 6 }]}>
           {onBack ? <Button icon="chevron-back" label={t('Geri dön')} onPress={onBack} /> : null}

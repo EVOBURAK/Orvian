@@ -69,6 +69,8 @@ import { useTrafficShare } from '../services/traffic';
 import { useReadyUpdate } from '../services/updateUrgency';
 import { startSharing, stopSharing, useVisits } from '../services/social/visits';
 import { useMyVisits } from '../components/social/VisitSync';
+import { WidgetGallery } from '../components/widget/WidgetGallery';
+import { widgetsAvailable } from '../services/homeWidget';
 import { fuelLabels, GarageView } from '../components/garage/Garage';
 import { DriveReport } from '../components/garage/DriveReport';
 import { MapLookPicker } from '../components/map/MapLookPicker';
@@ -82,7 +84,7 @@ const OPEN_SOURCE_CREDIT = 'Icons: Lucide (ISC), AnimateIcons (MIT), Made of Jel
 export type SettingsShortcutGroup = { title: string; items: { icon: IconName; jelly?: JellyName; title: string; detail?: string; onPress: () => void }[] };
 type Props = { visible: boolean; onClose: () => void; onEditProfile: () => void; shortcuts?: SettingsShortcutGroup[];
   /** Doğrudan bu sayfayla açılır (işletme bildirimi, profildeki işletme kartı). */ start?: 'company' };
-type PageId = 'account' | 'notifications' | 'look' | 'language' | 'assistant' | 'route' | 'sound' | 'vehicle' | 'drives' | 'map' | 'history' | 'data' | 'help' | 'about' | 'licenses' | 'business' | 'company' | 'staff';
+type PageId = 'account' | 'notifications' | 'look' | 'widget' | 'language' | 'assistant' | 'route' | 'sound' | 'vehicle' | 'drives' | 'map' | 'history' | 'data' | 'help' | 'about' | 'licenses' | 'business' | 'company' | 'staff';
 
 /**
  * 30 Aralık 2026: sayfalar kullanıcının aradığı işe göre ayrıldı (bildirimler hesabın, ses ve araç rotanın içindeydi).
@@ -92,6 +94,7 @@ const pages: Record<PageId, { title: string; icon: IconName; jelly?: JellyName; 
   account: { title: 'Hesap ve profil', icon: 'person-outline', jelly: 'User' },
   notifications: { title: 'Bildirimler', icon: 'notifications-outline', jelly: 'Bell', tint: '#FDE7E3', color: '#B23A2B' },
   look: { title: 'Görünüm', icon: 'contrast-outline', jelly: 'Palette', tint: '#EFE7FF', color: '#6C3BC4' },
+  widget: { title: 'Ana ekran widget’ı', icon: 'grid-outline', jelly: 'Smartphone', tint: '#DAF3EF', color: '#0B6A61' },
   language: { title: 'Dil', icon: 'language-outline', jelly: 'Translate', tint: '#E0EEFA', color: '#1F62A8' },
   assistant: { title: 'Orvian’a sor', icon: 'sparkles-outline', jelly: 'Sparkles', tint: '#FBE6EE', color: '#A8316A' },
   route: { title: 'Rota tercihleri', icon: 'navigate-outline', jelly: 'Navigation', tint: '#E0EEFA', color: '#1F62A8' },
@@ -110,7 +113,7 @@ const pages: Record<PageId, { title: string; icon: IconName; jelly?: JellyName; 
 };
 /** Ana sayfadaki sıra. */
 const groups: ReadonlyArray<{ title: string; items: readonly PageId[] }> = [
-  { title: 'Uygulama', items: ['notifications', 'look', 'language', 'assistant'] },
+  { title: 'Uygulama', items: ['notifications', 'look', 'widget', 'language', 'assistant'] },
   { title: 'Yolculuk', items: ['route', 'sound', 'vehicle', 'drives', 'map', 'history'] },
   { title: 'İşletmeler için', items: ['company', 'business'] },
   { title: 'Gizlilik ve destek', items: ['data', 'help', 'about'] },
@@ -129,6 +132,7 @@ const settingsColors = {
 const raised = dual('#FFFFFF', '#46366B');
 
 const searchIndex: Array<{ label: string; page: PageId; words: string }> = [
+  ...(widgetsAvailable ? [{ label: 'Ana ekran widget’ı', page: 'widget' as const, words: 'widget ana ekran kilit ekranı günün yeri kısayol il haritası geri sayım' }] : []),
   { label: 'Profili düzenle', page: 'account', words: 'ad isim fotoğraf tanıtım renk biyografi' },
   { label: 'Çıkış yap', page: 'account', words: 'giriş hesap apple google e-posta oturum' },
   { label: 'Hesabı sil', page: 'account', words: 'hesap kaldır' },
@@ -647,6 +651,7 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts, star
             trailing={toggle('Sallayınca değiştir', themeShake, setThemeShake)} last />
         </Group>
       </>;
+      case 'widget': return <WidgetGallery />;
       case 'language': return <Group footer={t('Uygulama seçtiğin dille yeniden açılır. Yer adları ve kullanıcı paylaşımları olduğu gibi kalır.')}>
         {languages.map((item, index) => <Row key={item.code} icon={item.code === language.language ? 'checkmark-circle' : 'ellipse-outline'}
           title={item.flag + '  ' + item.name} subtitle={item.code === 'tr' ? undefined : item.english} last={index === languages.length - 1}
@@ -739,7 +744,7 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts, star
       </View> : null}
 
       {groups.map((group) => {
-        const items = group.items.filter((id) => id === 'notifications' ? showPush : id === 'staff' ? Boolean(social.me?.role) : id !== 'company' || social.enabled);
+        const items = group.items.filter((id) => id === 'notifications' ? showPush : id === 'widget' ? widgetsAvailable : id === 'staff' ? Boolean(social.me?.role) : id !== 'company' || social.enabled);
         return items.length === 0 ? null : <Group key={group.title} title={group.title}>
           {items.map((id, index) => <Row key={id} icon={pages[id].icon} jelly={pages[id].jelly} title={pages[id].title} summary={summaries[id]} tint={pages[id].tint} color={pages[id].color}
             onPress={() => open(id)} last={index === items.length - 1} />)}

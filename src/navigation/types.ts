@@ -15,6 +15,8 @@ export type RootTabParamList = {
   /** `directionsTo`: uygulamanın kendi haritasında, bulunduğun yerden bu noktaya rota hesaplanır. */
   Harita: { focusPlace?: Place; focusRequest?: number; focusIn3D?: boolean; directionsTo?: DirectionsTarget; openOffline?: boolean; browseNearby?: boolean; browseLens?: BrowseLens;
     focusCity?: CityFocusRequest; dayPlan?: DayPlanRequest;
+    /** Ana ekran widget'ı: harita araması ya da rota planı açık gelir. */
+    openTool?: 'search' | 'route';
     /** Keşfet'teki aramada seçilen şehir, ilçe ya da adres: harita oraya gider. */
     showLocation?: SearchLocation;
     /** Paylaşım linkinden gelen nokta: haritada raptiye olarak açılır. */

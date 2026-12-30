@@ -49,6 +49,7 @@ function Tabs({ restored }: { restored: boolean }) {
   const { NotificationCenter } = require('./src/components/social/NotificationCenter') as typeof import('./src/components/social/NotificationCenter');
   const { VisitSync } = require('./src/components/social/VisitSync') as typeof import('./src/components/social/VisitSync');
   const { ShakeToAsk } = require('./src/components/ShakeToAsk') as typeof import('./src/components/ShakeToAsk');
+  const { WidgetSync } = require('./src/components/widget/WidgetSync') as typeof import('./src/components/widget/WidgetSync');
   const [navReady,markReady]=useState(false);
   const [initialState]=useState(()=>{
     const name=resumeTab??(restored?currentTab:undefined);
@@ -72,6 +73,7 @@ function Tabs({ restored }: { restored: boolean }) {
       <AccountGateHost />
       <PlusGateHost />
       <VisitSync />
+      <WidgetSync />
   </>;
 }
 
@@ -107,6 +109,11 @@ function Root({ fontsReady }: { fontsReady: boolean }) {
   const { status, account, loginChallenge, signInOpen } = useAuth();
   const social=useSocial();
   const { revision } = useAppearance();
+  useEffect(() => {
+    if (status !== 'signedOut') return;
+    const { clearHomeWidget } = require('./src/services/homeWidget') as typeof import('./src/services/homeWidget');
+    void clearHomeWidget();
+  }, [status]);
   if (!hydrated || status === 'loading') return <Opening/>;
   // Üye olmadan kullanım: kullanıcı adı adımı yok; hesap isteyen işler hesap kartını açar (services/accountGate.ts).
   if (status === 'guest' && !signInOpen) return fontsReady ? signedInApp : <Opening/>;

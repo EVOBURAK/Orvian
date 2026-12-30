@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="orvian_widget_ground">#FFFFFF</color>
+  <color name="orvian_widget_ink">#10203F</color>
+  <color name="orvian_widget_muted">#5A6780</color>
+</resources>

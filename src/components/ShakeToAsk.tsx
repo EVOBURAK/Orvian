@@ -4,6 +4,7 @@ import { useStored } from '../features/storage';
 import { useNavigationRunning } from '../navigation/chrome';
 import { accountNeeded } from '../services/accountGate';
 import { useAppForeground } from '../services/appForeground';
+import { onOpenAssistant } from '../services/assistantDoor';
 import { haptics } from '../services/haptics';
 import { whenQuiet } from '../services/quietTime';
 import { createShakeDetector, SHAKE_SAMPLE_MS } from '../services/shake';
@@ -22,6 +23,8 @@ export function ShakeToAsk() {
   const navigating = useNavigationRunning();
   const [open, setOpen] = useState(false);
   const listening = loaded && enabled && foreground && !navigating && !open;
+  // Ana ekran widget'ındaki "Orvian'a sor". Navigasyonda açılmaz: harita ekranı kapanmasın.
+  useEffect(() => onOpenAssistant(() => { if (!navigating && !accountNeeded('assistant')) setOpen(true); }), [navigating]);
 
   useEffect(() => {
     if (!listening) return;

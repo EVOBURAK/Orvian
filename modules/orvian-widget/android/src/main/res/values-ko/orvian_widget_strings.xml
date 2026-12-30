@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- scripts/build-widget.py üretir; elle değiştirme. -->
+<resources>
+  <string name="orvian_widget_explore">여행과 오늘의 장소</string>
+  <string name="orvian_widget_explore_info">다음 여행 카운트다운 또는 매일 새로운 장소.</string>
+  <string name="orvian_widget_provinces">방문한 주</string>
+  <string name="orvian_widget_provinces_info">방문한 주를 튀르키예 지도에 표시합니다.</string>
+  <string name="orvian_widget_shortcuts">바로가기</string>
+  <string name="orvian_widget_shortcuts_info">장소 검색, 경로 계획, Orvian에게 질문.</string>
+  <string name="orvian_widget_open">Orvian을 한 번 열어 주세요</string>
+</resources>

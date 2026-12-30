@@ -5,6 +5,8 @@ import { getPlaceCoordinates } from '../data/places';
 import type { Place } from '../data/places';
 import { offlinePlacesIn } from '../data/turkeyPlaces';
 import type { RootTabParamList } from '../navigation/types';
+import { openAssistant } from './assistantDoor';
+import { closeModalsThen } from './openModals';
 import { apiBase } from './social/api';
 
 /*
@@ -15,6 +17,8 @@ import { apiBase } from './social/api';
  *   /r?to=enlem,boylam&n=ad   → uygulamanın haritasında bulunduğun yerden rota
  *   /s/<gönderi>              → Akış'ta gönderi
  *   /u/<kullanıcı adı>        → Akış'ta kişinin profili (11 Aralık 2026)
+ * Yalnız ana ekran widget'ından (orvian://, services/homeWidget.ts):
+ *   /trip/<gezi> · /il/<plaka> · /haritam · /ara · /rota · /yakinimda · /sor
  */
 type Navigation = BottomTabNavigationProp<RootTabParamList>;
 
@@ -76,6 +80,19 @@ export function openOrvianLink(raw: string, navigation: Navigation, known: Place
     navigation.navigate('Harita', { directionsTo: { name: name ?? 'Varış', ...to } });
     return true;
   }
+  if (path === '/sor') { openAssistant(); return true; }
+  if (path === '/haritam') { navigation.navigate('Profil'); return true; }
+  if (path === '/yakinimda') { navigation.navigate('Harita', { browseNearby: true }); return true; }
+  if (path === '/ara' || path === '/rota') { navigation.navigate('Harita', { openTool: path === '/ara' ? 'search' : 'route' }); return true; }
+  const plate = Number(/^\/il\/(\d{1,2})$/.exec(path)?.[1]);
+  if (plate >= 1 && plate <= 81) { navigation.navigate('Harita', { focusCity: { plate, request: Date.now() } }); return true; }
+  const trip = /^\/trip\/([^/]{1,120})$/.exec(path)?.[1];
+  if (trip) {
+    let decoded = trip;
+    try { decoded = decodeURIComponent(trip); } catch { /* olduğu gibi */ }
+    navigation.navigate('Geziler', { openTripId: decoded });
+    return true;
+  }
   const post = /^\/s\/([\w-]{4,64})$/.exec(path)?.[1];
   if (post) {
     navigation.navigate('Akış', { openPost: { id: post, request: Date.now() } });
@@ -100,7 +117,9 @@ export function useIncomingLinks(navigation: Navigation, known: () => Place[]) {
     void Linking.getInitialURL().then((url) => {
       if (active && url) openOrvianLink(url, latest.current.navigation, latest.current.known());
     }).catch(() => undefined);
-    const subscription = Linking.addEventListener('url', ({ url }) => { openOrvianLink(url, latest.current.navigation, latest.current.known()); });
+    const subscription = Linking.addEventListener('url', ({ url }) => {
+      if (parseOrvianLink(url)) closeModalsThen(() => { openOrvianLink(url, latest.current.navigation, latest.current.known()); });
+    });
     return () => { active = false; subscription.remove(); };
   }, []);
 }

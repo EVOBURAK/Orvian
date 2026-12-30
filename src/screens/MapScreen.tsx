@@ -1408,6 +1408,20 @@ export function MapScreen({ navigation, route }: {
     navigation.setParams({ openOffline: undefined });
   }, [focused, navigation, route.params?.openOffline]);
 
+  // Ana ekran widget'ı → "Yer ara" / "Rota".
+  useEffect(() => {
+    const tool = route.params?.openTool;
+    if (!focused || !tool) return;
+    navigation.setParams({ openTool: undefined });
+    if (navigatingRef.current) return;
+    setLayersOpen(false);
+    setCityFocus(null);
+    if (tool === 'route') { routeScope(); return; }
+    setScope('Keşif');
+    openPlaceSearch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focused, navigation, route.params?.openTool]);
+
   // Keşfet → "Rota Önerileri" (Tarihi Rota / Doğa Rotası / Şehir Turu): gün planı o ilgiyle açılır.
   useEffect(() => {
     const request = route.params?.dayPlan;

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- scripts/build-widget.py üretir; elle değiştirme. -->
+<resources>
+  <string name="orvian_widget_explore">旅行と今日の場所</string>
+  <string name="orvian_widget_explore_info">次の旅行のカウントダウン、または毎日ひとつの新しい場所。</string>
+  <string name="orvian_widget_provinces">訪れた県</string>
+  <string name="orvian_widget_provinces_info">訪れた県をトルコの地図に表示します。</string>
+  <string name="orvian_widget_shortcuts">ショートカット</string>
+  <string name="orvian_widget_shortcuts_info">場所の検索、ルート作成、Orvianに質問。</string>
+  <string name="orvian_widget_open">Orvianを一度開いてください</string>
+</resources>

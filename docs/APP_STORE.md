@@ -48,7 +48,8 @@ Derlemeler GitHub'ın Mac'inde yapılır (`.github/workflows/ios-testflight.yml`
 - **29** (30 Aralık): karanlık tema, Arapça, mikrofon izni. Mağazaya gönderilmez.
 - **30:** yavaş Mac'te Xcode süresi dolduğu için düştü; süre uzatıldı.
 - **31:** gruplar, garaj, yeni Akış. Plus “Çok yakında” olarak göründüğü için **yalnız TestFlight** içindir.
-- **32 ve üstü: mağaza derlemesi.** Ekran kilitliyken de sesli yönlendirme, Plus gizli, reklam başvurusu yalnız iletişim formu, gizlilik bildirimi eksiksiz.
+- **32: mağaza derlemesi.** Ekran kilitliyken de sesli yönlendirme, Plus gizli, reklam başvurusu yalnız iletişim formu, gizlilik bildirimi eksiksiz.
+- **33 (hazır, derlenmedi):** ana ekran ve kilit ekranı widget'ları, iPad ve iPhone Duo. İkisinin ekran görüntüsü de istenir. İlk abonelikler bu sürümle birlikte incelemeye gider (§7).
 
 Yedek yol: Expo'nun Mac'i, `npx eas-cli@latest build -p ios --profile production --auto-submit` (ücretsiz hak 1 Ocak'ta yenilenir).
 
@@ -258,8 +259,8 @@ Taslakta 11 veri türü var, **henüz yayınlanmadı**; aşağıdaki tablo eksik
 | Cihaz kimliği | bildirim anahtarı | Evet |
 | Ürün etkileşimi (Product Interaction) | uygulamanın en son kullanıldığı saat (kişi araması sırası), mesajda okundu ve yazıyor bilgisi, hikâyeyi görenler ve anket oyları | Evet |
 | Telefon numarası (Phone Number) | işletme hesabında ve reklam başvurusunda işletmenin kendi yazdığı telefon | Evet |
-| Fiziksel adres (Physical Address) | işletme hesabında yazılan iş yeri adresi (`app.json` bildirimine sonraki derlemede eklenir) | Evet |
-| Diğer veriler (Other Data Types) | 18 yaşını doldurduğu bilgisi (yalnız “evet”, tarih yok; `app.json` bildirimine sonraki derlemede eklenir) | Evet |
+| Fiziksel adres (Physical Address) | işletme hesabında yazılan iş yeri adresi | Evet |
+| Diğer veriler (Other Data Types) | 18 yaşını doldurduğu bilgisi (yalnız “evet”, tarih yok) | Evet |
 | Reklam verileri (Advertising Data) | sponsorlu içeriğin toplam görülme ve dokunma sayısı; amaç Third-Party Advertising | Hayır |
 
 (Satın alma geçmişi yalnız Orvian Plus açılınca eklenir; `app.json` bildiriminde şimdiden var, sorun olmaz.)

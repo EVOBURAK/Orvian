@@ -378,6 +378,11 @@ Katmanlar:
   - **Orvian'ın karakteri Van kedisi:** `components/OrvianAvatar.tsx`, model `scripts/orvian-cat/model.html`, kareler `scripts/build-orvian-cat.mjs`.
   - **Tuzaklar:** harita sayfasına yeni `__AD__` yer tutucusu eklenince tablodan kendiliğinden dolar (elle listede unutulunca harita bomboş kalmıştı; `test-map-engine.mjs` artık yakalar). Boşluğu (`padding`) olan kutuda dolgu resmine yüzde verme, `width: 'auto', height: 'auto'`. `components/Pressable.tsx` düğümleri son değer ekrana işlendikten sonra çıkarır; erken çıkarılırsa düğme küçülmüş kalır.
 
+- **30 Aralık (akşam): ana ekran widget'ları** (iOS + Android; **yeni derleme ister**, OTA ile gelmez, eski derlemede Ayarlar satırı görünmez). Üç widget: Gezi ve günün yeri, Gezdiğin iller, Kısayollar. Ayrıntı `targets/navigation-activity/OKU.md`.
+  - Uygulama 30 günlük özet yazar (`services/homeWidget.ts`, `components/widget/`); widget ağa çıkmaz, konum istemez. Görsel, il sınırı ve metinler `scripts/build-widget.py` ile üretilir. Test: `scripts/test-widget.mjs`.
+  - Bağlantılar `orvian://ara|rota|sor|yakinimda|haritam|il/<plaka>|trip/<id>` (`incomingLinks.ts`). Dışarıdan bağlantı gelince açık pencereler kapanır (`services/openModals.ts`); yeni pencere yine `components/Modal.tsx`'ten.
+  - Android widget düzeninde düz `<View>` yasak (boşluk için `<FrameLayout>`), yoksa "Can't load widget".
+
 ## 10. Kaldığımız nokta ve yapılacaklar
 
 ### 10.1 Hemen yapılması gerekenler

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- scripts/build-widget.py üretir; elle değiştirme. -->
+<resources>
+  <string name="orvian_widget_explore">Viaje y lugar del día</string>
+  <string name="orvian_widget_explore_info">Tu próximo viaje con cuenta atrás o un lugar nuevo cada día.</string>
+  <string name="orvian_widget_provinces">Provincias visitadas</string>
+  <string name="orvian_widget_provinces_info">Las provincias que has visitado, en el mapa de Türkiye.</string>
+  <string name="orvian_widget_shortcuts">Accesos directos</string>
+  <string name="orvian_widget_shortcuts_info">Busca lugares, planea una ruta, pregunta a Orvian.</string>
+  <string name="orvian_widget_open">Abre Orvian una vez</string>
+</resources>

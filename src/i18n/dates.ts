@@ -65,9 +65,8 @@ export function dateRange(start: Date, dayCount: number, includeYear = false) {
   return start.getDate() + (currentLanguage() === 'de' ? '.–' : '–') + last;
 }
 
-/** Geri sayım etiketi. */
-export function countdownLabel(start: Date, dayCount: number) {
-  const until = base.daysFromToday(start);
+/** Geri sayım etiketi. `until`: başlangıca kalan gün (widget önündeki günlerin etiketini de önceden yazar). */
+export function countdownLabel(start: Date, dayCount: number, until = base.daysFromToday(start)) {
   if (until > 1) return tn('{n} gün kaldı', until);
   if (until === 1) return t('Yarın başlıyor');
   if (until === 0) return t('Bugün başlıyor');

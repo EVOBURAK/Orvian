@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background"
+  android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:gravity="center"
+  android:paddingStart="8dp" android:paddingEnd="8dp" android:background="@drawable/orvian_widget_ground" android:clipToOutline="true">
+  <LinearLayout android:id="@+id/orvian_search" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+    <ImageView android:layout_width="44dp" android:layout_height="44dp" android:background="@drawable/orvian_widget_tile_search" android:src="@drawable/orvian_widget_icon_search"
+      android:scaleType="centerInside" android:padding="10dp" android:importantForAccessibility="no" android:contentDescription="@null" />
+    <TextView android:id="@+id/orvian_search_text" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:gravity="center_horizontal"
+      android:textColor="@color/orvian_widget_ink" android:textSize="11sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+  </LinearLayout>
+  <LinearLayout android:id="@+id/orvian_route" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+    <ImageView android:layout_width="44dp" android:layout_height="44dp" android:background="@drawable/orvian_widget_tile_route" android:src="@drawable/orvian_widget_icon_route"
+      android:scaleType="centerInside" android:padding="10dp" android:importantForAccessibility="no" android:contentDescription="@null" />
+    <TextView android:id="@+id/orvian_route_text" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:gravity="center_horizontal"
+      android:textColor="@color/orvian_widget_ink" android:textSize="11sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+  </LinearLayout>
+  <LinearLayout android:id="@+id/orvian_ask" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+    <ImageView android:layout_width="44dp" android:layout_height="44dp" android:background="@drawable/orvian_widget_tile_ask" android:src="@drawable/orvian_widget_icon_ask"
+      android:scaleType="centerInside" android:padding="10dp" android:importantForAccessibility="no" android:contentDescription="@null" />
+    <TextView android:id="@+id/orvian_ask_text" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:gravity="center_horizontal"
+      android:textColor="@color/orvian_widget_ink" android:textSize="11sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+  </LinearLayout>
+  <LinearLayout android:id="@+id/orvian_nearby" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+    <ImageView android:layout_width="44dp" android:layout_height="44dp" android:background="@drawable/orvian_widget_tile_nearby" android:src="@drawable/orvian_widget_icon_nearby"
+      android:scaleType="centerInside" android:padding="10dp" android:importantForAccessibility="no" android:contentDescription="@null" />
+    <TextView android:id="@+id/orvian_nearby_text" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:gravity="center_horizontal"
+      android:textColor="@color/orvian_widget_ink" android:textSize="11sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+  </LinearLayout>
+</LinearLayout>

@@ -48,6 +48,7 @@ import { useVisitToggle } from '../components/useVisit';
 import { offlinePlacesForMap, prepareMapCatalog, reconcileLivePlaces } from '../data/turkeyPlaces';
 import { PhotoCredit } from '../components/PhotoCredit';
 import { JellyGlyph, SaveGlyph } from '../components/JellyIcon';
+import type { JellyName } from '../data/jellyNames';
 import { MuseumCardRow } from '../components/place/MuseumCardRow';
 import { PlaceBadges } from '../components/PlaceBadges';
 import { CartoonIcon, cartoonIcons, type CartoonIconName } from '../components/CartoonIcon';
@@ -212,14 +213,14 @@ function shade(hex: string, factor = 0.62) {
 }
 
 type MapFilter = 'Müze' | 'MüzeKart' | 'Tümü' | 'Az bilinen' | 'Tarih' | 'İbadet' | 'Doğa' | 'Manzara' | 'Kaydedilen' | 'Gittiğim' | 'Notlarım';
-const mapFilters: Array<{ value: MapFilter; label: string; icon: IconName }> = [
+const mapFilters: Array<{ value: MapFilter; label: string; icon: IconName; jelly?: JellyName }> = [
   { value: 'Tümü', label: 'Öne çıkanlar', icon: 'star-outline' },
   { value: 'Müze', label: 'Müze', icon: 'library-outline' },
   { value: 'MüzeKart', label: 'MüzeKart', icon: 'ticket-outline' },
-  { value: 'Tarih', label: 'Tarih', icon: 'business-outline' },
+  { value: 'Tarih', label: 'Tarih', icon: 'business-outline', jelly: 'Knowledge' },
   { value: 'Doğa', label: 'Doğa', icon: 'leaf-outline' },
-  { value: 'Manzara', label: 'Manzara', icon: 'eye-outline' },
-  { value: 'Az bilinen', label: 'Saklı köşeler', icon: 'sparkles-outline' },
+  { value: 'Manzara', label: 'Manzara', icon: 'eye-outline', jelly: 'Image' },
+  { value: 'Az bilinen', label: 'Saklı köşeler', icon: 'sparkles-outline', jelly: 'Gem' },
   { value: 'İbadet', label: 'Cami ve türbe', icon: 'moon-outline' },
   { value: 'Kaydedilen', label: 'Kaydettiklerim', icon: 'bookmark-outline' },
   { value: 'Gittiğim', label: 'Gittiklerim', icon: 'flag-outline' },
@@ -288,6 +289,8 @@ const NAV_LINE_M = 1.2;
 const WALK_ROUTE_DASH = [3, 3];
 const TREK_ROUTE_DASH = [10, 6];
 const CARD_GAP = 10;
+/** Tablette kart şeridinin sol boşluğu. */
+const WIDE_EDGE = 13;
 /** Yatay geniş ekranda rota kartlarının durduğu yan sütun. */
 const SIDE_ROUTE_WIDTH = 400;
 
@@ -3755,7 +3758,7 @@ export function MapScreen({ navigation, route }: {
         {/* Şehir odağı çubuğu: hangi il, kaç yer, oteller, odaktan çık. */}
         {scope === 'Keşif' && cityFocus ? <View style={styles.cityBar}>
           <TravelMaterial radius={26} floating />
-          <View style={styles.cityBadge}><Ionicons name="business" size={18} color={travel.pine} /></View>
+          <View style={styles.cityBadge}><JellyGlyph name="business" size={19} color={travel.pine} /></View>
           <View style={styles.flex}>
             <Text accessibilityRole="header" style={styles.cityTitle} numberOfLines={1}>{tx(cityFocus.name)}</Text>
             <Text style={styles.citySubtitle} numberOfLines={1}>{[focusTrip && focusTrip.title.toLocaleLowerCase('tr-TR') !== cityFocus.name.toLocaleLowerCase('tr-TR')
@@ -3763,7 +3766,7 @@ export function MapScreen({ navigation, route }: {
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel={t('{name} konaklama yerleri ve karşılaştırma', { name: cityFocus.name })} onPress={() => openCityStays()}
             style={[styles.cityStays, liquid.selected]}>
-            <Ionicons name="bed-outline" size={16} color={travel.pine} />
+            <JellyGlyph name="bed-outline" size={16} color={travel.pine} />
             <Text style={styles.cityStaysText}>{t('Oteller')}</Text>
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={t('{name} tarihî ve yöresel lezzetler', { name: cityFocus.name })} onPress={openHistoricFood}
@@ -3780,7 +3783,7 @@ export function MapScreen({ navigation, route }: {
         <TravelMaterial radius={30} floating />
         <LinearGradient pointerEvents="none" colors={['#FFFFFF8C', '#F1E8FB99']} style={styles.settingsTint} />
         <View style={styles.layersHead}>
-          <View style={styles.settingsHeaderIcon}><Ionicons name="options-outline" size={21} color={travel.pine} /></View>
+          <View style={styles.settingsHeaderIcon}><JellyGlyph name="options-outline" size={21} color={travel.pine} /></View>
           <Text accessibilityRole="header" style={styles.layersTitle}>{t('Harita ayarları')}</Text>
           <TravelIconButton icon="close" label={t('Harita ayarlarını kapat')} color={travel.pine} onPress={() => { haptics.selection(); setLayersOpen(false); }} />
         </View>
@@ -3790,7 +3793,7 @@ export function MapScreen({ navigation, route }: {
             return <Pressable key={id} accessibilityRole="tab" accessibilityLabel={tx(label)} accessibilityState={{ selected }}
               onPress={() => { if (!selected) { haptics.selection(); setMapSettingsTab(id); } }}
               style={({ pressed }) => [styles.settingsTab, selected && liquid.selected, selected && styles.flat, pressed && styles.pressed]}>
-              <Ionicons name={icon} size={16} color={selected ? travel.pine : travel.muted} />
+              <JellyGlyph name={icon} size={17} color={selected ? travel.pine : travel.muted} play={selected} />
               <Text style={[styles.settingsTabText, selected && styles.settingsTabTextActive]}>{tx(label)}</Text>
             </Pressable>;
           })}
@@ -3899,7 +3902,7 @@ export function MapScreen({ navigation, route }: {
         }}>
         {fixing ? <View style={[styles.sheetCard, styles.placeCardSurface, styles.fixBanner]}>
           <PlaceCardBackdrop />
-          <View style={styles.pinBadge}><Ionicons name="locate-outline" size={21} color={travel.pine} /></View>
+          <View style={styles.pinBadge}><JellyGlyph name="locate-outline" size={22} color={travel.pine} /></View>
           <View style={styles.flex}>
             <Text accessibilityRole="header" style={styles.pinTitle} numberOfLines={2}>{tx(fixing.name)}</Text>
             <Text style={styles.pinSubtitle}>{openTiles ? t('Doğru konuma basılı tut') : t('Haritada doğru konuma dokun')}</Text>
@@ -3910,7 +3913,7 @@ export function MapScreen({ navigation, route }: {
         {pin && !fixing && !navigating ? <View style={[styles.sheetCard, styles.placeCardSurface, styles.pinCard]}>
           <PlaceCardBackdrop />
           <View style={styles.pinHead}>
-            <View style={styles.pinBadge}><Ionicons name={pin.spot ? spotMeta[pin.spot].icon : 'location'} size={21} color={travel.pine} /></View>
+            <View style={styles.pinBadge}><JellyGlyph name={pin.spot ? spotMeta[pin.spot].icon : 'location'} size={22} color={travel.pine} autoPlay /></View>
             <View style={styles.flex}>
               <Text accessibilityRole="header" style={styles.pinTitle} numberOfLines={2}>{pin.loading ? t('Adres bulunuyor…') : pin.title || t('İşaretli konum')}</Text>
               <Text style={styles.pinSubtitle} numberOfLines={2}>{[pin.subtitle || pin.point.latitude.toFixed(5) + ', ' + pin.point.longitude.toFixed(5),
@@ -3945,7 +3948,7 @@ export function MapScreen({ navigation, route }: {
             {spotKinds.map((kind) => <Pressable key={kind} accessibilityRole="button"
               accessibilityLabel={t(spots[kind] ? '{label} olarak kaydet (öncekinin yerine)' : '{label} olarak kaydet', { label: t(spotMeta[kind].label) })}
               onPress={() => pinAsSpot(kind)} style={({ pressed }) => [styles.spotChip, pressed && styles.pressed]}>
-              <Ionicons name={(spotMeta[kind].icon + '-outline') as IconName} size={16} color={travel.pine} />
+              <JellyGlyph name={(spotMeta[kind].icon + '-outline') as IconName} size={17} color={travel.pine} />
               <Text style={styles.spotChipText} numberOfLines={1}>{tx(spotMeta[kind].saveLabel)}</Text>
             </Pressable>)}
           </View>}
@@ -4189,7 +4192,7 @@ export function MapScreen({ navigation, route }: {
               return spot ? <Pressable key={kind} accessibilityRole="button" accessibilityLabel={t(spotMeta[kind].label) + ', ' + spot.name}
                 onPress={() => { haptics.selection(); setEndpoint(searchField, { name: t(spotMeta[kind].label), point: spot.point }); }}
                 style={({ pressed }) => [styles.spotChip, pressed && styles.pressed]}>
-                <Ionicons name={spotMeta[kind].icon} size={16} color={travel.pine} />
+                <JellyGlyph name={spotMeta[kind].icon} size={17} color={travel.pine} />
                 <Text style={styles.spotChipText} numberOfLines={1}>{tx(spotMeta[kind].label)}</Text>
               </Pressable> : null;
             })}
@@ -4335,15 +4338,18 @@ const PlaceCarousel = memo(function PlaceCarousel({ items, width, focusedId, sav
   onSelect: (place: Place) => void; onFocus: (place: Place, point: GeoPoint) => void;
 }) {
   const focusedIndex = focusedId ? items.findIndex(({ place }) => place.id === focusedId) : -1;
-  const stride = CARD_WIDTH + CARD_GAP;
-  return <FlatList data={items} horizontal keyExtractor={({ place }) => place.id}
+  const stride = CARD_WIDTH + CARD_GAP, total = items.length * stride;
+  // Tablette birden çok kart sığar: sığan şerit ortada durur, sığmayan soldan başlar. Telefonda seçili kart ortadadır.
+  const wide = width >= 700, still = wide && total + 2 * WIDE_EDGE <= width;
+  const lead = still ? (width - total) / 2 : wide ? WIDE_EDGE : (width - stride) / 2;
+  return <FlatList data={items} horizontal keyExtractor={({ place }) => place.id} scrollEnabled={!still}
     showsHorizontalScrollIndicator={false} snapToInterval={stride} decelerationRate="fast"
     initialScrollIndex={focusedIndex > 0 ? focusedIndex : undefined}
-    initialNumToRender={3} maxToRenderPerBatch={3} windowSize={5}
+    initialNumToRender={wide ? 6 : 3} maxToRenderPerBatch={3} windowSize={5}
     removeClippedSubviews={Platform.OS === 'android'}
     getItemLayout={(_, index) => ({ length: stride, offset: stride * index, index })}
     onScrollToIndexFailed={() => undefined}
-    contentContainerStyle={{ paddingHorizontal: (width - stride) / 2, paddingVertical: 4 }}
+    contentContainerStyle={{ paddingStart: lead, paddingEnd: still ? lead : width - stride - lead, paddingVertical: 4 }}
     onMomentumScrollEnd={(event) => {
       const item = items[Math.round(railX(event.nativeEvent.contentOffset.x, items.length * stride + width - stride, width) / stride)];
       if (item && item.place.id !== focusedId) onFocus(item.place, item.point);
@@ -4475,7 +4481,7 @@ function DetailAction({ icon, glyph, title, label, primary, selected, onPress }:
   return <Pressable accessibilityRole="button" accessibilityLabel={label ?? title} accessibilityState={selected === undefined ? undefined : { selected }}
     onPress={onPress} style={[styles.detailAction, primary && styles.detailActionPrimary]}>
     <ButtonMaterial radius={19} tone={primary ? 'primary' : selected ? 'selected' : 'quiet'} />
-    {glyph ?? <Ionicons name={icon} size={21} color={primary ? travel.inverse : travel.pine} />}
+    {glyph ?? (primary ? <Ionicons name={icon} size={21} color={travel.inverse} /> : <JellyGlyph name={icon} size={20} color={travel.pine} />)}
     <Text style={[styles.detailActionText, primary && styles.detailActionTextOn]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={1.15}>{title}</Text>
   </Pressable>;
 }
@@ -4519,7 +4525,7 @@ function PlaceDetailOptions({ place, point, visited, planned, places, onNearby, 
 function ActionTile({ icon, title, label, onPress, active }: { icon: IconName; title: string; label: string; onPress: () => void; active: boolean }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={tx(label)} accessibilityState={{ selected: active }}
     onPress={onPress} style={({ pressed }) => [styles.tile, active && styles.tileSelected, pressed && styles.pressed]}>
-    <Ionicons name={icon} size={20} color={travel.pine} />
+    <JellyGlyph name={icon} size={21} color={travel.pine} play={active} />
     <Text style={styles.tileText} numberOfLines={2}>{tx(title)}</Text>
   </Pressable>;
 }
@@ -4606,7 +4612,7 @@ function RouteTabBar({ value, onChange }: { value: RouteTab; onChange: (tab: Rou
 function OptionChip({ icon, label, hint, on, onPress }: { icon: IconName; label: string; hint?: string; on?: boolean; onPress: () => void }) {
   return <Pressable accessibilityRole={on === undefined ? 'button' : 'switch'} accessibilityState={on === undefined ? undefined : { checked: on }} accessibilityLabel={label} accessibilityHint={hint}
     onPress={() => { haptics.selection(); onPress(); }} style={({ pressed }) => [styles.optionChip, on && styles.optionChipOn, pressed && styles.pressed]}>
-    <Ionicons name={on ? 'checkmark-circle' : icon} size={16} color={on ? travel.pine : travel.muted} />
+    <JellyGlyph name={on ? 'checkmark-circle' : icon} size={16} color={on ? travel.pine : travel.muted} />
     <Text style={[styles.optionChipText, on && styles.optionChipTextOn]} numberOfLines={1}>{label}</Text>
   </Pressable>;
 }
@@ -4614,7 +4620,7 @@ function OptionChip({ icon, label, hint, on, onPress }: { icon: IconName; label:
 function LayerToggle({ icon, color, label, detail, value, onPress, last }: { icon: IconName; color: string; label: string; detail: string; value: boolean; onPress: () => void; last?: boolean }) {
   return <Pressable accessibilityRole="switch" accessibilityLabel={tx(label)} accessibilityHint={tx(detail)} accessibilityState={{ checked: value }}
     onPress={onPress} style={({ pressed }) => [styles.settingsRow, !last && styles.settingsRowDivider, pressed && styles.pressed]}>
-    <View style={styles.settingsRowIcon}><Ionicons name={icon} size={18} color={color} /></View>
+    <View style={styles.settingsRowIcon}><JellyGlyph name={icon} size={20} color={color} play={value} /></View>
     <View style={styles.flex}>
       <Text style={styles.settingsRowTitle}>{tx(label)}</Text>
       <Text style={styles.settingsRowText}>{tx(detail)}</Text>
@@ -4628,7 +4634,7 @@ function LayerToggle({ icon, color, label, detail, value, onPress, last }: { ico
 function MapAreaButton({ icon, title, onPress }: { icon: IconName; title: string; onPress: () => void }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={tx(title)} onPress={onPress}
     style={({ pressed }) => [styles.settingsAreaButton, pressed && styles.pressed]}>
-    <Ionicons name={icon} size={16} color={travel.pine} />
+    <JellyGlyph name={icon} size={17} color={travel.pine} />
     <Text style={styles.settingsAreaText}>{tx(title)}</Text>
   </Pressable>;
 }
@@ -4639,7 +4645,7 @@ function RouteReadyActions({ apple, note, onStart, onOpenMaps, onShare, onEdit, 
 }) {
   const [expanded, setExpanded] = useState(false);
   const actions: { icon: IconName; label: string; title: string; onPress: () => void; destructive?: boolean }[] = [
-    { icon: 'open-outline', label: apple ? t('Apple Haritalar’da aç') : t('Google Maps’te aç'), title: t('Haritalar'), onPress: onOpenMaps },
+    { icon: 'map-outline', label: apple ? t('Apple Haritalar’da aç') : t('Google Maps’te aç'), title: t('Haritalar'), onPress: onOpenMaps },
     { icon: 'share-outline', label: t('Rotayı paylaş'), title: t('Paylaş'), onPress: onShare },
     { icon: 'options-outline', label: t('Rotayı düzenle'), title: t('Düzenle'), onPress: onEdit },
     { icon: 'trash-outline', label: t('Rotayı sil'), title: t('Sil'), onPress: onDelete, destructive: true },
@@ -4649,7 +4655,7 @@ function RouteReadyActions({ apple, note, onStart, onOpenMaps, onShare, onEdit, 
       {actions.map(({ icon, label, title, onPress, destructive }) => <Pressable key={icon} accessibilityRole="button" accessibilityLabel={tx(label)}
         onPress={() => { haptics.selection(); setExpanded(false); onPress(); }}
         style={({ pressed }) => [styles.routeMoreAction, pressed && styles.pressed]}>
-        <Ionicons name={icon} size={18} color={destructive ? '#922C48' : travel.pine} />
+        <JellyGlyph name={icon} size={18} color={destructive ? '#922C48' : travel.pine} />
         <Text style={[styles.routeMoreLabel, destructive && styles.routeErrorColor]} numberOfLines={1}>{tx(title)}</Text>
       </Pressable>)}
     </View> : null}

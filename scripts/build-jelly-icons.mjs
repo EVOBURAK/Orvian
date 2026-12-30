@@ -19,16 +19,29 @@ if (!from || !existsSync(join(from, 'source'))) throw new Error('Kullanım: node
 /** Uygulamada kullanılanlar. Yenisi gerekince adı buraya eklenir, betik yeniden çalıştırılır. */
 const icons = ('Agent Alarm Announce Approval Bell Bookmark Briefcase Calendar Camera Car Checklist Clock Cloud Coffee Compass Contact Coupon Gem Gift Globe Headphones History ' +
   'Image Info Invite Knowledge Layers Lightbulb Like Location Lock LogOut Map Medal Moon Navigation Palette Phone Pin Plane Plus Reply Rocket Search Settings Share ShieldAlert ShoppingBag Smartphone Sparkles ' +
-  'Star Sun Swap Target Ticket Translate Trash Trophy TokenUsage Typing User Users Verified Volume Wallet Warning').split(' ');
+  'Star Sun Swap Target Ticket Translate Trash Trophy TokenUsage Typing User Users Verified Volume Wallet Warning ' +
+  // 31 Aralık 2026: arayüzün geneline yayıldı.
+  'Bank Billing Bolt CalendarClock Check CircleX Coin Company CreditCard Dashboard Download Edit Eye Flame Folder HeartPulse Help Home Key LineChart List Mail Mic Milestone Music ' +
+  'PartyPopper PieChart Plan Rain RemoveUser Report Restore Retry Ruler Send Sliders Sprout Tag Temperature Thread Timer Tools Train Truck VideoCall Wifi').split(' ');
+/** Kendi çizimimiz, paketin hareketiyle: Orvian Plus mührü (onay mührünün esnemesi; rozetle aynı çizim, scripts/build-badges.mjs). */
+const seal = 'M-3-9Q0-13 3-9Q9-10 9-4Q13 0 9 4Q9 10 3 9Q0 13-3 9Q-9 10-9 4Q-13 0-9-4Q-9-10-3-9';
+const own = { PlusSeal: { move: 'Verified', art: (art) => art
+  .replace(/<path fill="#339CFF" d="[^"]+"\/>/, `<path fill="#2B84D9" transform="translate(0 1.1)" d="${seal}"/><path fill="#339CFF" d="${seal}"/>`)
+  .replace(/<path d="M-4 0l2\.8 3 5\.5-6"[^>]*\/>/, '<path d="M-4.7 .2H4.7M0-4.5V4.9" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'), ink: [255, 178, 28] } };
+/** Paket bunları aç/kapa düğmesi diye çizmiş, son karesi ilkinden farklı. Uygulamada ikon düğme değil: "açık" hâli durağan hâlidir. */
+const restsAtEnd = new Set(['Bookmark', 'Like', 'Pin', 'Star']);
+/** Hoparlör sonunda "sessiz", göz kapalı, mikrofon dalga hâlinde kalıyordu: ortasında geri döner. */
+const returns = { Volume: 34, Eye: 30, Mic: 34 };
 /** Uygulamada mor yok (kullanıcı kararı): paketin moru uygulamanın mavisine çekilir. */
 const recolor = { '#977AFF': '#5B8DEF', '#8D5CFF': '#4C7FF0' };
 
+icons.push(...Object.keys(own));
 const sources = Object.fromEntries(icons.map((name) => {
-  const text = readFileSync(join(from, 'source', 'Jelly' + name + '.jsx'), 'utf8');
+  const text = readFileSync(join(from, 'source', 'Jelly' + (own[name]?.move ?? name) + '.jsx'), 'utf8');
   const art = /const artwork = ("(?:[^"\\]|\\.)*");/.exec(text);
   const start = text.indexOf('\nfunction animate(');
   if (!art || start < 0) throw new Error(name + ': beklenen biçimde değil');
-  return [name, { art: JSON.parse(art[1]), code: text.slice(start).replace(/\nexport [\s\S]*$/, '') }];
+  return [name, { art: own[name] ? own[name].art(JSON.parse(art[1])) : JSON.parse(art[1]), code: text.slice(start).replace(/\nexport [\s\S]*$/, '') }];
 }));
 
 /* ───────────── Tarayıcıda: kareleri oku ───────────── */
@@ -127,7 +140,7 @@ const captured = JSON.parse(Buffer.from(found[1], 'base64').toString('utf8'));
 
 /* ───────────── Lottie'ye çevir ───────────── */
 /** Ölçek: SVG birimi × 10. Sıçrama kenara taşar, tuvale her yandan pay bırakılır (bileşen aynı payı geri alır). */
-const UNIT = 10, PAD = 0.16;
+const UNIT = 10, PAD = 0.36;
 const near = (value, step = 100) => Math.round(value * step) / step;
 
 /** SVG yolu → alt yollar: { v, i, o, c } (Lottie: teğetler köşeye göre). */
@@ -230,7 +243,7 @@ const paintOf = (text) => {
   if (!match) throw new Error('Renk okunamadı: ' + text);
   return { rgb: [0, 2, 4].map((n) => parseInt(match[1].slice(n, n + 2), 16)), alpha: match[2] ? parseInt(match[2], 16) / 255 : 1 };
 };
-const recolored = (() => {
+const recoloredAll = (() => {
   const pairs = Object.entries(recolor).map(([a, b]) => [paintOf(a).rgb, paintOf(b).rgb]);
   // Mor aile: kırmızısı yeşilden, mavisi ikisinden yüksek. Açıklığı korunarak maviye döner.
   return ([r, g, b]) => {
@@ -243,6 +256,9 @@ const recolored = (() => {
 })();
 
 function toLottie(name, { base, nodes, count, notes, toggle }) {
+  /** Kendi çizimimizde mavinin yerini bizim rengimiz alır, koyuluğu korunur. */
+  const ink = own[name]?.ink;
+  const recolored = (rgb) => !ink || !(rgb[2] > rgb[0] + 60 && rgb[2] > rgb[1] + 20) ? recoloredAll(rgb) : ink.map((part) => Math.round(part * rgb[2] / 255));
   const bad = notes.filter((note) => !/^style:(overflow|transform)/.test(note));
   if (bad.length) console.log('  ' + name + ':', bad.join(', '));
   const children = (id) => nodes.filter((node) => node.parent === id && node.frames.some(Boolean)).sort((a, b) => (a.frames.find(Boolean)?.order ?? 0) - (b.frames.find(Boolean)?.order ?? 0));
@@ -304,8 +320,37 @@ function toLottie(name, { base, nodes, count, notes, toggle }) {
     layers: [{ ddd: 0, ind: 1, ty: 4, nm: name, sr: 1, ks: { o: { a: 0, k: 100 }, r: { a: 0, k: 0 }, p: { a: 0, k: [near(size / 2), near(size / 2), 0] }, a: { a: 0, k: [0, 0, 0] }, s: { a: 0, k: [100, 100, 100] } }, ao: 0, shapes, ip: 0, op: count, st: 0, bm: 0 }] };
 }
 
+/* ───────────── Durağan hâl ───────────── */
+const blend = (a, b, p) => typeof a === 'number' ? near(a + (b - a) * p) : Array.isArray(a) ? a.map((item, n) => blend(item, b[n], p))
+  : a && typeof a === 'object' ? Object.fromEntries(Object.entries(a).map(([key, value]) => [key, blend(value, b[key], p)])) : a;
+const valueAt = (keys, t) => {
+  const next = keys.findIndex((key) => key.t >= t);
+  if (next < 0) return keys.at(-1).s;
+  if (!next || keys[next].t === t) return keys[next].s;
+  return blend(keys[next - 1].s, keys[next].s, (t - keys[next - 1].t) / (keys[next].t - keys[next - 1].t));
+};
+/** Uygulama ikonu hep ilk karede bekletir ve bir kez oynatır: ilk ve son kare aynı görünmeli. */
+function settle(name, art) {
+  const cut = returns[name];
+  if (!cut && !restsAtEnd.has(name)) return art;
+  const walk = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (node.a === 1 && Array.isArray(node.k)) {
+      if (cut) {
+        const there = [...node.k.filter((key) => key.t < cut), { t: cut, s: valueAt(node.k, cut) }];
+        node.k = [...there, ...there.slice(0, -1).reverse().map((key) => ({ t: 2 * cut - key.t, s: key.s }))];
+      } else node.k = [{ t: 0, s: node.k.at(-1).s, h: 1 }, ...node.k.map((key) => ({ t: key.t + 1, s: key.s }))];
+      return;
+    }
+    Object.values(node).forEach(walk);
+  };
+  walk(art.layers);
+  art.op = art.layers[0].op = cut ? 2 * cut + 1 : art.op + 1;
+  return art;
+}
+
 const out = {};
-for (const name of icons) out[name] = toLottie(name, captured[name]);
+for (const name of icons) out[name] = settle(name, toLottie(name, captured[name]));
 // Her ikon ayrı bir JSON dizgisi: uygulama açılırken hiçbiri çözülmez, yalnız ekrana gelen çözülür (src/data/jelly.ts).
 writeFileSync(new URL('assets/animations/jelly.json', root), JSON.stringify(Object.fromEntries(Object.entries(out).map(([name, value]) => [name, JSON.stringify(value)])), null, 0).replace(/","/g, '",\n"') + '\n');
 writeFileSync(new URL('src/data/jellyNames.ts', root), '// scripts/build-jelly-icons.mjs üretir; elle değiştirme.\nexport type JellyName =\n  | ' + icons.map((name) => `'${name}'`).join('\n  | ') + ';\n');

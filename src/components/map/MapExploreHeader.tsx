@@ -1,3 +1,5 @@
+import { type JellyName } from '../../data/jellyNames';
+import { JellyGlyph, JellyIcon } from '../JellyIcon';
 import { InboxAction } from '../social/InboxAction';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { Fragment, memo, useEffect, useRef } from 'react';
@@ -11,7 +13,7 @@ import { liquid } from '../liquid';
 import { TravelMaterial, travel } from '../TravelUI';
 
 import { t, tx, tn } from '../../i18n';
-export type MapExploreLens<T extends string = string> = { value: T; label: string; icon: IconName };
+export type MapExploreLens<T extends string = string> = { value: T; label: string; icon: IconName; /** Renkli ikon; yoksa simgenin karşılığı (data/jellyFor). */ jelly?: JellyName };
 
 /*
  * HARİTANIN ÜST ALANI (28 Aralık 2026, kullanıcı: "haritanın arayüzü çok tuhaf duruyor, arayüzle alakası yok gibi").
@@ -102,16 +104,16 @@ const LensRail = memo(function LensRail<T extends string>({ wide, lenses, select
       {onHotels ? <>
         <Pressable accessibilityRole="switch" accessibilityState={{ checked: hotelsOn }} accessibilityLabel={t('Oteller')}
           onPress={onHotels} style={[styles.lens, hotelsOn && liquid.primary, hotelsOn && styles.flat]}>
-          <Ionicons name={hotelsOn ? 'bed' : 'bed-outline'} size={17} color={hotelsOn ? travel.inverse : travel.accent} />
+          {hotelsOn ? <Ionicons name="bed" size={17} color={travel.inverse} /> : <JellyGlyph name="bed-outline" size={17} color={travel.accent} />}
           <Text style={[styles.lensLabel, hotelsOn && styles.onDark]}>{t('Oteller')}</Text>
         </Pressable>
         <View style={styles.divider} />
       </> : null}
-      {lenses.map(({ value, label, icon }) => {
+      {lenses.map(({ value, label, icon, jelly }) => {
         const active = selectedLens === value;
         return <Pressable key={value} onLayout={({ nativeEvent }) => starts.current.set(value, nativeEvent.layout.x)} accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={tx(label)}
           onPress={() => onLens(value)} style={[styles.lens, active && liquid.selected, active && styles.flat]}>
-          <Ionicons name={icon} size={17} color={active ? travel.pine : travel.muted} />
+          {jelly ? <JellyIcon name={jelly} size={21} play={active} /> : <JellyGlyph name={icon} size={17} color={active ? travel.pine : travel.muted} play={active} />}
           <Text style={[styles.lensLabel, active && styles.lensLabelActive]}>{tx(label)}</Text>
         </Pressable>;
       })}
@@ -131,7 +133,7 @@ export const MapSideStack = memo(function MapSideStack({ actions, top, right }: 
     {actions.map(({ id, icon, label, onPress }, index) => <Fragment key={id}>
       {index ? <View style={styles.stackLine} /> : null}
       <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.stackButton}>
-        <Ionicons name={icon} size={21} color={travel.pine} />
+        <JellyGlyph name={icon} size={21} color={travel.pine} />
       </Pressable>
     </Fragment>)}
   </View>;

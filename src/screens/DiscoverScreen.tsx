@@ -1,3 +1,4 @@
+import { JellyGlyph } from '../components/JellyIcon';
 import { isLittleKnown } from '../services/littleKnown';
 import { TravelAssistant } from '../components/TravelAssistant';
 import { distinctPlaces, famousFirst, inProvince, lensFor, placeMatches, placesNear, provinceFor, type PlaceTheme } from '../services/placeScope';
@@ -641,6 +642,18 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
       }} onPlan={() => { if (selected) { registerPlaces([selected]); togglePlanned(selected.id); } }} onMap={() => { if (selected) showOnMap(selected); }}
       onDirections={() => { if (selected) directionsTo(selected); }} onOpenNearby={selectPlace} /> : null;
 
+  const routeShelf = (space: number) => <View style={styles.editorialRoutes}>
+    {readyRoutesOnly ? <DiscoverEditorialRoutes items={recommendations} width={Math.max(1, space - 36)} onOpen={openRoute}
+      onSave={toggleSavedRoute} onSeeAll={showRoutes} />
+      : <PersonalRoutesShelf state={personal} active={active} saved={savedPersonal} onOpen={openPersonal} onSave={savePersonal} onSeeAll={showRoutes} />}
+  </View>;
+  const promos = <>
+    <SponsoredShelf active={active} center={(nearMe ? location : undefined) ?? regionPoint} onOpen={openSponsored} />
+    <PartnerRow active={active} city={broad ? 'Türkiye' : region} point={broad ? undefined : regionPoint} />
+    <DiscoveryAd active={active && !selected && !filtersOpen && !routesOpen && !searchOpen && !placesOpen} />
+  </>;
+  const credit = <Text style={styles.credit}>{t('Yer ve hava verileri · © OpenStreetMap katkıcıları · Wikidata · Wikipedia · Open-Meteo')}</Text>;
+
   return <>
     {probing && active ? <LocationProbe key={probing.at} ask={probing.ask} onFix={() => setProbing(undefined)} /> : null}
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, glow]}>
@@ -675,16 +688,10 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
           <View style={styles.editorialFeature}>
             <DiscoverFeaturedCarousel items={featureItems} width={Math.max(1, frameWidth - 20)} onOpen={openFeature} advance={animateEditorial} />
           </View>
-          <View style={styles.editorialRoutes}>
-            {readyRoutesOnly ? <DiscoverEditorialRoutes items={recommendations} width={Math.max(1, frameWidth - 36)} onOpen={openRoute}
-              onSave={toggleSavedRoute} onSeeAll={showRoutes} />
-              : <PersonalRoutesShelf state={personal} active={active} saved={savedPersonal} onOpen={openPersonal} onSave={savePersonal} onSeeAll={showRoutes} />}
-          </View>
+          {split ? null : routeShelf(frameWidth)}
 
         </Stagger></View>
-        <SponsoredShelf active={active} center={(nearMe ? location : undefined) ?? regionPoint} onOpen={openSponsored} />
-        <PartnerRow active={active} city={broad ? 'Türkiye' : region} point={broad ? undefined : regionPoint} />
-        <DiscoveryAd active={active && !selected && !filtersOpen && !routesOpen && !searchOpen && !placesOpen} />
+        {split ? null : promos}
         </View>
         <View style={[styles.column, { width: trailing }, split && { alignSelf: 'flex-start', paddingLeft: 0 }]}>
         <Stagger>
@@ -711,9 +718,15 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
             </View>
           </View>
 
-          <Text style={styles.credit}>{t('Yer ve hava verileri · © OpenStreetMap katkıcıları · Wikidata · Wikipedia · Open-Meteo')}</Text>
+          {split ? null : credit}
         </Stagger></View>
         </View>
+        {/* Tablette yana kayan raflar iki sütunun altında, bütün genişlikte durur: sütun içinde yarım kalıyorlardı. */}
+        {split ? <View style={{ width: canvas, alignSelf: 'center' }}>
+          <View style={{ paddingHorizontal: 18 }}>{routeShelf(canvas)}</View>
+          {promos}
+          {credit}
+        </View> : null}
       </ScrollView>
       {/* Büyük "Keşfet" başlığı geçilince üstte cam şerit: küçük başlık + arama. */}
       <TravelScrollChrome trackRef={chromeTrack} title={t('Keşfet')} threshold={110} topColor="#F4F3FC" maxWidth={canvas - 36}
@@ -728,7 +741,7 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.ideas}>
           {routeIdeas.map((idea) => <Pressable key={idea.label} accessibilityRole="button" accessibilityLabel={t('{name}, haritada gün planı oluştur', { name: t(idea.label) })}
             onPress={() => chooseRouteAction(() => openIdea(idea))} style={({ pressed }) => [styles.idea, pressed && styles.pressed]}>
-            <View style={[styles.ideaIcon, { backgroundColor: idea.tint + '1F' }]}><Ionicons name={idea.icon} size={17} color={idea.tint} /></View>
+            <View style={[styles.ideaIcon, { backgroundColor: idea.tint + '1F' }]}><JellyGlyph name={idea.icon} size={18} color={idea.tint} /></View>
             <Text style={styles.ideaText}>{tx(idea.label)}</Text>
             {limited ? <PlusBadge size={15} /> : null}
           </Pressable>)}
@@ -897,7 +910,7 @@ function CategoryTile({ label, accessibleLabel, icon, active, width, onPress }: 
 }) {
   return <Pressable accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={accessibleLabel ?? label} onPress={onPress}
     style={({ pressed }) => [styles.category, width === undefined ? styles.sheetCategory : { width }, active && styles.categoryActive, pressed && styles.pressed]}>
-    <Ionicons name={icon} size={21} color={active ? travel.inverse : travel.ink} />
+    {active ? <Ionicons name={icon} size={21} color={travel.inverse} /> : <JellyGlyph name={icon} size={21} color={travel.ink} />}
     <Text style={[styles.categoryText, active && styles.categoryTextActive]} numberOfLines={2}>{tx(label)}</Text>
   </Pressable>;
 }

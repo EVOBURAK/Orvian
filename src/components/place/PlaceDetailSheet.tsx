@@ -15,7 +15,7 @@ import type { IconName } from '../../icons';
 import { formatDistance } from '../../i18n/routeUnits';
 import { useReduceMotion } from '../motion';
 import { PassportStampHost } from '../PassportStamp';
-import { SaveGlyph } from '../JellyIcon';
+import { SaveGlyph, JellyGlyph } from '../JellyIcon';
 import { MuseumCardRow } from './MuseumCardRow';
 import { PlaceInsights, usePlaceSummary } from '../PlaceInsights';
 import { FriendsHere } from '../social/FriendsHere';
@@ -255,7 +255,7 @@ function PlaceAction({ title, label, icon, selected, onPress }: { title: string;
   return <Pressable accessibilityRole="button" accessibilityLabel={label || title}
     accessibilityState={selected === undefined ? undefined : { selected }} onPress={onPress}
     style={({ pressed }) => [styles.actionRow, pressed && styles.pressed]}>
-    <Ionicons name={icon} size={21} color={selected ? travel.pine : travel.ink} />
+    <JellyGlyph name={icon} size={21} color={selected ? travel.pine : travel.ink} />
     <Text style={[styles.actionText, selected && styles.actionActive]}>{tx(title)}</Text>
     <Ionicons name="chevron-forward" size={17} color={travel.faint} />
   </Pressable>;

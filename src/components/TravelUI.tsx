@@ -1,3 +1,5 @@
+import { JellyIcon } from './JellyIcon';
+import { jellyFor } from '../data/jellyFor';
 import { SlidingSelection } from './SlidingSelection';
 import { TravelOrb, MotionGlyph, type GlyphName } from './OrvianMotion';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
@@ -193,6 +195,8 @@ export function TravelButton({ title, icon, onPress, secondary, busy, disabled, 
   </Pressable>;
 }
 
+/** Açık düğmede renkli ikona dönen simgeler; geri, kapat, ara, ekle gibi işlemler çizgi kalır. */
+const colorButtons = new Set<IconName>(['settings-outline', 'notifications-outline', 'calendar-outline', 'map-outline', 'navigate-outline', 'camera-outline', 'compass-outline', 'call-outline', 'trash-outline']);
 const motionButtons:Partial<Record<IconName,GlyphName>>={
   'settings-outline':'Settings','share-outline':'Share','calendar-outline':'Calendar','search-outline':'Search',
   'map-outline':'Map','navigate-outline':'Navigation','camera-outline':'Camera','compass-outline':'Compass',
@@ -208,14 +212,16 @@ export function TravelIconButton({ icon, label, onPress, selected, size = 44, co
 }) {
   const glyph=motionButtons[icon];
   const inverse = selected || dark;
-  return <Pressable accessibilityRole="button" accessibilityLabel={tx(label)} accessibilityState={selected === undefined ? undefined : { selected }}
+  const jelly = !inverse && color === travel.ink && colorButtons.has(icon) ? jellyFor(icon) : undefined;
+  const [taps, setTaps] = useState(0);
+  return <Pressable accessibilityRole="button" onPressIn={jelly ? () => setTaps((count) => count + 1) : undefined} accessibilityLabel={tx(label)} accessibilityState={selected === undefined ? undefined : { selected }}
     onPress={onPress} style={({ pressed }) => [styles.iconButton, { width: size, minHeight: size, borderRadius: size / 2 }, style,
       // Cam düğme iOS'ta basınca solmaz (saydam ebeveynde cam bozulur); yaylı çökme zaten geri bildirim veriyor.
       pressed && canFadeGlass && styles.pressed]}>
     {/* Seçili: marka moru cam. Koyu/yüzen: arkasını gösteren cam. Diğerleri: açık cam düğme. */}
     {floating && !selected || dark && !selected ? <TravelMaterial radius={size / 2} dark={dark} clear={clear || dark} floating />
       : <ButtonMaterial radius={size / 2} tone={selected ? 'primary' : 'quiet'} />}
-    {bellCount!==undefined?<MotionGlyph name="Bell" trigger={bellCount+1} size={21} color={color}/>
+    {jelly?<JellyIcon name={jelly} size={26} play={taps+(bellCount??0)}/>:bellCount!==undefined?<MotionGlyph name="Bell" trigger={bellCount+1} size={21} color={color}/>
       :glyph?<MotionGlyph name={glyph} trigger={animate} repeatMs={glyph==='Settings'?6400:0} size={21} color={inverse ? travel.inverse : color}/>
       :<Ionicons name={icon} size={21} color={inverse ? travel.inverse : color} />}
   </Pressable>;

@@ -1,6 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { JellyGlyph } from './JellyIcon';
 import type { Place } from '../data/places';
 import { cartoonPlaceIcon } from '../data/cartoonPlaceIcon';
 import { offlinePlacesIn } from '../data/turkeyPlaces';
@@ -132,7 +133,7 @@ export function DayPlanSheet({ visible, initial, current, onLocate, places, visi
     <TravelPanel style={styles.origin}>
       <Pressable accessibilityRole="button" accessibilityState={{expanded:choosing}} onPress={() => choose(v => !v)}
         style={({pressed}) => [styles.row, pressed && {opacity:0.65}]}>
-        <View style={styles.pin}><Ionicons name="location-outline" color={travel.pine} size={22} /></View>
+        <View style={styles.pin}><JellyGlyph name="location-outline" color={travel.pine} size={22} /></View>
         <View style={ui.flex}>
           <Text style={ui.muted}>{origin.current ? t('Konumumdan başla') : t('Başlangıç noktası')}</Text>
           <Text style={styles.city}>{origin.current ? city?.name ?? origin.name : origin.name}</Text>

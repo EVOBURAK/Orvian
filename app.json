@@ -3,7 +3,7 @@
     "name": "Orvian",
     "slug": "kesif-yolu",
     "owner": "evoburak",
-    "version": "1.0.0",
+    "version": "2.5",
     "runtimeVersion": { "policy": "fingerprint" },
     "updates": {
       "url": "https://u.expo.dev/1d2f600e-a13e-45a0-95ea-5d55e4ad2456",

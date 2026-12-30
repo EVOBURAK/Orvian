@@ -1,3 +1,4 @@
+import { jellyFor } from '../data/jellyFor';
 import { followsPhone, setThemeChoice, useAppearance, type ThemeChoice } from '../appearance/appearance';
 import { dual, pin } from '../appearance/darkColors';
 import { SponsorForm } from '../components/sponsor/SponsorForm';
@@ -794,7 +795,7 @@ const animatedRows:Partial<Record<IconName,GlyphName>>={
   'compass-outline':'Compass','navigate-outline':'Navigation','map-outline':'Map','footsteps-outline':'History','language-outline':'Languages',
   'person-outline':'User','lock-closed-outline':'LockKeyhole','information-circle-outline':'Info',
 };
-function Row({ icon, jelly, title: rawTitle, subtitle: rawSubtitle, value: rawValue, onPress, last, trailing, destructive, summary, tint, color }: {
+function Row({ icon, jelly: asked, title: rawTitle, subtitle: rawSubtitle, value: rawValue, onPress, last, trailing, destructive, summary, tint, color }: {
   icon: IconName; /** Ana sayfadaki renkli, dokununca zıplayan simge (components/JellyIcon). */ jelly?: JellyName;
   title: string; subtitle?: string; value?: string; onPress?: () => void; last?: boolean; trailing?: ReactNode; destructive?: boolean;
   /** Sağda, okun solunda duran kısa durum (ana sayfa). */
@@ -802,6 +803,9 @@ function Row({ icon, jelly, title: rawTitle, subtitle: rawSubtitle, value: rawVa
 }) {
   // Sabit Türkçe başlıklar burada çevrilir (dinamik metinler zaten çevrilmiş gelir; çeviri olmayan metin aynen kalır).
   const glyph=animatedRows[icon];
+  const own = jellyFor(icon);
+  // Kırmızı satırda yalnız kendisi kırmızı olan ikon renkli durur (sil, hesabı sil).
+  const jelly = asked ?? (!destructive || own === 'Trash' || own === 'RemoveUser' ? own : undefined);
   const [tap,setTap]=useState(1);
   const title = t(rawTitle);
   const subtitle = rawSubtitle === undefined ? undefined : t(rawSubtitle);

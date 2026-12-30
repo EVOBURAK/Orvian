@@ -8,32 +8,36 @@ import { pathToFileURL } from 'node:url';
 
 const SIZE = 132;
 const grad = (id, a, b) => `<linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`;
-/** Kıvrımlı mühür: yarıçapı dalgalanan daire. */
-const seal = (lobes, depth, r = 45) => {
-  let d = '';
-  for (let step = 0; step <= 360; step += 2) {
-    const turn = step * Math.PI / 180, at = r + depth * Math.cos(lobes * turn);
-    d += `${step ? 'L' : 'M'}${(50 + at * Math.sin(turn)).toFixed(2)} ${(50 - at * Math.cos(turn)).toFixed(2)}`;
-  }
-  return d + 'Z';
-};
+/*
+ * Renkli ikonlarla aynı dil (31 Aralık 2026): yumuşak mühür, altında koyu bir kalınlık, üstünde ince ışık. Plus'ın hareketli
+ * hâli aynı çizimdir (components/JellyIcon "PlusSeal", scripts/build-jelly-icons.mjs).
+ */
+const seal = 'M-3-9Q0-13 3-9Q9-10 9-4Q13 0 9 4Q9 10 3 9Q0 13-3 9Q-9 10-9 4Q-13 0-9-4Q-9-10-3-9Z';
+const line = (d, width) => `<path d="${d}" stroke="#fff" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
+/** base: altta görünen kalınlık · from → to: yüz. */
+const stamp = (base, from, to, mark) => `<defs>${grad('g', from, to)}<clipPath id="c"><path d="${seal}"/></clipPath></defs><g transform="translate(50 47.6) scale(4.15)">`
+  + `<path d="${seal}" fill="${base}" transform="translate(0 1.15)"/><path d="${seal}" fill="url(#g)"/>`
+  + `<ellipse cx="-3" cy="-8.6" rx="9.5" ry="6" fill="#fff" opacity=".17" clip-path="url(#c)"/>`
+  + `<g opacity=".32" transform="translate(0 .75)" style="filter:brightness(0) opacity(.55)">${mark}</g>${mark}</g>`;
+const tile = (base, from, to, rim) => `<defs>${grad('g', from, to)}<clipPath id="c"><rect x="5" y="3" width="90" height="89" rx="29"/></clipPath></defs>`
+  + `<rect x="5" y="8" width="90" height="89" rx="29" fill="${base}"/>` + (rim ? `<rect x="5" y="3" width="90" height="89" rx="29" fill="${rim}"/><rect x="12" y="10" width="76" height="75" rx="22" fill="url(#g)"/>`
+    : `<rect x="5" y="3" width="90" height="89" rx="29" fill="url(#g)"/><ellipse cx="38" cy="6" rx="46" ry="26" fill="#fff" opacity=".17" clip-path="url(#c)"/>`);
 const star = (() => {
   let d = '';
   for (let i = 0; i < 10; i++) {
-    const turn = i * Math.PI / 5, at = i % 2 ? 12.4 : 26;
-    d += `${i ? 'L' : 'M'}${(50 + at * Math.sin(turn)).toFixed(2)} ${(51 - at * Math.cos(turn)).toFixed(2)}`;
+    const turn = i * Math.PI / 5, at = i % 2 ? 2.75 : 5.6;
+    d += `${i ? 'L' : 'M'}${(at * Math.sin(turn)).toFixed(2)} ${(.25 - at * Math.cos(turn)).toFixed(2)}`;
   }
   return d + 'Z';
 })();
 const shop = (fill, door) => `<g fill="${fill}"><path d="M29 27H71L78 43C78 49 73.500 52.500 68.500 52.500S59.500 49 59.500 45C59.500 49 55 52.500 50 52.500S40.500 49 40.500 45C40.500 49 36.500 52.500 31.500 52.500S22 49 22 43Z"/><path d="M28 57H72V70Q72 74 68 74H32Q28 74 28 70Z"/></g><rect x="53" y="61" width="11" height="13" rx="1.500" fill="${door}"/>`;
-const shine = '<path clip-path="url(#c)" d="M50 5A45 45 0 0 1 95 50C78 34 40 26 9 34A45 45 0 0 1 50 5Z" fill="#fff" opacity=".16"/>';
 
 const badges = {
-  plus: `<defs>${grad('g', '#FFC93C', '#EE7A1B')}<clipPath id="c"><path d="${seal(10, 2.5)}"/></clipPath></defs><path d="${seal(10, 2.5)}" fill="url(#g)"/>${shine}<path d="M50 28V72M28 50H72" stroke="#fff" stroke-width="13.500" stroke-linecap="round" fill="none"/>`,
-  verified: `<defs>${grad('g', '#35ADF7', '#1277DB')}<clipPath id="c"><path d="${seal(10, 2.5)}"/></clipPath></defs><path d="${seal(10, 2.5)}" fill="url(#g)"/>${shine}<path d="M30.500 51.500 44 65 70 37.500" stroke="#fff" stroke-width="11.500" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`,
-  creator: `<defs>${grad('g', '#FF7A8A', '#DB2463')}<clipPath id="c"><path d="${seal(10, 2.5)}"/></clipPath></defs><path d="${seal(10, 2.5)}" fill="url(#g)"/>${shine}<path d="${star}" fill="#fff" stroke="#fff" stroke-width="5" stroke-linejoin="round"/>`,
-  business: `<defs>${grad('g', '#22A377', '#0C6A4B')}</defs><rect x="4" y="4" width="92" height="92" rx="29" fill="url(#g)"/>${shop('#fff', '#12805C')}`,
-  'business-plus': `<defs>${grad('g', '#1C3F86', '#0A1A3C')}${grad('k', '#FFD866', '#F09A24')}</defs><rect x="4" y="4" width="92" height="92" rx="29" fill="url(#k)"/><rect x="11" y="11" width="78" height="78" rx="23" fill="url(#g)"/><g transform="translate(5 5) scale(.9)">${shop('#FFD25A', '#122B60')}</g>`,
+  plus: stamp('#D98A12', '#FFC83D', '#FFA61C', line('M-4.7 .1H4.7M0-4.6V4.8', 3.1)),
+  verified: stamp('#1B6FCB', '#4DB1FF', '#2A8DF2', line('M-4.3.2l3 3.1 5.7-6.2', 2.95)),
+  creator: stamp('#C81F4D', '#FF6F8B', '#F5365F', `<path d="${star}" fill="#fff" stroke="#fff" stroke-width="1.7" stroke-linejoin="round"/>`),
+  business: `${tile('#0E8A60', '#34D9A2', '#17B881')}<g transform="translate(0 -2.5)">${shop('#fff', '#17A877')}</g>`,
+  'business-plus': `${tile('#C67A0E', '#24509E', '#0D2450', '#FFBE33')}<g transform="translate(8 5.600) scale(.84)">${shop('#FFD25A', '#12305F')}</g>`,
 };
 const chrome = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome'].find((file) => file && existsSync(file));
 if (!chrome) throw new Error('Chrome bulunamadı (CHROME_PATH ile yolunu ver).');

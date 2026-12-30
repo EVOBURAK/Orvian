@@ -9,8 +9,8 @@ import { jellyFor } from '../data/jellyFor';
 import type { IconName } from '../icons';
 import { useReduceMotion } from './motion';
 
-/** Sıçrama kenara taşar: çizim kutunun bu kadar dışına uzanır (betikteki PAD ile aynı). */
-const PAD = 0.16;
+/** Sıçrama kenara taşar: çizim kutunun bu kadar dışına uzanır (betikteki PAD ile aynı). 0,16'da konum, hediye ve çöp zıplarken üstten kesiliyordu. */
+const PAD = 0.36;
 
 /**
  * Dokununca esneyip zıplayan renkli ikon. Durağanken ilk karede bekler, `play` değişince bir kez oynar.
@@ -32,15 +32,16 @@ export const JellyIcon = memo(function JellyIcon({ name, size = 28, play, autoPl
     return undefined;
   }, [play, reduceMotion]);
 
+  // Yerel `autoPlay` kullanılmaz: iOS çizimi başka bir ikona geri dönüştürünce eski değer kalıyor, duran ikon kendiliğinden zıplıyordu.
   useEffect(() => {
-    if (!autoPlay || !delay || reduceMotion) return undefined;
+    if (!autoPlay || reduceMotion) return undefined;
     const timer = setTimeout(() => view.current?.play(), delay);
     return () => clearTimeout(timer);
   }, [autoPlay, delay, name, reduceMotion]);
 
   const canvas = size * (1 + 2 * PAD);
   return <View pointerEvents="none" style={[{ width: size, height: size }, style]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-    <LottieView ref={view} source={jellySource(name)} autoPlay={autoPlay && !delay && !reduceMotion} loop={false} resizeMode="contain"
+    <LottieView ref={view} source={jellySource(name)} autoPlay={false} loop={false} resizeMode="contain"
       style={[styles.canvas, { width: canvas, height: canvas, start: -size * PAD, top: -size * PAD }]} />
   </View>;
 });

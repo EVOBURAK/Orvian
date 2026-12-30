@@ -1,12 +1,15 @@
 import { useSyncExternalStore } from 'react';
+import { Platform } from 'react-native';
 import { liquidGlass } from '../components/Glass';
 import { holdWork } from '../services/quietTime';
 
 /**
  * iOS 26+: sekme çubuğu Apple'ın kendi çubuğu (LiquidTabs.tsx, UITabBarController). Eski iOS ve Android'de çubuğu
  * uygulama çizer (TravelTabBar, haritada MapDock).
+ * iPad'de sistem çubuğu ekranın ÜSTÜNE koyuyor, başlıkların ve haritadaki aramanın üstüne biniyordu (31 Aralık 2026):
+ * orada da çizilen çubuk durur, iPhone'daki gibi altta.
  */
-export const nativeTabs = liquidGlass;
+export const nativeTabs = liquidGlass && !(Platform.OS === 'ios' && Platform.isPad);
 
 /** Ekranlar arası küçük anahtar: yalnız değişince dinleyenleri uyarır. */
 function createFlag() {

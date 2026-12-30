@@ -46,7 +46,7 @@ export function Row({ icon, title, subtitle, value, onPress, last, trailing, des
   icon?: IconName; title: string; subtitle?: string; value?: string; onPress?: () => void; last?: boolean; trailing?: ReactNode; destructive?: boolean; checked?: boolean;
 }) {
   const body = <>
-    {icon ? <View style={[styles.rowIcon, destructive && styles.rowIconDanger]} accessible={false}><Ionicons name={icon} size={18} color={destructive ? '#9A392D' : travel.pine} /></View> : null}
+    {icon ? <View style={[styles.rowIcon, destructive && styles.rowIconDanger]} accessible={false}><JellyGlyph name={icon} size={20} color={destructive ? '#9A392D' : travel.pine} /></View> : null}
     <View style={styles.flex}>
       <Text style={[styles.rowTitle, destructive && styles.danger]}>{tx(title)}</Text>
       {subtitle ? <Text style={styles.secondaryText}>{tx(subtitle)}</Text> : null}

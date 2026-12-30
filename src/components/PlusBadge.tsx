@@ -1,6 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import type { ImageSourcePropType, StyleProp, TextStyle } from 'react-native';
 import { Image, StyleSheet, Text, View } from 'react-native';
+import { JellyIcon } from './JellyIcon';
 import { dual, pin } from '../appearance/darkColors';
 import { t } from '../i18n';
 import type { IconName } from '../icons';
@@ -50,6 +51,8 @@ export function AccountBadge({ of, size = 16, explain }: { of: Marked; size?: nu
 }
 /** Orvian Plus işareti: üyelik ekranları ve yalnız Plus'ta olan seçenekler. */
 export function PlusBadge({ size = 16, explain }: { size?: number; explain?: boolean }) {
+  // Büyük boyda aynı mühür hareketli gelir: ekrana girince bir kez esner.
+  if (size >= 26 && !explain) return <View accessible accessibilityLabel={t(badges.plus.title)}><JellyIcon name="PlusSeal" size={Math.round(size * 1.08)} autoPlay delay={420} /></View>;
   return <BadgeArt badge="plus" size={size} explain={explain} />;
 }
 

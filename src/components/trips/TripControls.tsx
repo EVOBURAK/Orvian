@@ -1,5 +1,6 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { StyleSheet, Text, View } from 'react-native';
+import { JellyGlyph } from '../JellyIcon';
 import { Pressable } from '../Pressable';
 import type { IconName } from '../../icons';
 import { haptics } from '../../services/haptics';
@@ -13,7 +14,7 @@ export function TripActionRow({ icon, title, onPress, divided, plus }: { icon: I
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={tx(title)} onPress={onPress}
       style={({ pressed }) => [styles.row, divided && styles.divided, pressed && styles.pressed]}>
-      <View style={styles.icon}><Ionicons name={icon} size={21} color={travel.ink} /></View>
+      <View style={styles.icon}><JellyGlyph name={icon} size={21} color={travel.ink} /></View>
       <Text style={styles.rowText}>{tx(title)}</Text>
       {plus ? <PlusBadge size={18} /> : null}
       <Ionicons name="chevron-forward" size={16} color={travel.faint} />

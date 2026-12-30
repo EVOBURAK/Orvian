@@ -72,6 +72,9 @@ assert.equal(asked, 0);
 for (let i = 0; i < FREE_ASKS; i += 1) assert.equal((await call(open, '/v1/ai/ask', { method: 'POST', body: { question: 'Soru ' + i } })).status, 200);
 const full = await call(open, '/v1/ai/ask', { method: 'POST', body: { question: 'Bir tane daha' } });
 assert.deepEqual([full.status, full.data.plus], [429, true]);
+// Android'de mağaza bağlı değil: alınamayan üyeliğin sınırı orada uygulanmaz.
+assert.equal((await call(open, '/v1/ai/ask', { method: 'POST', body: { question: 'Android sorusu' }, headers: { 'User-Agent': 'okhttp/4.12.0' } })).status, 200);
+assert.equal((await call(open, '/v1/ai/ask', { method: 'POST', body: { question: 'iPhone sorusu' }, headers: { 'User-Agent': 'Orvian/33 CFNetwork/3860 Darwin/27.0.0' } })).status, 429);
 // Hafta pazartesi 00.00'da (Türkiye) yenilenir; perşembe değil.
 {
   const { askQuota } = await import('./plus.js');

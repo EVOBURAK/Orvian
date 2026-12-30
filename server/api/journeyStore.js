@@ -16,7 +16,11 @@ export async function subscriber(env, id) {
     redirect: 'error',
     signal: AbortSignal.timeout(7000),
   });
-  if (!response.ok) return;
+  if (!response.ok) {
+    // 401/403: anahtar yanlış. Kayda yalnız durum kodu yazılır.
+    console.error('RevenueCat cevabı', response.status);
+    return;
+  }
   return (await response.json()).subscriber;
 }
 export function hasRoute(info, cardId) {

@@ -28,8 +28,10 @@ export async function askQuota(env, member, json, now = Date.now()) {
   return (row?.count ?? 0) > FREE_ASKS ? json({ error: 'Bu haftaki ücretsiz soru hakkın doldu.', plus: true }, 429) : null;
 }
 
-/** Bu hesaba ücretsiz sınırlar uygulanır mı. `me`: `authenticate` satırı. */
-export const freeTier = (env, me) => storeEnabled(env) && !(Number(me?.plus) > Date.now());
+/** İstek üyeliğin satın alınabildiği bir telefondan mı geliyor. Android'de mağaza henüz bağlı değil: alınamayanın sınırı da olmaz. */
+export const canBuyOn = (userAgent) => !/okhttp|android/i.test(userAgent ?? '');
+/** Bu hesaba ücretsiz sınırlar uygulanır mı. `me`: `authenticate` satırı (`noStore`: istek satışın olmadığı telefondan). */
+export const freeTier = (env, me) => storeEnabled(env) && !me?.noStore && !(Number(me?.plus) > Date.now());
 
 /** RevenueCat'in bildirdiği bitiş anı (ödeme gecikirse mağazanın tanıdığı ek süreyle); üyelik yoksa ya da iade edildiyse 0. */
 export function paidUntil(info, now) {

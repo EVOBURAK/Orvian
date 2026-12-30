@@ -1,6 +1,6 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { PurchasesPackage } from 'react-native-purchases';
 import { Image, Linking, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -134,6 +134,11 @@ export function PlusPage({ onClosed }: { onClosed: () => void }) {
     }).catch(() => { if (current) setPlansError(true); });
     return () => { current = false; };
   }, [active, status, loadPlans, loadTrials, retry]);
+
+  // Satış uygulama açıkken başlamış olabilir: "yakında" yazan sayfa her açılışında mağazaya bir kez daha sorar.
+  const { reconnect } = store;
+  const waiting = useRef(status === 'preview');
+  useEffect(() => { if (waiting.current) reconnect(); }, [reconnect]);
 
   const preview = status === 'preview';
   const plans: Plan[] | undefined = preview

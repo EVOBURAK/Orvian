@@ -44,7 +44,7 @@ export function LegalSheet({ kind, onClose }: { kind: LegalKind | null; onClose:
   const document = legalText(shown);
   const language = currentLanguage();
   const others = (['terms', 'privacy', 'kvkk'] as const).filter((item) => item !== shown);
-  return <Sheet title={document.title} visible={kind !== null} onClose={onClose} appearance="minimal" swipeToClose>
+  return <Sheet title={document.title} visible={kind !== null} onClose={onClose} appearance="minimal">
     <View style={styles.body}>
       <Text style={styles.updated}>{t('Yürürlük tarihi: {date}', { date: writtenDate(legalUpdated) })}</Text>
       <View style={styles.summary}>

@@ -1,3 +1,4 @@
+import { vehicleRoute } from './vehicle.js';
 import { FREE_ASKS, freeTier } from './plus.js';
 
 /*
@@ -147,7 +148,8 @@ export function chatPrompt(lang, place) {
   ].join('\n');
 }
 
-function rawText(output) {
+/** Workers AI yanıtının düz metni (OpenAI biçimi ya da eski `response`). */
+export function rawText(output) {
   return typeof output?.choices?.[0]?.message?.content === 'string' ? output.choices[0].message.content
     : typeof output?.response === 'string' ? output.response : '';
 }
@@ -286,6 +288,7 @@ async function voiceRoute(request, env, me, { json, fail, limited, readBody }) {
 
 /** /v1/ai/… isteklerini karşılar; başka yolsa null döner. `me` doğrulanmış hesap. */
 export async function aiRoute(request, env, ctx, { me, method, path }, { json, fail, limited, readBody, sha256 }) {
+  if (path === '/v1/ai/vehicle') return vehicleRoute(request, env, ctx, me, { json, fail, limited, readBody, sha256 });
   if (path !== '/v1/ai/ask' && path !== '/v1/ai/voice') return null;
   if (method !== 'POST') return fail(405, 'Yöntem desteklenmiyor');
   if (!env.AI?.run) return fail(503, 'Asistan şu an kullanılamıyor.');

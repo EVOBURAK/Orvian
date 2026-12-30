@@ -11,13 +11,15 @@ import { vehicleMarkerProjection } from '../data/vehicleSprites';
 import type { GeoPoint } from '../services/geocoding';
 import { veyoraMapSource } from './map/veyoraMapHtml';
 import type { MapTheme } from './map/veyoraStyle';
+import type { MapLookPaint } from './map/mapLooks';
+import type { CarBody } from '../data/carBodies';
 import type { CartoonIconName } from './CartoonIcon';
 
 import { t } from '../i18n';
 export type MapCamera = Pick<MapView, 'animateToRegion' | 'animateCamera' | 'fitToCoordinates' | 'getCamera'>;
 type VehicleLight = 'headlights' | 'beam';
 type PinArtwork = {
-  name: CartoonIconName | 'vehicleCar' | 'vehicleBike' | 'vehicleWalk' | 'vehicleHike';
+  name: CartoonIconName | 'vehicleCar' | `car:${CarBody}:#${string}` | 'vehicleBike' | 'vehicleWalk' | 'vehicleHike';
   size: number;
   checked?: boolean;
   rotation?: number;
@@ -296,6 +298,8 @@ type OpenMapProps = {
   /** Yalnız veyora: haritanın üst/alt panellerle örtülen kısmı (kamera ve sığdırma buna göre ortalanır). */
   padding?: Padding;
   theme?: MapTheme;
+  /** Yalnız veyora: keşif haritasının renk ailesi (map/mapLooks mapLookPaint). */
+  look?: MapLookPaint;
   /** Yalnız veyora: navigasyonda önündeki 5 km'nin karoları (services/routeAhead); WebView belleğinde tutulur. */
   prefetch?: { key: string; tiles: Array<[number, number, number]> };
   /** Yalnız veyora: şehir odağı (ilin dışı gri, kamera ille sınırlı). `key` değişince yeniden gönderilir. */
@@ -316,7 +320,7 @@ export type MapArrow = { key: string; shaft: Array<[number, number]>; head: Arra
 export type MapFocus = { key: string; rings: Array<Array<[number, number]>>; bounds: [number, number, number, number] };
 
 export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onRegionChange,
-  onPress, onLongPress, onDrag, renderingEnabled = true, markerPressCutoff, engine = 'leaflet', padding, theme = 'day', prefetch, focus, navigating = false, arrow = null, reveal = '', immersive = null }: OpenMapProps) {
+  onPress, onLongPress, onDrag, renderingEnabled = true, markerPressCutoff, engine = 'leaflet', padding, theme = 'day', look, prefetch, focus, navigating = false, arrow = null, reveal = '', immersive = null }: OpenMapProps) {
   const web = useRef<WebView<object>>(null);
   const [viewKey, setViewKey] = useState(0);
   const [viewMounted, setViewMounted] = useState(true);
@@ -400,13 +404,14 @@ export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onReg
   }, [flush]);
   useEffect(() => cancelFlush, [cancelFlush]);
   const paddingKey = padding ? [padding.top, padding.right, padding.bottom, padding.left].map(Math.round).join(',') : '';
-  const scene = useRef({ padding, paddingKey, theme, prefetch, focus, navigating, arrow, reveal, immersive });
-  scene.current = { padding, paddingKey, theme, prefetch, focus, navigating, arrow, reveal, immersive };
+  const scene = useRef({ padding, paddingKey, theme, look, prefetch, focus, navigating, arrow, reveal, immersive });
+  scene.current = { padding, paddingKey, theme, look, prefetch, focus, navigating, arrow, reveal, immersive };
   const sentScene = useRef<typeof scene.current | null>(null);
   const syncScene = useCallback(() => {
     if (engine !== 'veyora' || !ready.current || !presented.current) return;
     const next = scene.current, previous = sentScene.current;
     if (previous?.paddingKey !== next.paddingKey && next.padding) send('padding', next.padding);
+    if (previous?.look !== next.look) send('look', next.look ?? null);
     if (previous?.theme !== next.theme) send('theme', next.theme);
     if (previous?.navigating !== next.navigating) send('navigating', next.navigating);
     if (previous?.prefetch?.key !== next.prefetch?.key) send('prefetch', next.prefetch?.tiles ?? []);
@@ -422,7 +427,7 @@ export function OpenMapSurface({ ref, children, initialRegion, onMapReady, onReg
     }
     sentScene.current = next;
   }, [engine, send]);
-  useEffect(() => { syncScene(); }, [syncScene, paddingKey, theme, prefetch?.key, focus?.key, navigating, arrow?.key, reveal,
+  useEffect(() => { syncScene(); }, [syncScene, paddingKey, theme, look, prefetch?.key, focus?.key, navigating, arrow?.key, reveal,
     immersive?.key, immersive?.light, immersive?.paused]);
   const present = useCallback((resuming: boolean) => {
     if (viewDead.current) {

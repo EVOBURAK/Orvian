@@ -9,29 +9,50 @@ import { spacing } from '../theme';
 import { TravelButton, TravelPanel, travel } from './TravelUI';
 import { LegalSheet } from './LegalSheet';
 import type { LegalKind } from '../data/legal';
-import { countLimits, dailyLimits, plannedPrices, plusDailyAsks } from '../data/plus';
+import { countLimits, dailyLimits, plannedPrices, plusDailyAsks, plusLooks } from '../data/plus';
+import { carColors } from '../services/garage';
+import { mapLooks } from './map/mapLooks';
+import { PlusGift } from './PlusGift';
+import { PlusShowcase } from './PlusShowcase';
 import type { IconName } from '../icons';
-import { PlusBadge } from './PlusBadge';
+import { PlusBadge, plusCover } from './PlusBadge';
 import { membershipText } from './PlusBanner';
 
 import { t, tn, tx } from '../i18n';
 type Row = { icon: IconName; title: string; free: string; plus?: string };
 /** Ücretsiz ile Plus'ın farkı; sayılar uygulanan sınırların kendisinden gelir (data/plus.ts). `plus` yoksa sınırsız. */
-function comparison(): Row[] {
+function comparison(): Array<{ title: string; rows: Row[] }> {
   const daily = (n: number) => t('Günde {n}', { n });
+  const has = t('Var');
   return [
-    { icon: 'sparkles-outline', title: t('Orvian’a sor'), free: daily(dailyLimits.ask) },
-    { icon: 'today-outline', title: t('Otomatik gün planı'), free: daily(dailyLimits.dayPlan) },
-    { icon: 'speedometer-outline', title: t('Yol süresi araçları'), free: daily(dailyLimits.roadTime) },
-    { icon: 'briefcase-outline', title: t('Planlanan gezi'), free: String(countLimits.trips) },
-    { icon: 'download-outline', title: t('Çevrimdışı bölge'), free: String(countLimits.offline) },
-    { icon: 'document-text-outline', title: t('Gezi dosyası ve GPX'), free: '–', plus: t('Var') },
-    { icon: 'color-palette-outline', title: t('Bütün kapak ve renkler'), free: '–', plus: t('Var') },
-    { icon: 'mic-outline', title: t('Sesli mesaj'), free: t('{n} dk', { n: 1 }), plus: t('{n} dk', { n: 3 }) },
-    { icon: 'checkmark-circle-outline', title: t('Mavi tik'), free: '–', plus: t('Var') },
-    { icon: 'eye-off-outline', title: t('Banner ve sesli reklam yok'), free: '–', plus: t('Var') },
+    { title: t('Plan ve yapay zekâ'), rows: [
+      { icon: 'sparkles-outline', title: t('Orvian’a sor'), free: daily(dailyLimits.ask) },
+      { icon: 'today-outline', title: t('Otomatik gün planı'), free: daily(dailyLimits.dayPlan) },
+      { icon: 'alarm-outline', title: t('En iyi kalkış saati'), free: daily(dailyLimits.bestTime) },
+      { icon: 'speedometer-outline', title: t('Yol süresi araçları'), free: daily(dailyLimits.roadTime) },
+      { icon: 'briefcase-outline', title: t('Planlanan gezi'), free: String(countLimits.trips) },
+      { icon: 'download-outline', title: t('Çevrimdışı bölge'), free: String(countLimits.offline) },
+      { icon: 'document-text-outline', title: t('Gezi dosyası ve GPX'), free: '–', plus: has },
+    ] },
+    { title: t('Araç ve yol'), rows: [
+      { icon: 'car-sport-outline', title: t('Garajdaki araç'), free: String(countLimits.garage) },
+      { icon: 'water-outline', title: t('Yakıt defteri'), free: t('{n} dolum', { n: countLimits.fills }) },
+      { icon: 'stats-chart-outline', title: t('Sürüş raporu ve tablo'), free: t('Bu ay'), plus: t('Hepsi') },
+    ] },
+    { title: t('Görünüm'), rows: [
+      { icon: 'map-outline', title: t('Harita görünümü'), free: String(free(Object.keys(mapLooks), plusLooks.mapLook)), plus: String(Object.keys(mapLooks).length) },
+      { icon: 'brush-outline', title: t('Araç rengi'), free: String(free(Object.keys(carColors), plusLooks.carColor)), plus: String(Object.keys(carColors).length) },
+      { icon: 'color-palette-outline', title: t('Bütün kapak ve rota renkleri'), free: '–', plus: has },
+    ] },
+    { title: t('Topluluk'), rows: [
+      { icon: 'checkmark-circle-outline', title: t('Mavi tik'), free: '–', plus: has },
+      { icon: 'mic-outline', title: t('Sesli mesaj'), free: t('{n} dk', { n: 1 }), plus: t('{n} dk', { n: 3 }) },
+      { icon: 'gift-outline', title: t('Arkadaşına 7 gün hediye'), free: '–', plus: t('Ayda 1') },
+      { icon: 'eye-off-outline', title: t('Banner ve sesli reklam yok'), free: '–', plus: has },
+    ] },
   ];
 }
+const free = (ids: string[], locked: (id: string) => boolean) => ids.filter((id) => !locked(id)).length;
 const mascot = require('../../assets/experience/orvian-profile-mascot.webp');
 const privacyUrl = process.env.EXPO_PUBLIC_VEYORA_PRIVACY_URL;
 const termsUrl = process.env.EXPO_PUBLIC_VEYORA_TERMS_URL
@@ -63,7 +84,7 @@ export function PremiumPanel() {
   const [feedback, setFeedback] = useState('');
   const [retry, setRetry] = useState(0);
   const [legal, setLegal] = useState<LegalKind | null>(null);
-  const rows = comparison();
+  const sections = comparison();
 
   useEffect(() => {
     if (status !== 'ready') return;
@@ -104,32 +125,41 @@ export function PremiumPanel() {
   }
 
   return <View style={styles.body}>
-    <LinearGradient colors={['#2C1754', '#5B33B4', '#7A50DB']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.cover}>
+    <LinearGradient colors={plusCover} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.cover}>
       <View style={styles.copy}>
         <View style={styles.titleRow}>
           <Text accessibilityRole="header" style={styles.title}>Orvian Plus</Text>
           <PlusBadge size={27} />
         </View>
-        <Text style={styles.subtitle}>{store.active ? membershipText(store.membership) : t('Mavi tikini al, sınırlara takılmadan gez.')}</Text>
+        <Text style={styles.subtitle}>{store.active ? membershipText(store.membership) : t('Haritanı giydir, garajını kur, sınırlara takılmadan gez.')}</Text>
       </View>
       <Image source={mascot} accessible={false} resizeMode="contain" style={styles.mascot} />
     </LinearGradient>
+    <PlusShowcase />
+    {store.active ? <PlusGift /> : null}
     <TravelPanel style={styles.table}>
       <View style={styles.row}>
         <View style={styles.copy} />
         <View style={styles.cell}><Text style={[styles.value, styles.head]}>{t('Ücretsiz')}</Text></View>
         <View style={[styles.cell, styles.plusCell, styles.plusTop]}><Text style={[styles.value, styles.plusValue]}>Plus</Text></View>
       </View>
-      {rows.map((row, index) => <View key={row.title} accessible style={styles.row}
-        accessibilityLabel={row.title + '. ' + t('Ücretsiz') + ': ' + (row.free === '–' ? t('Yok') : row.free) + '. Plus: ' + (row.plus ?? t('Sınırsız'))}>
-        <View style={styles.feature}>
-          <Ionicons name={row.icon} size={19} color={travel.pine} />
-          <Text style={[styles.label, styles.shrink]}>{row.title}</Text>
+      {sections.map((section, at) => <View key={section.title}>
+        <View style={styles.row}>
+          <Text style={styles.section}>{section.title}</Text>
+          <View style={styles.cell} />
+          <View style={[styles.cell, styles.plusCell]} />
         </View>
-        <View style={styles.cell}><Text style={styles.value}>{row.free}</Text></View>
-        <View style={[styles.cell, styles.plusCell, index === rows.length - 1 && styles.plusBottom]}>
-          <Text style={[styles.value, styles.plusValue]}>{row.plus ?? t('Sınırsız')}</Text>
-        </View>
+        {section.rows.map((row, index) => <View key={row.title} accessible style={styles.row}
+          accessibilityLabel={row.title + '. ' + t('Ücretsiz') + ': ' + (row.free === '–' ? t('Yok') : row.free) + '. Plus: ' + (row.plus ?? t('Sınırsız'))}>
+          <View style={styles.feature}>
+            <Ionicons name={row.icon} size={19} color={travel.pine} />
+            <Text style={[styles.label, styles.shrink]}>{row.title}</Text>
+          </View>
+          <View style={styles.cell}><Text style={styles.value}>{row.free}</Text></View>
+          <View style={[styles.cell, styles.plusCell, at === sections.length - 1 && index === section.rows.length - 1 && styles.plusBottom]}>
+            <Text style={[styles.value, styles.plusValue]}>{row.plus ?? t('Sınırsız')}</Text>
+          </View>
+        </View>)}
       </View>)}
     </TravelPanel>
     <Text style={styles.status}>{t('Harita, arama, rota, navigasyon, yol uyarıları, mesajlar ve acil durum araçları herkese ücretsiz ve sınırsız.')}</Text>
@@ -203,11 +233,12 @@ const styles = StyleSheet.create({
   cover: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 20, paddingRight: 10, paddingVertical: 14, borderRadius: 30, borderCurve: 'continuous' },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   title: { color: travel.inverse, fontSize: 27, lineHeight: 33, fontWeight: '800', letterSpacing: -0.7, flexShrink: 1 },
-  subtitle: { color: '#E6DCFB', fontSize: 16, lineHeight: 22 },
+  subtitle: { color: '#D6E4FB', fontSize: 16, lineHeight: 22 },
   mascot: { width: 104, height: 104 },
   table: { paddingLeft: 15, paddingRight: 8, paddingVertical: 8, borderRadius: 26 },
   row: { flexDirection: 'row', alignItems: 'stretch', gap: 6, minHeight: 42 },
   feature: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 5 },
+  section: { flex: 1, minWidth: 0, alignSelf: 'flex-end', paddingTop: 14, paddingBottom: 3, color: travel.muted, fontSize: 13, lineHeight: 17, fontWeight: '700' },
   shrink: { flexShrink: 1 },
   cell: { width: 82, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
   value: { color: travel.muted, fontSize: 14, lineHeight: 18, textAlign: 'center' },

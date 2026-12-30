@@ -55,3 +55,41 @@ export async function plusHook(request, env, { json, fail, sha256, now }) {
   for (const { member } of results) await syncPlus(env, member, now);
   return json({ ok: true, updated: results.length });
 }
+
+const GIFT_DAYS = 7;
+const DAY = 86_400_000;
+/** Aynı kişi 90 günde bir hediye alabilir: üyelik hediyelerle sürüp gitmesin. */
+const GIFT_PAUSE = 90 * DAY;
+const monthOf = (now) => new Date(now).toISOString().slice(0, 7);
+
+/**
+ * ARKADAŞA HEDİYE (30 Aralık 2026): GET /v1/plus/gift → { left } · POST { to } → { ok, until }
+ * Yalnız mağazadan üye olan verebilir (`until`; hediyeyle üye olan başkasına hediye edemez), ayda bir, kabul edilmiş arkadaşa.
+ */
+export async function giftRoute(request, env, ctx, { me, method, now }, { json, fail, limited, readBody, notifyUser }) {
+  const db = env.DB, month = monthOf(now);
+  const mine = await db.prepare('SELECT until FROM plus_members WHERE member = ?1').bind(me.id).first();
+  const paying = Number(mine?.until) > now;
+  const used = await db.prepare('SELECT 1 FROM plus_gifts WHERE giver = ?1 AND month = ?2').bind(me.id, month).first();
+  if (method === 'GET') return json({ left: paying && !used ? 1 : 0 });
+  if (method !== 'POST') return fail(405, 'Yöntem desteklenmiyor');
+  if (await limited(env, 'plus-gift', me.id, 10, 3_600_000)) return fail(429, 'Çok fazla deneme. Biraz sonra tekrar dene.');
+  const to = String((await readBody(request).catch(() => null))?.to ?? '');
+  if (!paying) return fail(403, 'Hediye göndermek için Orvian Plus üyesi olmalısın.');
+  if (used) return fail(409, 'Bu ayki hediyeni gönderdin. Yenisi gelecek ay.');
+  const friend = to && to !== me.id && await db.prepare("SELECT 1 FROM friendships WHERE a = ?1 AND b = ?2 AND status = 'accepted'")
+    .bind(...[me.id, to].sort()).first();
+  if (!friend) return fail(404, 'Yalnız arkadaşlarına hediye gönderebilirsin.');
+  const theirs = await db.prepare('SELECT until, gift FROM plus_members WHERE member = ?1').bind(to).first();
+  if (Number(theirs?.until) > now) return fail(409, 'Bu arkadaşın zaten Orvian Plus üyesi.');
+  if (await db.prepare('SELECT 1 FROM plus_gifts WHERE receiver = ?1 AND created_at > ?2').bind(to, now - GIFT_PAUSE).first()) {
+    return fail(409, 'Bu arkadaşın kısa süre önce hediye aldı.');
+  }
+  // Önce hak düşülür: iki istek aynı anda gelirse ikincisi satırı yazamaz.
+  const taken = await db.prepare('INSERT OR IGNORE INTO plus_gifts (giver, month, receiver, created_at) VALUES (?1, ?2, ?3, ?4)').bind(me.id, month, to, now).run();
+  if (!taken.meta?.changes) return fail(409, 'Bu ayki hediyeni gönderdin. Yenisi gelecek ay.');
+  const until = Math.max(now, Number(theirs?.gift) || 0) + GIFT_DAYS * DAY;
+  await db.prepare('INSERT INTO plus_members (member, gift) VALUES (?1, ?2) ON CONFLICT(member) DO UPDATE SET gift = excluded.gift').bind(to, until).run();
+  await notifyUser(env, ctx, { to, from: me.id, kind: 'plusGift', vars: { name: me.name, days: GIFT_DAYS }, data: { type: 'plus_gift', userId: me.id } });
+  return json({ ok: true, until });
+}

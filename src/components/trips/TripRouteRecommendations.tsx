@@ -93,7 +93,7 @@ export function TripRouteRecommendations({ onOpen }: { onOpen: (id: string) => v
           saved={savedRouteIds.includes(item.route.id)} onOpen={openCard} onSave={toggleSave} />)}
       </ScrollView>
 
-      <Sheet title={t('Önerilen Rotalar')} visible={allOpen} appearance="minimal" swipeToClose onClose={closeList} onDismiss={afterDismiss}>
+      <Sheet title={t('Önerilen Rotalar')} visible={allOpen} appearance="minimal" onClose={closeList} onDismiss={afterDismiss}>
         {allOpen ? <View style={styles.allList}>
           {recommendations.map(({ route, title, photo }) => (
             <TravelPanel key={route.id} style={styles.listCard}>

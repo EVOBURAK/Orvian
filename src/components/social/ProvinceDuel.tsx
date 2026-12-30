@@ -115,7 +115,7 @@ export function ProvinceDuelSheet({ visible, friendId, onClose }: { visible: boo
     : rival ? <Duel key={rival.person.id} me={me} rival={rival} />
       : <Board me={me} rivals={rivals} waiting={waiting} onChoose={(id) => { haptics.selection(); choose(id); }} onInvite={invite} onAddFriend={() => setPeople(true)} />;
 
-  return <Sheet title={t('İl kapışması')} visible={visible} onClose={onClose} onBack={rival && !friendId ? () => choose(undefined) : undefined} appearance="minimal" swipeToClose>
+  return <Sheet title={t('İl kapışması')} visible={visible} onClose={onClose} onBack={rival && !friendId ? () => choose(undefined) : undefined} appearance="minimal">
     {body}
     {people ? <PeopleSheet visible startWithSearch onClose={() => setPeople(false)} /> : null}
     {Chat && chat ? <Chat visible friend={chat} onClose={() => setChat(undefined)} /> : null}

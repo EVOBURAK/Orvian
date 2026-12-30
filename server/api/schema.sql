@@ -302,6 +302,9 @@ CREATE INDEX IF NOT EXISTS journey_replies_card ON journey_replies(card,created 
 
 -- Orvian Plus (29 Aralık 2026): until = mağazanın bildirdiği bitiş, gift = elle verilen süre (ikisi de ms).
 CREATE TABLE IF NOT EXISTS plus_members (member TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, until INTEGER NOT NULL DEFAULT 0, gift INTEGER NOT NULL DEFAULT 0);
+-- Üyenin arkadaşına ayda bir verdiği 7 gün (plus.js).
+CREATE TABLE IF NOT EXISTS plus_gifts (giver TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, month TEXT NOT NULL, receiver TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, PRIMARY KEY (giver, month));
+CREATE INDEX IF NOT EXISTS plus_gifts_receiver ON plus_gifts(receiver, created_at);
 
 -- Sponsorluk ve gelir (30 Aralık 2026, sponsors.js). sponsor_stats yalnız sayı tutar: kişi, cihaz ve konum yazılmaz.
 CREATE TABLE IF NOT EXISTS sponsor_extras (id TEXT PRIMARY KEY, tier INTEGER NOT NULL DEFAULT 1, offer TEXT, code TEXT, starts_at INTEGER NOT NULL DEFAULT 0);
@@ -314,3 +317,37 @@ CREATE TABLE IF NOT EXISTS sponsor_deals (
 );
 CREATE TABLE IF NOT EXISTS sponsor_leads (id TEXT PRIMARY KEY, name TEXT NOT NULL, contact TEXT NOT NULL, city TEXT, tier INTEGER NOT NULL DEFAULT 1, note TEXT, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS partner_links (kind TEXT PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL DEFAULT 0);
+
+-- Gruplar (30 Aralık 2026, groups.js). Hazır grupların sahibi yoktur (official = 1). role: owner | admin | member | pending.
+CREATE TABLE IF NOT EXISTS travel_groups (
+ id TEXT PRIMARY KEY, name TEXT NOT NULL, search TEXT NOT NULL, topic TEXT NOT NULL, about TEXT, city TEXT, cover TEXT,
+ owner TEXT, official INTEGER NOT NULL DEFAULT 0, open INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS travel_groups_owner ON travel_groups(owner);
+CREATE TABLE IF NOT EXISTS group_members (
+ grp TEXT NOT NULL REFERENCES travel_groups(id) ON DELETE CASCADE, user TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ role TEXT NOT NULL DEFAULT 'member', created_at INTEGER NOT NULL, PRIMARY KEY (grp, user)
+);
+CREATE INDEX IF NOT EXISTS group_members_user ON group_members(user);
+CREATE TABLE IF NOT EXISTS post_groups (post TEXT PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE, grp TEXT NOT NULL REFERENCES travel_groups(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS post_groups_grp ON post_groups(grp);
+CREATE TABLE IF NOT EXISTS group_events (
+ id TEXT PRIMARY KEY, grp TEXT NOT NULL REFERENCES travel_groups(id) ON DELETE CASCADE, author TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ title TEXT NOT NULL, text TEXT, place TEXT, lat REAL, lon REAL, at INTEGER NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS group_events_grp ON group_events(grp, at);
+CREATE TABLE IF NOT EXISTS group_going (event TEXT NOT NULL REFERENCES group_events(id) ON DELETE CASCADE, user TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, PRIMARY KEY (event, user));
+CREATE INDEX IF NOT EXISTS group_going_user ON group_going(user);
+INSERT OR IGNORE INTO travel_groups (id, name, search, topic, about, official, open, created_at) VALUES
+ ('orvdag', 'Dağcılar', 'dagcilar zirve tirmanis dag', 'dag', 'Zirveler, tırmanış rotaları ve hava durumu. Dağa tek başına çıkma.', 1, 1, 1),
+ ('orvyuruyus', 'Yürüyüşçüler', 'yuruyusculer trekking patika doga', 'yuruyus', 'Patikalar, günübirlik parkurlar ve uzun yollar.', 1, 1, 2),
+ ('orvkamp', 'Kampçılar', 'kampcilar cadir kamp', 'kamp', 'Kamp yerleri, çadır, ateş ve malzeme önerileri.', 1, 1, 3),
+ ('orvbisiklet', 'Bisikletçiler', 'bisikletciler bisiklet tur pedal', 'bisiklet', 'Turlar, rotalar ve yol üstü tamir.', 1, 1, 4),
+ ('orvmoto', 'Motosikletçiler', 'motosikletciler motor viraj', 'motosiklet', 'Virajlı yollar, uzun turlar ve ekipman.', 1, 1, 5),
+ ('orvkaravan', 'Karavancılar', 'karavancilar karavan', 'karavan', 'Konaklama noktaları, su ve elektrik, yolda yaşam.', 1, 1, 6),
+ ('orvfoto', 'Fotoğrafçılar', 'fotografcilar fotograf kamera manzara', 'foto', 'En iyi ışık, en iyi açı, çekim noktaları.', 1, 1, 7),
+ ('orvtarih', 'Tarih Meraklıları', 'tarih meraklilari antik kent muze oren', 'tarih', 'Antik kentler, müzeler ve az bilinen hikâyeler.', 1, 1, 8),
+ ('orvlezzet', 'Lezzet Avcıları', 'lezzet avcilari yemek yoresel', 'lezzet', 'Yöresel yemekler, esnaf lokantaları, yol üstü molalar.', 1, 1, 9),
+ ('orvdeniz', 'Deniz ve Dalış', 'deniz dalis koy plaj tekne', 'deniz', 'Koylar, plajlar, dalış noktaları ve tekne.', 1, 1, 10),
+ ('orvkis', 'Kayak ve Kar', 'kayak kar snowboard kis', 'kis', 'Kayak merkezleri, kar durumu ve kış yolları.', 1, 1, 11),
+ ('orvaile', 'Çocuklu Geziler', 'cocuklu geziler aile cocuk', 'aile', 'Çocukla rahat gezilen yerler, molalar ve öneriler.', 1, 1, 12);

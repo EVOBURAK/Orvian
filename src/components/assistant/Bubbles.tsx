@@ -9,7 +9,7 @@ import { haptics } from '../../services/haptics';
 import { spotArea, type Spot } from '../../services/placeNames';
 import { decodeWave, voiceTime } from '../../services/social/voice';
 import { AnswerReport } from '../AiConsent';
-import { BloubAvatar } from '../BloubAvatar';
+import { OrvianAvatar } from '../OrvianAvatar';
 import { useReduceMotion } from '../motion';
 import { Pressable } from '../Pressable';
 import { TypingBubble } from '../social/chat/ChatParts';
@@ -83,7 +83,7 @@ export const AnswerBubble = memo(function AnswerBubble({ message, question, phas
   const ended = (written || !animate) && !phase;
   const rows = useMemo(() => [...(topics ?? []), ...(spots ?? [])], [topics, spots]);
   return <View style={styles.answer}>
-    {compact ? null : <BloubAvatar size={32} active={active} pose={phase ? 'thinking' : last ? 'wink' : 'idle'} />}
+    {compact ? null : <OrvianAvatar size={32} active={active} pose={phase ? 'thinking' : last ? 'wink' : 'idle'} />}
     <View style={styles.column}>
       {text ? <View style={[styles.bubble, compact && styles.bubbleCompact]}>
         {about ? <View style={styles.about}><Ionicons name="location" size={12} color={tone.accent} /><Text style={styles.aboutText} numberOfLines={1}>{about}</Text></View> : null}

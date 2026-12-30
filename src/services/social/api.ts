@@ -1,3 +1,4 @@
+import type { Group } from './groups';
 import { File, UploadTask } from 'expo-file-system';
 import { discardLabFile } from '../media/lab';
 import { shrinkPhoto, type PhotoUse } from '../media/photos';
@@ -15,14 +16,18 @@ export type SocialUser = { chosen?:boolean; id: string; name: string; handle: st
   /** Orvian Plus üyesi: mavi tik (29 Aralık 2026). */
   plus?: boolean };
 export type Relation = 'none' | 'friend' | 'outgoing' | 'incoming' | 'self';
-export type SocialPerson = SocialUser & { relation?: Relation; since?: number; posts?: number; friends?: number };
+export type SocialPerson = SocialUser & { relation?: Relation; since?: number; posts?: number; friends?: number;
+  /** "2026-11": katıldığı ay · groups: ikinizin de üyesi olduğu gruplar (yalnız profil isteğinde). */
+  joined?: string; groups?: Group[] };
 export type RemotePost = {
   id: string;
   author: { id: string; name: string; handle: string; avatar: string | null; plus?: boolean };
   title: string | null; text: string; location: string | null; kind: string | null; tags: string[];
   point: { latitude: number; longitude: number } | null;
   photo: string | null; aspect: number | null;
-  visibility: 'public' | 'friends'; story: boolean; createdAt: number;
+  visibility: 'public' | 'friends' | 'group'; story: boolean; createdAt: number;
+  /** Bir grupta paylaşıldıysa (30 Aralık 2026). */
+  group?: { id: string; name: string };
   likes: number; comments: number; liked: boolean;
 };
 export type RemoteComment = { id: string; text: string; createdAt: number; mine: boolean; author: { id: string; name: string; handle: string; avatar: string | null; plus?: boolean };

@@ -64,8 +64,7 @@ export function useVisitCelebration() {
   };
 }
 
-/** `still`: aşağı kaydırınca kapanan iOS sayfasının içi; orada silme hareketi sayfayı sürükler, sis kendiliğinden dağılır. */
-export function PassportStampHost({ still }: { still?: boolean }) {
+export function PassportStampHost() {
   const [found, setFound] = useState<Show | null>(null);
   useEffect(() => {
     hosts.push(setFound);
@@ -79,5 +78,5 @@ export function PassportStampHost({ still }: { still?: boolean }) {
   const ignored = useCallback(() => { found?.onIgnored?.(); setFound(null); }, [found]);
   if (!found) return null;
   return found.teaser ? <DiscoveryTeaser key={found.id} found={found} onOpen={open} onIgnored={ignored} />
-    : <DiscoveryMoment key={found.id} found={found} still={still} onDone={done} />;
+    : <DiscoveryMoment key={found.id} found={found} onDone={done} />;
 }

@@ -53,7 +53,7 @@ export function ExternalLinkProvider({children}:PropsWithChildren){
   };
   return <RequestLink.Provider value={request}>
     {children}
-    <Sheet title={t('İşletmeni öne çıkar')} visible={business} onClose={()=>setBusiness(false)} appearance="minimal" swipeToClose avoidKeyboard>
+    <Sheet title={t('İşletmeni öne çıkar')} visible={business} onClose={()=>setBusiness(false)} appearance="minimal" avoidKeyboard>
       {business ? <SponsorForm onSent={()=>setBusiness(false)}/> : null}
     </Sheet>
     {!!host && <Modal transparent statusBarTranslucent animationType={reduce?'none':'fade'} onRequestClose={cancel}>

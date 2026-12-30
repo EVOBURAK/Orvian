@@ -1,5 +1,6 @@
 import { cartoonMapImages } from '../../data/cartoonMapImages';
 import { vehicleMarkerProjection } from '../../data/vehicleSprites';
+import { carBodies, carDefs } from '../../data/carBodies';
 import { webVehicleImages } from '../../data/webVehicleImages';
 import { patchMapEngine } from './mapEnginePatch';
 import { FIRST_LABEL_LAYER, MAP_LIMITS, themePaint, turkeyMask, turkeyOutline, turkeyWithin, veyoraStyle } from './veyoraStyle';
@@ -10,6 +11,7 @@ import { FIRST_LABEL_LAYER, MAP_LIMITS, themePaint, turkeyMask, turkeyOutline, t
  *   RN → harita: window.veyoraMap(komut, veri)
  *     sync {removed, upserts, geometry} · region {lat, lon, deltalar} · camera {center, heading, pitch, zoom, duration}
  *     fit {points, padding, animated} · padding {top, right, bottom, left} · theme 'day'|'drive'|'night'
+ *     look {paint, relief, focus, shade} | null (keşif haritasının renk ailesi, mapLooks.ts)
  *     focus {rings, bounds, fit?} | null (şehir odağı: ilin dışı gri, kamera ille sınırlı)
  *     prefetch [[z, x, y], …] · suspend boolean (harita görünmüyorken çizim ve önden indirmeyi durdurur)
  *   harita → RN: ready · region {region, heading, pitch, zoom} · drag · click · contextmenu (uzun bas) · press {id}
@@ -22,6 +24,7 @@ function script() {
     __BASE__: veyoraStyle('day', true), __DRIVE__: themePaint('drive', 'day'), __NIGHT__: themePaint('night', 'day'),
     __GEO_MASK__: turkeyMask(), __GEO_WITHIN__: turkeyWithin(), __GEO_OUTLINE__: turkeyOutline(),
     __ART__: { ...cartoonMapImages, ...webVehicleImages },
+    __CARS__: { defs: carDefs, bodies: Object.fromEntries(Object.entries(carBodies).map(([id, { paint, detail }]) => [id, [paint, detail]])) },
   };
   return `
 // Sürükleyici görünümde harita olayları uygulamaya gitmez (kamera her karede oynuyor; dokunuş kartları kapatmasın).
@@ -44,8 +47,18 @@ for (const layer of BASE.layers) {
 }
 const FIRST_LABEL = ${JSON.stringify(FIRST_LABEL_LAYER)};
 const artwork = __ART__;
+// Garajdaki araç: "car:<gövde>:<renk>" adı gelince çizim o renkle hazırlanır (data/carBodies.ts), sonra saklanır.
+const cars = __CARS__;
+function artOf(name) {
+  if (artwork[name]) return artwork[name];
+  const [kind, body, color] = String(name).split(':'), shape = kind === 'car' && cars.bodies[body];
+  if (!shape || !/^#[0-9a-f]{6}$/i.test(color)) return undefined;
+  return artwork[name] = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="180" height="180">' + cars.defs + '<g fill="' + color + '">' + shape[0] + '</g>' + shape[1] + '</svg>');
+}
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 let theme = 'day';
+// Keşif haritasının seçilen görünümü (mapLooks.ts). Yalnız gündüz temasını boyar; navigasyon ve karanlık tema aynı kalır.
+let look = null;
 let suspended = false;
 let immersive = null;
 
@@ -221,7 +234,7 @@ const sponsorSigns = {
 function paintPin(outer, layer, animate) {
   const glyph = document.createElement('div');
   const art = layer.artwork;
-  const source = art && artwork[art.name];
+  const source = art && artOf(art.name);
   if (layer.glyph === 'signal') {
     // Direkli lamba (10 Aralık 2026): direğin dibindeki nokta ışığın OSM'deki gerçek yeri. Eskiden kutu noktanın üstüne
     // ortalanıyordu; eğik (navigasyon) haritada yolun yanında havada duruyor, hangi kavşakta olduğu seçilmiyordu.
@@ -1015,7 +1028,7 @@ function pinShape(layer) {
 const BASE_BOUNDS = ${JSON.stringify(MAP_LIMITS.bounds)};
 let focusState = null;
 function focusColors() {
-  return theme === 'night' ? { mask: '#1A1D1A', line: '#9CBDF5', glow: '#4F86E6' } : { mask: '#E3DEEC', line: '#5B3CC4', glow: '#A08CF5' };
+  return theme === 'night' ? { mask: '#1A1D1A', line: '#9CBDF5', glow: '#4F86E6' } : look && theme === 'day' ? look.focus : { mask: '#DFE4EA', line: '#1F5FC4', glow: '#6FA8F5' };
 }
 function paintFocus() {
   const c = focusColors();
@@ -1169,6 +1182,8 @@ window.veyoraMap = function (command, data) {
     applyArrow(data);
   } else if (command === 'theme') {
     applyTheme(data);
+  } else if (command === 'look') {
+    applyLook(data);
   }
 };
 let lastFit = null;
@@ -1202,9 +1217,19 @@ function applyTheme(data) {
   if (data === theme || !PAINT[data]) return;
   endWave();
   if (navigating && theme !== 'day' && data !== 'day') startWave();
-  const from = PAINT[theme], to = PAINT[data];
+  const from = PAINT[theme];
   theme = data;
-  // Aynı katman kimlikleri: yalnız iki temada farklı olan renkler değişir (rota çizgileri ve işaretler yerinde kalır).
+  repaint(from, PAINT[data]);
+}
+/** Yeni görünüm: ekranda gündüz teması varsa hemen boyanır, yoksa gündüze dönülünce. */
+function applyLook(data) {
+  const from = PAINT.day;
+  look = data;
+  PAINT.day = data ? data.paint : {};
+  if (theme === 'day') repaint(from, PAINT.day);
+}
+/** Aynı katman kimlikleri: yalnız iki temada farklı olan renkler değişir (rota çizgileri ve işaretler yerinde kalır). */
+function repaint(from, to) {
   for (const id of new Set([...Object.keys(from), ...Object.keys(to)])) {
     if (!map.getLayer(id)) continue;
     const next = to[id] || {}, base = basePaint.get(id);
@@ -1213,8 +1238,8 @@ function applyTheme(data) {
   paintFocus();
   paintShade();
   paintLight();
-  document.body.classList.toggle('night', data === 'night');
-  document.body.classList.toggle('drive', data === 'drive');
+  document.body.classList.toggle('night', theme === 'night');
+  document.body.classList.toggle('drive', theme === 'drive');
 }
 /** Binalara vuran ışık: açık navigasyon haritasında yumuşaktır, yan duvarlar sert gri çizgilere dönmez. */
 const daylight = { anchor: 'viewport', position: [1.15, 210, 30], color: '#FFFFFF', intensity: 0.5 };
@@ -1487,7 +1512,8 @@ function shadePaint() {
     ? { 'hillshade-shadow-color': '#05081499', 'hillshade-highlight-color': '#7C8DB833', 'hillshade-accent-color': '#0A0F2266' }
     : theme === 'drive'
       ? { 'hillshade-shadow-color': '#57534B5C', 'hillshade-highlight-color': '#FFFFFF70', 'hillshade-accent-color': '#6A665E40' }
-      : { 'hillshade-shadow-color': '#4C40685C', 'hillshade-highlight-color': '#FFFFFF70', 'hillshade-accent-color': '#665C8240' };
+      : look ? { 'hillshade-shadow-color': look.shade + '5C', 'hillshade-highlight-color': '#FFFFFF70', 'hillshade-accent-color': look.shade + '40' }
+      : { 'hillshade-shadow-color': '#3E4C605C', 'hillshade-highlight-color': '#FFFFFF70', 'hillshade-accent-color': '#5A687C40' };
 }
 // Yükseklik renklendirmesi: arazi örtüsü verisi 7. ölçekten önce yok; uzak bakışta ovalar nane, yaylalar kum beyazı, dağlar
 // leylak, zirveler açık görünür. Yakınlaştıkça söner, yerini orman/tarla/çayır renklerine bırakır.
@@ -1496,7 +1522,8 @@ function reliefPaint() {
     ? [0, '#1F3338', 250, '#22383A', 700, '#2E3A3C', 1300, '#3A3B3E', 2200, '#46434A', 3200, '#5B5D6B']
     : theme === 'drive'
       ? [0, '#E1EFD6', 250, '#E7EFD5', 700, '#EEECD6', 1300, '#EAE1CB', 2200, '#E0D3BC', 3200, '#F7F5F1']
-      : [0, '#DDEFE4', 250, '#E4F0E6', 700, '#EEEFEA', 1300, '#EFEAEC', 2200, '#E3DAE8', 3200, '#FBF9FE'];
+      : look ? [0, 250, 700, 1300, 2200, 3200].flatMap((height, index) => [height, look.relief[index]])
+      : [0, '#DCEFE2', 250, '#E3F0E3', 700, '#EEF0E6', 1300, '#EEEBE4', 2200, '#E0DFE0', 3200, '#FAFBFD'];
   return { 'color-relief-color': ['interpolate', ['linear'], ['elevation']].concat(stops),
     'color-relief-opacity': ['interpolate', ['linear'], ['zoom'], 4, 0.95, 7, 0.85, 9, 0.45, 11, 0] };
 }

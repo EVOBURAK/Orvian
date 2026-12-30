@@ -176,7 +176,7 @@ export function DiscoverNotifications({ onOpenTrip, badgeColor = travel.pine, ap
       {unreadCount ? <View pointerEvents="none" accessible={false} style={[styles.badge, { backgroundColor: badgeColor }]} /> : null}
     </View>
 
-    <Sheet title={t('Bildirimler')} visible={open} onClose={close} onDismiss={afterDismiss} appearance={appearance} swipeToClose>
+    <Sheet title={t('Bildirimler')} visible={open} onClose={close} onDismiss={afterDismiss} appearance={appearance}>
       {open ? <View style={styles.body}>
         {social.enabled ? <NotificationList embedded onOpen={openSocial} /> : null}
         {loading ? <ActivityIndicator style={styles.loading} size="small" color={travel.pine} accessibilityLabel={t('Bildirimler yükleniyor')} />

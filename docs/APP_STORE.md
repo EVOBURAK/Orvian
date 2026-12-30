@@ -259,11 +259,11 @@ Apple'ın verdiği sonuç: **13+** (171 ülke), Avustralya ve Vietnam **16+**, K
 | E-posta adresi | hesap, doğrulama kodu | Evet |
 | Kesin konum | gönderi konumu, canlı konum, yedekteki geziler, arkadaşlara açılan ziyaretler (il, yer, ay) | Evet |
 | Yaklaşık konum | izin verilirse trafik için 220 m'lik bölge ve hız | **Hayır** |
-| Kişiler (Contacts) | arkadaş listesi ve istekler; telefon rehberine erişilmez, Apple sosyal çevreyi bu türde sayıyor | Evet |
+| Kişiler (Contacts) | arkadaş listesi, istekler, grup üyelikleri ve buluşmaya katılım; telefon rehberine erişilmez, Apple sosyal çevreyi bu türde sayıyor | Evet |
 | Fotoğraflar veya videolar | gönderi, mesaj, profil fotoğrafı | Evet |
 | Ses verisi (Audio Data) | arkadaşa sesli mesaj. Orvian'a sesli soru yazıya çevrilir, saklanmaz | Evet |
 | E-posta veya kısa mesajlar | uygulama içi mesajlar | Evet |
-| Diğer kullanıcı içeriği | gönderi, yorum, gezi, not, masraf | Evet |
+| Diğer kullanıcı içeriği | gönderi, yorum, grup ve buluşma bilgileri, gezi, not, masraf; yapay zekâya sorulan araç modeli | Evet |
 | Kullanıcı kimliği | hesap kimliği | Evet |
 | Cihaz kimliği | bildirim anahtarı | Evet |
 | Ürün etkileşimi (Product Interaction) | uygulamanın en son kullanıldığı saat (kişi araması sırası), mesajda okundu ve yazıyor bilgisi | Evet |

@@ -1,6 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { ActivityIndicator, Image, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Pressable } from './Pressable';
 import type { NewDiscovery } from '../context/DiscoveryContext';
@@ -21,11 +22,13 @@ type Props = {
   initialPoint?: GeoPoint;
   appearance?: 'minimal';
   mode?: 'story' | 'post';
+  /** Topluluğa giden paylaşım: kitle seçimi. Verilirse sayfa not değil paylaşım olarak yazılır. */
+  audience?: ReactNode;
   onClose: () => void;
   onSubmit: (discovery: NewDiscovery) => void;
 };
 
-export function AddDiscoveryModal({ visible, region, initialPoint, appearance, mode = 'post', onClose, onSubmit }: Props) {
+export function AddDiscoveryModal({ visible, region, initialPoint, appearance, mode = 'post', audience, onClose, onSubmit }: Props) {
   const [name, setName] = useState('');
   const [area, setArea] = useState('');
   const [coordinates, setCoordinates] = useState('');
@@ -114,8 +117,8 @@ export function AddDiscoveryModal({ visible, region, initialPoint, appearance, m
 
   const minimal = appearance === 'minimal';
   const RemoveButton = minimal ? TravelIconButton : IconButton;
-  const submitTitle = story ? t('Hikâyeyi ekle') : initialPoint ? t('Keşfi kaydet') : t('Notu kaydet');
-  return <Sheet title={story ? t('Yeni hikâye') : t('Yeni keşif notu')} visible={visible} onClose={onClose} appearance={appearance} swipeToClose>
+  const submitTitle = story ? t('Hikâyeyi ekle') : audience ? t('Paylaş') : initialPoint ? t('Keşfi kaydet') : t('Notu kaydet');
+  return <Sheet title={story ? t('Yeni hikâye') : audience ? t('Yeni paylaşım') : t('Yeni keşif notu')} visible={visible} onClose={onClose} appearance={appearance}>
     <View style={styles.form}>
       <View style={[styles.media, minimal && styles.glassMedia]}>
         {photo ? <Image source={{ uri: photo.uri }} style={styles.preview} accessibilityLabel={t('Seçili fotoğraf')} /> : null}
@@ -132,7 +135,7 @@ export function AddDiscoveryModal({ visible, region, initialPoint, appearance, m
       </View>
       <Field label={initialPoint || (locationVisible && coordinates.trim()) ? t('Nokta adı') : t('Başlık (isteğe bağlı)')} value={name}
         onChange={setName} placeholder={t('Göl kıyısında bir akşam')} max={80} minimal={minimal} />
-      <Field label={t('Keşif notu')} value={description} onChange={setDescription} placeholder={t('Burada neyi keşfettin?')} max={420} multiline minimal={minimal} />
+      <Field label={audience ? t('Ne anlatmak istersin?') : t('Keşif notu')} value={description} onChange={setDescription} placeholder={t('Burada neyi keşfettin?')} max={420} multiline minimal={minimal} />
       {!initialPoint ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: locationVisible }}
         onPress={() => {
           setError('');
@@ -152,10 +155,12 @@ export function AddDiscoveryModal({ visible, region, initialPoint, appearance, m
         {initialPoint || coordinates.trim() ? <View style={styles.row}>{(['Gizli seyir noktası', 'Keşif adayı'] as const).map((item) =>
           <Choice label={item} key={item} selected={kind === item} onPress={() => setKind(item)} />)}</View> : null}
       </View> : null}
+      {audience}
       {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{tx(error)}</Text> : null}
       {minimal ? <TravelButton icon="checkmark" title={submitTitle} busy={picking} onPress={submit} />
         : <ActionButton icon="checkmark" title={submitTitle} busy={picking} onPress={submit} />}
-      <Text style={styles.privacy}>{story ? t('Hikâyen bu cihazda saklanır ve hikâye şeridinde 24 saat görünür.') : t('Not ve fotoğraf bu cihazda saklanır.')}</Text>
+      <Text style={styles.privacy}>{audience ? story ? t('Hikâyen 24 saat görünür.') : t('Paylaşımını yalnız seçtiğin kişiler görür.')
+        : story ? t('Hikâyen bu cihazda saklanır ve hikâye şeridinde 24 saat görünür.') : t('Not ve fotoğraf bu cihazda saklanır.')}</Text>
     </View>
   </Sheet>;
 }

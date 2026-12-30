@@ -1,6 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import type { StyleProp, TextStyle } from 'react-native';
 import { StyleSheet, Text, View } from 'react-native';
+import { pin } from '../appearance/darkColors';
 import { t } from '../i18n';
 import { Alert } from '../services/appAlert';
 import { haptics } from '../services/haptics';
@@ -8,6 +9,8 @@ import { Pressable } from './Pressable';
 
 /** Mavi tik: Orvian Plus üyesi. Kimlik doğrulaması değildir; dokununca bunu söyler (`explain`). */
 export const plusBlue = '#1D9BF0';
+/** Üyelik sayfasının ve kartlarının zemini: iki temada da aynı lacivert. */
+export const plusCover = [pin('#0A1A3C'), pin('#123F8F'), pin('#1D7FE0')] as const;
 
 /** Kıvrımlı mühür: üst üste dönmüş üç yuvarlak kare ve beyaz tik. */
 export function PlusBadge({ size = 16, explain = false }: { size?: number; explain?: boolean }) {

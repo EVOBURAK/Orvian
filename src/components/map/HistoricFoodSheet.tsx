@@ -47,7 +47,7 @@ const isHistoric = (spot: FoodSpot) => spot.reasons.some((reason) => reason.kind
 const isRegional = (spot: FoodSpot) => spot.reasons.some((reason) => reason.kind === 'dish' || reason.kind === 'regional');
 
 export function HistoricFoodSheet({ visible, onClose, ...props }: Props) {
-  return <Sheet appearance="minimal" visible={visible} onClose={onClose} swipeToClose title={t('Tarihî ve yöresel lezzetler')}>
+  return <Sheet appearance="minimal" visible={visible} onClose={onClose} title={t('Tarihî ve yöresel lezzetler')}>
     {visible ? <FoodContent key={props.area.latitude.toFixed(3) + ':' + props.area.longitude.toFixed(3) + ':' + props.area.latitudeDelta.toFixed(3)} {...props} /> : null}
   </Sheet>;
 }

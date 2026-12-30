@@ -117,7 +117,26 @@ sql.prepare('INSERT INTO plus_members (member, gift) VALUES (?, ?) ON CONFLICT(m
 assert.equal((await call(closed, '/v1/me')).data.user.plus, true);
 assert.deepEqual((await call(open, '/v1/plus/sync', { method: 'POST' })).data, { plus: true });
 
-// 8) Hesap silinince üyelik kaydı da silinir.
+// 8) Arkadaşa hediye: yalnız mağazadan üye, ayda bir, kabul edilmiş arkadaşa; aynı kişiye 90 günde bir.
+const gift = (to, as = 'ayse') => call(open, '/v1/plus/gift', { method: 'POST', as, body: { to } });
+assert.deepEqual((await call(open, '/v1/plus/gift')).data, { left: 0 }, 'hediyeyle üye olan hediye edemez');
+assert.equal((await gift('mert')).status, 403);
+store.set(alias, membership(now + 30 * 24 * HOUR));
+await call(open, '/v1/plus/sync', { method: 'POST' });
+assert.deepEqual((await call(open, '/v1/plus/gift')).data, { left: 1 });
+assert.equal((await gift('ayse')).status, 404);
+assert.equal((await gift('yok')).status, 404);
+const sent = await gift('mert');
+assert.equal(sent.status, 200, JSON.stringify(sent.data));
+assert.ok(sent.data.until > now + 6.9 * 24 * HOUR && sent.data.until < now + 7.1 * 24 * HOUR);
+assert.equal((await seen('/v1/me')).user.plus, true);
+assert.equal((await gift('mert')).status, 409);
+assert.deepEqual((await call(open, '/v1/plus/gift')).data, { left: 0 });
+sql.prepare("UPDATE plus_gifts SET month = '2020-01'").run();
+assert.match((await gift('mert')).data.error, /kısa süre önce/);
+
+// 9) Hesap silinince üyelik kaydı da silinir.
 await call(open, '/v1/me', { method: 'DELETE' });
-assert.equal(sql.prepare('SELECT count(*) AS n FROM plus_members').get().n, 0);
-console.log('Orvian Plus: mağaza doğrulaması, mavi tik, sınırlar, bildirim ve hesap silme geçti.');
+assert.equal(sql.prepare("SELECT count(*) AS n FROM plus_members WHERE member = 'ayse'").get().n, 0);
+assert.equal(sql.prepare('SELECT count(*) AS n FROM plus_gifts').get().n, 0);
+console.log('Orvian Plus: mağaza doğrulaması, mavi tik, sınırlar, bildirim, hediye ve hesap silme geçti.');

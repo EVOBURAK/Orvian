@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { isRunningInExpoGo, requireOptionalNativeModule } from 'expo';
 import { AppState, Linking, Platform } from 'react-native';
+import { isNavigationRunning } from '../navigation/chrome';
 import { isChatOpen } from './social/messages';
 
 /*
@@ -24,9 +25,12 @@ export type NotificationPayload =
   | { type: 'message'; userId?: string }
   | { type: 'like' | 'comment'; postId?: string }
   | { type: 'arrival' }
+  /** Bir arkadaş Orvian Plus hediye etti. */
+  | { type: 'plus_gift'; userId?: string }
   | { type: 'test' }
   // Kişiye özel (smartNotifications.ts) ve sunucunun yeni türleri.
   | { type: 'friend_post'; postId?: string }
+  | { type: 'group'; groupId?: string }
   | { type: 'digest' }
   | { type: 'place'; placeId?: string; lat?: number; lon?: number }
   | { type: 'nearby' | 'planned' }
@@ -79,19 +83,15 @@ export function onPushPreference(listener: (value: PushPreference) => void) {
 
 // ---- kurulum: ön planda gösterim + Android kanalları
 let configured = false;
-/** Uygulama açılırken bir kez. Ön plandayken sosyal bildirimler sistem afişi göstermez (uygulamanın kendi afişi var). */
+/** Uygulama açılırken bir kez. Uygulama açıkken telefon afiş göstermez, ses çalmaz: bilgi uygulamanın kendi kartıyla gelir (onForegroundNotice). */
 export function configureNotifications() {
   const N = notifications();
   if (!N || configured) return;
   configured = true;
   N.setNotificationHandler({
-    handleNotification: async (notification) => {
-      const data = notification.request.content.data as Partial<NotificationPayload> | undefined;
-      const social = data?.type === 'friend_request' || data?.type === 'friend_accepted' || data?.type === 'like' || data?.type === 'comment'
-        // Açık sohbetin kişisinden gelen mesaj zaten ekranda.
-        || (data?.type === 'message' && isChatOpen(data.userId));
-      return { shouldShowBanner: !social, shouldShowList: true, shouldPlaySound: data?.type !== 'message' || !isChatOpen(data.userId), shouldSetBadge: false };
-    },
+    // Navigasyonda uygulama kartı da çıkmaz: bildirim kaybolmasın diye sessizce telefonun listesinde bekler.
+    handleNotification: async (notification) => ({ shouldShowBanner: false, shouldPlaySound: false, shouldSetBadge: false,
+      shouldShowList: isNavigationRunning() && !openChatMessage(notification.request.content.data) }),
   });
   if (Platform.OS === 'android') {
     void N.setNotificationChannelAsync('social-v2', {
@@ -196,12 +196,26 @@ export function onNotificationTap(listener: (tap: NotificationTap) => void) {
   return ()=>{alive=false;subscription.remove();app.remove();if(frame!==undefined)cancelAnimationFrame(frame);};
 }
 
-/** Uygulama öndeyken push gelince (ör. bildirim listesini hemen tazelemek için). */
+/** Açık sohbetin kişisinden gelen mesaj zaten ekrandadır. */
+function openChatMessage(data: unknown) {
+  const message = data as Partial<NotificationPayload> | undefined;
+  return message?.type === 'message' && isChatOpen(message.userId);
+}
+/** Uygulama öndeyken bildirim gelince (ör. açık sohbeti ya da listeyi hemen tazelemek için). */
 export function onNotificationReceived(listener: (data: Partial<NotificationPayload>) => void) {
   const N = notifications();
   if (!N) return () => undefined;
-  const subscription = N.addNotificationReceivedListener((notification) => {
-    listener((notification.request.content.data ?? {}) as Partial<NotificationPayload>);
+  const subscription = N.addNotificationReceivedListener(({ request }) => listener((request.content.data ?? {}) as Partial<NotificationPayload>));
+  return () => subscription.remove();
+}
+export type ForegroundNotice = NotificationTap & { title: string; body: string };
+/** Uygulama öndeyken gelen bildirim (push ya da zamanlanmış): uygulama kendi kartını gösterir. */
+export function onForegroundNotice(listener: (notice: ForegroundNotice) => void) {
+  const N = notifications();
+  if (!N) return () => undefined;
+  const subscription = N.addNotificationReceivedListener(({ request: { identifier, content } }) => {
+    if (AppState.currentState !== 'active' || openChatMessage(content.data)) return;
+    listener({ id: identifier, data: (content.data ?? {}) as NotificationTap['data'], title: content.title ?? '', body: content.body ?? '' });
   });
   return () => subscription.remove();
 }

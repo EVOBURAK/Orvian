@@ -295,7 +295,7 @@ function SettingsSheet({ visible, settings, onClose, onChange }: { visible: bool
     <Switch accessibilityLabel={title} value={settings[key]} onValueChange={(value) => { haptics.selection(); onChange({ [key]: value }); }}
       trackColor={{ true: chat.accent, false: '#D8CFE3' }} ios_backgroundColor="#D8CFE3" thumbColor={Platform.OS === 'android' ? '#FFFFFF' : undefined} />
   </View>;
-  return <Sheet title={t('Mesaj ayarları')} visible={visible} onClose={onClose} appearance="minimal" swipeToClose>
+  return <Sheet title={t('Mesaj ayarları')} visible={visible} onClose={onClose} appearance="minimal">
     <TravelPanel style={styles.settings}>
       {line('presence', t('Çevrimiçi ve son görülme'), t('Arkadaşların ne zaman burada olduğunu görür. Kapatırsan sen de onlarınkini göremezsin.'))}
       <View style={styles.rule} />

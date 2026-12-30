@@ -1,113 +1,108 @@
-import { PostGrid } from '../profile/PostGrid';
-import { ProfileCover, profileCovers } from '../profile/ProfileCover';
-import { ProfilePortrait, ProfileStats } from '../profile/ProfileIdentity';
-import { ProvinceMap } from '../profile/ProvinceMap';
-import { useVisits } from '../../services/social/visits';
-import { PlusBadge } from '../PlusBadge';
-import { SectionHeader, TabEmpty } from '../profile/ProfileParts';
-import { useKeepMounted } from '../useKeepMounted';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect, useMemo, useState } from 'react';
-import type { ReactNode } from 'react';
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Image, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { pin } from '../../appearance/darkColors';
+import { useSocial } from '../../context/SocialContext';
 import { provincePlatesOf } from '../../data/provinceLocation';
 import { findProvince, provinces } from '../../data/provinces';
-import { Alert } from '../../services/appAlert';
-import { Pressable } from '../Pressable';
-import { useSocial } from '../../context/SocialContext';
+import { currentLocale, t, tArea, tx } from '../../i18n';
 import type { IconName } from '../../icons';
+import { Alert } from '../../services/appAlert';
+import { useAppForeground } from '../../services/appForeground';
 import { haptics } from '../../services/haptics';
 import { profileLink, shareLink } from '../../services/shareLinks';
 import { api, type RemotePost, type SocialPerson } from '../../services/social/api';
+import type { Group } from '../../services/social/groups';
+import { useRemoteFeed } from '../../services/social/useRemoteFeed';
+import { useVisits, visitWhen, type VisitRow } from '../../services/social/visits';
 import { MediaGlass } from '../Glass';
-import { Sheet } from '../Sheet';
-import { TravelMaterial, travel } from '../TravelUI';
+import { GroupCard } from '../groups/GroupParts';
 import { liquid } from '../liquid';
+import { Modal } from '../Modal';
+import { PlusBadge } from '../PlusBadge';
+import { Pressable } from '../Pressable';
+import { PostGrid } from '../profile/PostGrid';
+import { ProfileCanvas, useCoverHeight } from '../profile/ProfileCanvas';
+import { ProfileCover, profileCovers } from '../profile/ProfileCover';
+import { ProfileIdentity, ProfilePortrait, ProfileStats, type ProfileStat } from '../profile/ProfileIdentity';
+import { ProfileTabs, SectionHeader, TabEmpty } from '../profile/ProfileParts';
+import { ProvinceMap } from '../profile/ProvinceMap';
+import { journeyStages, stageAt } from '../profile/TravelMap';
+import { travel } from '../TravelUI';
+import { useKeepMounted } from '../useKeepMounted';
+import { PersonPosts } from './PersonPosts';
 
-import { t, tx, tn, currentLocale } from '../../i18n';
 /*
- * KİŞİ PROFİLİ (8 Aralık 2026): arkadaş listesinde, aramada ya da Akış'ta bir kişiye dokununca açılır.
- * Sunucudan profil (`GET /v1/users/:id`: ilişki + sayılar) ve kişinin görebildiğin paylaşımları
- * (`GET /v1/feed?scope=user`: herkese açık + arkadaşsan arkadaşlara açık olanlar) gelir.
+ * KİŞİ PROFİLİ (30 Aralık 2026'da yeniden yazıldı): kendi profilinle aynı iskelet. Kenardan kenara kapak (en sevilen
+ * fotoğrafı), taşan portre, künye, eylemler, sayılar; altında Paylaşımlar, Haritası ve Ortak gruplar sekmeleri.
+ * Profil `GET /v1/users/:id`, paylaşımlar `GET /v1/feed?scope=user` (yalnız görebildiklerin).
  */
-
-const ago = (time: number) => {
-  const minutes = Math.max(1, Math.round((Date.now() - time) / 60_000));
-  if (minutes < 60) return t('{n} dk önce', { n: minutes });
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return tn('{n} sa önce', hours);
-  const days = Math.round(hours / 24);
-  return days < 30 ? tn('{n} gün önce', days) : new Date(time).toLocaleDateString(currentLocale(), { day: 'numeric', month: 'long', year: 'numeric' });
-};
-
 export function PersonProfileSheet({ person, onClose }: { person: SocialPerson | null; onClose: () => void }) {
-  const [chat, setChat] = useState<SocialPerson>();
-  useEffect(() => { setChat(undefined); }, [person?.id]);
-  const Chat = useKeepMounted(!!chat) ? (require('./FriendChatSheet') as typeof import('./FriendChatSheet')).FriendChatSheet : null;
-  return <Sheet title={t('Profil')} visible={Boolean(person)} onClose={onClose} appearance="minimal" swipeToClose>
-    {person ? <PersonProfileBody key={person.id} person={person} onBlocked={onClose} onMessage={setChat} /> : null}
-    {Chat && person ? <Chat visible={chat?.id === person.id} friend={chat ?? person} onClose={() => setChat(undefined)} /> : null}
-  </Sheet>;
+  // Kapanırken içerik boşalmasın diye son kişi tutulur.
+  const last = useRef(person);
+  if (person) last.current = person;
+  const shown = person ?? last.current;
+  const [chat, setChat] = useState(false);
+  useEffect(() => { setChat(false); }, [person?.id]);
+  const Chat = useKeepMounted(chat) ? (require('./FriendChatSheet') as typeof import('./FriendChatSheet')).FriendChatSheet : null;
+  return <Modal visible={Boolean(person)} animationType="slide" presentationStyle="overFullScreen" onRequestClose={onClose}>
+    {shown ? <PersonProfile key={shown.id} person={shown} onClose={onClose} onBlocked={onClose} onMessage={() => setChat(true)} /> : null}
+    {Chat && shown ? <Chat visible={chat} friend={shown} onClose={() => setChat(false)} /> : null}
+  </Modal>;
 }
 
-/**
- * Kişi profilinin içeriği (29 Aralık 2026'da yeniden çizildi): kişinin en sevilen fotoğrafından boydan boya kapak, adı ve
- * portresi kapağın üstünde; altında eylemler, sayılar, paylaşımlarından çıkan il haritası, öne çıkan paylaşım ve ızgara. Hem `PersonProfileSheet` hem Mesajlar'daki sohbet (başlığa dokununca) kullanır.
- */
-export function PersonProfileBody({ person, onBlocked, header, onMessage }: { person: SocialPerson; onMessage?: (friend: SocialPerson) => void; onBlocked?: () => void; header?: ReactNode }) {
+type Tab = 'posts' | 'map' | 'groups';
+const accent = travel.accent;
+
+/** Profilin kendisi; sohbetin içinde sağdan kayan katmanda da kullanılır (`back`). */
+export function PersonProfile({ person, onClose, back, onMessage, onBlocked }: {
+  person: SocialPerson; onClose: () => void; back?: boolean; onMessage?: () => void; onBlocked: () => void;
+}) {
   const social = useSocial();
-  const [revision, refresh] = useState(0);
-  function body(content: ReactNode) {
-    return onMessage ? <View style={styles.body}>{content}</View>
-      : <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>{content}</ScrollView>;
-  }
-  const [profile, setProfile] = useState<SocialPerson | null>(null);
-  const [posts, setPosts] = useState<RemotePost[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { width } = useWindowDimensions();
+  const inner = Math.min(width, 740) - 36;
+  const coverHeight = useCoverHeight() + 26;
+  const active = useAppForeground();
+  const [profile, setProfile] = useState<SocialPerson>();
   const [failed, setFailed] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState<RemotePost | null>(null);
+  const [tab, setTab] = useState<Tab>('posts');
+  const [opened, setOpened] = useState<string>();
+  const [group, setGroup] = useState<Group>();
+  const [duel, setDuel] = useState(false);
+  const DuelSheet = useKeepMounted(duel) ? (require('./ProvinceDuel') as typeof import('./ProvinceDuel')).ProvinceDuelSheet : null;
+  const GroupSheet = group ? (require('../groups/GroupSheet') as typeof import('../groups/GroupSheet')).GroupSheet : null;
   const id = person.id;
+  const feed = useRemoteFeed(`user:${id}`, true, active);
+  const posts = useMemo(() => feed.posts.filter((post) => !post.story), [feed.posts]);
 
+  const [revision, refresh] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
-    setFailed(undefined);
-    void Promise.all([
-      api<{ user: SocialPerson }>('/v1/users/' + encodeURIComponent(id), { signal: controller.signal }),
-      api<{ posts: RemotePost[] }>('/v1/feed?scope=user&limit=30&user=' + encodeURIComponent(id), { signal: controller.signal }),
-    ]).then(([user, feed]) => {
-      if (controller.signal.aborted) return;
-      setProfile(user.user);
-      setPosts(feed.posts.filter((post) => !post.story));
-    }).catch((problem: unknown) => {
-      if (!controller.signal.aborted) setFailed(problem instanceof Error ? problem.message : t('Profil açılamadı'));
-    }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    api<{ user: SocialPerson }>('/v1/users/' + encodeURIComponent(id), { signal: controller.signal })
+      .then(({ user }) => { if (!controller.signal.aborted) { setProfile(user); setFailed(undefined); } })
+      .catch((problem: unknown) => { if (!controller.signal.aborted) setFailed(problem instanceof Error ? tx(problem.message) : t('Profil açılamadı')); });
     return () => controller.abort();
   }, [id, revision]);
+  const reload = () => { refresh((value) => value + 1); void feed.load('reset'); };
 
   const shown = profile ?? person;
-  const relation = social.relationOf(shown.id) === 'none' && shown.relation ? shown.relation : social.relationOf(shown.id);
-
+  const relation = social.relationOf(id) === 'none' && shown.relation ? shown.relation : social.relationOf(id);
+  const known = relation === 'friend' || relation === 'self';
 
   async function run(action: 'add' | 'remove') {
     setBusy(true);
     try {
       const next = await social.setFriend(shown, action);
       setProfile((current) => ({ ...(current ?? shown), relation: next }));
-      setPosts([]);
-      refresh((v) => v + 1);
+      reload();
       void social.refreshNotifications();
       if (action === 'add') haptics.success(); else haptics.selection();
     } catch (problem) {
       Alert.alert(t('Olmadı'), problem instanceof Error ? tx(problem.message) : t('Tekrar dene.'));
-    } finally {
-      setBusy(false);
-    }
+    } finally { setBusy(false); }
   }
-
   function friendPress() {
     if (relation === 'none' || relation === 'incoming') { void run('add'); return; }
     Alert.alert(relation === 'friend' ? t('{name} arkadaşlıktan çıkarılsın mı?', { name: shown.name }) : t('İstek geri çekilsin mi?'), undefined, [
@@ -115,130 +110,146 @@ export function PersonProfileBody({ person, onBlocked, header, onMessage }: { pe
       { text: relation === 'friend' ? t('Çıkar') : t('Geri çek'), style: 'destructive', onPress: () => { void run('remove'); } },
     ]);
   }
-
   function more() {
     Alert.alert(shown.name, '@' + shown.handle, [
-      { text: t('Şikâyet et'), onPress: () => { void social.report('user:' + shown.id, 'kişi').then(() => Alert.alert(t('Teşekkürler'), t('Şikâyetin incelenecek.'))).catch(() => undefined); } },
+      { text: t('Şikâyet et'), onPress: () => { void social.report('user:' + id, 'kişi').then(() => Alert.alert(t('Teşekkürler'), t('Şikâyetin incelenecek.'))).catch(() => Alert.alert(t('Gönderilemedi'), t('Tekrar dene.'))); } },
       { text: t('Engelle'), style: 'destructive', onPress: () => {
         Alert.alert(t('{name} engellensin mi?', { name: shown.name }), t('Birbirinizin paylaşımlarını görmezsiniz ve arkadaşlığınız biter.'), [
           { text: t('Vazgeç'), style: 'cancel' },
-          { text: t('Engelle'), style: 'destructive', onPress: () => { void social.block(shown.id).then(() => { haptics.success(); onBlocked?.(); }).catch(() => undefined); } },
+          { text: t('Engelle'), style: 'destructive', onPress: () => { void social.block(id).then(() => { haptics.success(); onBlocked(); }).catch(() => Alert.alert(t('Engellenemedi'), t('Tekrar dene.'))); } },
         ]);
       } },
       { text: t('Kapat'), style: 'cancel' },
     ]);
   }
 
-  const known = relation === 'friend' || relation === 'self';
-  const link = profileLink(shown.handle);
-  const message = onMessage && relation === 'friend' ? <Action key="message" primary icon="chatbubble-ellipses-outline" label={t('Mesaj gönder')} onPress={() => onMessage(shown)} /> : null;
-  const actions = relation === 'self' ? null
-    : relation === 'incoming' ? <>
-      <Action primary icon="checkmark" label={t('İsteği kabul et')} busy={busy} onPress={friendPress} />
-      <Action label={t('Reddet')} spoken={t('İsteği reddet')} busy={busy} onPress={() => { void run('remove'); }} />
-    </> : <>
-      {message}
-      {relation === 'friend' ? <Action icon="checkmark-done" label={t('Arkadaşsınız')} busy={busy} onPress={friendPress} />
-        : relation === 'outgoing' ? <Action icon="time-outline" label={t('İstek gönderildi')} busy={busy} onPress={friendPress} />
-          : <Action primary icon="person-add" label={t('Arkadaş ekle')} busy={busy} onPress={friendPress} />}
-    </>;
-  const likes = posts.reduce((sum, post) => sum + post.likes, 0);
-  // En sevilen fotoğraf öne çıkan kartta; kapakta bir sonraki durur ki aynı kare iki kez görünmesin.
-  const photos = useMemo(() => posts.filter((post) => post.photo).sort((a, b) => b.likes - a.likes || b.createdAt - a.createdAt), [posts]);
-  const best = photos.length > 1 && photos[0].likes > 0 ? photos[0] : undefined;
-  const cover = (best ? photos[1] : photos[0])?.photo;
+  // En sevilen fotoğraf kapakta durur; ızgarada zaten kendi yerinde.
+  const cover = useMemo(() => posts.filter((post) => post.photo).sort((a, b) => b.likes - a.likes || b.createdAt - a.createdAt)[0]?.photo, [posts]);
   // Arkadaş ziyaretlerini paylaşıyorsa gerçekten gittiği iller; değilse paylaşımlarından çıkanlar.
   const { friends: sharing } = useVisits();
-  const visits = sharing.find((item) => item.id === shown.id);
-  const [duel, setDuel] = useState(false);
-  const DuelSheet = useKeepMounted(duel) ? (require('./ProvinceDuel') as typeof import('./ProvinceDuel')).ProvinceDuelSheet : null;
+  const visits = sharing.find((item) => item.id === id);
   const posted = useMemo(() => {
     const points = posts.flatMap((post) => post.point ? [post.point] : []);
     // Noktası olmayan paylaşımda ("Uzungöl, Trabzon") il adından bakılır.
     const named = posts.flatMap((post) => post.point ? [] : (post.location ?? '').split(/[,·/]/).flatMap((part) => findProvince(part.trim())?.plate ?? []));
     return [...new Set([...(points.length ? provincePlatesOf(points) : []), ...named])].filter(Boolean);
   }, [posts]);
+  const plates = visits?.plates ?? posted;
+  const groups = profile?.groups ?? [];
+  const likes = posts.reduce((sum, post) => sum + post.likes, 0);
+  const link = profileLink(shown.handle);
+  const first = (name: string) => name.split(' ')[0];
 
-  if (open) return body(<>
-    {header}
-    <Pressable accessibilityRole="button" accessibilityLabel={t('{name} profiline dön', { name: shown.name })} onPress={() => setOpen(null)}
-      style={({ pressed }) => [styles.backRow, pressed && styles.pressed]}>
-      <Ionicons name="chevron-back" size={18} color={profileTint} />
-      <Text style={styles.backText}>{shown.name}</Text>
-    </Pressable>
-    <PostDetail post={open} />
-  </>);
+  const tabs: readonly { id: Tab; label: string; icon: IconName; iconOn: IconName }[] = [
+    { id: 'posts', label: 'Paylaşımlar', icon: 'grid-outline', iconOn: 'grid' },
+    { id: 'map', label: 'Haritası', icon: 'map-outline', iconOn: 'map' },
+    ...(groups.length ? [{ id: 'groups' as const, label: 'Ortak gruplar', icon: 'people-outline' as const, iconOn: 'people' as const }] : []),
+  ];
+  const showMap = () => setTab('map');
+  const stats: ProfileStat[] = [
+    { label: 'Paylaşım', value: profile?.posts ?? (feed.loading ? undefined : posts.length), onPress: () => setTab('posts') },
+    { label: 'Arkadaş', value: profile?.friends },
+    ...(visits ? [{ label: 'İl', value: plates.length, of: '/81', onPress: showMap }] : [{ label: 'Beğeni', value: feed.loading && !posts.length ? undefined : likes }]),
+  ];
+  const actions = relation === 'self' ? undefined
+    : relation === 'incoming' ? <>
+      <Action primary icon="checkmark" label={t('İsteği kabul et')} busy={busy} onPress={friendPress} />
+      <Action label={t('Reddet')} spoken={t('İsteği reddet')} busy={busy} onPress={() => { void run('remove'); }} />
+    </> : relation === 'friend' ? <>
+      {onMessage ? <Action primary icon="chatbubble-ellipses" label={t('Mesaj')} onPress={onMessage} /> : null}
+      <Action icon="checkmark-done" label={t('Arkadaşsınız')} busy={busy} onPress={friendPress} />
+      {visits ? <Action icon="git-compare" label={t('Kapış')} spoken={t('İl kapışması')} onPress={() => { haptics.selection(); setDuel(true); }} /> : null}
+    </> : relation === 'outgoing' ? <Action icon="time-outline" label={t('İstek gönderildi')} busy={busy} onPress={friendPress} />
+      : <Action primary icon="person-add" label={t('Arkadaş ekle')} busy={busy} onPress={friendPress} />;
 
-  return body(<>
-    {header}
-    <View style={styles.hero}>
-      {cover ? <Image source={{ uri: cover }} style={styles.heroImage} resizeMode="cover" accessible={false} /> : <ProfileCover index={coverOf(shown.id)} accent={profileTint} />}
-      <LinearGradient pointerEvents="none" colors={[pin('#160C2E66'), pin('#160C2E00'), pin('#160C2E8C'), pin('#160C2EF2')]} locations={[0, 0.28, 0.62, 1]} style={StyleSheet.absoluteFill} />
-      <View style={styles.corner}>
-        {link ? <CoverButton icon="share-outline" label={t('Profili paylaş')}
-          onPress={() => { haptics.selection(); void shareLink(link, { title: shown.name + ' · Orvian' }); }} /> : null}
+  return <>
+    <ProfileCanvas page coverHeight={coverHeight}
+      cover={cover ? <View style={styles.cover}>
+        <Image source={{ uri: cover }} style={styles.coverImage} resizeMode="cover" accessible={false} />
+        <LinearGradient pointerEvents="none" colors={[pin('#08122699'), pin('#08122600'), pin('#08122659')]} locations={[0, 0.5, 1]} style={StyleSheet.absoluteFill} />
+      </View> : <ProfileCover index={coverOf(id)} accent={accent} bar />}
+      toolbar={<>
+        <CoverButton icon={back ? 'chevron-back' : 'chevron-down'} label={back ? t('Sohbete dön') : t('Kapat')} onPress={onClose} />
+        <View style={styles.flex} />
+        {link ? <CoverButton icon="share-outline" label={t('Profili paylaş')} onPress={() => { haptics.selection(); void shareLink(link, { title: shown.name + ' · Orvian' }); }} /> : null}
         {relation !== 'self' ? <CoverButton icon="ellipsis-horizontal" label={t('Diğer seçenekler')} onPress={more} /> : null}
+      </>}
+      title={<View style={styles.barTitle}>
+        <Pressable accessibilityRole="button" accessibilityLabel={back ? t('Sohbete dön') : t('Kapat')} hitSlop={8} onPress={onClose} style={styles.barBack}><Ionicons name={back ? 'chevron-back' : 'chevron-down'} size={22} color={travel.ink} /></Pressable>
+        <ProfilePortrait name={shown.name} uri={shown.avatar} accent={accent} size={34} rim={1} />
+        <Text style={styles.barName} numberOfLines={1}>{shown.name}</Text>
+        {shown.plus ? <PlusBadge size={18} /> : null}
+      </View>}>
+      <ProfileIdentity name={shown.name} plus={shown.plus} uri={shown.avatar} accent={accent} handle={shown.handle} badge={relation === 'friend' ? 'Arkadaşın' : undefined} bio={shown.bio}
+        link={<Facts joined={profile?.joined} plates={visits ? plates.length : 0} />} actions={actions} />
+      <ProfileStats items={stats} />
+      <ProfileTabs items={tabs} value={tabs.some((item) => item.id === tab) ? tab : 'posts'} accent={accent} onChange={setTab} />
+      <View style={styles.tabBody}>
+        {tab === 'map' ? <MapTab name={first(shown.name)} plates={plates} places={visits?.places} width={inner} known={known} />
+          : tab === 'groups' && groups.length ? <View style={styles.groups}>{groups.map((item) => <GroupCard key={item.id} group={item} onOpen={(next) => { haptics.selection(); setGroup(next); }} />)}</View>
+            : feed.loading && !posts.length ? <ActivityIndicator color={travel.pine} style={styles.spinner} />
+              : (failed || feed.error) && !posts.length ? <TabEmpty icon="cloud-offline-outline" title={t('Bağlantı kurulamadı')} body={failed ?? tx(feed.error ?? '')} action={t('Tekrar dene')} actionIcon="refresh" onAction={reload} />
+                : !posts.length ? <TabEmpty icon={known || !profile?.posts ? 'images-outline' : 'lock-closed-outline'} title={known || !profile?.posts ? t('Henüz paylaşım yok') : t('Paylaşımlar gizli')}
+                  body={known || !profile?.posts ? t('Paylaşınca burada görünür.') : t('Arkadaş olunca arkadaşlara açık olanları görürsün.')} />
+                  : <>
+                    <PostGrid posts={posts} onOpen={(post: RemotePost) => setOpened(post.id)} />
+                    {feed.more ? <Pressable accessibilityRole="button" disabled={feed.loading} onPress={() => { void feed.load('more'); }} style={({ pressed }) => [styles.more, pressed && styles.pressed]}>
+                      {feed.loading ? <ActivityIndicator color={travel.pine} /> : <Text style={styles.moreText}>{t('Daha fazla göster')}</Text>}
+                    </Pressable> : null}
+                  </>}
       </View>
-      <View style={styles.who}>
-        <View style={styles.face}><ProfilePortrait name={shown.name} uri={shown.avatar} accent={profileTint} size={82} rim={0} /></View>
-        <View style={styles.nameRow}>
-          <Text accessibilityRole="header" style={[styles.name, shown.name.length > 16 && styles.longName]} numberOfLines={2}>{shown.name}</Text>
-          {shown.plus ? <PlusBadge size={25} explain /> : null}
-        </View>
-        <Text style={styles.handle} numberOfLines={1}>@{shown.handle}{relation === 'friend' ? ' · ' + t('Arkadaşın') : ''}</Text>
-      </View>
-    </View>
-    {shown.bio ? <Text style={styles.bio}>{shown.bio}</Text> : null}
-    {actions ? <View style={styles.actions}>{actions}</View> : null}
-    <ProfileStats items={[
-      { label: 'Paylaşım', value: profile?.posts ?? (loading ? undefined : posts.length) },
-      { label: 'Arkadaş', value: profile?.friends },
-      { label: 'Beğeni', value: loading && !posts.length ? undefined : likes },
-    ]} />
-    {visits || posted.length ? <PlacesMap name={shown.name} plates={visits?.plates ?? posted} visited={!!visits} onDuel={visits ? () => { haptics.selection(); setDuel(true); } : undefined} /> : null}
-    {DuelSheet ? <DuelSheet visible={duel} friendId={shown.id} onClose={() => setDuel(false)} /> : null}
-
-    {loading && !posts.length ? <ActivityIndicator color={travel.pine} style={styles.spinner} />
-      : failed ? <TabEmpty icon="cloud-offline-outline" title={t('Bağlantı kurulamadı')} body={tx(failed)} action={t('Tekrar dene')} actionIcon="refresh" onAction={() => refresh((v) => v + 1)} />
-        : !posts.length ? <TabEmpty icon={known ? 'albums-outline' : 'lock-closed-outline'} title={known ? t('Henüz paylaşım yok') : t('Paylaşımlar gizli')}
-          body={known ? t('Paylaşınca burada görünür.') : t('Arkadaş olunca arkadaşlara açık olanları görürsün.')} />
-          : <View>
-            {best ? <Featured post={best} onOpen={() => setOpen(best)} /> : null}
-            <SectionHeader title={t('Paylaşımlar')} note={String(profile?.posts ?? posts.length)} />
-            <PostGrid posts={posts} onOpen={setOpen} />
-          </View>}
-  </>);
+    </ProfileCanvas>
+    {opened ? <PersonPosts name={shown.name} start={opened} feed={feed} onClose={() => setOpened(undefined)} /> : null}
+    {DuelSheet ? <DuelSheet visible={duel} friendId={id} onClose={() => setDuel(false)} /> : null}
+    {GroupSheet && group ? <GroupSheet key={group.id} id={group.id} initial={group} onClose={() => { setGroup(undefined); refresh((value) => value + 1); }} /> : null}
+  </>;
 }
 
-/** Gittiği iller (ziyaretlerini paylaşan arkadaş) ya da paylaşımlarında konum olan iller. İkisini de yalnız görebildiğin kadarıyla. */
-function PlacesMap({ name, plates, visited, onDuel }: { name: string; plates: number[]; visited: boolean; onDuel?: () => void }) {
-  const [width, setWidth] = useState(0);
-  const names = plates.flatMap((plate) => provinces.find((item) => item.plate === plate)?.name ?? []);
-  return <View style={styles.places} onLayout={(event) => setWidth(Math.floor(event.nativeEvent.layout.width) - 28)}>
-    <View style={styles.placesHead}>
-      <Text style={styles.placesTitle}>{t(visited ? 'Gittiği iller' : 'Paylaştığı iller')}</Text>
-      <Text style={styles.placesCount}>{plates.length}{visited ? <Text style={styles.placesOf}> {t('/ 81 il')}</Text> : null}</Text>
-    </View>
-    {width > 0 ? <View accessible accessibilityLabel={name + ': ' + names.map((item) => tx(item)).join(', ')}><ProvinceMap open={plates} width={width} /></View> : null}
-    <Text style={styles.placesNames} numberOfLines={2}>{names.slice(0, 6).map((item) => tx(item)).join(' · ')}{names.length > 6 ? ' +' + (names.length - 6) : ''}</Text>
-    {onDuel ? <View style={styles.duel}><Action icon="git-compare-outline" label={t('İl kapışması')} onPress={onDuel} /></View> : null}
+/** Künyenin altındaki iki bilgi: gezgin seviyesi (ziyaretlerini paylaşıyorsa) ve ne zamandır burada olduğu. */
+function Facts({ joined, plates }: { joined?: string; plates: number }) {
+  const [year, month] = (joined ?? '').split('-').map(Number);
+  const stage = plates ? journeyStages[stageAt(plates)] : undefined;
+  if (!year && !stage) return null;
+  return <View style={styles.facts}>
+    {stage ? <Fact icon={stage.icon} text={t(stage.title)} /> : null}
+    {year ? <Fact icon="calendar-outline" text={t('{date} tarihinde katıldı', { date: new Date(year, month - 1, 1).toLocaleDateString(currentLocale(), { month: 'long', year: 'numeric' }) })} /> : null}
   </View>;
 }
+function Fact({ icon, text }: { icon: IconName; text: string }) {
+  return <View style={styles.fact}><Ionicons name={icon} size={15} color={travel.pine} /><Text style={styles.factText}>{text}</Text></View>;
+}
 
-/** En çok beğenilen fotoğraf, büyük. */
-function Featured({ post, onOpen }: { post: RemotePost; onOpen: () => void }) {
-  const caption = post.title || post.text;
-  return <Pressable accessibilityRole="button" accessibilityLabel={t('En sevilen paylaşımı') + (caption ? ', ' + caption : '')} onPress={onOpen} style={({ pressed }) => [styles.featured, pressed && styles.pressed]}>
-    <Image source={{ uri: post.photo ?? undefined }} style={styles.heroImage} resizeMode="cover" accessible={false} />
-    <LinearGradient pointerEvents="none" colors={[pin('#160C2E00'), pin('#160C2ED9')]} locations={[0.45, 1]} style={StyleSheet.absoluteFill} />
-    <View style={styles.featuredText}>
-      <View style={styles.flex}>
-        <Text style={styles.featuredLabel}>{t('En sevilen paylaşımı')}</Text>
-        {caption ? <Text style={styles.featuredTitle} numberOfLines={2}>{caption}</Text> : null}
-      </View>
-      <Ionicons name="heart" size={17} color={pin('#FFFFFF')} /><Text style={styles.featuredLikes}>{post.likes.toLocaleString(currentLocale())}</Text>
+/** Gittiği iller (ziyaretlerini paylaşan arkadaş) ya da paylaşımlarında konum olan iller; altında son gittiği yerler. */
+function MapTab({ name, plates, places, width, known }: { name: string; plates: number[]; places?: readonly VisitRow[]; width: number; known: boolean }) {
+  const recent = useMemo(() => {
+    if (!places?.length) return [];
+    const { offlinePlaceById } = require('../../data/turkeyPlaces') as typeof import('../../data/turkeyPlaces');
+    return [...places].sort((a, b) => b[1] - a[1]).slice(0, 24).flatMap(([placeId, month]) => { const place = offlinePlaceById(placeId); return place ? [{ place, month }] : []; }).slice(0, 8);
+  }, [places]);
+  const names = plates.flatMap((plate) => provinces.find((item) => item.plate === plate)?.name ?? []);
+  if (!plates.length) return <TabEmpty icon="map-outline" title={t('Haritası henüz boş')}
+    body={known ? t('{name} gezilerini paylaşınca gittiği iller burada boyanır.', { name }) : t('Arkadaş olunca paylaştığı geziler burada görünür.')} />;
+  return <View style={styles.map}>
+    <View style={styles.mapHead}>
+      <Text accessibilityRole="header" style={styles.mapTitle}>{t(places ? 'Gittiği iller' : 'Paylaştığı iller')}</Text>
+      <Text style={styles.mapCount}>{plates.length}{places ? <Text style={styles.mapOf}> {t('/ 81 il')}</Text> : null}</Text>
     </View>
-  </Pressable>;
+    <View accessible accessibilityLabel={name + ': ' + names.map((item) => tx(item)).join(', ')}><ProvinceMap open={plates} width={width} /></View>
+    <View style={styles.pills}>
+      {names.slice(0, 12).map((item) => <View key={item} style={styles.pill}><Text style={styles.pillText}>{tx(item)}</Text></View>)}
+      {names.length > 12 ? <Text style={styles.pillMore}>{'+' + (names.length - 12)}</Text> : null}
+    </View>
+    {recent.length ? <View style={styles.recent}>
+      <SectionHeader title={t('Son gittiği yerler')} />
+      {recent.map(({ place, month }) => <View key={place.id} style={styles.place}>
+        <View style={styles.placeIcon}><Ionicons name="location" size={18} color={travel.pine} /></View>
+        <View style={styles.flex}>
+          <Text style={styles.placeName} numberOfLines={1}>{tx(place.name)}</Text>
+          <Text style={styles.placeArea} numberOfLines={1}>{[tArea(place.region), visitWhen(month)].filter(Boolean).join(' · ')}</Text>
+        </View>
+      </View>)}
+    </View> : null}
+  </View>;
 }
 
 /** Fotoğraflı paylaşımı olmayan kişinin kapağı: kimliğinden hep aynı fotoğraf seçilir, profiller birbirine benzemesin. */
@@ -252,7 +263,7 @@ function coverOf(id: string) {
 function CoverButton({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [styles.coverButton, pressed && styles.pressed]}>
     <MediaGlass radius={22} />
-    <Ionicons name={icon} size={20} color="#FFFFFF" />
+    <Ionicons name={icon} size={21} color={pin('#FFFFFF')} />
   </Pressable>;
 }
 
@@ -265,63 +276,37 @@ function Action({ icon, label, spoken, primary, busy, onPress }: { icon?: IconNa
   </Pressable>;
 }
 
-function PostDetail({ post }: { post: RemotePost }) {
-  return <View style={styles.body}>
-    {post.photo ? <Image source={{ uri: post.photo }} resizeMode="cover"
-      style={[styles.detailImage, { width: "100%", aspectRatio: Math.max(0.6, Math.min(1.8, post.aspect ?? 1)) }]} /> : null}
-    <View style={styles.detailCard}>
-      <TravelMaterial radius={22} />
-      {post.title ? <Text style={styles.detailTitle}>{post.title}</Text> : null}
-      {post.text ? <Text style={styles.detailText}>{post.text}</Text> : null}
-      <View style={styles.detailMeta}>
-        {post.location ? <><Ionicons name="location-outline" size={14} color={travel.muted} /><Text style={styles.detailMetaText}>{tx(post.location)}</Text></> : null}
-        <Text style={styles.detailMetaText}>{ago(post.createdAt)}</Text>
-        <Ionicons name={post.liked ? 'heart' : 'heart-outline'} size={14} color={travel.muted} /><Text style={styles.detailMetaText}>{tx(post.likes)}</Text>
-        <Ionicons name="chatbubble-outline" size={13} color={travel.muted} /><Text style={styles.detailMetaText}>{tx(post.comments)}</Text>
-      </View>
-    </View>
-  </View>;
-}
-
-const { ink, muted, accent: profileTint } = travel;
-
 const styles = StyleSheet.create({
-  body: { paddingBottom: 40, gap: 14 },
   pressed: { opacity: 0.67 },
   flex: { flex: 1, minWidth: 0 },
-  hero: { height: 340, borderRadius: 32, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: pin('#2A1B4E'), justifyContent: 'flex-end' },
-  heroImage: { ...StyleSheet.absoluteFill, width: 'auto', height: 'auto' },
-  corner: { position: 'absolute', top: 12, end: 12, flexDirection: 'row', gap: 8 },
-  who: { padding: 18, gap: 2 },
-  face: { alignSelf: 'flex-start', borderRadius: 45, borderWidth: 3, borderColor: pin('#FFFFFF'), marginBottom: 8 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  name: { flexShrink: 1, color: pin('#FFFFFF'), fontSize: 34, lineHeight: 40, fontWeight: '900', letterSpacing: -1.1 },
-  longName: { fontSize: 27, lineHeight: 33, letterSpacing: -0.8 },
-  handle: { color: pin('#E6DDF8'), fontSize: 16, lineHeight: 22, fontWeight: '600' },
-  bio: { color: travel.ink, fontSize: 16, lineHeight: 23, paddingHorizontal: 4 },
-  actions: { flexDirection: 'row', gap: 10 },
-  places: { borderRadius: 28, borderCurve: 'continuous', padding: 14, gap: 10, backgroundColor: travel.surface, borderWidth: 1, borderColor: travel.line },
-  placesHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, paddingHorizontal: 4 },
-  placesTitle: { flexShrink: 1, color: travel.ink, fontSize: 19, lineHeight: 25, fontWeight: '800', letterSpacing: -0.4 },
-  placesCount: { color: travel.pine, fontSize: 24, lineHeight: 29, fontWeight: '900', fontVariant: ['tabular-nums'] },
-  placesOf: { color: travel.muted, fontSize: 15, fontWeight: '700' },
-  duel: { flexDirection: 'row' },
-  placesNames: { color: travel.muted, fontSize: 15, lineHeight: 21, fontWeight: '600', paddingHorizontal: 4 },
-  featured: { height: 250, borderRadius: 28, borderCurve: 'continuous', overflow: 'hidden', justifyContent: 'flex-end', backgroundColor: pin('#2A1B4E'), marginBottom: 8 },
-  featuredText: { flexDirection: 'row', alignItems: 'flex-end', gap: 6, padding: 16 },
-  featuredLabel: { color: pin('#E6DDF8'), fontSize: 14, lineHeight: 19, fontWeight: '700' },
-  featuredTitle: { color: pin('#FFFFFF'), fontSize: 19, lineHeight: 25, fontWeight: '800', letterSpacing: -0.4 },
-  featuredLikes: { color: pin('#FFFFFF'), fontSize: 16, lineHeight: 20, fontWeight: '800' },
+  cover: { ...StyleSheet.absoluteFill, overflow: 'hidden', backgroundColor: pin('#16233F') },
+  coverImage: { ...StyleSheet.absoluteFill, width: 'auto', height: 'auto' },
   coverButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  action: { flex: 1, minHeight: 50, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 25, borderCurve: 'continuous', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
+  barTitle: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  barBack: { width: 32, height: 40, alignItems: 'center', justifyContent: 'center' },
+  barName: { flexShrink: 1, color: travel.ink, fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: -0.3 },
+  facts: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 12 },
+  fact: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32, paddingHorizontal: 12, paddingVertical: 5, borderRadius: 16, backgroundColor: travel.mint },
+  factText: { flexShrink: 1, color: travel.ink, fontSize: 14, lineHeight: 18, fontWeight: '600' },
+  action: { flex: 1, minHeight: 50, paddingHorizontal: 8, paddingVertical: 8, borderRadius: 25, borderCurve: 'continuous', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   actionText: { flexShrink: 1, fontSize: 15, lineHeight: 19, fontWeight: '700', textAlign: 'center' },
-  spinner: { paddingVertical: 34 },
-  backRow: { flexDirection: 'row', alignItems: 'center', gap: 2, minHeight: 36, alignSelf: 'flex-start' },
-  backText: { color: profileTint, fontSize: 15, fontWeight: '700' },
-  detailImage: { borderRadius: 22, alignSelf: 'center', backgroundColor: '#DCCDF3' },
-  detailCard: { borderRadius: 22, padding: 16, gap: 8 },
-  detailTitle: { color: ink, fontSize: 19, fontWeight: '900' },
-  detailText: { color: ink, fontSize: 15, lineHeight: 22 },
-  detailMeta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5 },
-  detailMetaText: { color: muted, fontSize: 13, fontWeight: '600', marginRight: 6 },
+  tabBody: { paddingTop: 16, minHeight: 260 },
+  spinner: { paddingVertical: 44 },
+  more: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 24, backgroundColor: travel.mint, marginTop: 14 },
+  moreText: { color: travel.pine, fontSize: 15, fontWeight: '800' },
+  groups: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  map: { gap: 14 },
+  mapHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 },
+  mapTitle: { flexShrink: 1, color: travel.ink, fontSize: 20, lineHeight: 26, fontWeight: '800', letterSpacing: -0.5 },
+  mapCount: { color: travel.pine, fontSize: 26, lineHeight: 31, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  mapOf: { color: travel.muted, fontSize: 15, fontWeight: '700' },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  pill: { minHeight: 32, justifyContent: 'center', paddingHorizontal: 13, borderRadius: 16, backgroundColor: travel.mint },
+  pillText: { color: travel.ink, fontSize: 14, lineHeight: 18, fontWeight: '600' },
+  pillMore: { color: travel.muted, fontSize: 15, fontWeight: '700' },
+  recent: { gap: 6, paddingTop: 6 },
+  place: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  placeIcon: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: travel.mint },
+  placeName: { color: travel.ink, fontSize: 16, lineHeight: 21, fontWeight: '700' },
+  placeArea: { color: travel.muted, fontSize: 14, lineHeight: 19 },
 });

@@ -5,12 +5,12 @@
  *    araçları, akış ve mesajlaşma. Yolda ve tehlikede ödeme istenmez.
  *  - Günlük hak: Orvian'a maliyeti olan işler (yapay zekâ, yol süresi tabloları, gün planı).
  *  - Aynı anda: çok gezi ve çok bölge isteyenler için.
- *  - Yalnız Plus: görünüm seçenekleri, plan dosyaları, uzun sesli mesaj, mavi tik, banner ve sesli reklamın kalkması (haritadaki sponsorlu yer kalır).
+ *  - Yalnız Plus: görünüm seçenekleri (harita, araç ve rota rengi, kapaklar), plan dosyaları, sürüş raporunun geçmişi, uzun sesli mesaj, mavi tik, banner ve sesli reklamın kalkması (haritadaki sponsorlu yer kalır).
  */
-/** `dayPlan`: Günün planı, gezide otomatik plan, Akıllı gün planı ve Şehir paketi. `roadTime`: Kaç Saatlik Yol? ve Ortada Buluşalım. */
-export const dailyLimits = { ask: 5, dayPlan: 2, roadTime: 3 } as const;
-/** Bitmemiş gezi ve indirilmiş bölge. */
-export const countLimits = { trips: 3, offline: 1 } as const;
+/** `dayPlan`: Günün planı, gezide otomatik plan, Akıllı gün planı ve Şehir paketi. `roadTime`: Kaç Saatlik Yol? ve Ortada Buluşalım. `bestTime`: En iyi kalkış saati. */
+export const dailyLimits = { ask: 5, dayPlan: 2, roadTime: 3, bestTime: 2 } as const;
+/** Bitmemiş gezi, indirilmiş bölge, garajdaki araç ve yakıt defterindeki dolum. */
+export const countLimits = { trips: 3, offline: 1, garage: 1, fills: 5 } as const;
 export const freeVoiceMs = 60_000;
 /** Plus'ta "sınırsız": sunucu yalnız kötüye kullanıma karşı bu kadarında durur (server/api/ai.js PLUS_DAILY). */
 export const plusDailyAsks = 300;
@@ -28,7 +28,7 @@ export const plannedPrices = [
 
 export type DailyFeature = keyof typeof dailyLimits;
 export type CountFeature = keyof typeof countLimits;
-export type PlusFeature = DailyFeature | CountFeature | 'voice' | 'files' | 'looks';
+export type PlusFeature = DailyFeature | CountFeature | 'voice' | 'files' | 'looks' | 'report';
 
 /** Yalnız Plus'ta seçilen görünümler. Üyelik bitince seçili olan kalır, yenisi seçilemez. */
 export const plusLooks = {
@@ -37,4 +37,6 @@ export const plusLooks = {
   passportCover: (id: string) => id === 'stone' || id === 'illustrated',
   passportFrame: (id: string) => id === 'ring' || id === 'archive',
   routeColor: (id: string) => id !== 'mavi' && id !== 'mor',
+  mapLook: (id: string) => id !== 'orvian' && id !== 'lavanta',
+  carColor: (id: string) => id !== 'mavi' && id !== 'beyaz',
 };

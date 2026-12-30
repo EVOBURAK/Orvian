@@ -107,7 +107,7 @@ const AFTER = words('ilcesi ilcesinde ilcesine ilcesinden ili ilinde iline ilind
   + 'mahallesi semti semtinde merkez merkezi merkezinde merkezde merkezine sahili sahilinde plaji plajinda plajina antik oren harabeleri harabelerine harabelerinde yaylasi '
   + 'yaylasinda yaylasina adasi adasinda adasina golu golunde golune bolgesi bolgesinde civari civarinda cevresi cevresinde yakini yakininda yakinlarinda tarafinda taraflarinda');
 /** Yazım düzeltmesine girmeyen günlük sözcükler ("bayram" → Bayramiç, "sahil" → Salihli olmasın). */
-const EVERYDAY = words('ramazan bayrami kurban sevgililer somewhere anywhere gezi gezisi geziler gezileri gezilerin gezilerim miras mirasi italyanca gezmek gezelim gezilir gezilecek goremez gezebilecegim geziyorum nerede nereye nereden nereler nereleri neresi gidilir gidilecek gitmek gidelim '
+const EVERYDAY = words('kampanya kampanyasi kampanyalar iskender antiokhos akdaglar ramazan bayrami kurban sevgililer somewhere anywhere gezi gezisi geziler gezileri gezilerin gezilerim miras mirasi italyanca gezmek gezelim gezilir gezilecek goremez gezebilecegim geziyorum nerede nereye nereden nereler nereleri neresi gidilir gidilecek gitmek gidelim '
   + 'gidiyorum gidecegim gidebilir gidebilirim giderim gider yapilir yapilacak yapabilirim yapalim yapayim yemek yenir yemeli kahve kahvalti kahvaltisi otel oteli oteller '
   + 'otelleri pansiyon konaklama konaklamak kalmak kalinir kalacak kamp plaj plaji plajlar plajlari deniz denize dogal doga tarih tarihi tarihini muze muzesi muzeler manzara '
   + 'manzarali gunluk gunde gunluk hafta haftasonu haftalik tatil tatili rota rotasi plan plani program programi durak duraklar araba arabayla aracla arac yuruyerek yuruyus '

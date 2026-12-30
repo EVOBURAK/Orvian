@@ -15,12 +15,16 @@ import { onNotificationTopics, rescheduleSmartNotifications } from '../../servic
 import type { RootTabParamList } from '../../navigation/types';
 import { haptics } from '../../services/haptics';
 import { useIncomingLinks } from '../../services/incomingLinks';
-import { onNotificationTap } from '../../services/pushNotifications';
+import { isNavigationRunning } from '../../navigation/chrome';
+import { showNotice } from '../../services/inAppNotice';
+import { onForegroundNotice, onNotificationTap, type NotificationTap } from '../../services/pushNotifications';
 import { notificationText, timeAgo } from '../../services/social/notifications';
 import type { RemoteNotification } from '../../services/social/notifications';
 import { useReduceMotion } from '../motion';
 import { SignInPrompt } from '../account/SignInPrompt';
 import { Sheet } from '../Sheet';
+import { NoticeHost } from '../NoticeHost';
+import type { IconName } from '../../icons';
 import { TravelMaterial, travel } from '../TravelUI';
 import { liquid } from '../liquid';
 import { PeopleSheet, PersonAvatar } from './PeopleSheet';
@@ -28,7 +32,7 @@ import { PeopleSheet, PersonAvatar } from './PeopleSheet';
 import { t, tx } from '../../i18n';
 import { PersonName, plusBlue } from '../PlusBadge';
 /**
- * Uygulama geneli bildirim merkezi: yeni bildirim gelince üstte kayan cam afiş (4 sn) ve bildirim listesi.
+ * Uygulama geneli bildirim merkezi: yeni bildirim gelince üstten kayan kart (components/NoticeHost) ve bildirim listesi.
  * Arkadaşlık isteği listeden kabul edilir ya da reddedilir; beğeni/yorum dokununca Akış'ta gönderi açılır.
  * Telefon bildirimine (push) dokununca: arkadaşlık → gönderenin profili, beğeni/yorum → gönderi, varış → Harita.
  */
@@ -85,15 +89,17 @@ export function NotificationCenter() {
     social.closeNotifications();
     if (Platform.OS !== 'ios' || !social.notificationsOpen) afterDismiss();
   }
+  const openItemRef = useRef(openItem);
+  openItemRef.current = openItem;
   const latest = useRef({ navigation, social, catalogPlaces, userPlaces });
   latest.current = { navigation, social, catalogPlaces, userPlaces };
   // Orvian paylaşım linkleri (evrensel bağlantı / App Links) uygulamada açılır.
   useIncomingLinks(navigation, () => [...latest.current.userPlaces, ...latest.current.catalogPlaces]);
-  useEffect(() => onNotificationTap(({ data }) => {
+  function openPush({ data }: Pick<NotificationTap, 'data'>) {
     const { navigation: nav, social: current, catalogPlaces: known, userPlaces: mine } = latest.current;
     current.dismissFresh();
     if(data.type && data.type!=='test')current.closeNotifications();
-    if (data.type === 'friend_request' || data.type === 'friend_accepted') {
+    if (data.type === 'friend_request' || data.type === 'friend_accepted' || data.type === 'plus_gift') {
       current.closeNotifications();
       if (data.userId) nav.navigate('Akış', { openProfile: { id: data.userId, request: Date.now() } });
       else setPeopleOpen(true);
@@ -105,6 +111,8 @@ export function NotificationCenter() {
       nav.navigate('Harita');
     } else if (data.type === 'friend_post' || data.type === 'digest') {
       nav.navigate('Akış', data.type === 'friend_post' && data.postId ? { openPost: { id: data.postId, request: Date.now() } } : undefined);
+    } else if (data.type === 'group') {
+      nav.navigate('Akış', data.groupId ? { openGroup: { id: data.groupId, request: Date.now() } } : undefined);
     } else if (data.type === 'nearby') {
       nav.navigate('Harita', { browseNearby: true });
     } else if (data.type === 'shared_trip') {
@@ -121,12 +129,26 @@ export function NotificationCenter() {
     } else { nav.navigate('Ana Menü'); }
     const community = data.type === 'friend_request' || data.type === 'friend_accepted' || data.type === 'like' || data.type === 'comment';
     if (community) void current.refreshNotifications();
+  }
+  const openPushRef = useRef(openPush);
+  openPushRef.current = openPush;
+  useEffect(() => onNotificationTap((tap) => openPushRef.current(tap)), []);
+  // Uygulama açıkken: telefonun afişi yerine uygulamanın kartı. Arkadaşlık ve gönderi olayları kişinin fotoğrafıyla aşağıdan gelir.
+  useEffect(() => onForegroundNotice(({ id, data, title, body }) => {
+    if (isNavigationRunning() || !title || data.type === 'friend_request' || data.type === 'friend_accepted' || data.type === 'like' || data.type === 'comment') return;
+    showNotice({ id, title, detail: body, icon: noticeIcon[data.type ?? 'test'] ?? 'notifications', onPress: data.type === 'test' ? undefined : () => openPushRef.current({ data }) });
   }), []);
-  if (!social.enabled) return null;
+  const { fresh, dismissFresh } = social;
+  useEffect(() => {
+    if (!fresh) return;
+    if (!isNavigationRunning()) showNotice({ id: fresh.id, title: fresh.user.name + ' ' + notificationText(fresh), person: fresh.user, onPress: () => openItemRef.current(fresh) });
+    dismissFresh();
+  }, [fresh, dismissFresh]);
+  if (!social.enabled) return <NoticeHost />;
   return <>
-    <NotificationBanner onOpen={openItem} />
+    <NoticeHost />
     <PeopleSheet visible={peopleOpen} onClose={() => setPeopleOpen(false)} />
-    <Sheet title={t('Bildirimler')} visible={social.notificationsOpen} onClose={social.closeNotifications} onDismiss={afterDismiss} appearance="minimal" swipeToClose>
+    <Sheet title={t('Bildirimler')} visible={social.notificationsOpen} onClose={social.closeNotifications} onDismiss={afterDismiss} appearance="minimal">
       <NotificationList onOpen={openItem} />
     </Sheet>
   </>;
@@ -199,45 +221,11 @@ export function NotificationList({ onOpen, embedded }: { onOpen: (item: RemoteNo
   </View>;
 }
 
+/** Uygulama içi kartın simgesi (bildirim türüne göre). */
+const noticeIcon: Partial<Record<NonNullable<NotificationTap['data']['type']>, IconName>> = { message: 'chatbubble-ellipses', arrival: 'flag', plus_gift: 'gift', friend_post: 'images', digest: 'images', group: 'people',
+  place: 'location', nearby: 'compass', planned: 'bookmark', trip: 'briefcase', shared_trip: 'people' };
 const kindIcon = { friend_request: 'person-add', friend_accepted: 'people', like: 'heart', comment: 'chatbubble' } as const;
 const kindColor = { friend_request: '#6B44C9', friend_accepted: '#2E8B57', like: '#E0245E', comment: '#1F6FEB' } as const;
-
-/** Yeni bildirim afişi: üstten kayar, 4 sn sonra kendiliğinden çekilir; dokununca ilgili profili veya gönderiyi açar. */
-function NotificationBanner({ onOpen }: { onOpen: (item: RemoteNotification) => void }) {
-  const social = useSocial();
-  const insets = useSafeAreaInsets();
-  const reduceMotion = useReduceMotion();
-  const y = useRef(new Animated.Value(-160)).current;
-  const [shown, setShown] = useState<RemoteNotification>();
-  const item = social.fresh;
-  useEffect(() => {
-    if (!item) return undefined;
-    setShown(item);
-    haptics.light();
-    if (reduceMotion) y.setValue(0);
-    else Animated.spring(y, { toValue: 0, useNativeDriver: true, damping: 18, stiffness: 180 }).start();
-    const timer = setTimeout(() => social.dismissFresh(), 4_500);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item?.id]);
-  useEffect(() => {
-    if (item || !shown) return;
-    Animated.timing(y, { toValue: -160, duration: reduceMotion ? 0 : 220, useNativeDriver: true }).start(() => setShown(undefined));
-  }, [item, reduceMotion, shown, y]);
-  if (!shown) return null;
-  return <Animated.View pointerEvents="box-none" style={[styles.bannerWrap, { top: insets.top + 6, transform: [{ translateY: y }] }]}>
-    <Pressable accessibilityRole="button" accessibilityLiveRegion="polite"
-      accessibilityLabel={shown.user.name + ' ' + notificationText(shown)}
-      onPress={() => onOpen(shown)} style={styles.banner}>
-      <TravelMaterial radius={24} floating />
-      <PersonAvatar name={shown.user.name} avatar={shown.user.avatar} size={38} />
-      <View style={styles.copy}>
-        <Text style={styles.bannerApp}>{t('ORVIAN · şimdi')}</Text>
-        <Text style={styles.bannerText} numberOfLines={2}><Text style={styles.name}>{shown.user.name}</Text> {notificationText(shown)}</Text>
-      </View>
-    </Pressable>
-  </Animated.View>;
-}
 
 /** Zil düğmesi + okunmamış rozeti (Keşfet, Akış ve Profil başlıklarında). */
 export function NotificationBell({ dark, size = 44 }: { dark?: boolean; size?: number }) {
@@ -275,11 +263,6 @@ const styles = StyleSheet.create({
   emptyTitle: { color: travel.ink, fontSize: 18, fontWeight: '800' },
   empty: { color: travel.muted, fontSize: 14, textAlign: 'center', lineHeight: 20, paddingHorizontal: 20 },
   pressed: { opacity: 0.7 },
-  bannerWrap: { position: 'absolute', left: 10, right: 10, zIndex: 1000, elevation: 30 },
-  banner: { flexDirection: 'row', alignItems: 'center', gap: 11, padding: 12, borderRadius: 24, overflow: 'hidden', minHeight: 64,
-    shadowColor: '#1C1035', shadowOpacity: 0.18, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
-  bannerApp: { color: travel.muted, fontSize: 11, fontWeight: '700', letterSpacing: 0.6 },
-  bannerText: { color: travel.ink, fontSize: 14, lineHeight: 19 },
   bell: { alignItems: 'center', justifyContent: 'center' },
   badge: { position: 'absolute', top: 4, right: 3, minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9, backgroundColor: '#E0245E',
     alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: '#FFFFFF' },

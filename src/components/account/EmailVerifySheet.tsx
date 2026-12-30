@@ -16,7 +16,7 @@ import { t, tx } from '../../i18n';
  * önce şifreyle bağlanır; sunucu kodu o anda gönderir.
  */
 export function EmailVerifySheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
-  return <Sheet title={t('E-postanı doğrula')} visible={visible} onClose={onClose} appearance="minimal" swipeToClose avoidKeyboard>
+  return <Sheet title={t('E-postanı doğrula')} visible={visible} onClose={onClose} appearance="minimal" avoidKeyboard>
     <EmailVerifyForm active={visible} onDone={onClose} />
   </Sheet>;
 }

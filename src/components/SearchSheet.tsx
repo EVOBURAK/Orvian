@@ -47,7 +47,7 @@ type Props = {
 
 export function SearchSheet({ title, visible, onClose, onDismiss, appearance, ...content }: Props) {
   return (
-    <Sheet title={title} visible={visible} onClose={onClose} onDismiss={onDismiss} appearance={appearance} swipeToClose>
+    <Sheet title={title} visible={visible} onClose={onClose} onDismiss={onDismiss} appearance={appearance}>
       {visible ? <MinimalSearch.Provider value={appearance === 'minimal'}><SearchContent {...content} /></MinimalSearch.Provider> : null}
     </Sheet>
   );

@@ -128,7 +128,7 @@ export function DayPlanSheet({ visible, initial, current, onLocate, places, visi
   }, [plan, start, mode, hours]);
   const shown = refined && refined.from === plan ? refined.plan : plan;
 
-  return <Sheet title={t('Rota planla')} visible={visible} onClose={onClose} appearance="minimal" swipeToClose avoidKeyboard>
+  return <Sheet title={t('Rota planla')} visible={visible} onClose={onClose} appearance="minimal" avoidKeyboard>
     <View style={styles.content}>
     <TravelPanel style={styles.origin}>
       <Pressable accessibilityRole="button" accessibilityState={{expanded:choosing}} onPress={() => choose(v => !v)}

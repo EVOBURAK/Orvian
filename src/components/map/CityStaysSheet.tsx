@@ -144,7 +144,7 @@ function openLink(url: string) {
 
 export function CityStaysSheet({ visible, onClose, ...props }: Props) {
   // Başlık sabit: Sheet başlık değişince içeriği yeniden kuruyor, seçimler kayboluyordu.
-  return <Sheet appearance="minimal" visible={visible} onClose={onClose} swipeToClose title={props.city.name + ' · ' + t('Oteller')}>
+  return <Sheet appearance="minimal" visible={visible} onClose={onClose} title={props.city.name + ' · ' + t('Oteller')}>
     {visible ? <StaysContent key={props.city.plate + ':' + props.area.latitude.toFixed(2) + ':' + props.area.longitude.toFixed(2)} {...props} /> : null}
   </Sheet>;
 }

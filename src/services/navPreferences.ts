@@ -1,8 +1,6 @@
 import { useEffect } from 'react';
 import { useStored } from '../features/storage';
 import { setAvoidUnpaved as applyAvoidUnpaved } from '../routing';
-import { defaultVehicle } from './tripInsights';
-import type { Vehicle } from './tripInsights';
 
 /*
  * NAVİGASYON AYARLARI (15 Aralık 2026). Ayarlar › Rota ve navigasyon › Navigasyon ile navigasyon ekranı aynı
@@ -88,7 +86,5 @@ export function pinLimitFor(density: MapDensity, ios: boolean) {
   return density === 'sade' ? 36 : density === 'normal' ? 70 : 130;
 }
 
-/** Aracım (yakıt türü, tüketim, birim fiyat): rota panelindeki yakıt/enerji tahmini. Ayarlar › Aracım. */
-export function useVehicle() {
-  return useStored<Vehicle>('nav.vehicle', defaultVehicle);
-}
+/** Aracım: rota panelindeki yakıt tahmini, sürüş günlüğü (services/garage.ts). */
+export { useVehicle } from './garage';

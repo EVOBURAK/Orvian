@@ -55,6 +55,8 @@ export function englishLegal({ contact, entity, address, minAge }: LegalFacts): 
             + 'Do not send sensitive information (passwords, card details, ID numbers) in messages.',
           'You can take back a message you have sent; it then disappears from both sides. If the other person had already reported it, a copy is kept until the review is finished.',
           'Sending limits apply to prevent misuse of messages.',
+          'Groups and meetups are created and run by users; Orvian is not the organiser of the meetups. You take part by your own decision: '
+            + 'meet for the first time in busy public places, tell someone close to you where you are going, and do not set out on outdoor activities without suitable equipment and experience.',
         ] },
         { title: '7. Orvian Plus and purchases', paragraphs: [
           'When the Orvian Plus subscription is on sale, it is sold through the store from which you downloaded the app. The store handles payment, renewal and refunds. '
@@ -133,7 +135,13 @@ export function englishLegal({ contact, entity, address, minAge }: LegalFacts): 
             + 'You can withdraw your permission in Settings › My data and privacy. If you report an answer, that question and answer are sent to us for review.',
           'Your community profile (name, username, bio, profile photo), your posts (text, photo, location), comments, likes, friendships, the people you blocked and your reports are stored on the Orvian server. '
             + 'Posts for “Everyone” can be seen by all users and by anyone who has the link; posts for “Friends” can be seen only by your friends. '
+            + 'Your profile also shows the month you joined Orvian. '
             + 'The time you last used the app is stored as well: it sorts the people search and your friends see it as “online” or “last seen”. You can turn this off in the message settings.',
+          'Groups: the groups you create and join, your role in them, your group posts, the meetups you announce (name, place, date, details) and your “I’m going” replies are stored on the server. '
+            + 'The posts, meetups and members of open groups can be seen by all users, those of groups that need approval only by members; someone looking at your profile sees only the groups you both belong to. '
+            + 'When you leave a group your membership is deleted, and when you delete your account your group records are deleted too.',
+          'Garage: your vehicle details, mileage, fuel log and drive report stay on your phone. If you want AI to estimate the consumption, we ask for your permission the first time; '
+            + 'only the make, model, year and fuel type are sent through the Orvian server to Cloudflare (Workers AI).',
           'If you open your visits to friends (Province duel, or Settings › My data and privacy), the provinces you unlocked, the places you visited and the month of each visit are stored on the server; only friends who share their own visits can see them. '
             + 'The day, the time, your current location and places you added yourself are not sent. When you turn this off or delete your account, the record is deleted from the server.',
           'Private messages, the photos in them, voice messages and reactions are stored on the server together with the account identifiers of the sender and the recipient and the time of sending; only these two accounts can open them. '
@@ -199,7 +207,7 @@ export function englishLegal({ contact, entity, address, minAge }: LegalFacts): 
         { title: '2. Personal data we process', paragraphs: [
           'Identity: your name and username. Contact: your e-mail address. Account and transactions: your account identifier, your Apple or Google account identifier, your session information, '
             + 'the time you last used Orvian, the time you read your messages and the status of your Orvian Plus subscription (your card details never reach us). '
-            + 'Your circle: your friend list, your friend requests and the people you blocked.',
+            + 'Your circle: your friend list, your friend requests, the groups you belong to, the meetups you said you will attend and the people you blocked.',
           'Location: the location of your device to show you on the map, to find places nearby and for routes and navigation; the location points you keep for your visit log; '
             + 'the location you add to a post or a road report; if you turn it on, the provinces, places and months of your visits shown to your friends; and, if you allow it, samples of approximate location and speed that are not linked to your account (for traffic density).',
           'Images and content: your profile photo, the photos you share, the photos and voice recordings you send in messages, the questions you ask Orvian by voice (turned into text, not stored); your posts, comments, messages, trips and notes. '

@@ -24,7 +24,7 @@ export function ForwardSheet({ visible, preview, onClose, onSend }: { visible: b
     haptics.selection();
     setPicked((list) => list.includes(id) ? list.filter((item) => item !== id) : list.length < LIMIT ? [...list, id] : list);
   }
-  return <Sheet title={t('İlet')} visible={visible} onClose={onClose} appearance="minimal" avoidKeyboard swipeToClose
+  return <Sheet title={t('İlet')} visible={visible} onClose={onClose} appearance="minimal" avoidKeyboard
     footer={<TravelButton title={picked.length > 1 ? t('{n} kişiye gönder', { n: picked.length }) : t('Gönder')} icon="arrow-up" disabled={!picked.length} onPress={() => onSend(picked)} />}>
     <View style={styles.preview}><View style={styles.bar} /><Text style={styles.previewText} numberOfLines={2}>{preview}</Text></View>
     {friends.length > 6 ? <View style={styles.search}>

@@ -96,7 +96,7 @@ function TripMembersSheet({ trip, visible, onClose }: { trip: Trip; visible: boo
     ]);
   }
 
-  return <Sheet title={t('Gezi arkadaşları')} visible={visible} onClose={onClose} appearance="minimal" swipeToClose>
+  return <Sheet title={t('Gezi arkadaşları')} visible={visible} onClose={onClose} appearance="minimal">
     <View style={styles.sheet}>
       {members.length ? <TravelPanel style={styles.group}>
         {members.map((member, index) => {

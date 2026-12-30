@@ -372,7 +372,7 @@ function Trips({ navigation, route }: BottomTabScreenProps<RootTabParamList, 'Ge
           action={<TravelIconButton icon="add" label={t('Yeni Gezi')} onPress={newTrip} />} />
       </SafeAreaView>
 
-      <Sheet appearance="minimal" title={title} visible={panel?.page === 'new' || Boolean(open)} onClose={() => closeThen()} onDismiss={afterDismiss} swipeToClose avoidKeyboard
+      <Sheet appearance="minimal" title={title} visible={panel?.page === 'new' || Boolean(open)} onClose={() => closeThen()} onDismiss={afterDismiss} avoidKeyboard
         onBack={open && (panel?.page === 'edit' || panel?.page === 'stops') ? () => {
           Keyboard.dismiss();
           setPanel({ page: 'trip', id: open.id });

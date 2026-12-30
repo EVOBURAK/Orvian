@@ -74,7 +74,7 @@ export function MapPlaceList({ visible, onClose, ...props }: {
   origin: GeoPoint; fromUser: boolean; saved: Set<string>; visited: Set<string>;
   onOpen: (place: Place) => void; onSave: (place: Place) => void; onDirections: (place: Place) => void;
 }) {
-  return <Sheet appearance="minimal" visible={visible} onClose={onClose} swipeToClose
+  return <Sheet appearance="minimal" visible={visible} onClose={onClose}
     title={props.hotels ? t('Bu alandaki oteller') : t('Bu alandaki yerler')}>
     {visible ? <ListContent {...props} /> : null}
   </Sheet>;

@@ -15,7 +15,7 @@ import { requestJson } from './request';
  * Bu dosya React'e bağlı değil (Node'da denenebilir).
  */
 
-export type FuelKind = 'benzin' | 'dizel' | 'lpg' | 'elektrik';
+export type FuelKind = 'benzin' | 'dizel' | 'lpg' | 'hibrit' | 'elektrik';
 export type Vehicle = {
   fuel: FuelKind;
   /** L/100 km (elektrikte kWh/100 km), karma kullanım değeri. */
@@ -24,7 +24,7 @@ export type Vehicle = {
   price?: number;
 };
 export const defaultVehicle: Vehicle = { fuel: 'benzin', consumption: 7 };
-export const fuelUnits: Record<FuelKind, string> = { benzin: 'L', dizel: 'L', lpg: 'L', elektrik: 'kWh' };
+export const fuelUnits: Record<FuelKind, string> = { benzin: 'L', dizel: 'L', lpg: 'L', hibrit: 'L', elektrik: 'kWh' };
 
 const R = 6_371_000;
 function haversine(a: GeoPoint, b: GeoPoint) {
@@ -144,6 +144,8 @@ export function speedFactor(kmh: number, fuel: FuelKind) {
   if (fuel === 'elektrik') {
     return kmh < 35 ? 0.82 : kmh < 60 ? 0.85 : kmh < 85 ? 0.95 : kmh < 105 ? 1.08 : kmh < 120 ? 1.22 : 1.38;
   }
+  // Hibrit şehirde frenden kazanır, otoyolda benzinliye yaklaşır.
+  if (fuel === 'hibrit') return kmh < 35 ? 0.94 : kmh < 75 ? 0.9 : kmh < 95 ? 0.97 : kmh < 110 ? 1.08 : kmh < 125 ? 1.2 : 1.34;
   return kmh < 20 ? 1.45 : kmh < 35 ? 1.25 : kmh < 55 ? 1.05 : kmh < 75 ? 0.92 : kmh < 95 ? 0.87 : kmh < 110 ? 0.95 : kmh < 125 ? 1.06 : 1.18;
 }
 
@@ -151,7 +153,7 @@ export function speedFactor(kmh: number, fuel: FuelKind) {
  * Tırmanışın fazladan yakıtı/enerjisi: m·g·h / (yakıtın enerji yoğunluğu × motor verimi). Karma değer biraz eğimi zaten
  * içerdiği için yarısı eklenir. 1.000 m tırmanış ≈ 0,9 L benzin, 0,6 L dizel, 1,2 L LPG, 1,6 kWh (inişte geri kazanımla).
  */
-const climbPerMeter: Record<FuelKind, number> = { benzin: 0.00092, dizel: 0.00063, lpg: 0.00122, elektrik: 0.0016 };
+const climbPerMeter: Record<FuelKind, number> = { benzin: 0.00092, dizel: 0.00063, lpg: 0.00122, hibrit: 0.0006, elektrik: 0.0016 };
 
 export type FuelEstimate = { amount: number; unit: string; cost?: number; climbShare: number; perHundred: number };
 
@@ -299,26 +301,29 @@ export function weatherSamples(route: CalculatedRoute) {
   });
 }
 
-export async function routeWeather(route: CalculatedRoute, departAt: number, signal?: AbortSignal): Promise<RouteWeatherPoint[]> {
-  if (route.distanceMeters < 15_000) return [];
+/** Rotanın örnek noktalarında saatlik tahmin: bir kez alınır, istenen her kalkış saati için okunur. */
+export type RouteForecast = { samples: Array<{ along: number; point: GeoPoint; atSeconds: number }>; hours: Array<ForecastBody['hourly']> };
+
+/** `until`: tahminin yetmesi gereken an (ms). Open-Meteo 16 güne kadar verir, 7 gün yeter. */
+export async function routeForecast(route: CalculatedRoute, until: number, signal?: AbortSignal): Promise<RouteForecast> {
   const timeAt = timeProfile(route);
-  const samples = weatherSamples(route);
-  const arrive = departAt + route.durationSeconds * 1000;
-  // Open-Meteo saatlik tahmin 16 güne kadar; 7 gün yeter (kalkış en çok 3 gün sonrası seçilebiliyor).
-  const days = Math.min(7, Math.max(2, Math.ceil((arrive - Date.now()) / 86_400_000) + 1));
+  const samples = weatherSamples(route).map((sample) => ({ ...sample, atSeconds: timeAt(sample.along) }));
   const query = new URLSearchParams({
     latitude: samples.map((item) => item.point.latitude.toFixed(3)).join(','),
     longitude: samples.map((item) => item.point.longitude.toFixed(3)).join(','),
     hourly: 'temperature_2m,precipitation,weather_code,wind_gusts_10m,visibility',
     timeformat: 'unixtime',
     wind_speed_unit: 'kmh',
-    forecast_days: String(days),
+    forecast_days: String(Math.min(7, Math.max(2, Math.ceil((until - Date.now()) / 86_400_000) + 1))),
   });
   const raw = await requestJson<ForecastBody | ForecastBody[]>('https://api.open-meteo.com/v1/forecast?' + query.toString(), { signal }, 12_000);
-  const bodies = Array.isArray(raw) ? raw : [raw];
-  return samples.flatMap((sample, index) => {
-    const hourly = bodies[index]?.hourly;
-    const atSeconds = timeAt(sample.along);
+  return { samples, hours: (Array.isArray(raw) ? raw : [raw]).map((body) => body.hourly) };
+}
+
+/** Verilen kalkışta her örnek noktaya varılacak saatteki hava. */
+export function forecastAt({ samples, hours }: RouteForecast, departAt: number): RouteWeatherPoint[] {
+  return samples.flatMap(({ along, point, atSeconds }, index) => {
+    const hourly = hours[index];
     const hour = hourly?.time ? nearestHour(hourly.time, Math.round(departAt / 1000 + atSeconds)) : -1;
     if (!hourly || hour < 0) return [];
     const temperature = hourly.temperature_2m?.[hour];
@@ -327,9 +332,14 @@ export async function routeWeather(route: CalculatedRoute, departAt: number, sig
     const precipitation = hourly.precipitation?.[hour] ?? 0;
     const gust = hourly.wind_gusts_10m?.[hour] ?? 0;
     const visibility = hourly.visibility?.[hour] ?? undefined;
-    return [{ along: sample.along, point: sample.point, atSeconds, temperature, code, precipitation, gust, visibility,
+    return [{ along, point, atSeconds, temperature, code, precipitation, gust, visibility,
       hazards: hazardsFor(code, temperature, precipitation, gust, visibility) }];
   });
+}
+
+export async function routeWeather(route: CalculatedRoute, departAt: number, signal?: AbortSignal): Promise<RouteWeatherPoint[]> {
+  if (route.distanceMeters < 15_000) return [];
+  return forecastAt(await routeForecast(route, departAt + route.durationSeconds * 1000, signal), departAt);
 }
 
 /** Hava kodu → Ionicons adı ve kısa Türkçe ad. */

@@ -25,10 +25,11 @@ export function useCoverHeight() {
  * Profil sayfasının iskeleti: kenardan kenara kapak, üstüne binen yuvarlak köşeli gövde ve kaydırınca inen küçük başlık.
  * iOS 26'nın sekme çubuğu listeyi bulsun diye kaydırma görünümü ilk çocuktur (screenGlow.ts).
  */
-export function ProfileCanvas({ ref, cover, coverHeight, toolbar, title, action, glow, children }: {
+export function ProfileCanvas({ ref, cover, coverHeight, toolbar, title, action, glow, page, children }: {
   ref?: Ref<ComponentRef<typeof ScrollView>>; cover: ReactNode; coverHeight: number; toolbar: ReactNode;
   /** Kaydırınca beliren şeridin içeriği (küçük portre ve ad). */
-  title: ReactNode; action?: ReactNode; glow?: ViewStyle; children: ReactNode;
+  title: ReactNode; action?: ReactNode; glow?: ViewStyle;
+  /** Sekme değil, üstte açılan sayfa (kişi profili): alt çubuk payı yok, kaydırma çubuğu küçültmez. */ page?: boolean; children: ReactNode;
 }) {
   const { top, bottom } = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -45,7 +46,7 @@ export function ProfileCanvas({ ref, cover, coverHeight, toolbar, title, action,
     const limit = coverHeight + 74 - top;
     const nextCompact = live.current.compact ? y > limit - 24 : y > limit;
     if (nextCompact !== live.current.compact) { live.current.compact = nextCompact; setCompact(nextCompact); }
-    reportTabScroll(y, contentSize.height - layoutMeasurement.height);
+    if (!page) reportTabScroll(y, contentSize.height - layoutMeasurement.height);
   };
   const [onScroll] = useState(() => Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
     useNativeDriver: true, listener: (event: NativeSyntheticEvent<NativeScrollEvent>) => track.current?.(event),
@@ -53,7 +54,7 @@ export function ProfileCanvas({ ref, cover, coverHeight, toolbar, title, action,
 
   return <View style={[styles.screen, glow]}>
     <Animated.ScrollView ref={ref} style={styles.scroll} onScroll={onScroll} scrollEventThrottle={16} showsVerticalScrollIndicator={false}
-      contentInsetAdjustmentBehavior="never" keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: Math.max(bottom, 8) + 96 }}>
+      contentInsetAdjustmentBehavior="never" keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: Math.max(bottom, 8) + (page ? 28 : 96) }}>
       <View style={{ height: coverHeight }}>
         <Animated.View style={[StyleSheet.absoluteFill, { transform: [
           { translateY: scrollY.interpolate({ inputRange: [-coverHeight, 0, coverHeight], outputRange: [-coverHeight / 2, 0, coverHeight * 0.36] }) },

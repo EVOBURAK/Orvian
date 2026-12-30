@@ -1,0 +1,22 @@
+import type { ImageSourcePropType } from 'react-native';
+import type { IconName } from '../icons';
+
+/** Grup konuları (server/api/groups.js GROUP_TOPICS ile aynı sıra) ve kapak çizimleri (scripts/build-group-covers.mjs). */
+export type GroupTopic = 'dag' | 'yuruyus' | 'kamp' | 'bisiklet' | 'motosiklet' | 'karavan' | 'foto' | 'tarih' | 'lezzet' | 'deniz' | 'kis' | 'aile' | 'diger';
+export const groupTopics: Record<GroupTopic, { label: string; icon: IconName; art: ImageSourcePropType }> = {
+  dag: { label: 'Dağcılık', icon: 'flag-outline', art: require('../../assets/groups/dag.webp') },
+  yuruyus: { label: 'Yürüyüş', icon: 'walk-outline', art: require('../../assets/groups/yuruyus.webp') },
+  kamp: { label: 'Kamp', icon: 'bonfire-outline', art: require('../../assets/groups/kamp.webp') },
+  bisiklet: { label: 'Bisiklet', icon: 'bicycle-outline', art: require('../../assets/groups/bisiklet.webp') },
+  motosiklet: { label: 'Motosiklet', icon: 'speedometer-outline', art: require('../../assets/groups/motosiklet.webp') },
+  karavan: { label: 'Karavan', icon: 'bus-outline', art: require('../../assets/groups/karavan.webp') },
+  foto: { label: 'Fotoğraf', icon: 'camera-outline', art: require('../../assets/groups/foto.webp') },
+  tarih: { label: 'Tarih', icon: 'business-outline', art: require('../../assets/groups/tarih.webp') },
+  lezzet: { label: 'Lezzet', icon: 'restaurant-outline', art: require('../../assets/groups/lezzet.webp') },
+  deniz: { label: 'Deniz ve dalış', icon: 'boat-outline', art: require('../../assets/groups/deniz.webp') },
+  kis: { label: 'Kayak ve kar', icon: 'snow-outline', art: require('../../assets/groups/kis.webp') },
+  aile: { label: 'Aile', icon: 'people-outline', art: require('../../assets/groups/aile.webp') },
+  diger: { label: 'Başka bir konu', icon: 'compass-outline', art: require('../../assets/groups/diger.webp') },
+};
+export const topicIds = Object.keys(groupTopics) as GroupTopic[];
+export const topicOf = (topic: string) => groupTopics[topic as GroupTopic] ?? groupTopics.diger;

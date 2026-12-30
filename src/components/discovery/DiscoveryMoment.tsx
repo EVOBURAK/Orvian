@@ -42,7 +42,7 @@ export type Discovery = {
 const night = '#0B1322';
 const mapInk = { locked: pin('#2B384F'), open: pin('#7F95BA'), selected: pin('#FF9A4D') };
 
-export function DiscoveryMoment({ found, still, onDone }: { found: Discovery; still?: boolean; onDone: () => void }) {
+export function DiscoveryMoment({ found, onDone }: { found: Discovery; onDone: () => void }) {
   const { place, city, newCity } = found;
   const { width, height } = useWindowDimensions();
   const { top, bottom } = useSafeAreaInsets();
@@ -110,7 +110,7 @@ export function DiscoveryMoment({ found, still, onDone }: { found: Discovery; st
     <View style={[styles.head, { marginTop: top + 10 }]}>
       <View style={styles.flex}>
         <Text style={styles.kicker} maxFontSizeMultiplier={1.3}>{upper(t('Yeni keşif'))}</Text>
-        <Text style={styles.hint} numberOfLines={2} maxFontSizeMultiplier={1.3}>{open ? [kind, area].filter(Boolean).join(' · ') : t(still ? 'Sis dağılıyor' : 'Parmağınla sisi dağıt')}</Text>
+        <Text style={styles.hint} numberOfLines={2} maxFontSizeMultiplier={1.3}>{open ? [kind, area].filter(Boolean).join(' · ') : t('Parmağınla sisi dağıt')}</Text>
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel={t('Kapat')} hitSlop={8} onPress={close} style={styles.close}>
         <MediaGlass radius={22} /><Ionicons name="close" size={22} color={pin('#FFFFFF')} />
@@ -130,7 +130,7 @@ export function DiscoveryMoment({ found, still, onDone }: { found: Discovery; st
                 <CartoonIcon name={cartoonPlaceIcon(place)} size={Math.min(150, photoHeight * 0.46)} />
               </>}
             {photo && credit && open ? <View style={styles.credit}><PhotoCredit photo={credit} onDark short /></View> : null}
-            {open && reduce ? null : <FogVeil width={photoWidth} height={photoHeight} still={still} onCleared={() => setOpen(true)} />}
+            {open && reduce ? null : <FogVeil width={photoWidth} height={photoHeight} onCleared={() => setOpen(true)} />}
           </View>
           <View style={[styles.strip, { height: strip, paddingEnd: stampSize * 0.82 }]}>
             <Animated.Text accessibilityRole="header" numberOfLines={2} maxFontSizeMultiplier={1.1}

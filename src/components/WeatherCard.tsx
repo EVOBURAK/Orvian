@@ -80,7 +80,7 @@ export function WeatherForecastSheet({ location, report, loading, stale, visible
   const high = days.length ? Math.max(...days.map((day) => day.max)) : low;
   const spread = Math.max(1, high - low);
   return (
-    <Sheet title={t('Hava durumu')} visible={visible} onClose={onClose} appearance={appearance} swipeToClose>
+    <Sheet title={t('Hava durumu')} visible={visible} onClose={onClose} appearance={appearance}>
       {visible ? <View style={styles.sheet}>
         <LinearGradient colors={minimal ? ['#D8CEE9E0', '#EAF2F7'] : theme.tint} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0.7 }}
           style={[styles.summary, minimal && styles.glassSummary]}>

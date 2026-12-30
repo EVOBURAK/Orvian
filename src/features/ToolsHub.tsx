@@ -92,7 +92,7 @@ export function TravelToolsSheet({ visible, onClose, onOpenPlace, onDirections, 
   }
 
   return <Sheet appearance="minimal" title={t(open?.title ?? 'Gezgin araçları')} visible={visible} onClose={() => close()} onDismiss={finishDismiss} avoidKeyboard
-    onBack={open && !first ? () => setOpen(undefined) : undefined} swipeToClose>
+    onBack={open && !first ? () => setOpen(undefined) : undefined}>
     {Active ? <Active onOpenPlace={onOpenPlace ? (place) => close(() => onOpenPlace(place)) : undefined}
       onDirections={onDirections ? (target) => close(() => onDirections(target)) : undefined} /> : <>
       <View style={styles.search}>

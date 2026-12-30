@@ -3,6 +3,9 @@ import { Animated, Easing, Image, Platform, StyleSheet, View } from 'react-nativ
 import type { ViewStyle } from 'react-native';
 import { AdaptiveMarker as Marker, useVeyoraMapRenderer } from './OpenMapSurface';
 import { vehicleLights, vehicleMarkerProjection, vehicleSprites, type VehicleKind } from '../data/vehicleSprites';
+import { carColors, type Car } from '../services/garage';
+import { CarArt } from './garage/CarArt';
+import { bodyOf } from '../data/carModels';
 import type { GeoPoint } from '../services/geocoding';
 import { colors } from '../theme';
 import { t } from '../i18n';
@@ -89,7 +92,7 @@ function Pulse() {
   }]} />;
 }
 
-export const VehicleMarker = memo(function VehicleMarker({ point, heading, mapHeading, mapPitch = 0, kind, night = false, smooth = true, rail = false }: {
+export const VehicleMarker = memo(function VehicleMarker({ point, heading, mapHeading, mapPitch = 0, kind, car, night = false, smooth = true, rail = false }: {
   point: GeoPoint;
   /** Gidiş yönü (derece, kuzeyden saat yönünde). */
   heading: number;
@@ -97,6 +100,8 @@ export const VehicleMarker = memo(function VehicleMarker({ point, heading, mapHe
   mapHeading: number;
   mapPitch?: number;
   kind: VehicleKind;
+  /** Garajdaki araç: gövdesi ve rengiyle çizilir (yalnız araçta). */
+  car?: Car;
   /** Gece navigasyonu: farlar yanar. */
   night?: boolean;
   /** Akıcı hareket (OpenStreetMap web haritasında kapalı: her karede web görünümü güncellenmesin). */
@@ -104,7 +109,8 @@ export const VehicleMarker = memo(function VehicleMarker({ point, heading, mapHe
   /** Navigasyonda rotadayken: işaret GPS noktaları arasında düz gitmez, çizilen rotanın üstünde kayar. */
   rail?: boolean;
 }) {
-  const glideInMap = useVeyoraMapRenderer() && smooth;
+  const inWeb = useVeyoraMapRenderer();
+  const glideInMap = inWeb && smooth;
   const shown = useGlide(point, heading, smooth && !glideInMap);
   const rotation = norm(shown.heading - (glideInMap ? 0 : mapHeading));
   const tilt = 14 + Math.round(Math.max(0, Math.min(60, mapPitch)) * 0.28);
@@ -114,9 +120,11 @@ export const VehicleMarker = memo(function VehicleMarker({ point, heading, mapHe
     { rotateX: tilt + 'deg' },
   ];
   const bodyTransform = [{ translateY: -vehicleMarkerProjection.lift }, ...groundTransform];
+  const body = car?.body ?? bodyOf(car?.brand, car?.model);
+  const paint = carColors[car?.color ?? 'mavi'].paint;
   const light = kind !== 'car' ? 'beam' : night ? 'headlights' : undefined;
   return <Marker coordinate={shown.point} webGlyph="▲" webColor={colors.greenDark} anchor={{ x: 0.5, y: 0.5 }} zIndex={60} tracksViewChanges tappable={false}
-    artwork={{ name: webSprites[kind], size: 60, rotation, light, tilt, glide: glideInMap || undefined,
+    artwork={{ name: kind === 'car' && inWeb ? `car:${body}:${paint}` : webSprites[kind], size: 60, rotation, light, tilt, glide: glideInMap || undefined,
       rail: glideInMap && rail ? kind === 'car' || kind === 'bike' ? 2 : 1 : undefined }}
     accessibilityLabel={kind === 'car' ? t('Aracın') : t('Konumun')}>
     <View pointerEvents="none" style={styles.box}>
@@ -126,7 +134,8 @@ export const VehicleMarker = memo(function VehicleMarker({ point, heading, mapHe
         {light ? <Image source={vehicleLights[light]} style={[styles.full, rotated]} fadeDuration={0} /> : null}
       </View>
       <View style={[styles.plane, { transform: bodyTransform }]}>
-        <Image source={vehicleSprites[kind]} style={[styles.full, rotated]} fadeDuration={0} />
+        {kind === 'car' ? <CarArt body={body} color={paint} size={60} style={[styles.full, rotated]} />
+          : <Image source={vehicleSprites[kind]} style={[styles.full, rotated]} fadeDuration={0} />}
       </View>
     </View>
   </Marker>;

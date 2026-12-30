@@ -476,7 +476,7 @@ const ProfileContent = memo(function ProfileContent({ homeProvince, tab, setTab,
       </ProfileCanvas>
 
       {detailsMounted ? <Sheet appearance="minimal" title={panel === 'memory' ? memoryPost?.title || t('Gezi anısı') : t('Anılarım')}
-        visible={detailsVisible} onClose={close} onDismiss={finishDismiss} swipeToClose onBack={panel === 'memory' && memoryFromList ? openPanel('memories') : undefined}>
+        visible={detailsVisible} onClose={close} onDismiss={finishDismiss} onBack={panel === 'memory' && memoryFromList ? openPanel('memories') : undefined}>
         {panel === 'memory' && memoryPost ? <View style={styles.sheet}>
           {memoryPost.photoUri ? <Image source={{ uri: memoryPost.photoUri }} resizeMode="contain" style={styles.memoryPreview}
             accessibilityLabel={memoryPost.title || t('Gezi anısının fotoğrafı')} /> : null}
@@ -494,7 +494,7 @@ const ProfileContent = memo(function ProfileContent({ homeProvince, tab, setTab,
         </View> : null}
       </Sheet> : null}
 
-      {notesMounted ? <Sheet appearance="minimal" title={t('Rota notlarım')} visible={panel === 'routeNotes'} onClose={close} onDismiss={finishDismiss} swipeToClose>
+      {notesMounted ? <Sheet appearance="minimal" title={t('Rota notlarım')} visible={panel === 'routeNotes'} onClose={close} onDismiss={finishDismiss}>
         {panel === 'routeNotes' ? <View style={styles.sheet}>
           {routeNotes.length ? <Group>{routeNotes.map((trip, index) => {
             const note = trip.notes.trim() || trip.days.find((day) => day.note.trim())?.note.trim();
@@ -507,7 +507,7 @@ const ProfileContent = memo(function ProfileContent({ homeProvince, tab, setTab,
       </Sheet> : null}
 
       {/* Gezgin pasaportu: sayfası (kapak, sayılar, il damgaları) ve tasarımı */}
-      {passportMounted ? <Sheet appearance="minimal" title={panel === 'design' ? t('Pasaportu tasarla') : t('Gezgin pasaportu')} visible={passportOpen} swipeToClose={panel !== 'design'}
+      {passportMounted ? <Sheet appearance="minimal" title={panel === 'design' ? t('Pasaportu tasarla') : t('Gezgin pasaportu')} visible={passportOpen}
         onClose={() => leave(passportEdited, close)} onBack={panel === 'design' ? () => leave(passportEdited, openPassport) : undefined}
         footer={panel === 'design' ? <Button title={t('Tasarımı kaydet')} icon="checkmark" disabled={!passportEdited}
           onPress={() => { haptics.success(); updatePassportStyle(passportDraft); setPanel('passport'); }} />
@@ -522,7 +522,7 @@ const ProfileContent = memo(function ProfileContent({ homeProvince, tab, setTab,
       {badgesMounted ? <CityBadgeCollection progress={cityProgress} visible={panel === 'badges'} onClose={close} onPlace={openPlace} /> : null}
 
       {/* Arşiv: kayıtlar, rotalar, gidilenler, notlar */}
-      {archiveMounted ? <Sheet appearance="minimal" title={t(archive?.title ?? 'Arşiv')} visible={Boolean(archive)} onClose={close} onDismiss={finishDismiss} swipeToClose>
+      {archiveMounted ? <Sheet appearance="minimal" title={t(archive?.title ?? 'Arşiv')} visible={Boolean(archive)} onClose={close} onDismiss={finishDismiss}>
         <View style={styles.sheet}>
           {panel === 'places' && (saved.length ? <Group>{saved.map((place, index) =>
             <PlaceRow key={place.id} place={place} saved last={index === saved.length - 1} onSave={(item) => toggleSaved(item.id)}

@@ -6,7 +6,7 @@ import { clock, shortDate } from '../../i18n/dates';
 import { Alert } from '../../services/appAlert';
 import { daysFromToday } from '../../services/dates';
 import { haptics } from '../../services/haptics';
-import { BloubAvatar } from '../BloubAvatar';
+import { OrvianAvatar } from '../OrvianAvatar';
 import { Pressable } from '../Pressable';
 import { TravelButton } from '../TravelUI';
 import { clearConversations, readConversations, removeConversation, type ConversationInfo } from './chatStore';
@@ -33,7 +33,7 @@ export function HistoryPanel({ owner, currentId, onOpen, onRemoved, onNew }: { o
   ]);
   return <FlatList data={list ?? []} keyExtractor={(item) => item.id} contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}
     ListEmptyComponent={list ? <View style={styles.empty}>
-      <BloubAvatar size={64} pose="wide" />
+      <OrvianAvatar size={88} pose="wide" />
       <Text accessibilityRole="header" style={styles.emptyTitle}>{t('Henüz sohbet yok')}</Text>
       <TravelButton icon="create-outline" title={t('Yeni sohbet')} onPress={onNew} />
     </View> : undefined}

@@ -50,7 +50,7 @@ export function CityBadgeCollection({ progress, visible, onClose, onPlace }: {
   }
 
   return (
-    <Sheet appearance="paper" title={selection ? t('{city} rozeti', { city: selection.name }) : t('Şehir rozetleri')} visible={visible} onClose={onClose} swipeToClose
+    <Sheet appearance="paper" title={selection ? t('{city} rozeti', { city: selection.name }) : t('Şehir rozetleri')} visible={visible} onClose={onClose}
       onDismiss={() => { const place = placeAfterDismiss.current; placeAfterDismiss.current = undefined; if (place) onPlace(place); }}
       onBack={selection ? () => setFocused(undefined) : undefined}>
       {selection ? <View style={styles.detail}>

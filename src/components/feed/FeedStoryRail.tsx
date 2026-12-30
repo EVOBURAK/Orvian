@@ -3,6 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, FlatList, Image, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { pin } from '../../appearance/darkColors';
 import { Modal } from '../Modal';
 import { Pressable } from '../Pressable';
 import type { ImageSourcePropType } from 'react-native';
@@ -12,6 +13,7 @@ import { getPlaceCoordinates } from '../../data/places';
 import type { FeedPost, Place } from '../../data/places';
 import { useReduceMotion } from '../motion';
 import { PhotoCredit } from '../PhotoCredit';
+import { PersonAvatar } from '../social/PeopleSheet';
 import { TravelButton, TravelIconButton, travel } from '../TravelUI';
 
 import { t, tx } from '../../i18n';
@@ -28,6 +30,8 @@ export type FeedStory = {
 };
 
 type RailProps = {
+  /** Kendi adın ve fotoğrafın: baştaki "Hikâye ekle" halkası. */
+  name: string; avatar?: string | null;
   stories: readonly FeedStory[];
   onAdd: () => void;
   onOpen: (index: number) => void;
@@ -49,35 +53,24 @@ function storyKind(story: FeedStory) {
   return t('Yer hikâyesi');
 }
 
-export const FeedStoryRail = memo(function FeedStoryRail({ stories, onAdd, onOpen }: RailProps) {
+export const FeedStoryRail = memo(function FeedStoryRail({ name, avatar, stories, onAdd, onOpen }: RailProps) {
   const { fontScale } = useWindowDimensions();
-  const tileWidth = Math.round(75 * Math.min(Math.max(1, fontScale), 1.65));
-  const add = <View style={styles.storyStarter}>
-    <Pressable accessibilityRole="button" accessibilityLabel={t('Hikâye ekle')} onPress={onAdd}
-      style={({ pressed }) => [styles.tile, styles.addTile, { width: tileWidth }, pressed && styles.pressed]}>
-      <View style={styles.addSurface}>
-        <View style={styles.addIcon}><Ionicons name="add" size={20} color="#432A24" /></View>
-      </View>
-      <Text style={styles.addLabel}>{t('Hikâye ekle')}</Text>
-    </Pressable>
-    {!stories.length ? <Text style={styles.storyHint}>{t('Hikâyeler 24 saat görünür.')}</Text> : null}
-  </View>;
-
-  return (
-    <FlatList horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}
-      data={stories} keyExtractor={(story) => story.id} ListHeaderComponent={add}
-      initialNumToRender={6} maxToRenderPerBatch={6} windowSize={3} keyboardShouldPersistTaps="handled"
-      renderItem={({ item: story, index }) => (
-        <Pressable accessibilityRole="button" accessibilityLabel={`${storyKind(story)}: ${story.title}`}
-          onPress={() => onOpen(index)} style={({ pressed }) => [styles.tile, { width: tileWidth }, pressed && styles.pressed]}>
-          <LinearGradient colors={['#663CBB', '#AB83FE', '#FDA85B']} start={{ x: 0.05, y: 0.08 }}
-            end={{ x: 0.9, y: 0.95 }} style={styles.ring}>
-            <StoryPhoto source={story.source} />
-          </LinearGradient>
-          <Text style={styles.tileLabel}>{story.label || story.title}</Text>
-        </Pressable>
-      )} />
-  );
+  const width = Math.round(80 * Math.min(Math.max(1, fontScale), 1.5));
+  const add = <Pressable accessibilityRole="button" accessibilityLabel={t('Hikâye ekle')} onPress={onAdd} style={({ pressed }) => [styles.tile, { width }, pressed && styles.pressed]}>
+    <View style={styles.own}><PersonAvatar name={name} avatar={avatar} size={66} />
+      <View style={styles.plus}><Ionicons name="add" size={17} color="#FFFFFF" /></View></View>
+    <Text style={styles.tileLabel} numberOfLines={1}>{t('Hikâye ekle')}</Text>
+  </Pressable>;
+  return <FlatList horizontal showsHorizontalScrollIndicator={false} style={styles.railBleed} contentContainerStyle={styles.rail}
+    data={stories} keyExtractor={(story) => story.id} ListHeaderComponent={add}
+    initialNumToRender={6} maxToRenderPerBatch={6} windowSize={3} keyboardShouldPersistTaps="handled"
+    renderItem={({ item: story, index }) => <Pressable accessibilityRole="button" accessibilityLabel={`${storyKind(story)}: ${story.title}`}
+      onPress={() => onOpen(index)} style={({ pressed }) => [styles.tile, { width }, pressed && styles.pressed]}>
+      <LinearGradient colors={[pin('#1D7FE0'), pin('#38B6F2'), pin('#FF9A3D')]} start={{ x: 0.05, y: 0.08 }} end={{ x: 0.9, y: 0.95 }} style={styles.ring}>
+        <StoryPhoto source={story.source} />
+      </LinearGradient>
+      <Text style={styles.tileLabel} numberOfLines={1}>{tx(story.label || story.title)}</Text>
+    </Pressable>} />;
 });
 
 function StoryPhoto({ source, full = false }: { source: ImageSourcePropType; full?: boolean }) {
@@ -231,18 +224,14 @@ export function FeedStoryViewer({ stories, start, active = true, onClose, isSave
 }
 
 const styles = StyleSheet.create({
-  rail: { gap: 6, paddingVertical: 2, alignItems: 'flex-start' },
-  storyStarter: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  storyHint: { maxWidth: 154, color: '#625B70', fontSize: 12.5, lineHeight: 17 },
-  tile: { gap: 5, alignItems: 'center', minHeight: 81, paddingBottom: 4 },
-  addTile: { paddingHorizontal: 2 },
-  addSurface: { width: 62, height: 62, borderRadius: 31, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center',
-    backgroundColor: '#FFFBF7', borderWidth: 1, borderColor: '#EFDBC9' },
-  addIcon: { width: 31, height: 31, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FADDB8' },
-  addLabel: { color: '#211638', fontSize: 12, lineHeight: 15, fontWeight: '800', textAlign: 'center', paddingHorizontal: 3 },
-  ring: { width: 62, height: 62, padding: 2, borderRadius: 31, borderCurve: 'continuous' },
-  tileLabel: { color: '#211638', fontSize: 12, lineHeight: 15, fontWeight: '800', textAlign: 'center', paddingHorizontal: 2 },
-  thumbnail: { flex: 1, borderRadius: 31, borderCurve: 'continuous', borderWidth: 1, borderColor: '#FFFDFC', overflow: 'hidden', backgroundColor: travel.subtle },
+  railBleed: { marginHorizontal: -16 },
+  rail: { gap: 4, paddingHorizontal: 10, alignItems: 'flex-start' },
+  tile: { gap: 6, alignItems: 'center' },
+  own: { width: 76, height: 76, alignItems: 'center', justifyContent: 'center' },
+  plus: { position: 'absolute', bottom: 1, end: 1, width: 27, height: 27, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: travel.pine, borderWidth: 2.5, borderColor: travel.background },
+  ring: { width: 76, height: 76, padding: 3, borderRadius: 38, borderCurve: 'continuous' },
+  tileLabel: { color: travel.ink, fontSize: 13, lineHeight: 17, fontWeight: '600', textAlign: 'center', paddingHorizontal: 2 },
+  thumbnail: { flex: 1, borderRadius: 35, borderCurve: 'continuous', borderWidth: 2.5, borderColor: travel.background, overflow: 'hidden', backgroundColor: travel.subtle },
   fullPhoto: { ...StyleSheet.absoluteFill, backgroundColor: '#241733' },
   image: { width: '100%', height: '100%' },
   imageFallback: { flex: 1, alignItems: 'center', justifyContent: 'center' },

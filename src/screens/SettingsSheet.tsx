@@ -48,7 +48,8 @@ import type { IconName } from '../icons';
 import { accountNeeded } from '../services/accountGate';
 import { haptics } from '../services/haptics';
 import { clearPlaceCache } from '../services/placeCache';
-import { driveTotals, monthStart, useDriveLog, usePersonalPace } from '../services/driveLog';
+import { driveTotals, useDriveLog, usePersonalPace } from '../services/driveLog';
+import { carName } from '../services/garage';
 import { formatDistance, formatDuration } from '../i18n/routeUnits';
 import { flow, isRTL } from '../i18n/direction';
 import { systemFont } from '../theme';
@@ -64,7 +65,10 @@ import { useTrafficShare } from '../services/traffic';
 import { useReadyUpdate } from '../services/updateUrgency';
 import { startSharing, stopSharing, useVisits } from '../services/social/visits';
 import { useMyVisits } from '../components/social/VisitSync';
-import { fuelLabels, VehicleEditor } from '../components/map/TripPlanCard';
+import { fuelLabels, GarageView } from '../components/garage/Garage';
+import { DriveReport } from '../components/garage/DriveReport';
+import { MapLookPicker } from '../components/map/MapLookPicker';
+import { mapLooks, useMapLook } from '../components/map/mapLooks';
 import type { MapDensity } from '../services/navPreferences';
 
 import { languages, t, tx, useLanguage } from '../i18n';
@@ -73,7 +77,7 @@ const OPEN_SOURCE_CREDIT = 'Icons: Lucide (ISC), AnimateIcons (MIT). Map engine:
 /** Ayarlar ana sayfasında gösterilen kısayol grupları (12 Aralık 2026: Profil'deki Arşiv ve Gezgin araçları buraya taşındı). */
 export type SettingsShortcutGroup = { title: string; items: { icon: IconName; title: string; detail?: string; onPress: () => void }[] };
 type Props = { visible: boolean; onClose: () => void; onEditProfile: () => void; shortcuts?: SettingsShortcutGroup[] };
-type PageId = 'account' | 'notifications' | 'look' | 'language' | 'assistant' | 'route' | 'sound' | 'vehicle' | 'map' | 'history' | 'data' | 'help' | 'about' | 'licenses' | 'business';
+type PageId = 'account' | 'notifications' | 'look' | 'language' | 'assistant' | 'route' | 'sound' | 'vehicle' | 'drives' | 'map' | 'history' | 'data' | 'help' | 'about' | 'licenses' | 'business';
 
 /**
  * 30 Aralık 2026: sayfalar kullanıcının aradığı işe göre ayrıldı (bildirimler hesabın, ses ve araç rotanın içindeydi).
@@ -87,7 +91,8 @@ const pages: Record<PageId, { title: string; icon: IconName; tint?: string; colo
   assistant: { title: 'Orvian’a sor', icon: 'sparkles-outline', tint: '#FBE6EE', color: '#A8316A' },
   route: { title: 'Rota tercihleri', icon: 'navigate-outline', tint: '#E0EEFA', color: '#1F62A8' },
   sound: { title: 'Ses ve uyarılar', icon: 'volume-high-outline', tint: '#FCEBD7', color: '#95510F' },
-  vehicle: { title: 'Aracım', icon: 'car-outline', tint: '#E1F4EA', color: '#1C7049' },
+  vehicle: { title: 'Garajım', icon: 'car-outline', tint: '#E1F4EA', color: '#1C7049' },
+  drives: { title: 'Sürüş raporu', icon: 'stats-chart-outline', tint: '#E3EEFC', color: '#1F55A8' },
   map: { title: 'Harita', icon: 'map-outline', tint: '#DAF3EF', color: '#0B6A61' },
   history: { title: 'Gezi geçmişi', icon: 'footsteps-outline', tint: '#EFE7FF', color: '#6C3BC4' },
   data: { title: 'Verilerim ve gizlilik', icon: 'lock-closed-outline', tint: '#E1F4EA', color: '#1C7049' },
@@ -99,7 +104,7 @@ const pages: Record<PageId, { title: string; icon: IconName; tint?: string; colo
 /** Ana sayfadaki sıra. */
 const groups: ReadonlyArray<{ title: string; items: readonly PageId[] }> = [
   { title: 'Uygulama', items: ['notifications', 'look', 'language', 'assistant'] },
-  { title: 'Yolculuk', items: ['route', 'sound', 'vehicle', 'map', 'history'] },
+  { title: 'Yolculuk', items: ['route', 'sound', 'vehicle', 'drives', 'map', 'history'] },
   { title: 'Gizlilik ve destek', items: ['data', 'help', 'about', 'business'] },
 ];
 
@@ -136,7 +141,11 @@ const searchIndex: Array<{ label: string; page: PageId; words: string }> = [
   { label: 'Tünel modu', page: 'route', words: 'gps tünel kesinti tahmin' },
   { label: 'Daha hızlı yol önerisi', page: 'route', words: 'alternatif hızlı yol yeniden rota' },
   { label: 'Kuzey yukarı', page: 'route', words: 'harita yön pusula kuzey' },
-  { label: 'Aracım', page: 'vehicle', words: 'araç yakıt benzin dizel lpg elektrik tüketim fiyat maliyet litre' },
+  { label: 'Aracım', page: 'vehicle', words: 'araç garaj marka model yakıt benzin dizel lpg hibrit elektrik tüketim fiyat maliyet litre' },
+  { label: 'Yakıt defteri', page: 'vehicle', words: 'dolum depo şarj litre gerçek tüketim' },
+  { label: 'Aracın rengi ve gövdesi', page: 'vehicle', words: 'sedan suv hatchback pikap minivan spor karavan motosiklet harita araç simgesi' },
+  { label: 'Sürüş raporu', page: 'drives', words: 'günlük yolculuk km kilometre ay istatistik csv excel iş masraf' },
+  { label: 'Harita görünümü', page: 'map', words: 'renk tema atlas gün batımı buzul yayla gece lavanta' },
   { label: 'Haritada yer sayısı', page: 'map', words: 'işaret yoğun sade yer sayısı pin çok' },
   { label: 'Kaynaklar ve lisanslar', page: 'licenses', words: 'openstreetmap wikidata wikipedia photon nominatim kaynak' },
   { label: 'Haritayı yenile', page: 'map', words: 'önbellek cache tarama eksik eski yer görünmüyor' },
@@ -197,7 +206,6 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
   const language = useLanguage();
   const languageInfo = languages.find((item) => item.code === language.language) ?? languages[0];
   const social = useSocial();
-  const driveLog = useDriveLog();
   const accountMethod = auth.account ? accountMethods[auth.account.provider] : undefined;
   const [failedPhotoUri, setFailedPhotoUri] = useState<string>();
   const [navigationVoiceSpeed, setNavigationVoiceSpeed] = useStored<NavigationVoiceSpeed>(NAVIGATION_VOICE_SPEED_KEY, DEFAULT_NAVIGATION_VOICE_SPEED);
@@ -205,7 +213,8 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
   const [routeColor, setRouteColor] = useRouteColor();
   const [navTheme, setNavTheme] = useNavTheme();
   const [themeShake, setThemeShake] = useNavThemeShake();
-  const [vehicle, setVehicle] = useVehicle();
+  const [vehicle] = useVehicle();
+  const [mapLook, setMapLook] = useMapLook();
   const [navVoice, setNavVoice] = useStored('nav.voice', true);
   const [navAlertsOnly, setNavAlertsOnly] = useStored('nav.voiceAlertsOnly', false);
   const [density, setDensity] = useMapDensity();
@@ -234,7 +243,7 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
   // Ayarlar kapandıktan sonra açılacak sayfa (iOS'ta iki sayfa aynı anda açılamaz: kapanma bitince açılır).
   const afterDismiss = useRef<(() => void) | undefined>(undefined);
   const progress = useRef(new Animated.Value(0)).current;
-  const pageSheet = Platform.OS === 'ios';
+  const ios = Platform.OS === 'ios';
   const version = Constants.expoConfig?.version ?? '1.0.0';
 
   // Kapanınca bir sonraki açılış ana sayfadan başlasın.
@@ -308,9 +317,9 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
     ]);
   }
   function runAfterClose(action: () => void) {
-    afterDismiss.current = pageSheet ? action : undefined;
+    afterDismiss.current = ios ? action : undefined;
     onClose();
-    if (!pageSheet) setTimeout(action, 0);
+    if (!ios) setTimeout(action, 0);
   }
   /** Tema değişince arayüz baştan kurulur; pencere açıkken kurulursa iPhone yenisini gösteremiyor, önce kapanır. */
   function chooseTheme(next: ThemeChoice) {
@@ -343,7 +352,8 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
     language: languageInfo.name,
     route: t(modeLabels[routePreferences.mode] ?? routePreferences.mode),
     sound: t(!navVoice ? 'Kapalı' : navAlertsOnly ? 'Yalnız uyarılar' : 'Açık'),
-    vehicle: t(fuelLabels[vehicle.fuel]),
+    vehicle: carName(vehicle) || t(fuelLabels[vehicle.fuel]),
+    map: t(mapLooks[mapLook].label),
     about: readyUpdate ? t('Yeni sürüm hazır') : version,
   };
   const folded = fold(query.trim());
@@ -389,7 +399,7 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
   // Topluluk bildirimleri hesap ister; misafire yalnız telefonda hazırlananlar gösterilir.
   const shownTopics = guest ? notificationTopics.filter((topic) => !['friend_post', 'milestone', 'trip', 'digest'].includes(topic.id)) : notificationTopics;
   const topicIcons: Record<NotificationTopic, IconName> = {
-    friend_post: 'people-outline', milestone: 'heart-outline', digest: 'moon-outline', trip: 'people-circle-outline', daily: 'sunny-outline',
+    friend_post: 'people-outline', milestone: 'heart-outline', digest: 'moon-outline', trip: 'people-circle-outline', group: 'chatbubbles-outline', daily: 'sunny-outline',
     weekend: 'calendar-outline', trips: 'briefcase-outline', planned: 'bookmark-outline', comeback: 'compass-outline',
   };
   const pushRow = (last?: boolean) => <Row icon="notifications-outline" title={t('Telefon bildirimleri')} subtitle={pushSubtitle}
@@ -531,12 +541,13 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
             trailing={toggle('Trafik yoğunluğu', nav.trafficAlerts, nav.setTrafficAlerts)} last />
         </Group>
       </>;
-      case 'vehicle': return <>
-        <Group footer={t('Rota panelindeki yakıt/enerji tahmini için. Tahmin rotadaki hızlara ve yokuşlara göre değişir; fiyat girersen tutarı da gösterir.')}>
-          <View style={styles.segmentWrap}><VehicleEditor vehicle={vehicle} onChange={setVehicle} tone={settingsColors.accent} /></View>
-        </Group>
-      </>;
+      case 'vehicle': return <GarageView />;
+      case 'drives': return <><DriveReport /><ClearDrives /></>;
       case 'map': return <>
+        <Group title={t('Harita görünümü')} footer={t('Karanlık temada ve navigasyonda harita kendi renklerini kullanır.')}>
+          <MapLookPicker value={mapLook} onChange={setMapLook} />
+        </Group>
+
         <Group title={t('Haritada yer sayısı')} footer={t('Ekranda en çok {n} yer işareti. Yoğunda işaretler daha sık dizilir; eski telefonlarda harita biraz yavaşlayabilir.', { n: pinLimitFor(density, Platform.OS === 'ios') })}>
           <View style={styles.segmentWrap}>
             <SegmentTrack<MapDensity> value={density} onChange={setDensity} options={[
@@ -565,7 +576,7 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
               { text: t('Sil'), style: 'destructive', onPress: () => { haptics.light(); clearTravel(); } },
             ])} last /> : null}
         </Group>
-        <DriveHistory log={driveLog} />
+        <ArrivalPace />
       </>;
       case 'assistant': return <>
         <Group>
@@ -664,7 +675,7 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
   }
 
   const tiles = shortcuts?.find((group) => group.items.length === 4);
-  const main = <SettingsPage title={t('Ayarlar')} onDone={onClose} bottom={bottom} sheet={pageSheet}>
+  const main = <SettingsPage title={t('Ayarlar')} onDone={onClose} bottom={bottom}>
     <View style={styles.search}>
       <MotionGlyph name="Search" color={settingsColors.icon} trigger={searchFocused}/>
       <TextInput onFocus={()=>setSearchFocused(true)} onBlur={()=>setSearchFocused(false)} value={query} onChangeText={setQuery} placeholder={t('Ayarlarda ara')} placeholderTextColor={settingsColors.muted} style={styles.searchInput}
@@ -722,8 +733,8 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
     </>}
   </SettingsPage>;
 
-  return <Modal visible={visible} animationType="slide" presentationStyle={pageSheet ? 'pageSheet' : 'fullScreen'}
-    onDismiss={pageSheet ? finishDismissal : undefined} onRequestClose={() => showTour ? setShowTour(false) : (Platform.OS === 'android' && page ? back() : onClose())}>
+  return <Modal visible={visible} animationType="slide" presentationStyle="overFullScreen"
+    onDismiss={ios ? finishDismissal : undefined} onRequestClose={() => showTour ? setShowTour(false) : (Platform.OS === 'android' && page ? back() : onClose())}>
     {showTour?<IntroTour replay onDone={()=>setShowTour(false)}/>:<View accessibilityViewIsModal style={styles.root}>
       <Animated.View pointerEvents={page ? 'none' : 'auto'} style={[styles.layer, { transform: [{ translateX: mainX }] }]}
         importantForAccessibility={page ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={Boolean(page)}>
@@ -732,13 +743,13 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
       </Animated.View>
 
       {page ? <Animated.View {...edgeSwipe.panHandlers} style={[styles.layer, styles.detail, { transform: [{ translateX: detailX }] }]}>
-        <SettingsPage key={page} title={t(pages[page].title)} onBack={back} onDone={onClose} bottom={bottom} sheet={pageSheet}>
+        <SettingsPage key={page} title={t(pages[page].title)} onBack={back} onDone={onClose} bottom={bottom}>
           {renderPage(page)}
         </SettingsPage>
       </Animated.View> : null}
     </View>}
-    {/* Android'de pencere tam ekrandır: durum çubuğunun simgeleri Profil kapağından kalan beyazda kalmasın. */}
-    {visible && !pageSheet && !showTour ? <StatusBar style="dark" /> : null}
+    {/* Pencere tam ekrandır: durum çubuğunun simgeleri Profil kapağından kalan beyazda kalmasın. */}
+    {visible && !showTour ? <StatusBar style="dark" /> : null}
     <LegalSheet kind={legal} onClose={() => setLegal(null)} />
   </Modal>;
 }
@@ -814,11 +825,11 @@ const RouteColorPicker = memo(function RouteColorPicker({ value, onChange }: { v
   </View>;
 });
 
-function SettingsPage({ title, onBack, onDone, bottom, sheet, children }: PropsWithChildren<{
-  title: string; onBack?: () => void; onDone: () => void; bottom: number; sheet: boolean;
+function SettingsPage({ title, onBack, onDone, bottom, children }: PropsWithChildren<{
+  title: string; onBack?: () => void; onDone: () => void; bottom: number;
 }>) {
   const insets = useSafeAreaInsets();
-  const top = sheet ? 14 : insets.top + 10;
+  const top = insets.top + 10;
   const scroll = useRef(new Animated.Value(0)).current;
   const onScroll = useMemo(() => Animated.event([{ nativeEvent: { contentOffset: { y: scroll } } }], { useNativeDriver: true }), [scroll]);
   const edge = scroll.interpolate({ inputRange: [0, 14], outputRange: [0, 1], extrapolate: 'clamp' });
@@ -826,7 +837,7 @@ function SettingsPage({ title, onBack, onDone, bottom, sheet, children }: PropsW
   return <View style={styles.flex}>
     <TravelBackdrop />
     <Animated.ScrollView onScroll={onScroll} scrollEventThrottle={16} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
-      keyboardDismissMode={sheet && !onBack ? 'interactive' : 'on-drag'} automaticallyAdjustKeyboardInsets={sheet && !onBack}
+      keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
       contentContainerStyle={[styles.content, { paddingTop: onBack ? top + 54 : top, paddingBottom: Math.max(bottom, 16) + 26 }]}>
       <Text accessibilityRole="header" style={onBack ? styles.detailTitle : styles.title}>{title}</Text>
       {children}
@@ -939,14 +950,8 @@ const styles = StyleSheet.create({
   legal: { fontSize: 12, lineHeight: 18, color: settingsColors.muted },
 });
 
-/** Sürüş günlüğü: bu ay ve toplam özet, son 8 yolculuk; tek tek ya da toptan silinebilir (yalnız cihazda). */
-function DriveHistory({ log }: { log: ReturnType<typeof useDriveLog> }) {
-  const { drives, remove, clear } = log;
-  const month = driveTotals(drives, monthStart());
-  const all = driveTotals(drives);
-  const date = (time: number) => new Date(time).toLocaleDateString(currentLocale(), { day: 'numeric', month: 'short' }) + ' '
-    + new Date(time).toLocaleTimeString(currentLocale(), { hour: '2-digit', minute: '2-digit' });
-  const shown = drives.slice(0, 8);
+/** Kişisel tempo: varış süresi tamamlanan yolculuklardan öğrenilir (yalnız cihazda). */
+function ArrivalPace() {
   // Kişisel tempo (routing/eta): varış süresi sürüşlerinden öğrenilir.
   const { paces, reset: resetPace } = usePersonalPace();
   const learned = (['Araç', 'Bisiklet', 'Yaya', 'Trekking'] as const).filter((mode) => typeof paces[mode] === 'number');
@@ -954,24 +959,23 @@ function DriveHistory({ log }: { log: ReturnType<typeof useDriveLog> }) {
     const percent = Math.round((value - 1) * 100);
     return Math.abs(percent) < 3 ? t('Tahminle aynı') : percent > 0 ? t('%{n} daha uzun', { n: percent }) : t('%{n} daha kısa', { n: -percent });
   };
-  return <>
-    <Group title={t('Varış süresi')} footer={t('Orvian yolculuk sırasında gerçek ilerleyişini ölçer ve kalan süreyi ona göre düzeltir. Tamamlanan yolculuklardan kişisel temponu öğrenir; veriler bu cihazda kalır.')}>
+  return <Group title={t('Varış süresi')} footer={t('Orvian yolculuk sırasında gerçek ilerleyişini ölçer ve kalan süreyi ona göre düzeltir. Tamamlanan yolculuklardan kişisel temponu öğrenir; veriler bu cihazda kalır.')}>
       {learned.length ? learned.map((mode) => <Row key={mode} icon={mode === 'Araç' ? 'car' : mode === 'Bisiklet' ? 'bicycle' : 'walk'}
         title={t(mode)} value={paceText(paces[mode])} trailing={null} />)
         : <Row icon="speedometer" title={t('Kişisel tempo')} value={t('Henüz öğrenilmedi')} trailing={null} last />}
       {learned.length ? <Row icon="refresh" title={t('Öğrenilen tempoyu sıfırla')} destructive last
         onPress={() => Alert.alert(t('Kişisel tempo sıfırlansın mı?'), t('Varış süreleri yeniden rota servisinin tahminiyle başlar.'), [
           { text: t('Vazgeç'), style: 'cancel' }, { text: t('Sıfırla'), style: 'destructive', onPress: resetPace }])} /> : null}
-    </Group>
-    <Group title={t('Sürüş günlüğü')} footer={t('Tamamlanan yolculuklar bu cihazda kalır. Bir kayda dokunarak silebilirsin.')}>
-      <Row icon="calendar" title={t('Bu ay')} value={month.count ? tn('{n} yolculuk · {distance}', month.count, { distance: formatDistance(month.meters) }) : 'Henüz yok'} last={!all.count} />
-      {all.count ? <Row icon="stats-chart" title={t('Toplam')} value={formatDistance(all.meters) + ' · ' + formatDuration(all.seconds)} last={!shown.length} /> : null}
-      {shown.map((drive) => <Row key={drive.id} icon={drive.mode === 'Yaya' || drive.mode === 'Trekking' ? 'walk' : drive.mode === 'Bisiklet' ? 'bicycle' : 'car'}
-        title={drive.to} subtitle={date(drive.startedAt) + ' · ' + formatDuration((drive.endedAt - drive.startedAt) / 1000)} value={formatDistance(drive.meters)}
-        trailing={null} onPress={() => Alert.alert(drive.to, t('Bu yolculuk günlükten silinsin mi?'), [
-          { text: t('Vazgeç'), style: 'cancel' }, { text: t('Sil'), style: 'destructive', onPress: () => remove(drive.id) }])} />)}
-      {all.count ? <Row icon="trash" title={t('Günlüğü temizle')} destructive onPress={() => Alert.alert(t('Sürüş günlüğü silinsin mi?'), tn('{n} yolculuk kaydı silinir. Geri alınamaz.', all.count), [
-        { text: t('Vazgeç'), style: 'cancel' }, { text: t('Sil'), style: 'destructive', onPress: clear }])} last /> : null}
-    </Group>
-  </>;
+  </Group>;
+}
+
+/** Sürüş raporunun altındaki temizleme satırı. */
+function ClearDrives() {
+  const { drives, clear } = useDriveLog();
+  if (!drives.length) return null;
+  return <Group>
+    <Row icon="stats-chart" title={t('Toplam')} value={formatDistance(driveTotals(drives).meters) + ' · ' + formatDuration(driveTotals(drives).seconds)} trailing={null} />
+    <Row icon="trash" title={t('Günlüğü temizle')} destructive onPress={() => Alert.alert(t('Sürüş günlüğü silinsin mi?'), tn('{n} yolculuk kaydı silinir. Geri alınamaz.', drives.length), [
+      { text: t('Vazgeç'), style: 'cancel' }, { text: t('Sil'), style: 'destructive', onPress: clear }])} last />
+  </Group>;
 }

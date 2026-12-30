@@ -27,7 +27,7 @@ type DateField = 'checkin' | 'checkout';
 
 export function StaysSheet({ visible, onClose, ...props }: Props) {
   return (
-    <Sheet title={props.region + ' · ' + t('Konaklama')} visible={visible} onClose={onClose} swipeToClose>
+    <Sheet title={props.region + ' · ' + t('Konaklama')} visible={visible} onClose={onClose}>
       {visible ? <StaysContent key={props.point.latitude + ':' + props.point.longitude} {...props} /> : null}
     </Sheet>
   );

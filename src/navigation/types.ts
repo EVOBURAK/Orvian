@@ -24,7 +24,9 @@ export type RootTabParamList = {
   /** `openProfile`: profil linki (/u/<kullanıcı adı>) uygulamada açılınca kişinin profili. */
   Akış: { openPost?: { id: string; request: number }; openProfile?: ({ handle: string } | { id: string }) & { request: number };
     /** Mesaj bildirimine dokununca bu arkadaşla sohbet açılır. */
-    openChat?: { id: string; request: number } } | undefined;
+    openChat?: { id: string; request: number };
+    /** Grup bildirimine dokununca grubun sayfası. */
+    openGroup?: { id: string; request: number } } | undefined;
   Profil: { openArchive?: boolean } | undefined;
 };
 

@@ -33,7 +33,7 @@ export function PeopleSheet({ visible, onClose, onDismiss, startWithSearch, onCh
   }, [visible]);
 
   const searchingNow = query.trim().length >= 2;
-  return <Sheet title={t('Arkadaşlar')} visible={visible} onClose={onClose} onDismiss={onDismiss} appearance="minimal" swipeToClose>
+  return <Sheet title={t('Arkadaşlar')} visible={visible} onClose={onClose} onDismiss={onDismiss} appearance="minimal">
     {!social.enabled ? <Notice icon="cloud-offline-outline" title={t('Topluluk henüz açılmadı')} detail={t('Arkadaş ekleme ve ortak akış, Orvian sunucusu açılınca çalışır.')} />
       : social.status === 'guest' ? <SignInPrompt bare icon="people-outline" title={t('Arkadaşlarını bul')} detail={t('Arkadaş eklemek ve birlikte gezi planlamak için hesabınla giriş yap.')} />
       : social.status === 'connecting' ? <View style={styles.center}><ActivityIndicator color={travel.pine} /><Text style={styles.muted}>{t('Bağlanıyor…')}</Text></View>

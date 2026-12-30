@@ -718,7 +718,7 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
         action={<TravelIconButton icon="search" label={t('Şehir, ilçe, köy ya da yer ara')} onPress={openSearch} />} />
     </SafeAreaView>
 
-    <Sheet title={t('Sana Özel Rotalar')} visible={routesOpen} onClose={() => setRoutesOpen(false)} onDismiss={dismissRoutes} appearance="minimal" swipeToClose>
+    <Sheet title={t('Sana Özel Rotalar')} visible={routesOpen} onClose={() => setRoutesOpen(false)} onDismiss={dismissRoutes} appearance="minimal">
       {routesOpen ? <View style={styles.filtersSheet}>
         {personal ? <PersonalRoutesList state={personal} saved={savedPersonal} onSave={savePersonal} onHide={hidePersonal} onUndoHide={undoHidePersonal}
           onOpen={(route) => chooseRouteAction(() => openPersonal(route))} /> : null}
@@ -738,7 +738,7 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
       </View> : null}
     </Sheet>
 
-    <Sheet title={t('Keşif filtreleri')} visible={filtersOpen} onClose={() => setFiltersOpen(false)} onDismiss={finishFilters} appearance="minimal" swipeToClose>
+    <Sheet title={t('Keşif filtreleri')} visible={filtersOpen} onClose={() => setFiltersOpen(false)} onDismiss={finishFilters} appearance="minimal">
       {filtersOpen ? <View style={styles.filtersSheet}>
         <View accessibilityRole="tablist" style={styles.filterGrid}>
           {categories.map((item) => <CategoryTile key={item.id} label={item.label} icon={item.icon} active={item.id === intent}

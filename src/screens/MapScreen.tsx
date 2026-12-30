@@ -73,6 +73,7 @@ import { RouteTowns } from '../components/RouteTowns';
 import { RouteExtras, useDestinationAdvice } from '../features/journey/RouteExtras';
 import { TripPlanCard } from '../components/map/TripPlanCard';
 import { timeProfile } from '../services/tripInsights';
+import { mapLookPaint, useMapLook } from '../components/map/mapLooks';
 import { VehicleMarker } from '../components/VehicleMarker';
 import type { VehicleKind } from '../components/VehicleMarker';
 import { townsAlongRoute } from '../services/routeTowns';
@@ -129,6 +130,7 @@ import { accountNeeded, canDriveAsGuest, guestDrivesLeft, isGuest, withGuestDriv
 import { countPlus, plusNeeded, plusNeededFor } from '../services/plusGate';
 import type { GuestDrive } from '../services/accountGate';
 import { useDriveLog, usePersonalPace } from '../services/driveLog';
+import { carName, driveFuel } from '../services/garage';
 import { haptics } from '../services/haptics';
 import { openWebUrl } from '../services/safeUrl';
 import { placeLink, routeLink, shareLink } from '../services/shareLinks';
@@ -136,7 +138,7 @@ import { tripDatesLabel } from '../services/tripExport';
 import { useAppForeground } from '../services/appForeground';
 import { useRenderReasons } from '../services/perfProbe';
 import { useKeepMounted } from '../components/useKeepMounted';
-import { pinLimitFor, routeColors, useMapDensity, useNavPreferences, useNavTheme, useNavThemeShake, useRouteColor } from '../services/navPreferences';
+import { pinLimitFor, routeColors, useMapDensity, useNavPreferences, useNavTheme, useNavThemeShake, useRouteColor, useVehicle } from '../services/navPreferences';
 import { useDoubleShake } from '../services/useDoubleShake';
 import { isNightDriving } from '../services/drivingAdvisories';
 import { isLittleKnown } from '../services/littleKnown';
@@ -793,7 +795,9 @@ export function MapScreen({ navigation, route }: {
   const [themeShake] = useNavThemeShake();
   const nightNavigation = navigating && navTheme === 'koyu';
   // Uygulama karanlıkken keşif haritası da koyudur. Navigasyon sürerken telefonun teması değişse de arayüz baştan kurulmaz.
-  const nightMap = nightNavigation || (!navigating && isDark());
+  const [mapLook] = useMapLook();
+  const [car] = useVehicle();
+  const nightMap = nightNavigation || (!navigating && (isDark() || mapLook === 'gece'));
   useEffect(() => { holdTheme(navigating); return () => holdTheme(false); }, [navigating]);
   const switchNavTheme = useCallback(() => { haptics.medium(); setNavTheme((theme) => theme === 'acik' ? 'koyu' : 'acik'); }, [setNavTheme]);
   useDoubleShake(navigating && themeShake && mapRendering, switchNavTheme);
@@ -2313,7 +2317,8 @@ export function MapScreen({ navigation, route }: {
       arrivedOnce.current = true;
       haptics.success();
       if (previewRef.current) { setArrivalNote(undefined); return; }
-      recordDrive({ to: destination.name, mode: routePreferences.mode, startedAt: state.startedAt, endedAt: Date.now(), meters: state.travelledMeters });
+      recordDrive({ to: destination.name, mode: routePreferences.mode, startedAt: state.startedAt, endedAt: Date.now(), meters: state.travelledMeters,
+        ...(routePreferences.mode === 'Araç' && { ...driveFuel(car, state.travelledMeters, (Date.now() - state.startedAt) / 1000), car: carName(car) || undefined }) });
       // Kişisel tempo: bu yolculuğun ölçülen temposuyla (en az ~10 dk'lık tahmini yol) yavaşça güncellenir.
       const tripPace = sessionRef.current?.tripPace;
       if (tripPace) learnPersonalPace(routePreferences.mode, learnPace(paces[routePreferences.mode], tripPace));
@@ -3427,7 +3432,7 @@ export function MapScreen({ navigation, route }: {
         {placePins}
         {visibleSponsored.map(({ place, point, glyph }) => <SponsorMarker key={place.id} place={place} point={point} glyph={glyph}
           active={place.id === selected?.id || place.id === focusedId} onPressId={selectSponsored} />)}
-        {userPoint && (navigating || (scope === 'Rota' && current)) ? <VehicleMarker kind={vehicleKind}
+        {userPoint && (navigating || (scope === 'Rota' && current)) ? <VehicleMarker kind={vehicleKind} car={car}
           point={navigating && progress?.matched ? progress.snapped : userPoint}
           heading={navigating ? vehicleHeading : userFix?.heading !== undefined && userFix.heading >= 0 ? userFix.heading : vehicleHeading}
           mapHeading={cameraHeading} mapPitch={flatMap ? 0 : navigating && following ? (northUp ? 0 : navPitch) : cameraPitch}
@@ -3467,7 +3472,7 @@ export function MapScreen({ navigation, route }: {
       {focused ? <StatusBar style={darkMap ? 'light' : 'dark'} /> : null}
       {webMap ? <OpenMapSurface key={veyora ? 'veyora' : 'leaflet'} ref={attachMap} initialRegion={pendingCamera} engine={veyora ? 'veyora' : 'leaflet'}
         renderingEnabled={mapRendering} navigating={navigating} arrow={veyora ? mapArrow : null} reveal={routeReveal}
-        theme={nightMap ? 'night' : navigating ? 'drive' : 'day'} prefetch={veyora ? ahead ?? startAhead : undefined} focus={veyora ? mapFocus : null}
+        theme={nightMap ? 'night' : navigating ? 'drive' : 'day'} look={mapLookPaint(mapLook)} prefetch={veyora ? ahead ?? startAhead : undefined} focus={veyora ? mapFocus : null}
         padding={navigating ? { top: insets.top + 200, right: 0, bottom: 150, left: 0 } : { top: headerHeight, right: 0, bottom: Math.max(0, cameraBottom - insets.bottom), left: 0 }}
         onMapReady={onMapReady} onRegionChange={onRegionChange} onPress={() => { revealNav(); if (pin) clearPin(); else if (selected && !fixing) setSelected(null); }}
         onLongPress={onMapLongPress} onDrag={onMapDrag} markerPressCutoff={markerPressCutoff}

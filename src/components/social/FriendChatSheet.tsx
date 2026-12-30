@@ -20,7 +20,7 @@ import { chat, ChatIcon } from './chat/ChatParts';
 import { Inbox } from './chat/Inbox';
 import { useChatSession } from './chat/session';
 import { Thread } from './chat/Thread';
-import { PersonProfileBody } from './PersonProfileSheet';
+import { PersonProfile } from './PersonProfileSheet';
 
 import { t } from '../../i18n';
 const { ink, muted, background } = chat;
@@ -81,17 +81,7 @@ function ChatProfile({ open, friend, onClose, onBlocked }: { open: boolean; frie
   useBackLayer(open, onClose);
   if (!shown) return null;
   return <Animated.View accessibilityViewIsModal={open} style={[styles.profileLayer, { transform: [{ translateX: slide.interpolate({ inputRange: [0, 1], outputRange: [0, I18nManager.isRTL ? -width : width] }) }] }]}>
-    <LinearGradient pointerEvents="none" colors={['#F5EEFF', background, '#FBF6F1']} locations={[0, 0.37, 1]} style={StyleSheet.absoluteFill} />
-    <View style={styles.chatHeader}>
-      <ChatIcon icon="chevron-back" label={t('Sohbete dön')} onPress={onClose} />
-      <View style={styles.spread}>
-        <Text accessibilityRole="header" style={styles.chatTitle} numberOfLines={1}>{t('Profil')}</Text>
-        <Text style={styles.meta} numberOfLines={1}>{friend.name}</Text>
-      </View>
-    </View>
-    <View style={styles.profileBody}>
-      <PersonProfileBody person={friend} onBlocked={onBlocked} />
-    </View>
+    <PersonProfile person={friend} back onClose={onClose} onBlocked={onBlocked} />
   </Animated.View>;
 }
 
@@ -188,7 +178,6 @@ const styles = StyleSheet.create({
     borderBottomColor: '#DDD2ED', borderBottomWidth: StyleSheet.hairlineWidth },
   spread: { flex: 1, minWidth: 0, gap: 3 },
   profileLayer: { position: 'absolute', top: 0, end: 0, bottom: 0, start: 0, backgroundColor: background, zIndex: 5 },
-  profileBody: { flex: 1, paddingHorizontal: 20, paddingTop: 14 },
   chatTitle: { color: ink, fontSize: 22, fontWeight: '900', letterSpacing: -0.45 },
   meta: { color: muted, fontSize: 13, lineHeight: 18 },
 });

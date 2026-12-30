@@ -82,8 +82,8 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
     }
     if (action === 'flags') return rows(`SELECT f.target, group_concat(DISTINCT f.reason) AS reason, count(*) AS reports,
       max(f.created_at) created_at, CASE WHEN f.target LIKE 'message:%' AND dm.id IS NOT NULL THEN 'Özel mesaj' WHEN f.target LIKE 'reply:%' AND jr.id IS NOT NULL THEN 'Video yorumu'
-        WHEN f.target LIKE 'ai:%' THEN 'Yapay zekâ yanıtı' ELSE coalesce(p.title, ph.name, c.text, u.name, 'Silinmiş içerik') END title,
-      coalesce(p.text,c.text,un.kept,dm.body,jr.text,CASE WHEN f.target LIKE 'user:%' THEN u.bio END) AS text,
+        WHEN f.target LIKE 'ai:%' THEN 'Yapay zekâ yanıtı' WHEN tg.id IS NOT NULL THEN 'Grup: '||tg.name WHEN ge.id IS NOT NULL THEN 'Buluşma: '||ge.title ELSE coalesce(p.title, ph.name, c.text, u.name, 'Silinmiş içerik') END title,
+      coalesce(p.text,c.text,un.kept,dm.body,jr.text,tg.about,ge.text,CASE WHEN f.target LIKE 'user:%' THEN u.bio END) AS text,
       dv.ms voice_ms,dp.width photo_width,un.at unsent_at,
       coalesce(p.media,ph.media,CASE WHEN f.target LIKE 'user:%' THEN u.avatar END) media,
       u.id member,u.name,u.handle,u.bio,s.reason banned
@@ -94,7 +94,9 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
       LEFT JOIN direct_message_voices dv ON dv.message_id=dm.id LEFT JOIN direct_message_photos dp ON dp.message_id=dm.id
       LEFT JOIN direct_message_unsent un ON un.message_id=dm.id
       LEFT JOIN journey_replies jr ON jr.id=substr(f.target,7) AND f.target LIKE 'reply:%'
-      LEFT JOIN users u ON u.id=coalesce(p.author,c.author,ph.owner,dm.sender,jr.member,CASE WHEN f.target LIKE 'user:%' THEN substr(f.target,6) END)
+      LEFT JOIN travel_groups tg ON tg.id=substr(f.target,7) AND f.target LIKE 'group:%'
+      LEFT JOIN group_events ge ON ge.id=substr(f.target,7) AND f.target LIKE 'event:%'
+      LEFT JOIN users u ON u.id=coalesce(p.author,c.author,ph.owner,dm.sender,jr.member,tg.owner,ge.author,CASE WHEN f.target LIKE 'user:%' THEN substr(f.target,6) END)
       LEFT JOIN suspended_accounts s ON s.member=u.id GROUP BY f.target ORDER BY created_at DESC,f.target`);
     if (action === 'posts') return rows(`SELECT 'post:'||p.id target,p.title,p.text,p.media,p.created_at,p.author member,u.name,u.handle,u.bio,s.reason banned,p.visibility
       FROM posts p JOIN users u ON u.id=p.author LEFT JOIN suspended_accounts s ON s.member=u.id
@@ -218,7 +220,7 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
     if (!result.meta.changes) return fail(409,'En çok 30 reklam olabilir. Önce birini kaldırın.');
     return json({ok:true,id});
   }
-  if (!/^(post|photo|comment|user|ad|place|message|reply|ai):[a-zA-Z0-9]+$/.test(target)) return fail(400,'Hedef geçersiz');
+  if (!/^(post|photo|comment|user|ad|place|message|reply|ai|group|event):[a-zA-Z0-9]+$/.test(target)) return fail(400,'Hedef geçersiz');
   const [kind,id] = target.split(':');
   const ops = [];
   if (kind==='user' && ['erase-account','revoke-sessions','change-password'].includes(action)) {
@@ -275,6 +277,9 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
         stmt('DELETE FROM comments WHERE id=? OR parent=?',id,id));
       else if (kind === 'message') ops.push(stmt('DELETE FROM direct_messages WHERE id=?',id));
       else if (kind === 'reply') ops.push(stmt('DELETE FROM journey_replies WHERE id=?',id));
+      else if (kind === 'event') ops.push(stmt('DELETE FROM group_events WHERE id=?',id));
+      // Hazır gruplar panelden silinmez.
+      else if (kind === 'group') ops.push(stmt('DELETE FROM travel_groups WHERE id=? AND official=0',id));
       else if (kind !== 'ai') {
         const table = kind==='post'?'posts':'place_photos';
         const item = await stmt('SELECT media FROM '+table+' WHERE id=?',id).first();

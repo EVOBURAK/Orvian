@@ -6,7 +6,7 @@ import type { DailyFeature } from '../data/plus';
 import { currentLocale, t, tn } from '../i18n';
 import { haptics } from '../services/haptics';
 import { openPlus, usePlusLeft } from '../services/plusGate';
-import { PlusBadge } from './PlusBadge';
+import { PlusBadge, plusCover } from './PlusBadge';
 import { Pressable } from './Pressable';
 import { travel } from './TravelUI';
 
@@ -22,11 +22,11 @@ export function PlusBanner({ invite = false }: { invite?: boolean }) {
   const { active, shown, membership } = usePremium();
   if (active ? invite : !shown) return null;
   return <Pressable accessibilityRole="button" onPress={() => { haptics.selection(); openPlus(); }} style={({ pressed }) => pressed && styles.pressed}>
-    <LinearGradient colors={['#2C1754', '#5B33B4', '#7A50DB']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.banner}>
+    <LinearGradient colors={plusCover} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.banner}>
       <PlusBadge size={34} />
       <View style={styles.copy}>
         <Text style={styles.title}>Orvian Plus</Text>
-        <Text style={styles.detail}>{active ? membershipText(membership) : t('Mavi tik, sınırsız soru ve plan')}</Text>
+        <Text style={styles.detail}>{active ? membershipText(membership) : t('Mavi tik, yeni haritalar, sınırsız garaj')}</Text>
       </View>
       <Ionicons name="chevron-forward" size={20} color="#FFFFFF" />
     </LinearGradient>
@@ -37,6 +37,7 @@ const quotaText: Record<DailyFeature, string> = {
   ask: 'Bugün {n} ücretsiz soru hakkın kaldı',
   dayPlan: 'Bugün {n} ücretsiz plan hakkın kaldı',
   roadTime: 'Bugün {n} ücretsiz hesap hakkın kaldı',
+  bestTime: 'Bugün {n} ücretsiz hesap hakkın kaldı',
 };
 /** Ücretsiz hesapta bugün kalan hak; işin düğmesinin yanında durur, dolmadan haber verir. Plus'ta görünmez. */
 export function PlusQuota({ feature }: { feature: DailyFeature }) {
@@ -53,7 +54,7 @@ const styles = StyleSheet.create({
   banner: { flexDirection: 'row', alignItems: 'center', gap: 13, padding: 16, borderRadius: 26, borderCurve: 'continuous' },
   copy: { flex: 1, minWidth: 0, gap: 2 },
   title: { color: travel.inverse, fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.3 },
-  detail: { color: '#E6DCFB', fontSize: 14, lineHeight: 19 },
+  detail: { color: '#D6E4FB', fontSize: 14, lineHeight: 19 },
   quota: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 5 },
   quotaText: { color: travel.muted, fontSize: 13.5, lineHeight: 18, fontWeight: '600', flexShrink: 1 },
   pressed: { opacity: 0.75 },

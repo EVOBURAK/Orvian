@@ -1,4 +1,4 @@
-import { BloubAvatar } from './BloubAvatar';
+import { OrvianAvatar } from './OrvianAvatar';
 import { TravelMaterial } from './TravelUI';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -16,7 +16,7 @@ export const TravelAssistant = memo(function TravelAssistant() {
     <Pressable accessibilityRole="button" onPress={() => { if (!accountNeeded('assistant')) setOpen(true); }} style={s.card}>
       <TravelMaterial floating radius={22} />
       <LinearGradient colors={['#CAB1FF55','#FFFFFF0A','#85E7DB4A']} start={{x:0,y:0}} end={{x:1,y:1}} style={StyleSheet.absoluteFill} />
-      <BloubAvatar size={44} active={!open} />
+      <OrvianAvatar size={44} active={!open} />
       <View style={{flex:1}}>
         <Text style={s.title}>{t("Orvian'a sor")}</Text>
         <Text style={s.hint}>{t('Gezi planı')}  ·  {t('Güzergâh')}  ·  {t('Sesli sor')}</Text>

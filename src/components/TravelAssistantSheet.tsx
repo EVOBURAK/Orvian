@@ -3,7 +3,7 @@ import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useNavigation } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useDiscovery } from '../context/DiscoveryContext';
 import type { Place } from '../data/places';
@@ -30,7 +30,7 @@ import { tone } from './assistant/tone';
 import { TripForm, tools } from './assistant/TripForm';
 import { TripPicker } from './assistant/TripPicker';
 import { NotSent, useAssistantChat, type AskTools } from './assistant/useAssistantChat';
-import { BloubAvatar } from './BloubAvatar';
+import { OrvianAvatar, orvianHello } from './OrvianAvatar';
 import { Modal } from './Modal';
 import { PlusQuota } from './PlusBanner';
 import { Pressable } from './Pressable';
@@ -241,7 +241,7 @@ export function TravelAssistantSheet({ close }: { close: () => void }) {
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={s.shell}>
         <View style={s.header}>
           <Pressable accessibilityRole="button" accessibilityLabel={t('Geri dön')} onPress={back} style={s.round}><Ionicons name="chevron-back" size={24} color={tone.accent} /></Pressable>
-          {view.page === 'chat' ? <BloubAvatar size={40} pose={waiting ? 'thinking' : draft.trim() || chat.consentCard ? 'wide' : 'idle'} /> : null}
+          {view.page === 'chat' ? <OrvianAvatar size={40} pose={waiting ? 'thinking' : draft.trim() || chat.consentCard ? 'wide' : 'idle'} /> : null}
           <View style={s.flex}>
             <Text accessibilityRole="header" style={s.title} numberOfLines={1}>{title}</Text>
             {subtitle ? <Text style={s.meta} numberOfLines={1}>{subtitle}</Text> : null}
@@ -263,7 +263,7 @@ export function TravelAssistantSheet({ close }: { close: () => void }) {
             onContentSizeChange={() => { if (atEnd.current && messages.length) scroll.current?.scrollToEnd({ animated: false }); }}>
             {empty && !chat.loading ? <View style={s.welcome}>
               <View style={s.hello}>
-                <BloubAvatar size={76} pose="wink" />
+                <Image source={orvianHello} resizeMode="contain" fadeDuration={0} accessible={false} style={s.cat} />
                 <Text accessibilityRole="header" style={s.greeting}>{t('Nereye gidiyoruz?')}</Text>
                 <Text style={s.lead}>{t('Bir yer sor, plan iste ya da aklındakini sesli anlat.')}</Text>
               </View>
@@ -321,6 +321,7 @@ const s = StyleSheet.create({
   list: { gap: 20, paddingHorizontal: 14, paddingTop: 6, paddingBottom: 18 },
   pair: { gap: 14 },
   welcome: { gap: 12, paddingTop: 10 },
+  cat: { width: 122, height: 160 },
   hello: { alignItems: 'center', gap: 5, paddingBottom: 6 },
   greeting: { color: tone.ink, fontSize: 25, lineHeight: 31, fontWeight: '800', letterSpacing: -0.5, textAlign: 'center' },
   lead: { maxWidth: 320, color: tone.muted, fontSize: 15.5, lineHeight: 22, textAlign: 'center' },

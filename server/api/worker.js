@@ -5,12 +5,13 @@ import { journey } from './journey.js';
 import { clearUploads, clipRoute } from './video.js';
 import { flushTripActivity, tripRoute, tripTables } from './trips.js';
 import { aiRoute } from './ai.js';
-import { FREE_VOICE_MS, freeTier, PLUS, plusHook, plusOf, syncPlus } from './plus.js';
+import { FREE_VOICE_MS, freeTier, giftRoute, PLUS, plusHook, plusOf, syncPlus } from './plus.js';
 import { acceptedLanguage, dirOf, langOf, mailText, pageText, pushText } from './strings.js';
 import { profanityFilter } from './profanity.js';
 import { sponsorRoute } from './sponsors.js';
 import { CHAT_LEVEL, chatExtras } from './messages.js';
 import { visitRoute } from './visits.js';
+import { GROUP_COLUMNS, GROUP_VISIBLE, groupForPost, groupPostReadable, groupReadable, groupRoute, groupsInCommon, leaveGroups } from './groups.js';
 import mailHero from './mail/hero.jpg';
 import mailLogo from './mail/logo.png';
 import mailHeroes from './mail/heroes.js';
@@ -812,6 +813,7 @@ function accountDeletion(db,meId) {
     db.prepare('DELETE FROM blocks WHERE user = ?1 OR blocked = ?1').bind(meId),
     db.prepare('DELETE FROM flags WHERE reporter = ?1').bind(meId),
     ...tripTables(db, meId),
+    ...leaveGroups(db, meId),
     db.prepare('DELETE FROM push_tokens WHERE user = ?1').bind(meId),
     db.prepare('DELETE FROM identities WHERE user = ?1').bind(meId),
     db.prepare('DELETE FROM media_parts WHERE id IN (SELECT media FROM backup_photos WHERE user = ?1)').bind(meId),
@@ -1010,10 +1012,11 @@ function postView(origin, row) {
     photo: mediaUrl(origin, row.media), aspect: row.aspect,
     visibility: row.visibility, story: Boolean(row.story), createdAt: row.created_at,
     likes: row.like_count ?? 0, comments: row.comment_count ?? 0, liked: Boolean(row.liked),
+    ...(row.group_id && { group: { id: row.group_id, name: row.group_name } }),
   };
 }
 
-const POST_SELECT = `SELECT p.*, u.name, u.handle, u.avatar, ${PLUS},
+const POST_SELECT = `SELECT p.*, u.name, u.handle, u.avatar, ${PLUS}, ${GROUP_COLUMNS},
   (SELECT COUNT(*) FROM likes l WHERE l.post = p.id) AS like_count,
   (SELECT COUNT(*) FROM comments c WHERE c.post = p.id) AS comment_count,
   EXISTS (SELECT 1 FROM likes l WHERE l.post = p.id AND l.user = ?1) AS liked
@@ -1024,6 +1027,7 @@ async function canSee(env, me, post) {
   if (post.author === me) return true;
   const blocked = await env.DB.prepare('SELECT 1 FROM blocks WHERE (user = ?1 AND blocked = ?2) OR (user = ?2 AND blocked = ?1)').bind(me, post.author).first();
   if (blocked) return false;
+  if (post.visibility === 'group') return groupPostReadable(env.DB, me, post.id);
   return post.visibility === 'public' || (await relation(env, me, post.author)) === 'friend';
 }
 
@@ -1238,7 +1242,7 @@ function placePhotoView(origin, row, meId) {
 // EXPO_ACCESS_TOKEN (isteğe bağlı sır): Expo hesabında "Enhanced push security" açıksa gerekir.
 // EXPO_PUSH_URL (isteğe bağlı): yerel denemede sahte sunucu adresi.
 /** Kullanıcının kapatabildiği sunucu bildirim türleri. */
-const PUSH_TOPICS = ['friend_post', 'milestone', 'digest', 'message', 'trip'];
+const PUSH_TOPICS = ['friend_post', 'milestone', 'digest', 'message', 'trip', 'group'];
 const PUSH_TOKEN = /^Expo(nent)?PushToken\[[A-Za-z0-9_-]{10,200}\]$/;
 const clip = (text, max) => { const value = String(text ?? '').replace(/\s+/g, ' ').trim(); return value.length > max ? value.slice(0, max - 1) + '…' : value; };
 
@@ -1286,7 +1290,7 @@ async function eveningDigest(env, now) {
     try {
       if (await limited(env, 'push-digest', user, 1, 20 * 3_600_000)) continue;
       const { results: authors } = await db.prepare(`SELECT u.name, COUNT(*) AS n FROM posts p JOIN users u ON u.id = p.author
-        WHERE p.created_at > ?2 AND p.flags < 3 AND p.author IN (${FRIENDS_OF}) GROUP BY p.author ORDER BY n DESC LIMIT 5`).bind(user, now - DAY).all();
+        WHERE p.created_at > ?2 AND p.flags < 3 AND p.visibility <> 'group' AND p.author IN (${FRIENDS_OF}) GROUP BY p.author ORDER BY n DESC LIMIT 5`).bind(user, now - DAY).all();
       if (authors.length) {
         const total = authors.reduce((sum, row) => sum + row.n, 0);
         await notifyUser(env, null, { to: user, topic: 'digest', kind: 'digest',
@@ -1806,7 +1810,13 @@ async function route(request, env, ctx) {
     if (await limited(env, 'plus-sync', meId, 10, 60_000)) return fail(429, 'Biraz bekleyip tekrar dene.');
     return json({ plus: await syncPlus(env, meId, now) });
   }
+  if (path === '/v1/plus/gift') return giftRoute(request, env, ctx, { me, method, now }, { json, fail, limited, readBody: readMessageBody, notifyUser });
   if (path === '/v1/visits') return visitRoute(request, env, { me, method, url, now }, { json, fail, limited, readBody: (req) => readMessageBody(req, 80_000) });
+  if (segments[1] === 'groups' || segments[1] === 'group-events') {
+    const handled = await groupRoute(request, env, ctx, { me, segments, method, url, now, origin },
+      { json, fail, limited, readBody: readMessageBody, newId, offensive, cleanText, cleanNumber, fold, mediaUrl, notifyUser, notBlocked, PLUS, plusOf });
+    return handled ?? fail(404, 'İçerik bulunamadı.');
+  }
   if (segments[1] === 'journey') return journey(request,env,{me,segments,method,now},{json,fail,limited,readBody:readMessageBody,newId,offensive});
   // Ortak geziler (16 Aralık 2026): trips.js
   if (segments[1] === 'trips') {
@@ -1964,9 +1974,12 @@ async function route(request, env, ctx) {
       : await db.prepare(`SELECT u.*, ${PLUS} FROM users u WHERE u.id = ?1`).bind(segments[2]).first();
     const blocked = row && await db.prepare('SELECT 1 FROM blocks WHERE (user = ?1 AND blocked = ?2) OR (user = ?2 AND blocked = ?1)').bind(meId, row.id).first();
     if (!row || blocked) return fail(404, 'Kişi bulunamadı');
-    const counts = await db.prepare(`SELECT (SELECT COUNT(*) FROM posts WHERE author = ?1 AND flags < 3) AS posts,
+    const counts = await db.prepare(`SELECT (SELECT COUNT(*) FROM posts WHERE author = ?1 AND flags < 3 AND visibility <> 'group') AS posts,
       (SELECT COUNT(*) FROM friendships WHERE (a = ?1 OR b = ?1) AND status = 'accepted') AS friends`).bind(row.id).first();
-    return json({ user: { ...userView(origin, row), relation: await relation(env, meId, row.id), posts: counts.posts, friends: counts.friends } });
+    return json({ user: { ...userView(origin, row), relation: await relation(env, meId, row.id), posts: counts.posts, friends: counts.friends,
+      // Katıldığı ay yeter; gün ve saat verilmez.
+      joined: row.created_at ? new Date(row.created_at).toISOString().slice(0, 7) : undefined,
+      groups: row.id === meId ? [] : await groupsInCommon(db, meId, row.id, now, (cover) => mediaUrl(origin, cover)) } });
   }
 
   // --- arkadaşlar
@@ -2177,13 +2190,18 @@ async function route(request, env, ctx) {
     const scope = url.searchParams.get('scope') ?? 'all';
     const before = cleanNumber(url.searchParams.get('before'), 0, 1e15) ?? now + 60_000;
     const limit = Math.round(cleanNumber(url.searchParams.get('limit'), 1, 50) ?? 20);
-    const visible = `(p.visibility = 'public' OR p.author = ?1 OR p.author IN (${FRIENDS_OF}))`;
-    const filter = scope === 'friends' ? `p.author IN (${FRIENDS_OF})`
+    // Grup paylaşımı yalnız üyenin akışında; kişinin profilinde ve arkadaşlar akışında görünmez.
+    const shared = `(p.visibility = 'public' OR (p.visibility = 'friends' AND p.author IN (${FRIENDS_OF})))`;
+    const group = scope === 'group' ? url.searchParams.get('group') ?? '' : '';
+    if (scope === 'group' && !(await groupReadable(db, meId, group, now))) return fail(404, 'Grup bulunamadı.');
+    const filter = scope === 'friends' ? `p.author IN (${FRIENDS_OF}) AND p.visibility <> 'group'`
       : scope === 'mine' ? 'p.author = ?1'
-        : scope === 'user' ? 'p.author = ?4 AND ' + visible : visible;
+        : scope === 'group' ? "p.visibility = 'group' AND p.id IN (SELECT post FROM post_groups WHERE grp = ?4)"
+          : scope === 'groups' ? GROUP_VISIBLE
+            : scope === 'user' ? `p.author = ?4 AND p.visibility <> 'group' AND (p.author = ?1 OR ${shared})` : `(p.author = ?1 OR ${shared} OR ${GROUP_VISIBLE})`;
     const sql = `${POST_SELECT} WHERE p.created_at < ?2 AND p.flags < 3 AND ${notBlocked('p.author')}
-      AND (p.story = 0 OR p.created_at > ?5) AND ${filter} ORDER BY p.created_at DESC LIMIT ?3`;
-    const { results } = await db.prepare(sql).bind(meId, before, limit, url.searchParams.get('user') ?? '', now - STORY_MS).all();
+      AND (p.story = 0 OR p.created_at > ?5) AND ?4 IS NOT NULL AND ${filter} ORDER BY p.created_at DESC LIMIT ?3`;
+    const { results } = await db.prepare(sql).bind(meId, before, limit, group || (url.searchParams.get('user') ?? ''), now - STORY_MS).all();
     return json({ posts: results.map((row) => postView(origin, row)), more: results.length === limit });
   }
   if (method === 'POST' && path === '/v1/posts') {
@@ -2193,6 +2211,8 @@ async function route(request, env, ctx) {
     const media = body.media ? String(body.media).replace(/^.*\/m\//, '') : null;
     if (!title && !text && !media) return fail(400, 'Paylaşım boş');
     if ([title, text, location].some((value) => value && offensive(value))) return fail(400, 'Paylaşımda uygunsuz bir ifade var.');
+    const group = body.group ? await groupForPost(db, meId, body.group, now) : null;
+    if (body.group && !group) return fail(403, 'Önce gruba katıl.');
     if (await limited(env, 'post', meId, 30, 3_600_000)) return fail(429, 'Çok sık paylaşım');
     if (media && !(await db.prepare('SELECT 1 FROM media WHERE id = ?1 AND owner = ?2').bind(media, meId).first())) return fail(400, 'Fotoğraf bulunamadı');
     const lat = cleanNumber(body.lat, -90, 90), lon = cleanNumber(body.lon, -180, 180);
@@ -2200,17 +2220,18 @@ async function route(request, env, ctx) {
     // Çift gönderim koruması (11 Aralık 2026): aynı kişi aynı içeriği 2 dk içinde yeniden gönderirse (ağ tekrarı, çift dokunuş)
     // yeni kayıt açılmaz, var olan gönderi döner.
     const twin = await db.prepare(`${POST_SELECT} WHERE p.author = ?1 AND p.created_at > ?2 AND p.text = ?3 AND COALESCE(p.title, '') = ?4
-      AND COALESCE(p.media, '') = ?5 AND p.story = ?6 ORDER BY p.created_at DESC LIMIT 1`)
-      .bind(meId, now - 120_000, text, title ?? '', media ?? '', body.story ? 1 : 0).first();
+      AND COALESCE(p.media, '') = ?5 AND p.story = ?6 AND COALESCE((SELECT grp FROM post_groups WHERE post = p.id), '') = ?7 ORDER BY p.created_at DESC LIMIT 1`)
+      .bind(meId, now - 120_000, text, title ?? '', media ?? '', body.story ? 1 : 0, group?.id ?? '').first();
     if (twin) return json({ post: postView(origin, twin) });
     const id = newId();
-    await db.prepare(`INSERT INTO posts (id, author, title, text, location, kind, tags, lat, lon, media, aspect, visibility, story, created_at)
+    const saved = db.prepare(`INSERT INTO posts (id, author, title, text, location, kind, tags, lat, lon, media, aspect, visibility, story, created_at)
       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`)
       .bind(id, meId, title, text, location, cleanText(body.kind, 40), JSON.stringify(tags), lat === null || lon === null ? null : lat, lat === null || lon === null ? null : lon,
-        media, cleanNumber(body.aspect, 0.2, 5), body.visibility === 'friends' ? 'friends' : 'public', body.story ? 1 : 0, now).run();
+        media, cleanNumber(body.aspect, 0.2, 5), group ? 'group' : body.visibility === 'friends' ? 'friends' : 'public', body.story && !group ? 1 : 0, now);
+    await db.batch(group ? [saved, db.prepare('INSERT INTO post_groups (post, grp) VALUES (?1, ?2)').bind(id, group.id)] : [saved]);
     const row = await db.prepare(POST_SELECT + ' WHERE p.id = ?2').bind(meId, id).first();
     // Arkadaşlara haber: kişi başına 3 saatte en çok bir bildirim (art arda paylaşım yağdırmasın).
-    ctx?.waitUntil?.((async () => {
+    if (!group) ctx?.waitUntil?.((async () => {
       const { results: friends } = await db.prepare(FRIENDS_OF).bind(meId).all();
       const subject = title || location;
       for (const friend of friends) {
@@ -2419,7 +2440,7 @@ async function route(request, env, ctx) {
   if (method === 'POST' && path === '/v1/flags') {
     const body = await request.json().catch(() => null);
     const target = String(body?.target ?? '');
-    if (!/^(post|comment|user|photo|message|reply|ai):[A-Za-z0-9]{1,64}$/.test(target)) return fail(400, 'hedef');
+    if (!/^(post|comment|user|photo|message|reply|ai|group|event):[A-Za-z0-9]{1,64}$/.test(target)) return fail(400, 'hedef');
     // Sahte hesaplarla toplu şikâyet (içerik 3 şikâyette gizlenir) yavaşlasın: kişi başına saatte 20.
     if (await limited(env, 'flag', meId, 20, 3_600_000)) return fail(429, 'Çok sık şikâyet. Biraz sonra tekrar dene.');
     // Özel mesajı yalnız o sohbetin alıcısı şikâyet edebilir; ancak o zaman incelemeye açılır.
@@ -2454,6 +2475,7 @@ export default {
     const now = Date.now();
     await env.DB.batch([
       env.DB.prepare('DELETE FROM road_reports WHERE expires_at < ?1 OR no >= 2').bind(now),
+      env.DB.prepare('DELETE FROM group_events WHERE at < ?1').bind(now - 30 * DAY),
       env.DB.prepare("DELETE FROM rate WHERE until < ?1 AND key NOT LIKE 'push-milestone:%'").bind(now),
       env.DB.prepare('DELETE FROM traffic WHERE minute < ?1').bind(Math.floor(now / 60_000) - 60),
     ]);

@@ -14,7 +14,7 @@ import { AssistantComposer } from '../assistant/AssistantComposer';
 import { AnswerBubble, QuestionBubble } from '../assistant/Bubbles';
 import type { ChatMessage } from '../assistant/chatStore';
 import { useAssistantChat } from '../assistant/useAssistantChat';
-import { BloubAvatar } from '../BloubAvatar';
+import { OrvianAvatar } from '../OrvianAvatar';
 import { PlusQuota } from '../PlusBanner';
 import { Pressable } from '../Pressable';
 import { Notice } from '../social/chat/ChatParts';
@@ -50,7 +50,7 @@ export function PlaceAssistant(props: { place: Place; summary?: string }) {
 
 function Header({ thinking = false, attentive = false, onNew }: { thinking?: boolean; attentive?: boolean; onNew?: () => void }) {
   return <View style={styles.header}>
-    <BloubAvatar size={39} pose={thinking ? 'thinking' : attentive ? 'wide' : 'idle'} />
+    <OrvianAvatar size={39} pose={thinking ? 'thinking' : attentive ? 'wide' : 'idle'} />
     <View style={styles.headerText}>
       <Text accessibilityRole="header" style={styles.title}>{t("Orvian'a sor")}</Text>
       <Text style={styles.subtitle}>{t('Bu yer hakkında merak ettiğini sor.')}</Text>

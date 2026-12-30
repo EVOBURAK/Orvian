@@ -4,19 +4,24 @@ import { Animated, Easing, PixelRatio, Platform, View } from 'react-native';
 import { useAppForeground } from '../services/appForeground';
 import { useReduceMotion } from './motion';
 
-// @meowsora/bloub BotEngine, rendered with scripts/bloub/generate.mjs.
-const poses = {idle: 0, wide: 1, wink: 2, thinking: 3};
-const frames = 32, columns = 16;
-const atlas = require('../../assets/bloub/bloub.png');
+/*
+ * ORVIAN'IN YÜZÜ (30 Aralık 2026): Van kedisi; bir gözü mavi, bir gözü kehribar, boynunda pusulalı fular. 3B model ve
+ * kareler `scripts/build-orvian-cat.mjs` ile üretilir (4 poz × 24 kare). Pozlar: sakin, merakla dinler, göz kırpar, düşünür.
+ */
+const poses = { idle: 0, wide: 1, wink: 2, thinking: 3 };
+const frames = 24, columns = 12;
+const atlas = require('../../assets/orvian/cat.webp');
+/** Tam boy hâli: karşılama ve boş ekranlar. */
+export const orvianHello = require('../../assets/orvian/cat-hello.webp');
 
 type Props = { pose?: keyof typeof poses; size?: number; active?: boolean };
 
-export const BloubAvatar = memo(function BloubAvatar({ active = true, ...rest }: Props) {
-  return <BloubFace {...rest} active={useIsFocused() && active} />;
+export const OrvianAvatar = memo(function OrvianAvatar({ active = true, ...rest }: Props) {
+  return <OrvianFace {...rest} active={useIsFocused() && active} />;
 });
 
 /** Gezinme bağlamı olmayan yerler (tanıtım) için: ekranın önde olup olmadığını çağıran söyler. */
-export const BloubFace = memo(function BloubFace({ pose = 'idle', size = 40, active = true }: Props) {
+export const OrvianFace = memo(function OrvianFace({ pose = 'idle', size = 40, active = true }: Props) {
   const foreground = useAppForeground();
   const reduce = useReduceMotion();
   const side = PixelRatio.roundToNearestPixel(size);
@@ -39,7 +44,7 @@ export const BloubFace = memo(function BloubFace({ pose = 'idle', size = 40, act
     frame.setValue(0);
     if (!active || reduce || !foreground) return;
     const waiting = pose === 'thinking';
-    const once = Animated.timing(frame, { toValue: frames, duration: waiting ? 1500 : 1600,
+    const once = Animated.timing(frame, { toValue: frames, duration: waiting ? 2200 : 1700,
       easing: Easing.linear, isInteraction: false, useNativeDriver: Platform.OS !== 'web' });
     const animation = waiting ? Animated.loop(once) : once;
     animation.start();

@@ -33,9 +33,8 @@ function buildCells(width: number, height: number): Cell[] {
   return cells;
 }
 
-export const FogVeil = memo(function FogVeil({ width, height, still, onCleared }: {
+export const FogVeil = memo(function FogVeil({ width, height, onCleared }: {
   width: number; height: number;
-  /** Aşağı kaydırınca kapanan sayfada silme hareketi sayfayı sürükler: sis kısa sürede kendiliğinden dağılır. */ still?: boolean;
   onCleared: () => void;
 }) {
   const cells = useMemo(() => buildCells(width, height), [width, height]);
@@ -80,21 +79,21 @@ export const FogVeil = memo(function FogVeil({ width, height, still, onCleared }
   }, [finish, width, height]);
 
   useEffect(() => {
-    wait(still ? 1_300 : IDLE_MS + 1_500);
+    wait(IDLE_MS + 1_500);
     const sway = Animated.loop(Animated.sequence([1, 0].map((toValue) =>
       Animated.timing(drift, { toValue, duration: 2_600, easing: Easing.inOut(Easing.sin), useNativeDriver: true, isInteraction: false }))));
     sway.start();
     return () => { sway.stop(); clearTimeout(idle.current); };
-  }, [drift, still, wait]);
+  }, [drift, wait]);
 
   // El bir kez geçer ve izini açar: ne yapılacağı yazı okumadan anlaşılır.
   useEffect(() => {
-    if (still || touched) return undefined;
+    if (touched) return undefined;
     const timers = TRAIL.map(([x, y], index) => setTimeout(() => wipe(x * width, y * height, width * 0.13), 1_050 + index * 210));
     const pass = Animated.timing(hand, { toValue: 1, delay: 700, duration: 1_500, easing: Easing.inOut(Easing.quad), useNativeDriver: true, isInteraction: false });
     pass.start();
     return () => { timers.forEach(clearTimeout); pass.stop(); };
-  }, [hand, height, still, touched, width, wipe]);
+  }, [hand, height, touched, width, wipe]);
 
   const last = useRef<{ x: number; y: number } | null>(null);
   const move = (event: GestureResponderEvent) => {
@@ -125,7 +124,7 @@ export const FogVeil = memo(function FogVeil({ width, height, still, onCleared }
               { scale: cell.gone.interpolate({ inputRange: [0, 1], outputRange: [1, 1.35] }) }, { rotate: cell.turn }] }} />;
       })}
     </Animated.View>
-    {still || touched ? null : <Animated.View style={[styles.hand, {
+    {touched ? null : <Animated.View style={[styles.hand, {
       opacity: hand.interpolate({ inputRange: [0, 0.15, 0.8, 1], outputRange: [0, 1, 1, 0] }),
       transform: [{ translateX: hand.interpolate({ inputRange: [0, 0.15, 0.85, 1], outputRange: [0.18, 0.22, 0.76, 0.8].map((at) => at * width - 24) }) },
         { translateY: hand.interpolate({ inputRange: [0, 0.15, 0.85, 1], outputRange: [0.64, 0.62, 0.42, 0.41].map((at) => at * height - 14) }) }, { rotate: '-14deg' }] }]}>

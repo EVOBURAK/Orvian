@@ -33,7 +33,7 @@ assert.equal(acceptedLanguage('ja,en-US;q=0.9'), 'ja');
 assert.equal(acceptedLanguage('de;q=0,en'), 'en', 'q=0 istenmiyor demek');
 
 // 2) Her dilde aynı metinler var; hiçbirinde boşluk, "undefined" ya da Türkçe kalıntı yok.
-const vars = { name: 'Anna', handle: 'anna', names: ['Anna', 'Tom', 'Kim', 'Lee'], n: 5, more: 2, subject: 'Aigai', trip: 'Kapadokya', added: 2, changed: true, text: '' };
+const vars = { days: 7, group: 'Ararat', name: 'Anna', handle: 'anna', names: ['Anna', 'Tom', 'Kim', 'Lee'], n: 5, more: 2, subject: 'Aigai', trip: 'Kapadokya', added: 2, changed: true, text: '' };
 const kinds = Object.keys(STRINGS.tr.push);
 for (const lang of LANGS) {
   const s = STRINGS[lang];
@@ -42,7 +42,7 @@ for (const lang of LANGS) {
   assert.deepEqual(Object.keys(s.page).sort(), Object.keys(STRINGS.tr.page).sort(), lang + ' sayfası');
   const seen = [];
   for (const kind of [...kinds, 'message']) {
-    for (const extra of [{}, { subject: undefined, more: 0, added: 0, changed: false, names: ['Anna'], n: 1 }, { names: ['Anna', 'Tom'], more: 1, added: 1, changed: false }]) {
+    for (const extra of [{}, { subject: kind === 'groupEvent' ? 'Tour' : undefined, more: 0, added: 0, changed: false, names: ['Anna'], n: 1 }, { names: ['Anna', 'Tom'], more: 1, added: 1, changed: false }]) {
       const { title, body } = pushText(lang, kind, { ...vars, ...(kind === 'message' ? { text: 'x' } : {}), ...extra });
       assert.ok(title && body, `${lang}/${kind} boş`);
       seen.push(title, body);

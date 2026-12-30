@@ -7,7 +7,7 @@ import { flow } from '../../i18n/direction';
 import { formatDistance } from '../../i18n/routeUnits';
 import type { NavProgress, RouteStep } from '../../routing';
 import { appleSpring } from '../../theme';
-import { BloubFace } from '../BloubAvatar';
+import { OrvianFace } from '../OrvianAvatar';
 import { CartoonIcon, type CartoonIconName } from '../CartoonIcon';
 import { useReduceMotion } from '../motion';
 import { TravelMaterial, travel } from '../TravelUI';
@@ -232,7 +232,7 @@ export function AskScene(scene: SceneProps) {
   return <SoftScene scene={scene} tint={['#E2D4FF', '#F1EAFF']}>
     <View style={[styles.talk, { top, bottom: small ? 4 : 18, gap: small ? 9 : 14 }]}>
       <Lift live={live} delay={150} from={-60} style={styles.center}>
-        <View style={styles.face}><BloubFace size={small ? 62 : 96} active={live} pose={step === 1 ? 'thinking' : 'idle'} /></View>
+        <View style={styles.face}><OrvianFace size={small ? 62 : 96} active={live} pose={step === 1 ? 'thinking' : 'idle'} /></View>
       </Lift>
       <Lift live={live} delay={450} from={60} style={styles.right}>
         <View style={[styles.say, styles.sayMine]}><Text maxFontSizeMultiplier={1.2} style={styles.sayMineText}>{t('Efes mi, Bergama mı?')}</Text></View>

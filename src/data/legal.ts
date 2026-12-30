@@ -68,6 +68,8 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
           + 'Hassas bilgilerini (şifre, kart bilgisi, kimlik numarası) mesajla gönderme.',
         'Gönderdiğin mesajı geri alabilirsin; geri alınan mesaj iki tarafın ekranından da kalkar. Karşı taraf mesajı daha önce şikâyet ettiyse bir kopyası inceleme bitene kadar saklanır.',
         'Mesajlaşmayı kötüye kullanmamak için gönderim sınırları uygulanır.',
+        'Gruplar ve buluşmalar kullanıcılar tarafından kurulur ve düzenlenir; Orvian buluşmaların düzenleyicisi değildir. Buluşmaya kendi kararınla katılırsın: '
+          + 'ilk buluşmaları kalabalık, herkese açık yerlerde yap, nereye gittiğini bir yakınına söyle, doğa sporlarında yeterli ekipman ve deneyim olmadan yola çıkma.',
       ] },
       { title: '7. Orvian Plus ve satın almalar', paragraphs: [
         'Orvian Plus aboneliği satışa sunulduğunda uygulamayı indirdiğin mağaza üzerinden satılır; ödemeyi, yenilemeyi ve iadeleri mağaza yönetir. Abonelik, dönem bitmeden en az 24 saat önce '
@@ -146,7 +148,13 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
           + 'İzni Ayarlar › Verilerim ve gizlilik’ten geri alabilirsin. Bir yanıtı bildirirsen o soru ve yanıt incelenmek üzere bize ulaşır.',
         'Topluluk profilin (ad, kullanıcı adı, biyografi, profil fotoğrafı), gönderilerin (metin, fotoğraf, konum), yorumların, beğenilerin, arkadaşlıkların, '
           + 'engellediğin kişiler ve şikâyetlerin Orvian sunucusunda saklanır. “Herkes” seçtiğin gönderileri bütün kullanıcılar ve linki alan herkes, “Arkadaşlar” seçtiklerini yalnız arkadaşların görür. '
+          + 'Profilinde Orvian’a hangi ay katıldığın da yazar. '
           + 'Uygulamayı en son ne zaman kullandığın da saklanır: kişi aramasını sıralar ve arkadaşlarına “çevrimiçi” ya da “son görülme” olarak görünür. Bunu mesaj ayarlarından kapatabilirsin.',
+        'Gruplar: kurduğun ve katıldığın gruplar, gruptaki rolün, grup paylaşımların, buluşma duyuruların (ad, yer, tarih, açıklama) ve “Geliyorum” yanıtların sunucuda saklanır. '
+          + 'Açık grupların paylaşımlarını, buluşmalarını ve üyelerini bütün kullanıcılar, onayla girilen gruplarınkini yalnız üyeler görür; profiline bakan kişi yalnız ikinizin de üyesi olduğu grupları görür. '
+          + 'Gruptan ayrıldığında üyeliğin, hesabını sildiğinde grup kayıtların da silinir.',
+        'Garaj: aracının bilgileri, kilometresi, yakıt defterin ve sürüş raporun telefonunda kalır. Tüketimi yapay zekâya hesaplatmak istersen, ilk kullanımda iznini alırız; '
+          + 'yalnız marka, model, yıl ve yakıt türü Orvian sunucusundan Cloudflare’e (Workers AI) gönderilir.',
         'Ziyaretlerini arkadaşlarına açarsan (İl kapışması ya da Ayarlar › Verilerim ve gizlilik) açtığın iller, gittiğin yerler ve hangi ay gittiğin sunucuda saklanır; yalnız kendi ziyaretlerini paylaşan arkadaşların görür. '
           + 'Gün, saat, anlık konumun ve kendi eklediğin yerler gönderilmez. Kapattığında ya da hesabını sildiğinde bu kayıt sunucudan silinir.',
         'Özel mesajlar, mesajdaki fotoğraflar, sesli mesajlar ve tepkiler, gönderen ve alıcının hesap kimlikleri ve gönderim zamanıyla sunucuda tutulur; yalnız bu iki hesap erişebilir. '
@@ -212,7 +220,7 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
       { title: '2. İşlenen kişisel veriler', paragraphs: [
         'Kimlik: adın, kullanıcı adın. İletişim: e-posta adresin. Hesap ve işlem: hesap kimliğin, Apple ya da Google hesap kimliğin, oturum bilgilerin, '
           + 'Orvian’ı en son kullandığın zaman, mesajları okuduğun zaman, Orvian Plus abonelik durumun (kart bilgilerin bize ulaşmaz). '
-          + 'Çevre: arkadaş listen, arkadaşlık isteklerin ve engellediğin kişiler.',
+          + 'Çevre: arkadaş listen, arkadaşlık isteklerin, üye olduğun gruplar, katılacağını bildirdiğin buluşmalar ve engellediğin kişiler.',
         'Konum: haritada yerini göstermek, yakındaki yerleri bulmak, rota ve navigasyon için cihazının konumu; ziyaret kaydı için tuttuğun konum noktaları; '
           + 'gönderine ya da yol bildirimine eklediğin konum; açarsan arkadaşlarına gösterilen iller, gittiğin yerler ve ziyaret ayı; izin verirsen hesabınla ilişkilendirilmeyen yaklaşık konum ve hız örnekleri (trafik yoğunluğu için).',
         'Görsel ve içerik: profil fotoğrafın, paylaştığın fotoğraflar, mesajla gönderdiğin fotoğraf ve ses kayıtları, Orvian’a sorduğun sesli sorular (yazıya çevrilir, saklanmaz); gönderilerin, yorumların, mesajların, gezilerin ve notların. '

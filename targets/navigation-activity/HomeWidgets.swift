@@ -141,14 +141,16 @@ struct ExploreWidget: Widget {
 /// Verilen illerin çizgisi, kutuya sığacak ölçekte.
 struct ProvinceShape: Shape {
   let country: WidgetArt.Country
-  let include: (Int) -> Bool
+  let visited: Set<Int>
+  /// Gezilenler mi çizilsin, gezilmeyenler mi.
+  let inside: Bool
 
   func path(in rect: CGRect) -> Path {
     let scale = min(rect.width / country.width, rect.height / country.height)
     let left = rect.midX - country.width * scale / 2
     let top = rect.midY - country.height * scale / 2
     var path = Path()
-    for province in country.provinces where include(province.plate) {
+    for province in country.provinces where visited.contains(province.plate) == inside {
       for ring in province.rings {
         for index in stride(from: 0, to: ring.count - 1, by: 2) {
           let point = CGPoint(x: left + ring[index] * scale, y: top + ring[index + 1] * scale)
@@ -169,12 +171,12 @@ struct TurkeyMap: View {
     if let country = WidgetArt.country {
       let edge = scheme == .dark ? nightBlue : Color.white
       ZStack {
-        ProvinceShape(country: country, include: { !visited.contains($0) })
+        ProvinceShape(country: country, visited: visited, inside: false)
           .fill(scheme == .dark ? Color(red: 43 / 255, green: 61 / 255, blue: 96 / 255) : Color(red: 220 / 255, green: 228 / 255, blue: 240 / 255))
-        ProvinceShape(country: country, include: visited.contains)
+        ProvinceShape(country: country, visited: visited, inside: true)
           .fill(scheme == .dark ? Color(red: 96 / 255, green: 158 / 255, blue: 1) : orvianBlue)
           .widgetAccentable()
-        ProvinceShape(country: country, include: { _ in true }).stroke(edge, lineWidth: 0.6)
+        ProvinceShape(country: country, visited: [], inside: false).stroke(edge, lineWidth: 0.6)
       }
       .aspectRatio(country.width / country.height, contentMode: .fit)
       // Harita sağdan sola yazılan dillerde ters dönmez.
@@ -278,8 +280,9 @@ struct ShortcutsView: View {
                   .frame(width: 54, height: 54)
                   .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(tint(item.icon)))
                   .widgetAccentable()
-                Text(item.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.primary)
-                  .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
+                // Bağlantı içindeki .primary, sistemin bağlantı mavisine döner; renk açıkça verilir.
+                Text(item.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(scheme == .dark ? Color.white : nightBlue)
+                  .lineLimit(1).minimumScaleFactor(0.7)
               }
               .frame(maxWidth: .infinity)
             }

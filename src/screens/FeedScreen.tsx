@@ -280,7 +280,7 @@ function CommunityFeed() {
     return items;
   }, [ads, entries, now, query, saved, savedPosts, social.me?.id, tab]);
 
-  const goTop = useCallback(() => list.current?.scrollToOffset({ offset: 0, animated: false }), []);
+  const goTop = useCallback(() => { list.current?.scrollToOffset({ offset: 0, animated: false }); chromeTrack.current?.(undefined); }, []);
   const openPlace = useCallback((place: Place, focusIn3D = false) => {
     navigation.navigate('Harita', { focusPlace: place, focusRequest: Date.now(), focusIn3D });
   }, [navigation]);

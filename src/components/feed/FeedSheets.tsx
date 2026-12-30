@@ -31,7 +31,7 @@ export function FeedCommentsSheet({ heading, comments, onClose, onAdd, onRemove 
     haptics.success();
   }
 
-  return <Sheet title={t('Yorumlar')} visible onClose={onClose} appearance="minimal">
+  return <Sheet title={t('Yorumlar')} visible onClose={onClose} appearance="minimal" avoidKeyboard>
     <View style={styles.section}>
       <Text accessibilityRole="header" style={styles.heading}>{tx(heading)}</Text>
       <Text style={styles.detail}>{t('Yorumların bu cihazda saklanır.')}</Text>

@@ -28,7 +28,7 @@ export function DiscoveryRow({ place, onOpen, saved, onSave, last, visited, dist
   const { source, credit } = usePlacePhoto(place, autoPhoto);
   const sourceKey = (typeof source === 'number' ? String(source) : source && 'uri' in source ? source.uri : undefined) ?? '';
   const image = sourceKey === failedSource ? undefined : source;
-  const category = tType(place.typeLabel ?? tone.label);
+  const category = tType(place.typeLabel ?? (place.category === 'Doğa' ? 'Doğa' : tone.label));
   const subtitle = [category, tArea(place.district), distance].filter(Boolean).join(' · ');
   const muted = minimal ? travel.muted : colors.muted;
   return (

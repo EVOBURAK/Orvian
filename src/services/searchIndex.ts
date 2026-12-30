@@ -125,6 +125,9 @@ export function indexPlaces(items: readonly Place[]): IndexedPlace[] {
 let bundledPlaces: IndexedPlace[] | undefined;
 
 /** `near`: yakındaki yerler öne (Sardes'te "Artemis" yazınca 150 km ötedeki Selçuk sonuçları öndeydi, 2 Aralık). */
+/** Kilometrelerce süren yerler: iki kaynak noktayı alanın başka uçlarına koyar (Spil Dağı Milli Parkı arası 5 km). Adlar normalizeSearch'ten geçmiş. */
+const WIDE_PLACE = /(?:^| )(?:milli parki?|tabiat parki?|tabiati koruma alani|dagi|daglari|golu|baraji|kanyonu|vadisi|adasi|yaylasi|ormani|ormanlari|deltasi|plajlari)$/;
+
 export function searchPlaces(query: string, dynamic: readonly IndexedPlace[], region?: string, limit = 8, near?: GeoPoint, turkeyOnly = false): Place[] {
   const key = normalizeSearch(query);
   if (key.length < 2 || limit === 0) return [];
@@ -145,15 +148,16 @@ export function searchPlaces(query: string, dynamic: readonly IndexedPlace[], re
   }
   const seen = new Set<string>();
   // Aynı adlı, birbirine 1,5 km'den yakın kayıtlar tek sonuç (seçki + Wikidata + OSM aynı yeri ayrı ayrı veriyordu:
-  // "Sardes Artemis Tapınağı" iki kez çıkıyordu).
+  // "Sardes Artemis Tapınağı" iki kez çıkıyordu); geniş alanlarda (milli park, dağ, göl) ölçü 12 km.
   const named = new Map<string, GeoPoint[]>();
   const results: Place[] = [];
   for (const { place, point, name } of [...matches.values()].sort((a, b) => b.score - a.score)) {
     const group = heritageGroupId(place.id);
     if (seen.has(group)) continue;
     const twins = named.get(name) ?? [];
-    if (twins.some((other) => Math.abs(other.latitude - point.latitude) < 0.0135
-      && Math.abs(other.longitude - point.longitude) < 0.0135 / Math.cos((point.latitude * Math.PI) / 180))) continue;
+    const reach = WIDE_PLACE.test(name) ? 0.108 : 0.0135;
+    if (twins.some((other) => Math.abs(other.latitude - point.latitude) < reach
+      && Math.abs(other.longitude - point.longitude) < reach / Math.cos((point.latitude * Math.PI) / 180))) continue;
     seen.add(group);
     named.set(name, [...twins, point]);
     results.push(place);

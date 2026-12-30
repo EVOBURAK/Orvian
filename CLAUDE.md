@@ -364,6 +364,18 @@ Katmanlar:
   - **Asistan:** "giderken nerede durayım" sorusuna gerçek yol üstündeki yerler (`services/routeStops.ts`); başlangıç kullanıcının konumuysa duraklar modele gönderilmez.
   - **Rota yurt dışına çıkmaz (`src/routing/homeland.ts`):** Kaş merkezi, araçla yalnız limandan girilen bir sokağa oturuyordu ve iki motor da Rodos ve Meis feribotuyla gidiyordu (9 sa 53 dk; doğrusu 5 sa 33 dk). Rota Türkiye'den çıkıyorsa uç nokta komşu sokağa alınıp yeniden sorulur.
 
+- **30 Aralık (sabah): gruplar, garaj, yeni Akış, sponsorluk, on iki dilde ses, Van kedisi** (sürüm notu `orvian-gruplar-2026-12-30`). Sunucuda yeni tablolar var: OTA'dan ÖNCE `schema.sql` + `wrangler deploy`.
+  - **Gruplar ve buluşmalar:** `components/groups/`, `services/social/groups.ts`, `server/api/groups.js`. 12 hazır grup `schema.sql` ile gelir; kapaklar `scripts/build-group-covers.mjs`. Açık grubun paylaşımını herkes okur, onaylı grubunkini yalnız üyeler.
+  - **Akış (`FeedScreen`)** baştan: Herkes, Arkadaşlar, Gruplar, Sorular, Kaydedilenler. Liste başa alınınca `chromeTrack.current?.(undefined)` çağır; yoksa yüzen başlık açık kalır.
+  - **Garaj (`components/garage/`, `services/garage.ts`):** tüketim sırası model listesi → yapay zekâ (`server/api/vehicle.js`, yalnız marka, model, yıl, yakıt gider) → yakıt defteri. Dokuz gövde `data/carBodies.ts` (haritada `car:<gövde>:<renk>`), PNG'leri `scripts/build-car-bodies.mjs`. Sürüş raporu `services/driveLog.ts`, en iyi kalkış saati `services/bestTime.ts`, harita görünümleri `components/map/mapLooks.ts`.
+  - **Sponsorluk (`server/api/sponsors.js`, konsoldan yönetilir):** işletme paketi, kampanya, kupon, başvuru, ortaklık bağlantısı. Sayaç yalnız adet tutar (`services/sponsorStats.ts`); kişi, cihaz ve konum yazılmaz. Bağlantısı girilmemiş ortaklık uygulamada görünmez.
+  - **Plus tanıtımda:** `data/plus.ts` `plusPreview = true` ekranı "Çok yakında" gösterir, sınır işlemez. **App Store'a göndermeden önce `false` yap** (ya da satışı bağla).
+  - **Ses:** Türkçe ve İngilizce hazır kayıt, öbür on dil telefonun kendi sesi (`services/phoneVoice.ts`). Arama ve patikalar yalnız Türkiye'den.
+  - **Uygulama açıkken bildirim** telefon afişi değil, üstten kart (`services/inAppNotice.ts`, `NoticeHost`). Navigasyonda çıkmaz.
+  - **Sayfalar tam ekran (`Sheet.tsx`):** iOS'ta `overFullScreen` (`fullScreen` harita sayfasını söküyordu). Yazı alanı olan sayfaya `avoidKeyboard` ver, yoksa Android'de klavye alanı örter.
+  - **Orvian'ın karakteri Van kedisi:** `components/OrvianAvatar.tsx`, model `scripts/orvian-cat/model.html`, kareler `scripts/build-orvian-cat.mjs`.
+  - **Tuzaklar:** harita sayfasına yeni `__AD__` yer tutucusu eklenince tablodan kendiliğinden dolar (elle listede unutulunca harita bomboş kalmıştı; `test-map-engine.mjs` artık yakalar). Boşluğu (`padding`) olan kutuda dolgu resmine yüzde verme, `width: 'auto', height: 'auto'`. `components/Pressable.tsx` düğümleri son değer ekrana işlendikten sonra çıkarır; erken çıkarılırsa düğme küçülmüş kalır.
+
 ## 10. Kaldığımız nokta ve yapılacaklar
 
 ### 10.1 Hemen yapılması gerekenler

@@ -64,6 +64,11 @@ export function dual(light: string, dark: string) {
   return key + ')';
 }
 
+/** Gölgeyle çizilen ince çerçeve (`0 0 0 1px #…`): karanlıkta çizgi gibi koyulaşır, yumuşak gölgeler olduğu gibi kalır. */
+export function darkRing(shadow: string) {
+  return shadow.replace(/(\b0 0 0 [\d.]+px )(#[0-9a-f]{3,8})/gi, (_, size: string, color: string) => size + darkColor(color, 'line'));
+}
+
 const images = new Map<string, string>();
 /** CSS geçişinin (`experimental_backgroundImage`) karanlık hâli; verilmeyen geçişin renkleri tek tek çevrilir. */
 export function dualImage(light: string, dark: string) { images.set(light, dark); return light; }

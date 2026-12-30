@@ -19,6 +19,9 @@ for (const ext of ['.js', '.json', '.node']) { const run = Module._extensions[ex
 const { html } = createRequire(import.meta.url)('../src/components/map/veyoraMapHtml.ts').veyoraMapSource({ latitude: 39, longitude: 35, latitudeDelta: 8, longitudeDelta: 12 });
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
 if (scripts.length < 3) { console.error('Harita sayfasında betik eksik: ' + scripts.length); process.exit(1); }
+// Tırnak içindekiler (stilin __TR_*__ metinleri) sayfada, çalışırken doldurulur. Dolmamış yer tutucu ayrıştırmadan geçer ama sayfa açılınca durur (30 Aralık 2026: __CARS__ kalıpta yoktu, harita bomboş).
+const unfilled = [...new Set(scripts.join('\n').match(/(?<!["\w])__[A-Z][A-Z_]*__(?!\w)/g) ?? [])];
+if (unfilled.length) { console.error('Harita sayfasında dolmamış yer tutucu: ' + unfilled.join(', ')); process.exit(1); }
 scripts.forEach((code, index) => { try { new vm.Script(code); } catch (error) { console.error('Harita sayfası betiği ' + (index + 1) + ' bozuk: ' + error.message); process.exit(1); } });
 console.log(scripts.length + ' harita betiği sağlam');
 

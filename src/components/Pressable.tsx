@@ -81,7 +81,13 @@ function MotionPressable({ motion = 'auto', scaleTo, style, children, onPressIn,
   const size = useRef<Size>({ width: 0, height: 0 });
   const node = useRef<Measurable | null>(null);
   const [pressed, setPressed] = useState(false);
-  const [armed, setArmed] = useState(false);
+  // 0: uykuda. Her uyandırma yeni bir sayı verir: aynı değere ayarlamak çizim doğurmaz, bekleyen hareket hiç başlamazdı.
+  const [arming, setArming] = useState(0);
+  const armed = arming > 0;
+  const armings = useRef(0);
+  /** Düğümler takılı mı. Ağır bir çizimin ardından gelen "bırakma" eski çizimin işleyicisiyle çağrılabiliyor; durum
+   *  yerine buna bakılır (30 Aralık 2026: sekme değişince düğme küçülmüş kalıyordu). */
+  const attached = useRef(false);
   const queued = useRef<Array<() => void>>([]);
   const disarmTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const live = !props.disabled;
@@ -91,22 +97,24 @@ function MotionPressable({ motion = 'auto', scaleTo, style, children, onPressIn,
   useEffect(() => () => clearTimeout(disarmTimer.current), []);
   // Animasyonlu stil takıldıktan sonra (çocuk Animated bileşen düğümleri bağladı) bekleyen hareketleri başlat.
   useLayoutEffect(() => {
-    if (!armed || !queued.current.length) return;
+    attached.current = arming > 0;
+    if (!arming || !queued.current.length) return;
     const list = queued.current;
     queued.current = [];
     list.forEach((run) => run());
-  }, [armed]);
+  }, [arming]);
   const animate = (run: () => void) => {
     clearTimeout(disarmTimer.current);
-    if (armed) run();
-    else { queued.current.push(run); setArmed(true); }
+    if (attached.current) run();
+    else { queued.current.push(run); setArming(armings.current += 1); }
   };
   const scheduleDisarm = () => {
     clearTimeout(disarmTimer.current);
     disarmTimer.current = setTimeout(() => {
       scale.stopAnimation(); tilt.stopAnimation();
       scale.setValue(1); tilt.setValue(0);
-      setArmed(false);
+      // Önce son değer ekrana işler, düğümler ondan sonra çıkarılır; aynı anda yapılırsa düğme son ölçeğinde donuyor.
+      disarmTimer.current = setTimeout(() => { attached.current = false; setArming(0); }, 60);
     }, DISARM_MS);
   };
 

@@ -9,10 +9,12 @@ export type ReleaseNote = { icon: IconName; title: string; detail: string };
 export type Release = { id: string; title: string; notes: ReleaseNote[] };
 
 export const currentRelease: Release = {
-  id: 'orvian-plus-2026-12-30',
-  title: 'Orvian Plus geliyor',
+  id: 'orvian-gruplar-2026-12-30',
+  title: 'Gruplar, garaj ve yeni Akış',
   notes: [
-    { icon: 'star-outline', title: 'Orvian Plus’a göz at', detail: 'Mavi tik, sınırsız soru ve plan, bütün kapaklar: neler geleceğini profilinden gör.' },
-    { icon: 'storefront-outline', title: 'Haritada işletmeler', detail: 'Yeni eklenen işletmeler haritaya daha hızlı geliyor.' },
+    { icon: 'people-outline', title: 'Gruplar ve buluşmalar', detail: 'Dağcılar, kampçılar, motorcular: ilgini bul, birlikte yola çık.' },
+    { icon: 'car-sport-outline', title: 'Garajın', detail: 'Aracını seç, rengini ver; yakıtını tahmin edelim, haritada o gitsin.' },
+    { icon: 'volume-high-outline', title: 'Navigasyon senin dilinde', detail: 'Sesli yönlendirme artık on iki dilde konuşuyor.' },
+    { icon: 'paw-outline', title: 'Orvian’ın yeni yüzü', detail: 'Bir gözü mavi, bir gözü kehribar Van kedisi seni bekliyor.' },
   ],
 };

@@ -66,7 +66,7 @@ export function leaveGroups(db, me, grp = null) {
   const where = (column) => only.replace('%C%', column);
   return [
     db.prepare(`UPDATE travel_groups SET owner = (SELECT m.user FROM group_members m WHERE m.grp = travel_groups.id AND m.user <> ?1 AND m.role IN ('admin','member')
-      ORDER BY m.role = 'admin' DESC, m.created_at LIMIT 1) WHERE owner = ?1 AND ${where('id')}`).bind(me, grp),
+      ORDER BY m.role = 'admin' DESC, m.created_at, m.rowid LIMIT 1) WHERE owner = ?1 AND ${where('id')}`).bind(me, grp),
     db.prepare(`UPDATE group_members SET role = 'owner' WHERE role <> 'owner' AND ${where('grp')} AND EXISTS (SELECT 1 FROM travel_groups g WHERE g.id = grp AND g.owner = user) AND user <> ?1`).bind(me, grp),
     db.prepare(`DELETE FROM group_going WHERE user = ?1 AND (?2 IS NULL OR event IN (SELECT id FROM group_events WHERE grp = ?2))`).bind(me, grp),
     db.prepare(`DELETE FROM group_events WHERE author = ?1 AND ${where('grp')}`).bind(me, grp),
@@ -93,7 +93,7 @@ export async function groupRoute(request, env, ctx, { me, segments, method, url,
       AND (SELECT COUNT(*) FROM flags WHERE target = 'event:' || e.id) < 3 ORDER BY e.at LIMIT 20`).bind(meId, id, now - EVENT_KEEP).all();
     if (!results.length) return [];
     const { results: faces } = await db.prepare(`SELECT x.event, u.id AS uid, u.name, u.handle, u.avatar, ${PLUS} FROM group_going x JOIN users u ON u.id = x.user
-      WHERE x.event IN (SELECT value FROM json_each(?2)) AND ${notBlocked('x.user')} ORDER BY x.created_at LIMIT 400`).bind(meId, JSON.stringify(results.map((row) => row.id))).all();
+      WHERE x.event IN (SELECT value FROM json_each(?2)) AND ${notBlocked('x.user')} ORDER BY x.created_at, x.rowid LIMIT 400`).bind(meId, JSON.stringify(results.map((row) => row.id))).all();
     return results.map((row) => ({ id: row.id, title: row.title, text: row.text ?? '', place: row.place ?? null, at: row.at,
       point: row.lat === null || row.lat === undefined ? null : { latitude: row.lat, longitude: row.lon },
       author: person(row), going: row.going, joined: Boolean(row.joined), people: faces.filter((face) => face.event === row.id).slice(0, 6).map(person) }));
@@ -160,9 +160,9 @@ export async function groupRoute(request, env, ctx, { me, segments, method, url,
     if (!canRead(group)) return json({ group: view(group), people: [], events: [] });
     const [people, waiting] = await Promise.all([
       db.prepare(`SELECT m.role, u.id AS uid, u.name, u.handle, u.avatar, ${PLUS} FROM group_members m JOIN users u ON u.id = m.user
-        WHERE m.grp = ?2 AND m.role IN ${ACTIVE} AND ${notBlocked('m.user')} ORDER BY m.role = 'owner' DESC, m.role = 'admin' DESC, m.created_at LIMIT 200`).bind(meId, group.id).all(),
+        WHERE m.grp = ?2 AND m.role IN ${ACTIVE} AND ${notBlocked('m.user')} ORDER BY m.role = 'owner' DESC, m.role = 'admin' DESC, m.created_at, m.rowid LIMIT 200`).bind(meId, group.id).all(),
       manages(group) ? db.prepare(`SELECT u.id AS uid, u.name, u.handle, u.avatar, ${PLUS} FROM group_members m JOIN users u ON u.id = m.user
-        WHERE m.grp = ?2 AND m.role = 'pending' AND ?1 <> '' ORDER BY m.created_at LIMIT 100`).bind(meId, group.id).all() : undefined,
+        WHERE m.grp = ?2 AND m.role = 'pending' AND ?1 <> '' ORDER BY m.created_at, m.rowid LIMIT 100`).bind(meId, group.id).all() : undefined,
     ]);
     return json({ group: view(group), people: people.results.map((row) => ({ ...person(row), role: row.role })), events: await events(group.id),
       ...(waiting && { waiting: waiting.results.map(person) }) });

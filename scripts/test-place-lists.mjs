@@ -181,3 +181,19 @@ test('"Az bilinen" ünlü yerleri, il merkezindekileri ve müzeleri göstermez; 
   assert.deepEqual(empty, []);
   assert.ok(hidden.length > 2000 && hidden.length < all.length * .45, hidden.length + ' / ' + all.length);
 });
+
+test('Aramada aynı yer iki kez çıkmaz', () => {
+  const { indexPlaces, searchPlaces } = require('../src/services/searchIndex.ts');
+  const index = indexPlaces(offlinePlacesIn({ latitude: 39, longitude: 35, latitudeDelta: 14, longitudeDelta: 24 }, 'Türkiye', 20_000));
+  for (const query of ['Spil Dağı Milli Parkı', 'Sardes Artemis Tapınağı', 'Uludağ', 'Göreme', 'Köprülü Kanyon', 'Pamukkale', 'Yedigöller', 'Nemrut Dağı']) {
+    const rows = searchPlaces(query, index, 'Türkiye', 12, { latitude: 38.62, longitude: 27.43 }, true);
+    assert.ok(rows.length, query);
+    const seen = new Map();
+    for (const place of rows) {
+      const other = seen.get(place.name);
+      assert.ok(!other || distanceMeters(getPlaceCoordinates(place), getPlaceCoordinates(other)) > 1500, query + ': ' + place.name + ' iki kez');
+      seen.set(place.name, place);
+    }
+  }
+  assert.equal(searchPlaces('Spil Dağı Milli Parkı', index, 'Manisa', 12, undefined, true).filter(({ name }) => name === 'Spil Dağı Milli Parkı').length, 1);
+});

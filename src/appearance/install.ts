@@ -4,7 +4,7 @@ import { GlassView } from 'expo-glass-effect';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { onThemeSwitch } from './appearance';
-import { darkColor, darkImage, lightColor, lightImage, type ColorRole } from './darkColors';
+import { darkColor, darkImage, darkRing, lightColor, lightImage, type ColorRole } from './darkColors';
 
 /*
  * Renkleri çizim anında çevirir. React bileşenleri `jsx(tür, özellikler)` çağrısıyla kurulur; bu çağrının önüne geçilir ve
@@ -39,10 +39,10 @@ function themedStyle(style: unknown): unknown {
     let copy: Style | undefined;
     for (const key in style as Style) {
       const role = roles[key];
-      if (!role && key !== 'experimental_backgroundImage' && (dark || key !== 'boxShadow')) continue;
+      if (!role && key !== 'experimental_backgroundImage' && key !== 'boxShadow') continue;
       const value = (style as Style)[key];
       if (typeof value !== 'string') continue;
-      const mapped = role ? paint(value, role) : dark ? darkImage(value) : lightImage(value);
+      const mapped = role ? paint(value, role) : !dark ? lightImage(value) : key === 'boxShadow' ? darkRing(value) : darkImage(value);
       if (mapped !== value) (copy ??= { ...(style as Style) })[key] = mapped;
     }
     if (copy) result = copy;

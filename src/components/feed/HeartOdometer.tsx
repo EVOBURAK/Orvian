@@ -1,6 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
+import { dual } from '../../appearance/darkColors';
 import { t } from '../../i18n';
 import { useReduceMotion } from '../motion';
 import { Pressable } from '../Pressable';
@@ -110,7 +111,7 @@ export const HeartOdometer = memo(function HeartOdometer({liked, count, onPress}
 const styles = StyleSheet.create({
   target: {minHeight: 46, justifyContent: 'center'},
   glass: {minHeight: 34, paddingHorizontal: 11, gap: 6, flexDirection: 'row', alignItems: 'center',
-    borderRadius: 22, backgroundColor: '#F5F3FC', borderWidth: 1, borderColor: '#FFFEFF',
+    borderRadius: 22, backgroundColor: '#F5F3FC', borderWidth: 1, borderColor: dual('#FFFEFF', '#2E3036'),
     boxShadow: '0 1px 4px #27194714, 0 0 0 1px #EDE9F7'},
   liked: {backgroundColor: '#FFEDF1', boxShadow: '0 2px 6px #EA28541A, 0 0 0 1px #FFDFE6'},
   center: {alignItems: 'center', justifyContent: 'center'},

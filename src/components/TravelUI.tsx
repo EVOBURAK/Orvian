@@ -118,7 +118,7 @@ export function TravelScreen({ children, ref, contentWidth, hero, title, titleAc
   );
 }
 
-export type ScrollTracker = (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
+export type ScrollTracker = (event: NativeSyntheticEvent<NativeScrollEvent> | undefined) => void;
 
 /**
  * Kaydırma başlığı (iOS 26 gezinme çubuğu gibi). Sayfa en üstteyken büyük başlık içerikte durur; kaydırınca üst kenar
@@ -134,15 +134,16 @@ export function TravelScrollChrome({ trackRef, title, action, threshold = 120, t
   const [edge, setEdge] = useState(false);
   const [compact, setCompact] = useState(false);
   const live = useRef({ edge: false, compact: false });
+  // Olaysız çağrı: liste başa alındı ya da değişti (yeni liste kaydırma olayı göndermez, başlık açık kalıyordu).
   trackRef.current = (event) => {
-    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    const { contentOffset, contentSize, layoutMeasurement } = event?.nativeEvent ?? { contentOffset: { y: 0 }, contentSize: { height: 0 }, layoutMeasurement: { height: 0 } };
     const y = contentOffset.y;
     const nextEdge = y > 4;
     if (nextEdge !== live.current.edge) { live.current.edge = nextEdge; setEdge(nextEdge); }
     // Eşikte titremesin: belirmek için eşiği geç, kaybolmak için 24 pt geri gel.
     const nextCompact = Boolean(title) && (live.current.compact ? y > threshold - 24 : y > threshold);
     if (nextCompact !== live.current.compact) { live.current.compact = nextCompact; setCompact(nextCompact); }
-    if (tabBar) reportTabScroll(y, contentSize.height - layoutMeasurement.height);
+    if (tabBar && event) reportTabScroll(y, contentSize.height - layoutMeasurement.height);
   };
   const tone = topColor ?? travel.mint;
   return <>

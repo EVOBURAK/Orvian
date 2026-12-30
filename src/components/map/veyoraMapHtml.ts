@@ -1569,7 +1569,7 @@ function bridgeReady() {
 map.once('style.load', bridgeReady);
 map.once('load', () => { bridgeReady(); addTerrain(); });
 if (DEBUG) map.on('error', (e) => send({ type: 'log', message: String(e && e.error && e.error.message || e) }));
-`.replace(/__(?:BASE|DRIVE|NIGHT|GEO_MASK|GEO_WITHIN|GEO_OUTLINE|ART)__/g, (key) => JSON.stringify(assets[key]));
+`.replace(/__[A-Z][A-Z_]*__/g, (key) => (key in assets ? JSON.stringify(assets[key]) : key));
 }
 
 const css = `

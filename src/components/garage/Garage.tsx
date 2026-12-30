@@ -162,7 +162,7 @@ export function GarageView() {
       <View style={styles.pair}>
         <Entry key={'marka-' + car.id} label={t('Marka')} value={car.brand ?? ''} placeholder="Fiat" onDraft={setBrandDraft}
           onCommit={(text) => { setBrandDraft(undefined); const next = findBrand(text) ?? text; update({ brand: next || undefined, ...(next !== car.brand && { model: undefined }) }); }} />
-        <Entry key={'model-' + car.id} label={t('Model')} value={car.model ?? ''} placeholder="Egea" onDraft={setModelDraft}
+        <Entry key={'model-' + car.id} label={t('Model')} value={car.model ?? ''} placeholder={models[0] ?? 'Egea'} onDraft={setModelDraft}
           onCommit={(text) => { setModelDraft(undefined); update({ model: text || undefined }); }} />
       </View>
       <Chips items={brands} selected={car.brand} onPress={(item) => { setBrandDraft(undefined); setModelDraft(undefined); update({ brand: item, model: item === car.brand ? car.model : undefined }); }} />

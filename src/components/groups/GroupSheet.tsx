@@ -207,6 +207,7 @@ export function GroupSheet({ id, initial, onClose, onDirections }: { id: string;
     {panel?.kind === 'edit' && group ? <GroupEditor group={group} onClose={close} onSaved={(next) => { close(); setDetail((current) => current && { ...current, group: next }); }} /> : null}
     {panel?.kind === 'event' ? <EventEditor groupId={id} onClose={close} onCreated={setEvents} /> : null}
     <AddDiscoveryModal appearance="minimal" visible={panel?.kind === 'post'} region={region} onClose={close} onSubmit={share}
+      seenBy={group?.open ? t('Bu grup açık: paylaşımını herkes görebilir.') : t('Paylaşımını yalnız grup üyeleri görür.')}
       audience={group ? <View style={styles.audience}><Ionicons name="people" size={18} color={travel.pine} /><Text style={styles.audienceText}>{t('{group} grubunda paylaşılacak', { group: groupName(group) })}</Text></View> : undefined} />
     <Sheet title={t('Üyeler')} visible={panel?.kind === 'members'} onClose={close} onDismiss={() => { const next = afterMembers.current; afterMembers.current = undefined; next?.(); }} appearance="minimal">
       <View style={styles.people}>{people.map((person) => <Pressable key={person.id} accessibilityRole="button" disabled={person.id === me?.id} onPress={() => { haptics.selection(); if (manager) memberMenu(person); else leaveMembers(person); }}
@@ -246,7 +247,7 @@ const styles = StyleSheet.create({
   body: { width: '100%', maxWidth: 690, alignSelf: 'center', padding: 16, gap: 18 },
   about: { color: travel.ink, fontSize: 17, lineHeight: 24, paddingHorizontal: 2 },
   actions: { flexDirection: 'row', gap: 10 },
-  action: { flex: 1, minHeight: 50, borderRadius: 25, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
+  action: { flex: 1, flexBasis: 0, minHeight: 50, borderRadius: 25, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
   actionText: { flexShrink: 1, color: '#FFFFFF', fontSize: 14.5, fontWeight: '800' },
   waiting: { gap: 12, padding: 15, borderRadius: 26, borderCurve: 'continuous', backgroundColor: travel.mint },
   person: { flexDirection: 'row', alignItems: 'center', gap: 9 },

@@ -25,7 +25,8 @@ export function GroupCover({ group, style, shade, children }: { group: Pick<Grou
   </View>;
 }
 
-export const memberText = (group: Group) => [tn('{n} üye', group.members), group.city ? tArea(group.city) : '', group.open ? '' : t('Onayla girilir')].filter(Boolean).join(' · ');
+const memberCount = (group: Group) => group.members ? tn('{n} üye', group.members) : t('İlk üye sen ol');
+export const memberText = (group: Group) => [memberCount(group), group.city ? tArea(group.city) : '', group.open ? '' : t('Onayla girilir')].filter(Boolean).join(' · ');
 
 /** Üyesi olduğun grup: kapaklı kart. */
 export const GroupCard = memo(function GroupCard({ group, onOpen }: { group: Group; onOpen: (group: Group) => void }) {
@@ -34,7 +35,7 @@ export const GroupCard = memo(function GroupCard({ group, onOpen }: { group: Gro
       {group.nextEvent ? <View style={styles.when}><Ionicons name="calendar" size={13} color={pin('#FFFFFF')} />
         <Text style={styles.whenText} numberOfLines={1}>{shortDate(new Date(group.nextEvent)) + ' ' + clock(new Date(group.nextEvent))}</Text></View> : null}
       <Text style={styles.cardName} numberOfLines={2}>{groupName(group)}</Text>
-      <Text style={styles.cardMeta} numberOfLines={1}>{group.role === 'pending' ? t('İstek gönderildi') : tn('{n} üye', group.members)}</Text>
+      <Text style={styles.cardMeta} numberOfLines={1}>{group.role === 'pending' ? t('İstek gönderildi') : memberCount(group)}</Text>
     </GroupCover>
   </Pressable>;
 });
@@ -87,7 +88,8 @@ const styles = StyleSheet.create({
   input: { minHeight: 52, paddingHorizontal: 15, paddingVertical: 12, borderRadius: 18, borderCurve: 'continuous', borderWidth: 1, borderColor: travel.line, backgroundColor: travel.surface, color: travel.ink, fontSize: 16 },
   inputLong: { minHeight: 104, lineHeight: 22, textAlignVertical: 'top' },
   cover: { overflow: 'hidden', borderCurve: 'continuous', backgroundColor: pin('#2F62D9'), justifyContent: 'flex-end' },
-  fill: { position: 'absolute', top: 0, bottom: 0, start: 0, end: 0, width: '100%', height: '100%' },
+  // Kapağın iç boşluğu var: yüzde, boşluğun içini ölçer ve kenarda şerit bırakır; 'auto' dört kenara yaslar.
+  fill: { position: 'absolute', top: 0, bottom: 0, start: 0, end: 0, width: 'auto', height: 'auto' },
   pressed: { opacity: 0.7 },
   card: { width: 158, height: 188, borderRadius: 26, padding: 13, gap: 1 },
   cardName: { color: pin('#FFFFFF'), fontSize: 18, lineHeight: 22, fontWeight: '800', letterSpacing: -0.3 },

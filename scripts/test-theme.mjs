@@ -1,7 +1,7 @@
 /* Karanlık tema renk çevirisi: node --experimental-strip-types --no-warnings scripts/test-theme.mjs */
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { calm, darkColor, darkImage, dual, dualImage, lightColor, lightImage, luminance, parseColor, pin } from '../src/appearance/darkColors.ts';
+import { calm, darkColor, darkImage, dual, dualImage, lightColor, lightImage, luminance, parseColor, pin, darkRing } from '../src/appearance/darkColors.ts';
 
 const contrast = (a, b) => { const [x, y] = [luminance(parseColor(a)), luminance(parseColor(b))].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 const card = darkColor('#FFFFFF', 'fill');
@@ -61,4 +61,8 @@ assert.equal(lightColor('#EE7623'), '#EE7623');
 assert.equal(lightColor('#FFFFFF'), '#FFFFFF');
 assert.equal(lightColor(pin('#6B44C9')), pin('#6B44C9'), 'navigasyonun kendi rengi kalır');
 assert.ok(!lightImage('linear-gradient(180deg, #FFFFFF 0%, #DCCEF859 100%)').includes('DCCEF8'));
+// Gölgeyle çizilen ince çerçeve karanlıkta parlamaz; yumuşak gölge ve sabit renk olduğu gibi kalır.
+const ring = darkRing('0 1px 4px #27194714, 0 0 0 1px #EDE9F7');
+assert.ok(ring.startsWith('0 1px 4px #27194714, 0 0 0 1px ') && luminance(parseColor(ring.slice(ring.lastIndexOf('px ') + 3))) < 0.1, ring);
+assert.equal(darkRing('0 0 0 2px ' + pin('#FFFFFF')), '0 0 0 2px ' + pin('#FFFFFF'));
 console.log(`tema: ${uses.text.size} yazı rengi (en düşük ${lowest.toFixed(1)}:1), ${uses.fill.size} zemin · tamam`);

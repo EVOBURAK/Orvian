@@ -24,11 +24,13 @@ type Props = {
   mode?: 'story' | 'post';
   /** Topluluğa giden paylaşım: kitle seçimi. Verilirse sayfa not değil paylaşım olarak yazılır. */
   audience?: ReactNode;
+  /** Paylaşımı kimin göreceği (grupta: açık grupsa herkes). Verilmezse kitleye göre yazılır. */
+  seenBy?: string;
   onClose: () => void;
   onSubmit: (discovery: NewDiscovery) => void;
 };
 
-export function AddDiscoveryModal({ visible, region, initialPoint, appearance, mode = 'post', audience, onClose, onSubmit }: Props) {
+export function AddDiscoveryModal({ visible, region, initialPoint, appearance, mode = 'post', audience, seenBy, onClose, onSubmit }: Props) {
   const [name, setName] = useState('');
   const [area, setArea] = useState('');
   const [coordinates, setCoordinates] = useState('');
@@ -118,7 +120,7 @@ export function AddDiscoveryModal({ visible, region, initialPoint, appearance, m
   const minimal = appearance === 'minimal';
   const RemoveButton = minimal ? TravelIconButton : IconButton;
   const submitTitle = story ? t('Hikâyeyi ekle') : audience ? t('Paylaş') : initialPoint ? t('Keşfi kaydet') : t('Notu kaydet');
-  return <Sheet title={story ? t('Yeni hikâye') : audience ? t('Yeni paylaşım') : t('Yeni keşif notu')} visible={visible} onClose={onClose} appearance={appearance}>
+  return <Sheet title={story ? t('Yeni hikâye') : audience ? t('Yeni paylaşım') : t('Yeni keşif notu')} visible={visible} onClose={onClose} appearance={appearance} avoidKeyboard>
     <View style={styles.form}>
       <View style={[styles.media, minimal && styles.glassMedia]}>
         {photo ? <Image source={{ uri: photo.uri }} style={styles.preview} accessibilityLabel={t('Seçili fotoğraf')} /> : null}
@@ -159,7 +161,7 @@ export function AddDiscoveryModal({ visible, region, initialPoint, appearance, m
       {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{tx(error)}</Text> : null}
       {minimal ? <TravelButton icon="checkmark" title={submitTitle} busy={picking} onPress={submit} />
         : <ActionButton icon="checkmark" title={submitTitle} busy={picking} onPress={submit} />}
-      <Text style={styles.privacy}>{audience ? story ? t('Hikâyen 24 saat görünür.') : t('Paylaşımını yalnız seçtiğin kişiler görür.')
+      <Text style={styles.privacy}>{seenBy ? seenBy : audience ? story ? t('Hikâyen 24 saat görünür.') : t('Paylaşımını yalnız seçtiğin kişiler görür.')
         : story ? t('Hikâyen bu cihazda saklanır ve hikâye şeridinde 24 saat görünür.') : t('Not ve fotoğraf bu cihazda saklanır.')}</Text>
     </View>
   </Sheet>;

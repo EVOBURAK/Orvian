@@ -1,4 +1,5 @@
-import { AudioModule, createAudioPlayer, setAudioModeAsync } from 'expo-audio';
+import { AudioModule, createAudioPlayer } from 'expo-audio';
+import { applyAudioMode } from '../audioMode';
 import type { AudioPlayer, AudioRecorder, RecordingOptions } from 'expo-audio';
 import { Directory, File, Paths } from 'expo-file-system';
 import { runtimeVersion } from 'expo-updates';
@@ -46,7 +47,6 @@ export const voiceTime = (ms: number) => Math.floor(ms / 60_000) + ':' + String(
 // ---------- kayıt
 const common = { extension: '.m4a', sampleRate: 24_000, numberOfChannels: 1, bitRate: 32_000, isMeteringEnabled: true, directory: 'cache' as const };
 const options = { ...common, ...Platform.select({ ios: { outputFormat: 'aac ', audioQuality: 64 }, default: { outputFormat: 'mpeg4', audioEncoder: 'aac' } }) } as unknown as Partial<RecordingOptions>;
-const listening = { playsInSilentMode: true, interruptionMode: 'duckOthers' as const, allowsRecording: false };
 
 export async function microphoneAllowed(ask: boolean) {
   const now = await AudioModule.getRecordingPermissionsAsync();
@@ -73,7 +73,7 @@ export async function startVoiceRecording(): Promise<VoiceRecording> {
   recording = true;
   let recorder: AudioRecorder;
   try {
-    await setAudioModeAsync({ playsInSilentMode: true, interruptionMode: 'doNotMix', allowsRecording: true });
+    await applyAudioMode({ playsInSilentMode: true, interruptionMode: 'doNotMix', allowsRecording: true });
     recorder = new AudioModule.AudioRecorder(options);
   } catch (error) {
     recording = false;
@@ -89,7 +89,7 @@ export async function startVoiceRecording(): Promise<VoiceRecording> {
     clearInterval(meter);
     ms = Math.max(ms, recorder.getStatus().durationMillis || 0);
     await recorder.stop().catch(() => undefined);
-    void setAudioModeAsync(listening).catch(() => undefined);
+    void applyAudioMode().catch(() => undefined);
   };
   const free = () => { try { recorder.release(); } catch { /* zaten bırakılmış */ } };
   const started = Date.now();
@@ -159,7 +159,7 @@ export async function toggleVoice(next: VoiceTrack, from = 0) {
   track = next;
   set({ id: next.id, state: 'loading', seconds: from });
   try {
-    await setAudioModeAsync(listening).catch(() => undefined);
+    await applyAudioMode().catch(() => undefined);
     const uri = await next.load();
     if (mine !== session) return;
     const opened = createAudioPlayer({ uri }, { updateInterval: 100 });

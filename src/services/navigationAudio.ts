@@ -1,4 +1,5 @@
-import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
+import { createAudioPlayer } from 'expo-audio';
+import { applyAudioMode, keepGuidanceAudible } from './audioMode';
 import { renderedSpeech } from './modelSpeech';
 import { canSpeak, loadPhoneVoices, speakGuidance } from './phoneVoice';
 import { useCallback, useEffect, useRef } from 'react';
@@ -18,9 +19,11 @@ export function useNavigationAudio(speed: NavigationVoiceSpeed, {enabled,onPlayi
   const notify=useRef(onPlaying);
   notify.current=onPlaying;
   useEffect(()=>{
-    if(enabled)void loadPhoneVoices();
-    if(enabled)void setAudioModeAsync({playsInSilentMode:true,interruptionMode:'duckOthers'}).catch(()=>{});
-  },[enabled]);
+    if(!enabled)return;
+    void loadPhoneVoices();
+    if(!preview)return keepGuidanceAudible();
+    void applyAudioMode().catch(()=>{});
+  },[enabled,preview]);
   const stop = useCallback(() => {
     version.current++;
     if (owner?.session !== session.current) return;

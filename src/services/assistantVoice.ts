@@ -1,4 +1,4 @@
-import { setAudioModeAsync } from 'expo-audio';
+import { applyAudioMode } from './audioMode';
 import { File } from 'expo-file-system';
 import { useSyncExternalStore } from 'react';
 import { currentLanguage, currentLocale, t } from '../i18n';
@@ -67,7 +67,7 @@ export async function readAloud(id: string, text: string, failed: () => void) {
   set(id);
   const end = () => { if (mine === turn) set(undefined); };
   // Sessiz anahtarı açıkken de duyulsun: okumayı kullanıcı kendisi istedi.
-  await setAudioModeAsync({ playsInSilentMode: true, interruptionMode: 'duckOthers', allowsRecording: false }).catch(() => undefined);
+  await applyAudioMode().catch(() => undefined);
   if (mine !== turn) return;
   voice.speak(text.slice(0, Math.min(4_000, voice.maxSpeechInputLength) - 1), {
     language: currentLocale(), onDone: end, onStopped: end, onError: () => { if (mine === turn) { end(); failed(); } },

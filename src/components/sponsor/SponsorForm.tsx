@@ -1,6 +1,6 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useState } from 'react';
-import { Linking, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Linking, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { IconName } from '../../icons';
 import { t, tx } from '../../i18n';
 import { legalContact } from '../../data/legal';
@@ -16,9 +16,15 @@ const packages: ReadonlyArray<{ tier: 1 | 2 | 3; icon: IconName; title: string; 
   { tier: 3, icon: 'diamond-outline', title: 'Vitrin', detail: 'Öne çıkan + yolu senin yakınından geçenlere rota üstünde görünme.' },
 ];
 
+/**
+ * iPhone'da paket seçtirilmez: Apple, uygulamanın içinde gösterilecek reklamın uygulamada satılmasını kendi ödeme sistemine bağlıyor (3.1.3(g)).
+ * Orada form yalnız iletişim başvurusudur; paket görüşmede belirlenir ve konsoldan girilir.
+ */
+const offersPackages = Platform.OS !== 'ios';
+
 /** İşletme başvurusu (30 Aralık 2026): yönetim konsoluna düşer. Uygulamada ödeme alınmaz; fiyat ve tarih görüşmede belirlenir. */
 export function SponsorForm({ onSent }: { onSent?: () => void }) {
-  const [tier, setTier] = useState<1 | 2 | 3>(2);
+  const [tier, setTier] = useState<1 | 2 | 3>(offersPackages ? 2 : 1);
   const [name, setName] = useState('');
   const [contact, setContact] = useState('');
   const [city, setCity] = useState('');
@@ -29,7 +35,7 @@ export function SponsorForm({ onSent }: { onSent?: () => void }) {
 
   function mail() {
     const chosen = packages.find((item) => item.tier === tier)!;
-    const body = [t('İşletme') + ' · ' + name.trim(), t('Paket') + ' · ' + t(chosen.title), t('Bölge') + ' · ' + city.trim(), contact.trim(), '', note.trim()].join('\n');
+    const body = [t('İşletme') + ' · ' + name.trim(), ...(offersPackages ? [t('Paket') + ' · ' + t(chosen.title)] : []), t('Bölge') + ' · ' + city.trim(), contact.trim(), '', note.trim()].join('\n');
     void Linking.openURL('mailto:' + legalContact + '?subject=' + encodeURIComponent('Orvian · ' + t('İşletmeni öne çıkar')) + '&body=' + encodeURIComponent(body))
       .catch(() => Alert.alert(t('E-posta açılamadı'), legalContact));
   }
@@ -60,14 +66,14 @@ export function SponsorForm({ onSent }: { onSent?: () => void }) {
   ];
   return <View style={styles.form}>
     <Text style={styles.detail}>{t('İşletmen, yakınından geçen gezginlere “Sponsorlu” etiketiyle gösterilir. Kaç kişinin gördüğünü ve yol tarifi aldığını raporlarız.')}</Text>
-    <View accessibilityRole="radiogroup" style={styles.packages}>
+    {offersPackages ? <View accessibilityRole="radiogroup" style={styles.packages}>
       {packages.map((item) => <Pressable key={item.tier} accessibilityRole="radio" accessibilityState={{ checked: tier === item.tier }}
         onPress={() => { haptics.selection(); setTier(item.tier); }} style={[styles.package, tier === item.tier && styles.chosen]}>
         <Ionicons name={item.icon} size={22} color={travel.pine} />
         <View style={styles.copy}><Text style={styles.name}>{t(item.title)}</Text><Text style={styles.detail}>{t(item.detail)}</Text></View>
         <Ionicons name={tier === item.tier ? 'radio-button-on' : 'radio-button-off'} size={21} color={travel.pine} />
       </Pressable>)}
-    </View>
+    </View> : null}
     {fields.map((field) => <TextInput key={field.label} value={field.value} onChangeText={field.change} maxLength={field.max} multiline={field.max === 500}
       placeholder={t(field.label)} accessibilityLabel={t(field.label)} placeholderTextColor="#6F6886" autoCapitalize={field.change === setContact ? 'none' : 'sentences'}
       style={[styles.input, field.max === 500 && styles.long]} />)}

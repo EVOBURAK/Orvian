@@ -9,6 +9,7 @@ const players = [];
 const files = new Map();
 const playing = [];
 const cleanup = [];
+const modes = [];
 let lang='tr';
 const react = {
   useRef: current => ({current}),
@@ -22,7 +23,7 @@ const speechEngine = {
   stop: async()=>{},
 };
 const playerEngine = {
-  setAudioModeAsync: async()=>{},
+  setAudioModeAsync: async mode=>{modes.push(mode);},
   createAudioPlayer({uri}) {
     const player = {uri, addListener(_,callback){this.status=callback;},play(){this.playing=true;},
       setPlaybackRate(v){this.rate=v;},remove(){this.playing=false;this.removed=true;}};
@@ -73,6 +74,21 @@ for(const language of ['tr','en']){
   for(let exit=1;exit<=12;exit++)assert(clips.has(language+'|'+dict.circle.replace('#',exit)),String(exit));
 }
 console.log(clips.size+' confirmed model clips.');
+// Ekran kilitliyken yalnız canlı yönlendirme sürer; önizleme bunu ne açar ne kapatır.
+{
+  const before=cleanup.length;
+  const inBackground=()=>modes.at(-1).shouldPlayInBackground;
+  useNavigationAudio('1',{enabled:true,preview:true});
+  assert.equal(inBackground(),false);
+  useNavigationAudio('1',{enabled:false});
+  assert.equal(inBackground(),false);
+  useNavigationAudio('1',{enabled:true});
+  assert.equal(inBackground(),true);
+  useNavigationAudio('1',{enabled:true,preview:true});
+  assert.equal(inBackground(),true,'önizleme navigasyon sesini arka planda susturmamalı');
+  cleanup.splice(before).forEach(fn=>fn());
+  assert.equal(inBackground(),false);
+}
 const {campaignVoice}=require('../src/data/houseAds.ts');
 async function test(){
   const ads=[{lang:'tr',speech:'Türkiye'},{province:'Manisa',lang:'tr',speech:'Manisa'},{lang:'en',speech:'English'}];

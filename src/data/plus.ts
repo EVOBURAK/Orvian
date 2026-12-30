@@ -16,10 +16,11 @@ export const freeVoiceMs = 60_000;
 export const plusDailyAsks = 300;
 
 /**
- * Mağaza anahtarı yokken üyelik ekranları "yakında" olarak görünsün mü (kullanıcı kararı, 30 Aralık 2026). Satın alma açılmaz, sınır uygulanmaz.
- * App Store'a göndermeden önce ya satış bağlanmalı ya da burası `false` yapılmalı: Apple satılmayan üyelik ekranını geri çeviriyor.
+ * Mağaza anahtarı yokken üyelik ekranları "yakında" olarak görünsün mü. Satın alma açılmaz, sınır uygulanmaz.
+ * App Store'a gönderilen sürümde `false`: Apple satılmayan üyelik ekranını geri çeviriyor (2.1). Uygulama mağazadayken uygulama içi
+ * güncellemeyle de açılmaz (2.3.1: incelenmemiş özellik). Satış bağlanınca (`sold`) ekranlar kendiliğinden görünür.
  */
-export const plusPreview = true;
+export const plusPreview = false;
 /** Satış açılana kadar gösterilen fiyatlar; satış açılınca fiyat mağazadan gelir. */
 export const plannedPrices = [
   { id: 'P1Y', title: 'Yıllık', price: '599,99 ₺', monthly: '50 ₺', saving: 37 },

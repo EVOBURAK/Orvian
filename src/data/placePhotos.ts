@@ -1,5 +1,6 @@
 import type { ImageSourcePropType } from 'react-native';
 import { commonsPhotos } from './commonsPhotos';
+import { routePhotos } from './routePhotos';
 import { normalizeSearch } from './searchCatalog';
 import type { GeoPoint } from '../services/geocoding';
 import type { Place } from './places';
@@ -97,16 +98,9 @@ export function getBundledPlacePhoto(place: Place) {
 }
 
 /** Uygulamaya gömülmeyen, Commons'tan açılan şehir fotoğrafları (lisans bilgisi Commons API'sinden, 30 Aralık 2026). */
-const antalya: PlacePhoto = {
-  source: { uri: 'https://commons.wikimedia.org/wiki/Special:FilePath/Antalya%20Kalei%C3%A7i.jpg?width=960' },
-  subject: 'Kaleiçi, Antalya', author: 'Qubated', license: 'CC BY-SA 4.0', licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0',
-  attributionUrl: 'https://commons.wikimedia.org/wiki/File:Antalya_Kalei%C3%A7i.jpg',
-};
-const pamukkale: PlacePhoto = {
-  source: { uri: 'https://commons.wikimedia.org/wiki/Special:FilePath/TR%20Pamukkale%20White%20Terraces%20asv2020-02%20img16.jpg?width=960' },
-  subject: 'Pamukkale, Denizli', author: 'A.Savin', license: 'FAL', licenseUrl: 'http://artlibre.org/licence/lal/en',
-  attributionUrl: 'https://commons.wikimedia.org/wiki/File:TR_Pamukkale_White_Terraces_asv2020-02_img16.jpg',
-};
+// Uygulamanın içindeki fotoğraflar: Commons, Android'in kendi istek başlığını geri çeviriyor (403), kart boş kalıyordu.
+const antalya = routePhotos[7]![0]!;
+const pamukkale = routePhotos[20]![0]!;
 
 const destinationPhotos: Array<{ names: string[]; point: GeoPoint; photo: PlacePhoto }> = [
   { names: ['manisa'], point: { latitude: 38.62, longitude: 27.43 }, photo: commonsPhotos.spil },

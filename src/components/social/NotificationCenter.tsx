@@ -30,7 +30,7 @@ import { liquid } from '../liquid';
 import { PeopleSheet, PersonAvatar } from './PeopleSheet';
 
 import { t, tx } from '../../i18n';
-import { AccountBadge, PersonName } from '../PlusBadge';
+import { AccountBadge, badgeOf, PersonName } from '../PlusBadge';
 import { JellyGlyph } from '../JellyIcon';
 /**
  * Uygulama geneli bildirim merkezi: yeni bildirim gelince üstten kayan kart (components/NoticeHost) ve bildirim listesi.
@@ -216,7 +216,7 @@ export function NotificationList({ onOpen, embedded }: { onOpen: (item: RemoteNo
           <View style={[styles.kind, { backgroundColor: kindColor[item.type] }]}><Ionicons name={kindIcon[item.type]} size={11} color="#FFFFFF" /></View>
         </View>
         <Text style={styles.sentence} numberOfLines={3}>
-          <Text style={styles.name}>{item.user.name}</Text>{' '}<AccountBadge of={item.user} size={15} /> {notificationText(item)} <Text style={styles.time}>{timeAgo(item.at)}</Text>
+          <Text style={styles.name}>{item.user.name}</Text>{badgeOf(item.user) ? <>{' '}<AccountBadge of={item.user} size={15} /></> : null} {notificationText(item)} <Text style={styles.time}>{timeAgo(item.at)}</Text>
         </Text>
         {item.post?.photo ? <Image source={{ uri: item.post.photo }} style={styles.thumb} /> : null}
       </Pressable>)}

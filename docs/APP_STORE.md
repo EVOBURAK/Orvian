@@ -216,7 +216,7 @@ Apple'ın verdiği sonuç: **13+** (171 ülke), Avustralya ve Vietnam **16+**, K
 
 ### 3.5 Fiyat, ülkeler, sözleşmeler
 - Fiyat: **Ücretsiz**. Mac ve Vision Pro'da gösterilmez (iPhone için tasarlandı, denenmedi).
-- **104 ülke** seçili: uygulamanın 12 dilinden birinin resmî dil olduğu ülkeler. Yeni ülkeler kendiliğinden eklenmez.
+- **120 ülke** seçili: uygulamanın 12 dilinden birinin resmî dil olduğu ülkeler. Yeni ülkeler kendiliğinden eklenmez.
   - Kuzey Amerika ve Avrupa: ABD, Kanada, Türkiye, Almanya, Avusturya, Belarus, Belçika, Birleşik Krallık, Fransa, İrlanda, İspanya, İsviçre, İtalya, Kıbrıs, Lüksemburg, Malta, Rusya
   - Asya ve Okyanusya: Azerbaycan, Hindistan, Hong Kong, Japonya, Kazakistan, Kırgızistan, Kore, Makao, Pakistan, Filipinler, Singapur, Tayvan, Avustralya, Yeni Zelanda, Fiji, Mikronezya, Nauru, Palau, Papua Yeni Gine, Solomon Adaları, Tonga, Vanuatu
   - Afrika: İngilizce ya da Fransızca konuşulan 30 ülke (Benin'den Zimbabve'ye)

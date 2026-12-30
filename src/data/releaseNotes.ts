@@ -16,6 +16,6 @@ export const currentRelease: Release = {
     { icon: 'sparkles-outline', title: 'İkonlar canlandı', detail: 'Geziler, profil ve araçlar daha renkli, bulması daha kolay.' },
     { icon: 'people-outline', title: 'Grupların yeni kapakları', detail: 'Dağcılıktan karavana her grubun kendi çizimi var.' },
     { icon: 'storefront-outline', title: 'İşletmene logo ekle', detail: 'Onaylanınca profilinde ve paylaşımlarında görünür.' },
-    { icon: 'log-in-outline', title: 'Giriş daha kısa', detail: 'Doğum tarihi yalnız bir kez sorulur, her girişte değil.' },
+    { icon: 'person-circle-outline', title: 'Giriş daha kısa', detail: 'Doğum tarihi yalnız bir kez sorulur, her girişte değil.' },
   ],
 };

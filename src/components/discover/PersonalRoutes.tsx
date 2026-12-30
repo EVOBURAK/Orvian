@@ -4,7 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { memo, useMemo, useState } from 'react';
 import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Alert } from '../../services/appAlert';
-import { t, tx } from '../../i18n';
+import { t, tn, tx } from '../../i18n';
 import { localRouteText } from '../../i18n/routeUnits';
 import { haptics } from '../../services/haptics';
 import type { PersonalRoute, RouteReason } from '../../services/personalRoutes';
@@ -46,6 +46,7 @@ function routeFacts(route: PersonalRoute) {
 export function tasteSummary({ taste, provinceCount }: PersonalRoutesState) {
   const loved = taste.favorites.slice(0, 2).map((theme) => tx(themeLabels[theme]));
   const themes = loved.length > 1 ? t('{a} ve {b}', { a: loved[0], b: loved[1] }) : loved[0];
+  if (taste.visitCount && themes && provinceCount < 2) return tn('{n} ziyaret, 1 il · en çok {tema}', taste.visitCount, { tema: themes });
   if (taste.visitCount && themes) return t('{n} ziyaret, {il} il · en çok {tema}', { n: taste.visitCount, il: Math.max(1, provinceCount), tema: themes });
   if (themes) return t('Seçimlerine göre: {tema}', { tema: themes });
   return t('Gezdiğin yerleri işaretle, rotalar sana göre değişsin');

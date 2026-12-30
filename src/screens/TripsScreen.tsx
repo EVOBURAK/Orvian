@@ -692,7 +692,7 @@ const styles = StyleSheet.create({
   seeAll: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 2 },
   seeAllText: { color: accent, fontSize: 12.5, fontWeight: '700' },
   quickTools: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  tool: { flexGrow: 1, flexBasis: '30%', minHeight: 75, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 5, overflow: 'hidden',
+  tool: { flexGrow: 1, flexBasis: '30%', minHeight: 75, minWidth: '30%', alignItems: 'center', justifyContent: 'center', gap: 5, overflow: 'hidden',
     paddingVertical: 7, paddingHorizontal: 4, borderRadius: 20, borderCurve: 'continuous', backgroundColor: '#FAF5FE',
     borderWidth: 1, borderColor: '#FFFFFF' },
   toolIcon: { width: 35, height: 35, borderRadius: 12, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },

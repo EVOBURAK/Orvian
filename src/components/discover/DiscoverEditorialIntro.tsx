@@ -41,7 +41,8 @@ export const DiscoverEditorialIntro = memo(function DiscoverEditorialIntro({ fra
   const { width, fontScale } = useWindowDimensions();
   const [failedPhoto, setFailedPhoto] = useState<string>();
   const availableWidth = frameWidth ?? Math.min(width, 740);
-  const side = Math.max(14, Math.min(24, availableWidth * 0.046));
+  // Tablette alttaki kartlarla aynı hizada (18).
+  const side = availableWidth > 480 ? 18 : Math.max(14, availableWidth * 0.046);
   const largeText = fontScale > 1.18;
   const heroWidth = Math.min(availableWidth * 0.55, 370);
   const heroHeight = Math.max(136, Math.min(218, availableWidth * 0.369));

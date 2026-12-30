@@ -4394,7 +4394,8 @@ function PlaceDetail({ place, point, distance, saved, visited, planned, places, 
   onFixLocation: () => void; onOpenDetails?: () => void; onImmersive?: () => void;
   onClose: (event: GestureResponderEvent) => void; onSave: () => void; onVisited: () => void; onPlan: () => void; onDirections: () => void; onShare: () => void; onTrip: () => void;
 }) {
-  return <View style={[styles.sheetCard, styles.placeCardSurface, styles.detailCard]}>
+  const { width } = useWindowDimensions();
+  return <View style={[styles.sheetCard, styles.placeCardSurface, styles.detailCard, width >= 744 && { width: 700, alignSelf: 'center' }]}>
     <PlaceDetailContents key={place.id} place={place} point={point} distance={distance} saved={saved} visited={visited} planned={planned}
       places={places} maxHeight={maxHeight} onNearby={onNearby} onSave={onSave} onVisited={onVisited} onPlan={onPlan}
       onDirections={onDirections} onShare={onShare} onTrip={onTrip} onFixLocation={onFixLocation} onOpenDetails={onOpenDetails} onImmersive={onImmersive} />

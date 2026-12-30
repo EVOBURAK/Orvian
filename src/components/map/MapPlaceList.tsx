@@ -4,6 +4,7 @@ import { memo, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { Pressable } from '../Pressable';
 import type { Place } from '../../data/places';
+import { popularityOf } from '../../data/popularity';
 import type { GeoPoint } from '../../services/geocoding';
 import { haptics } from '../../services/haptics';
 import { distanceMeters } from '../../services/mapGeometry';
@@ -39,9 +40,9 @@ function fold(text: string) {
   return text.toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').normalize('NFD').replace(/[̀-ͯ]/g, '');
 }
 
-/** Tanınırlık: UNESCO, Vikipedi dil sayısı, otelde yıldız. */
+/** Tanınırlık: ne kadar gidildiği, otelde yıldız. */
 function fame(place: Place) {
-  return (place.details?.unesco ? 60 : 0) + (place.details?.sitelinks ?? 0) + (place.details?.stars ? 10 * parseInt(place.details.stars, 10) : 0)
+  return popularityOf(place) + (place.details?.stars ? 10 * parseInt(place.details.stars, 10) : 0)
     + (place.lesserKnown ? -2 : 0);
 }
 

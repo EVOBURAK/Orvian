@@ -6,6 +6,13 @@ import { useCallback, useEffect, useRef } from 'react';
 import { currentLanguage } from '../i18n';
 import type { NavigationVoiceSpeed } from '../data/navigationAudio';
 
+/*
+ * İKİ SES ÜST ÜSTE BİNMEZ (30 Aralık 2026): iPhone'da `player.remove()` sesi DURDURMAZ, yalnız kayıttan düşürür; reklam,
+ * çöp toplayıcı oynatıcıyı bırakana kadar dönüş uyarısının altında konuşmayı sürdürüyordu. Oynatıcı her zaman önce susturulur.
+ * Kesilen reklamdan sonra yönlendirme kısa bir sessizlikle başlar; acil olmayan bilgiler ('patient') reklamı kesmez, bekler.
+ */
+const AFTER_AD_MS = 240;
+
 // A preview is never allowed to interrupt live navigation. A maneuver can preempt a sponsor.
 let owner: { session:symbol; stop:()=>void; preview:boolean } | undefined;
 export function useNavigationAudio(speed: NavigationVoiceSpeed, {enabled,onPlaying,preview=false,locale}: {
@@ -35,11 +42,12 @@ export function useNavigationAudio(speed: NavigationVoiceSpeed, {enabled,onPlayi
   useEffect(() => stop, [enabled, language, speed, stop]);
   const stopSponsor = useCallback(()=>{ if(advertising.current)stop(); }, [stop]);
 
-  const play = useCallback((parts: readonly string[], interrupt=true, sponsor=false, onStart?:()=>void) => {
-    if (!enabled || (owner && (owner.session !== session.current ? preview || !owner.preview : !interrupt && !advertising.current))) return false;
+  const play = useCallback((parts: readonly string[], interrupt: boolean | 'patient'=true, sponsor=false, onStart?:()=>void) => {
+    if (!enabled || (owner && (owner.session !== session.current ? preview || !owner.preview : interrupt!==true && (interrupt==='patient' || sponsor || !advertising.current)))) return false;
     const queue=parts.filter(Boolean).map(text=>({text,source:renderedSpeech(text,language)}));
     const phone=canSpeak(language);
     if (!queue.length || (!phone && queue.some(item=>!item.source)))return false;
+    const cutAd=advertising.current;
     owner?.stop();
     const id=++version.current;
     owner={session:session.current,stop,preview};
@@ -71,6 +79,7 @@ export function useNavigationAudio(speed: NavigationVoiceSpeed, {enabled,onPlayi
           disposed=true;
           clearTimeout(loading);clearTimeout(expiry);
           release.current=undefined;
+          try{player.volume=0;player.pause();}catch{/* already unloaded */}
           try{player.remove();}catch{/* already unloaded */}
         };
         player.addListener('playbackStatusUpdate',state=>{
@@ -86,7 +95,10 @@ export function useNavigationAudio(speed: NavigationVoiceSpeed, {enabled,onPlayi
         return true;
       }catch{stop();return false;}
     };
-    return start();
+    if(!cutAd)return start();
+    const breath=setTimeout(()=>{release.current=undefined;start();},AFTER_AD_MS);
+    release.current=()=>{clearTimeout(breath);release.current=undefined;};
+    return true;
   }, [enabled, language, preview, speed, stop]);
   return { play, stop, stopSponsor };
 }

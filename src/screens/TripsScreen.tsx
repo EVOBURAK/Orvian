@@ -30,6 +30,7 @@ import { GuestPage } from '../components/account/GuestPage';
 import { useAuth } from '../context/AuthContext';
 import { useDiscovery } from '../context/DiscoveryContext';
 import type { NewTrip, Trip } from '../context/DiscoveryContext';
+import type { CreatorChrome } from '../components/trips/TripCreator';
 import { useUndo } from '../context/UndoContext';
 import { isInTurkey } from '../data/turkeyBorder';
 import { openInMapsApp } from '../services/externalMap';
@@ -94,7 +95,7 @@ export function TripsScreen(props: BottomTabScreenProps<RootTabParamList, 'Gezil
 }
 
 function Trips({ navigation, route }: BottomTabScreenProps<RootTabParamList, 'Geziler'>) {
-  const { trips, createTrip, deleteTrip, restoreTrip, updateTrip, region, regionPoint, regionSelection,
+  const { trips, createTrip, deleteTrip, restoreTrip, updateTrip,
     userPlaces, catalogPlaces, savedPlaceIds, plannedPlaceIds, requestRoutePlan, registerPlaces } = useDiscovery();
   const { showUndo } = useUndo();
   const sharedTrips = useSharedTrips();
@@ -117,7 +118,7 @@ function Trips({ navigation, route }: BottomTabScreenProps<RootTabParamList, 'Ge
   const newTripPlace = panel?.page === 'new' ? panel.place : undefined;
   const open = panel && 'id' in panel ? trips.find((trip) => trip.id === panel.id) : undefined;
   const dayIndex = Math.min(currentDay, Math.max(0, (open?.days.length ?? 1) - 1));
-  const needsPlaces = Boolean(open && (panel?.page === 'trip' || panel?.page === 'stops'));
+  const needsPlaces = panel?.page === 'new' || Boolean(open && (panel?.page === 'trip' || panel?.page === 'stops'));
   const byId = useMemo(() => needsPlaces ? new Map([...seedPlaces, ...catalogPlaces, ...userPlaces].map((place) => [place.id, place])) : emptyPlaceIndex,
     [catalogPlaces, userPlaces, needsPlaces]);
   const { upcoming, past } = useMemo(() => groupTrips(trips, today), [trips, today]);
@@ -217,14 +218,11 @@ function Trips({ navigation, route }: BottomTabScreenProps<RootTabParamList, 'Ge
     return () => clearTimeout(timer);
   }, [active]);
 
-  function create(input: NewTrip) {
-    const place = newTripPlace;
-    if (place) registerPlaces([place]);
+  function create(input: NewTrip, days: Place[][]) {
+    const stops = days.flat();
+    if (stops.length) registerPlaces(stops);
     const id = createTrip(input);
-    if (place) updateTrip(id, (trip) => {
-      const [firstDay, ...remainingDays] = trip.days;
-      return firstDay ? { ...trip, days: [{ ...firstDay, placeIds: [place.id] }, ...remainingDays] } : trip;
-    });
+    if (stops.length) updateTrip(id, (trip) => ({ ...trip, days: trip.days.map((day, index) => ({ ...day, placeIds: days[index]?.map((place) => place.id) ?? [] })) }));
     haptics.success();
     revealInList(input.startDate, input.dayCount);
     showTrip(id);
@@ -273,10 +271,11 @@ function Trips({ navigation, route }: BottomTabScreenProps<RootTabParamList, 'Ge
     haptics.selection();
   }
 
-  const title = panel?.page === 'new' ? t('Yeni gezi') : panel?.page === 'edit' ? t('Geziyi düzenle')
+  const [creator, setCreator] = useState<CreatorChrome>({});
+  const title = panel?.page === 'new' ? t(creator.title ?? 'Yeni gezi') : panel?.page === 'edit' ? t('Geziyi düzenle')
     : panel?.page === 'stops' ? t('{n}. güne durak ekle', { n: dayIndex + 1 }) : t('Gezi ayrıntısı');
-  const broad = region === 'Türkiye' || region === 'Tüm dünya' || regionSelection?.kind === 'country';
-  const TripEditor = panel?.page === 'new' || (open && panel?.page === 'edit')
+  const TripCreator = panel?.page === 'new' ? (require('../components/trips/TripCreator') as typeof import('../components/trips/TripCreator')).TripCreator : undefined;
+  const TripEditor = open && panel?.page === 'edit'
     ? (require('../components/trips/TripEditor') as typeof import('../components/trips/TripEditor')).TripEditor : undefined;
   const TripWorkspace = open && panel?.page === 'trip'
     ? (require('../components/trips/TripWorkspace') as typeof import('../components/trips/TripWorkspace')).TripWorkspace : undefined;
@@ -373,13 +372,13 @@ function Trips({ navigation, route }: BottomTabScreenProps<RootTabParamList, 'Ge
       </SafeAreaView>
 
       <Sheet appearance="minimal" title={title} visible={panel?.page === 'new' || Boolean(open)} onClose={() => closeThen()} onDismiss={afterDismiss} avoidKeyboard
-        onBack={open && (panel?.page === 'edit' || panel?.page === 'stops') ? () => {
+        page={panel?.page === 'new' ? creator.page ?? 'where' : undefined} footer={panel?.page === 'new' ? creator.footer : undefined}
+        onBack={panel?.page === 'new' ? creator.onBack : open && (panel?.page === 'edit' || panel?.page === 'stops') ? () => {
           Keyboard.dismiss();
           setPanel({ page: 'trip', id: open.id });
         } : undefined}>
-        {panel?.page === 'new' && TripEditor ? <TripEditor region={newTripPlace?.region || (broad ? undefined : region)}
-          regionPoint={newTripPlace ? getPlaceCoordinates(newTripPlace) : broad ? undefined : regionPoint}
-          firstStopName={newTripPlace?.name} onSave={create} /> : null}
+        {TripCreator ? <TripCreator region={newTripPlace?.region} regionPoint={newTripPlace ? getPlaceCoordinates(newTripPlace) : undefined}
+          firstStop={newTripPlace} places={byId} onChrome={setCreator} onSave={create} /> : null}
         {open && TripWorkspace ? <TripWorkspace trip={open} all={byId} dayIndex={dayIndex} onDay={setCurrentDay}
           onEdit={() => setPanel({ page: 'edit', id: open.id })} onAddPlace={() => setPanel({ page: 'stops', id: open.id })}
           onDelete={() => remove(open)}

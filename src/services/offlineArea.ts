@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Image } from 'react-native';
 import type { Place } from '../data/places';
+import { popularityOf } from '../data/popularity';
 import { offlinePlacesIn } from '../data/turkeyPlaces';
 import { openStreetMapTileCount, prefetchOpenStreetMapArea } from './osmPlaces';
 import { flushTileWrites } from './tileCache';
@@ -65,7 +66,7 @@ export async function downloadArea(name: string, area: OfflineArea['area'], opti
   if (signal?.aborted) throw new Error('İndirme durduruldu.');
   if (osm.status === 'rejected' && wiki.status === 'rejected') throw new Error('Yer kaynaklarına ulaşılamadı. İnternet bağlantını kontrol edip tekrar dene.');
 
-  // 2) Fotoğraflar: önce bilinen yerler (bağlantı sayısı çok olan).
+  // 2) Fotoğraflar: önce en çok gidilen yerler.
   const places: Place[] = [
     ...(wiki.status === 'fulfilled' ? wiki.value.places : []),
     ...offlinePlacesIn(area, name, 800),
@@ -73,7 +74,7 @@ export async function downloadArea(name: string, area: OfflineArea['area'], opti
   ];
   const seen = new Set<string>();
   const urls = places
-    .sort((a, b) => (b.details?.sitelinks ?? 0) - (a.details?.sitelinks ?? 0))
+    .sort((a, b) => popularityOf(b) - popularityOf(a))
     .flatMap((place) => (place.imageUrl && !seen.has(place.imageUrl) ? (seen.add(place.imageUrl), [place.imageUrl]) : []))
     .slice(0, MAX_PHOTOS);
   let photos = 0;

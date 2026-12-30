@@ -44,9 +44,15 @@ async function cityList(name) {
 
 test('Seçilen şehirde listenin başında o ilin ünlü yerleri var', async () => {
   const expected = {
-    İstanbul: ['Ayasofya', 'Topkapı Sarayı', 'Sultanahmet Camii', 'Galata Kulesi', 'Süleymaniye Camii', 'Dolmabahçe Sarayı', 'Yerebatan Sarnıcı', 'Kız Kulesi'],
-    Ankara: ['Anıtkabir', 'Gordion', 'Anadolu Medeniyetleri Müzesi', 'Ankara Kalesi'],
-    İzmir: ['Efes', 'Pergamon', 'Celsus Kütüphanesi', 'Meryem Ana Evi'],
+    // 30 Aralık: ölçü Vikipedi dil sayısı değil, gerçekte kaç kişinin gittiği (data/popularity).
+    İstanbul: ['Kapalıçarşı', 'Mısır Çarşısı', 'Ayasofya', 'İstiklal Caddesi', 'Taksim Meydanı', 'Topkapı Sarayı', 'Sultanahmet Camii', 'Yerebatan Sarnıcı'],
+    Ankara: ['Anıtkabir', 'Hacı Bayram Camii', 'Anadolu Medeniyetleri Müzesi', 'Ankara Kalesi'],
+    İzmir: ['Kemeraltı', 'Efes', 'Kordon', 'Alaçatı', 'Şirince', 'Meryem Ana Evi'],
+    Antalya: ['Konyaaltı Plajı', 'Kaleiçi', 'Kleopatra Plajı', 'Düden Şelalesi', 'Alanya Kalesi'],
+    Muğla: ['Ölüdeniz', 'Bodrum Kalesi', 'Datça'],
+    Nevşehir: ['Göreme', 'Uçhisar Kalesi', 'Kaymaklı Yeraltı Şehri'],
+    Trabzon: ['Uzungöl', 'Sümela Manastırı'],
+    Bursa: [], Mardin: [], Gaziantep: [], Rize: [], Kars: [], Van: [], Eskişehir: [], Bolu: [], Aydın: [], Balıkesir: [],
     Şanlıurfa: ['Göbeklitepe'],
     Denizli: ['Pamukkale', 'Hierapolis'],
     Konya: ['Çatalhöyük', 'Mevlana Müzesi'],

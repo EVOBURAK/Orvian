@@ -202,7 +202,7 @@ test('Kaç saatlik yol: aynı yerin iki adı tek yerdir, gidilince listeden çı
   assert.equal(catalogPlace(sardes[0].row).name, 'Sardis', 'fotoğraf ve kart katalogdaki kayıttan gelir');
   assert.equal(items([catalogPlace(sardes[0].row).id]).some((item) => /^Sard[ei]s$/.test(item.name)), false);
   const bazaar = cells.flatMap((cell) => cell.items).find((item) => item.spot?.name === 'Kemeraltı');
-  assert.equal(bazaar.twin, undefined, 'çarşı, adını taşıyan camiyle bir sayılmaz');
+  assert.equal(catalogPlace(bazaar.twin).name, 'Kemeraltı', 'çarşı, adını taşıyan camiyle bir sayılmaz');
 });
 
 test('Yıl özeti: kişilik ve yol karşılaştırması', () => {

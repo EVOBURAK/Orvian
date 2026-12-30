@@ -8,6 +8,7 @@ import { travel } from './TravelUI';
 import { PlaceBadges } from './PlaceBadges';
 import { getPlaceCoordinates } from '../data/places';
 import type { Place } from '../data/places';
+import { placeVisits } from '../data/placeVisits';
 import type { IconName } from '../icons';
 import { getPlaceSummary, getSunTimes, readableHours } from '../services/placeInsights';
 import type { PlaceSummary, SunTimes } from '../services/placeInsights';
@@ -15,7 +16,7 @@ import { bookingSearchUrl, defaultStayRequest } from '../services/stayRates';
 import { openWebUrl } from '../services/safeUrl';
 import { colors, radius, spacing, type } from '../theme';
 
-import { t, tx } from '../i18n';
+import { currentLanguage, t, tx } from '../i18n';
 import { starText } from '../i18n/places';
 /** Bir yerin gösterilecek en iyi görseli: lisanslı yerel fotoğraf, kullanıcının fotoğrafı veya kaynaktaki görsel. */
 export function placeImage(place: Place, summaryImage?: string): ImageSourcePropType | undefined {
@@ -39,6 +40,14 @@ export function usePlaceSummary(place: Place) {
     return () => controller.abort();
   }, [place]);
   return summary.id === place.id ? summary : { id: place.id, value: null, loading: false };
+}
+
+/** 4.683.250 → "4.700.000", 85.354 → "85.000": yuvarlak sayı, dile göre binlik ayırıcıyla. */
+function roundVisits(count: number) {
+  const step = count >= 1_000_000 ? 100_000 : count >= 100_000 ? 10_000 : 1_000;
+  const language = currentLanguage();
+  const mark = ['en', 'ja', 'zh', 'ko', 'ar'].includes(language) ? ',' : ['fr', 'ru'].includes(language) ? '\u202f' : '.';
+  return String(Math.round(count / step) * step).replace(/\B(?=(?:\d{3})+$)/g, mark);
 }
 
 type Props = {
@@ -72,6 +81,8 @@ export function PlaceInsights({ place, appearance, summary, summaryLoading, near
   const rows: Array<{ icon: IconName; label: string; value: string; onPress?: () => void }> = [];
   if (details?.stars) rows.push({ icon: 'star', label: 'Yıldız', value: starText(details.stars) });
   if (details?.rating) rows.push({ icon: 'star-outline', label: 'Google puanı', value: details.rating });
+  const visits = placeVisits[place.id];
+  if (visits && !visits[2]) rows.push({ icon: 'people-outline', label: 'Ziyaretçi', value: t('Yılda {n} kişi ({yil})', { n: roundVisits(visits[0]), yil: visits[1] }) });
   if (details?.openingHours) rows.push({ icon: 'time-outline', label: 'Saatler', value: readableHours(details.openingHours) });
   if (details?.fee) rows.push({ icon: 'ticket-outline', label: 'Giriş', value: details.fee });
   if (details?.elevation) rows.push({ icon: 'triangle-outline', label: 'Rakım', value: details.elevation });

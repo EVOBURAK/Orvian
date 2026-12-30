@@ -1,4 +1,5 @@
 import { getPlaceCoordinates, type Place } from '../data/places';
+import { popularityOf } from '../data/popularity';
 import { findProvince, provinces } from '../data/provinces';
 import { normalizeSearch } from '../data/searchCatalog';
 import { catalogPlace, catalogRow, catalogTop, offlinePlacesForMap } from '../data/turkeyPlaces';
@@ -343,7 +344,7 @@ export const isEmptyResult = (result?: TravelResult) => (result?.kind === 'plan'
 function resultText(r: TravelRequest, result: TravelResult) {
   // Kartlar cevabın hemen altında açık durur: metin durakları yinelemesin diye yalnız en bilinenleri gider.
   if (result.kind === 'plan') return 'The app shows the complete ' + result.days.length + '-day itinerary as cards right below your answer; you only see its best-known stops. Do not go through the days one by one. In 3 to 5 sentences: what makes the plan good, up to 3 highlights with one fact each, when to start, one practical or food tip.\n'
-    + result.days.map((day, i) => result.bases[i].name + ' (' + Math.round(day.totalMin / 60) + ' h): ' + [...day.stops].sort((a, b) => (b.place.details?.sitelinks ?? 0) - (a.place.details?.sitelinks ?? 0)).slice(0, 2).map((stop) => stop.place.name).join(', ')).join('\n');
+    + result.days.map((day, i) => result.bases[i].name + ' (' + Math.round(day.totalMin / 60) + ' h): ' + [...day.stops].sort((a, b) => popularityOf(b.place) - popularityOf(a.place)).slice(0, 2).map((stop) => stop.place.name).join(', ')).join('\n');
   if (result.kind === 'stay') return 'The app lists these places to stay right below your answer (straight-line distance from the centre). Do NOT list them again; say which area suits whom and what to check before booking: ' + result.hotels.map((hotel) => hotel.place.name + ' (' + hotel.meters + ' m)').join('; ');
   // Kullanıcının konumundan hesaplanan mesafe sunucuya yazılmaz; ekrandaki kartta zaten görünür.
   if (r.from.key === 'konum') return 'The app already shows the road distance and duration from the user’s location to ' + r.city.name + '. Do not state numbers; give practical tips for getting there.';

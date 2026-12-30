@@ -1,5 +1,6 @@
 import type { Place } from '../data/places';
 import { getPlaceCoordinates } from '../data/places';
+import { popularityOf } from '../data/popularity';
 import { dailyLimits } from '../data/plus';
 import { currentLanguage, t } from '../i18n';
 import { todayISO } from './dates';
@@ -144,7 +145,7 @@ export async function askAboutPlace(place: Place, question: string, history: rea
 /** Ekrandaki hesabın modele anlatılması: kartlar cevabın altında durduğu için metin onları yinelemez. */
 function resultText(r: TravelRequest, result: TravelResult) {
   if (result.kind === 'plan') return 'The app shows the complete ' + result.days.length + '-day itinerary as cards right below your answer; you only see its best-known stops. Do not go through the days one by one and do not use headings. In 3 to 5 sentences: what makes the plan good, up to 3 highlights with one fact each, when to start, one practical or food tip.\n'
-    + result.days.map((day, i) => result.bases[i].name + ' (' + Math.round(day.totalMin / 60) + ' h): ' + [...day.stops].sort((a, b) => (b.place.details?.sitelinks ?? 0) - (a.place.details?.sitelinks ?? 0)).slice(0, 2).map((stop) => stop.place.name).join(', ')).join('\n');
+    + result.days.map((day, i) => result.bases[i].name + ' (' + Math.round(day.totalMin / 60) + ' h): ' + [...day.stops].sort((a, b) => popularityOf(b.place) - popularityOf(a.place)).slice(0, 2).map((stop) => stop.place.name).join(', ')).join('\n');
   if (result.kind === 'stay') return 'The app lists these places to stay right below your answer (straight-line distance from the centre). Do NOT list them again; say which area suits whom and what to check before booking: ' + result.hotels.map((hotel) => hotel.place.name + ' (' + hotel.meters + ' m)').join('; ');
   if (r.from.key === 'konum') return 'The app already shows the road distance and duration to ' + r.city.name + ' from where the user is. You do not know that starting point: state no numbers and do not guess it. Give practical tips for arriving.';
   return 'The app shows this route as a card right below your answer: ' + r.from.name + ' → ' + r.city.name + ', ' + Math.round(result.km) + ' km, about ' + formatDuration(result.minutes * 60) + (r.mode === 'Araç' ? ' by car' : ' on foot')

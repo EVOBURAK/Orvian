@@ -26,7 +26,9 @@ const playerEngine = {
   setAudioModeAsync: async mode=>{modes.push(mode);},
   createAudioPlayer({uri}) {
     const player = {uri, addListener(_,callback){this.status=callback;},play(){this.playing=true;},
-      setPlaybackRate(v){this.rate=v;},remove(){this.playing=false;this.removed=true;}};
+      setPlaybackRate(v){this.rate=v;},pause(){this.playing=false;},
+      // iPhone gibi: remove() çalan sesi susturmaz.
+      remove(){this.removed=true;}};
     players.push(player);
     return player;
   }
@@ -114,8 +116,15 @@ async function test(){
   const sponsor=players.at(-1);
   sponsor.status({playing:true});sponsor.status({playing:true});
   assert.equal(heard,1);
+  assert(!a.play(['Sağa dönün'],'patient'), 'acil olmayan bilgi reklamı kesmez');
+  assert(sponsor.playing);
   assert(a.play(['Buzlanma'],false));
   assert(sponsor.removed);
+  assert(!sponsor.playing,'kesilen reklam susmalı');
+  assert.equal(players.at(-1),sponsor,'uyarı reklamın üstüne binmez');
+  await new Promise(done=>setTimeout(done,300));
+  assert.equal(players.at(-1).uri,'Buzlanma.mp3');
+  assert.equal(players.filter(item=>item.playing).length,1);
   assert(!a.play(['Sağa dönün'],false), 'manual replay must not interrupt a warning');
   assert(!a.play(['Eksik mesafe','Sağa dönün'],false), 'never omit a missing distance');
   sponsor.status({didJustFinish:true});
@@ -127,6 +136,7 @@ async function test(){
   assert(a.play(['Sponsor mesajı. Manisa'],false,true));
   a.stopSponsor();
   assert(players.at(-1).removed);
+  assert.equal(players.filter(item=>item.playing).length,0);
   assert.equal(playing.at(-1),false);
   assert.equal(speech.length,0);
   console.log('Regional ads, model-only audio, priority, previews and stale callbacks passed.');

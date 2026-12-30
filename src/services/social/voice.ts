@@ -143,6 +143,8 @@ export function useVoiceSpeed() { return useSyncExternalStore(subscribe, () => s
 
 function unload() {
   session += 1;
+  // iPhone'da remove() sesi durdurmaz: önce duraklat (services/navigationAudio).
+  try { player?.pause(); } catch { /* zaten kapanmış */ }
   try { player?.remove(); } catch { /* zaten kapanmış */ }
   player = undefined;
 }

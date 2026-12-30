@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import type { PropsWithChildren } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { ComponentRef, PropsWithChildren } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Modal } from './Modal';
@@ -17,7 +17,15 @@ type Props = PropsWithChildren<{
   appearance?: 'minimal' | 'paper'; avoidKeyboard?: boolean;
   /** Kaydırmayla gitmeyen alt çubuk: sayfanın ana düğmesi. */
   footer?: React.ReactNode;
+  /** Adım adım ilerleyen sayfa: başlık değişse de içerik yerinde kalır, adım değişince sayfa başa kayar. */
+  page?: string;
 }>;
+
+function usePageScroll(title: string, page?: string) {
+  const ref = useRef<ComponentRef<typeof ScrollView>>(null);
+  useEffect(() => { if (page) ref.current?.scrollTo({ y: 0, animated: false }); }, [page]);
+  return { ref, key: page ? 'pages' : title };
+}
 
 /**
  * iOS'ta tam ekran sayfa (30 Aralık 2026'ya kadar aşağı sürüklenen kart, pageSheet). Android'de alttan açılır; içeriği ekranı dolduruyorsa
@@ -28,7 +36,8 @@ export function Sheet(props: Props) {
   return Platform.OS === 'ios' ? <NativeSheet {...props} /> : <BottomSheet {...props} />;
 }
 
-function NativeSheet({ title, titleIcon, visible, onClose, onDismiss, onBack, appearance, footer, children }: Props) {
+function NativeSheet({ title, titleIcon, visible, onClose, onDismiss, onBack, appearance, footer, page, children }: Props) {
+  const { ref, key } = usePageScroll(title, page);
   const { top, bottom } = useSafeAreaInsets();
   const minimal = appearance === 'minimal';
   const paper = appearance === 'paper';
@@ -44,7 +53,7 @@ function NativeSheet({ title, titleIcon, visible, onClose, onDismiss, onBack, ap
           <Text accessibilityRole="header" accessibilityLanguage={currentLocale()} style={paper ? styles.paperTitle : minimal ? styles.minimalTitle : ui.section} numberOfLines={2}>{tx(title)}</Text>
           <Button icon="close" label={t('Kapat')} onPress={onClose} />
         </View>
-        <ScrollView key={title} style={styles.flex} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
+        <ScrollView ref={ref} key={key} style={styles.flex} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
           contentContainerStyle={[styles.nativeContent, footer ? styles.withFooter : { paddingBottom: Math.max(bottom, 16) + 20 }]} automaticallyAdjustKeyboardInsets={false}>
           {/* Sayfa gövdesi içerik katmanı: içindeki kart ve düğmeler cam değil dolgu olur (medya üstündeki clear cam hariç). */}
           <ContentLayer><View style={styles.column}>{children}</View></ContentLayer>
@@ -57,7 +66,8 @@ function NativeSheet({ title, titleIcon, visible, onClose, onDismiss, onBack, ap
   );
 }
 
-function BottomSheet({ title, titleIcon, visible, onClose, onBack, appearance, avoidKeyboard, footer, children }: Props) {
+function BottomSheet({ title, titleIcon, visible, onClose, onBack, appearance, avoidKeyboard, footer, page, children }: Props) {
+  const { ref, key } = usePageScroll(title, page);
   const minimal = appearance === 'minimal';
   const paper = appearance === 'paper';
   const Button = minimal || paper ? TravelIconButton : IconButton;
@@ -73,7 +83,7 @@ function BottomSheet({ title, titleIcon, visible, onClose, onBack, appearance, a
       <KeyboardAvoidingView onLayout={({ nativeEvent }) => setRoom(nativeEvent.layout.height)} style={styles.overlay} behavior="height" enabled={!minimal || avoidKeyboard === true}>
         <Pressable accessible={false} style={[styles.scrim, minimal && styles.minimalScrim]} onPress={onClose} />
         <View accessibilityViewIsModal onLayout={({ nativeEvent }) => { if (room) setFull(nativeEvent.layout.height >= room - 1); }}
-          style={[styles.sheet, minimal && styles.minimalSurface, edge && styles.minimalSheet, paper && styles.paperSurface, full && styles.fullSheet, full && edge && { paddingTop: top + 8 }]}>
+          style={[styles.sheet, minimal && styles.minimalSurface, edge && styles.minimalSheet, paper && styles.paperSurface, page !== undefined && styles.steady, full && styles.fullSheet, full && edge && { paddingTop: top + 8 }]}>
           {minimal ? <TravelBackdrop /> : null}
           {full ? null : <View style={[styles.grabber, minimal && styles.minimalGrabber, paper && styles.paperGrabber]} />}
           <View style={[styles.header, edge && styles.minimalHeader]}>
@@ -83,7 +93,7 @@ function BottomSheet({ title, titleIcon, visible, onClose, onBack, appearance, a
             <Button icon="close" label={t('Kapat')} onPress={onClose} />
           </View>
           {/* Kaydırma alanı sayfanın kenarına kadar uzanır: kart gölgeleri iki yanda düz çizgi gibi kesilmesin. */}
-          <ScrollView key={title} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={styles.bleed}
+          <ScrollView ref={ref} key={key} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={styles.bleed}
             contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: footer ? 18 : Math.max(bottom, 16) + 8 }}>
             <ContentLayer>{children}</ContentLayer>
           </ScrollView>
@@ -115,6 +125,8 @@ const styles = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end' },
   bleed: { marginHorizontal: -20 },
   scrim: { ...StyleSheet.absoluteFill, backgroundColor: colors.scrim },
+  // Adım adım ilerleyen sayfalar: her adımda yükseklik aynı kalır, sayfa zıplamaz.
+  steady: { height: '100%' },
   fullSheet: { borderTopLeftRadius: 0, borderTopRightRadius: 0, paddingTop: 12 },
   sheet: { maxHeight: '100%', width: '100%', maxWidth: 690, alignSelf: 'center', paddingHorizontal: 20, backgroundColor: colors.background, borderTopLeftRadius: 28, borderTopRightRadius: 28 },
   grabber: { alignSelf: 'center', width: 36, height: 5, borderRadius: 3, backgroundColor: colors.sand, marginTop: 8, marginBottom: 12 },

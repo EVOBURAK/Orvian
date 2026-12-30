@@ -96,12 +96,26 @@ export function getBundledPlacePhoto(place: Place) {
   return placePhotos[place.id] ?? (place.details?.wikidata ? placePhotos['wd-' + place.details.wikidata] : undefined);
 }
 
+/** Uygulamaya gömülmeyen, Commons'tan açılan şehir fotoğrafları (lisans bilgisi Commons API'sinden, 30 Aralık 2026). */
+const antalya: PlacePhoto = {
+  source: { uri: 'https://commons.wikimedia.org/wiki/Special:FilePath/Antalya%20Kalei%C3%A7i.jpg?width=960' },
+  subject: 'Kaleiçi, Antalya', author: 'Qubated', license: 'CC BY-SA 4.0', licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0',
+  attributionUrl: 'https://commons.wikimedia.org/wiki/File:Antalya_Kalei%C3%A7i.jpg',
+};
+const pamukkale: PlacePhoto = {
+  source: { uri: 'https://commons.wikimedia.org/wiki/Special:FilePath/TR%20Pamukkale%20White%20Terraces%20asv2020-02%20img16.jpg?width=960' },
+  subject: 'Pamukkale, Denizli', author: 'A.Savin', license: 'FAL', licenseUrl: 'http://artlibre.org/licence/lal/en',
+  attributionUrl: 'https://commons.wikimedia.org/wiki/File:TR_Pamukkale_White_Terraces_asv2020-02_img16.jpg',
+};
+
 const destinationPhotos: Array<{ names: string[]; point: GeoPoint; photo: PlacePhoto }> = [
   { names: ['manisa'], point: { latitude: 38.62, longitude: 27.43 }, photo: commonsPhotos.spil },
   { names: ['izmir'], point: { latitude: 38.42, longitude: 27.14 }, photo: commonsPhotos.izmir },
   { names: ['istanbul'], point: { latitude: 41.01, longitude: 28.98 }, photo: commonsPhotos.istanbul },
   { names: ['nevsehir', 'kapadokya', 'cappadocia', 'goreme'], point: { latitude: 38.64, longitude: 34.84 }, photo: goreme },
   { names: ['bodrum'], point: { latitude: 37.04, longitude: 27.43 }, photo: commonsPhotos.bodrum },
+  { names: ['antalya', 'kaleici'], point: { latitude: 36.885, longitude: 30.705 }, photo: antalya },
+  { names: ['pamukkale', 'denizli'], point: { latitude: 37.92, longitude: 29.12 }, photo: pamukkale },
   { names: ['paris'], point: { latitude: 48.86, longitude: 2.35 }, photo: commonsPhotos.seine },
   { names: ['roma', 'rome'], point: { latitude: 41.90, longitude: 12.50 }, photo: commonsPhotos.rome },
   { names: ['kyoto'], point: { latitude: 35.01, longitude: 135.77 }, photo: commonsPhotos.kyoto },

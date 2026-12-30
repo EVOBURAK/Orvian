@@ -5,6 +5,7 @@ import type { TravelPoint } from './timelineImport';
 import { heritageSiteOf } from '../data/heritageZones';
 import type { FeedPost, Place } from '../data/places';
 import { getPlaceCoordinates } from '../data/places';
+import { popularityOf } from '../data/popularity';
 import { provincePlatesOf } from '../data/provinceLocation';
 import { provinces } from '../data/provinces';
 
@@ -115,10 +116,9 @@ export function buildYearRecap(year: number, source: RecapSource, now = Date.now
   const persona = themed < 3 || !top ? undefined : top[1] / themed >= .34 ? { kind: top[0] as RecapPersona, count: top[1] } : { kind: 'mixed' as const, count: counts.size };
 
   const highest = Math.max(...months);
-  const links = (place: Place) => (place.details?.sitelinks ?? 0) + (place.details?.unesco ? 40 : 0);
   return {
     year, placeCount: visited.length, months,
-    places: [...places].sort((a, b) => links(b) - links(a)),
+    places: [...places].sort((a, b) => popularityOf(b) - popularityOf(a)),
     provinces: provinces.filter((item) => plates.has(item.plate)).map((item) => item.name),
     // Aynı alandaki iki yapı (Ayasofya, Topkapı Sarayı) tek Dünya Mirası sayılır.
     unesco: new Set(places.flatMap((place) => heritageSiteOf(place, getPlaceCoordinates(place)) ?? [])).size,

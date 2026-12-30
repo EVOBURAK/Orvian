@@ -6,6 +6,7 @@ import type { TypeInfo, WikidataRecord } from '../services/wikidataPlaces';
 import { isModernCity } from '../services/coordinateRefine';
 import { runCatalogSlices } from './catalogSlices';
 import { datasetOrder } from '../core';
+import { linksForScore, rowPopularity } from './popularity';
 
 /*
  * TÜRKİYE YER VERİ SETİ (uygulamaya gömülü, internetsiz):
@@ -86,6 +87,24 @@ const extraTypes: Record<string, TypeInfo> = {
   Q8050526: { category: 'Doğa', kind: 'Keşif adayı', icon: 'leaf-outline', label: 'Yayla' },
   Q23442: { category: 'Manzara', kind: 'Keşif adayı', icon: 'boat-outline', label: 'Ada' },
   'osm:viewpoint': { category: 'Manzara', kind: 'Gizli seyir noktası', icon: 'eye-outline', label: 'Seyir noktası' },
+  // Gerçekte en çok gidilen yerler (30 Aralık 2026, scripts/add-turkey-bazaars.mjs ve add-popular-places.mjs).
+  Q219760: { category: 'Mimari miras', kind: 'Bilinen tarihî yer', icon: 'storefront-outline', label: 'Tarihî çarşı' },
+  Q174782: { category: 'Manzara', kind: 'Keşif adayı', icon: 'people-outline', label: 'Meydan' },
+  Q123705: { category: 'Mimari miras', kind: 'Keşif adayı', icon: 'business-outline', label: 'Semt' },
+  Q532: { category: 'Mimari miras', kind: 'Keşif adayı', icon: 'home-outline', label: 'Köy' },
+  Q3957: { category: 'Mimari miras', kind: 'Keşif adayı', icon: 'home-outline', label: 'Kasaba' },
+  Q22698: { category: 'Doğa', kind: 'Keşif adayı', icon: 'leaf-outline', label: 'Park' },
+  Q79007: { category: 'Manzara', kind: 'Keşif adayı', icon: 'walk-outline', label: 'Cadde' },
+  Q12570: { category: 'Manzara', kind: 'Keşif adayı', icon: 'git-commit-outline', label: 'Köprü' },
+  Q1329623: { category: 'Mimari miras', kind: 'Keşif adayı', icon: 'color-palette-outline', label: 'Kültür merkezi' },
+  Q2281788: { category: 'Manzara', kind: 'Keşif adayı', icon: 'fish-outline', label: 'Akvaryum' },
+  Q194195: { category: 'Manzara', kind: 'Keşif adayı', icon: 'happy-outline', label: 'Eğlence parkı' },
+  Q43501: { category: 'Doğa', kind: 'Keşif adayı', icon: 'paw-outline', label: 'Hayvanat bahçesi' },
+  Q3816639: { category: 'Manzara', kind: 'Keşif adayı', icon: 'boat-outline', label: 'Sahil' },
+  Q4421: { category: 'Doğa', kind: 'Keşif adayı', icon: 'leaf-outline', label: 'Orman' },
+  Q37901: { category: 'Manzara', kind: 'Keşif adayı', icon: 'boat-outline', label: 'Boğaz' },
+  Q39715: { category: 'Manzara', kind: 'Keşif adayı', icon: 'flashlight-outline', label: 'Deniz feneri' },
+  Q130003: { category: 'Doğa', kind: 'Keşif adayı', icon: 'snow-outline', label: 'Kayak merkezi' },
 };
 
 const worshipTypes = new Set(['Q32815', 'Q1454820', 'Q1238457', 'Q16970', 'Q2031836', 'Q34627', 'Q833913']);
@@ -176,6 +195,8 @@ function placeFor(row: Row, typeId: string, districts: string[], regionName: str
   }
   // Bugünkü şehrin merkezine oturan antik kent kaydı (Konstantinopolis) şehrin kendisidir: gezilecek nokta gibi öne çıkmasın.
   if (typeId === 'Q15661340' && isModernCity(record.qid, { latitude: record.lat, longitude: record.lon })) place = { ...place, kind: 'Keşif adayı', lesserKnown: true };
+  // Az dilde maddesi olsa da herkesin gittiği yer (Kordon, Sultanahmet Meydanı) "az bilinen" sayılmaz.
+  if (place.lesserKnown && !worshipTypes.has(typeId) && rowPopularity(row[0], row[5]) >= 55) place = { ...place, lesserKnown: false };
   if (row[6] & 64) place = { ...place, verificationLabel: place.verificationLabel + ' · konum OpenStreetMap ile doğrulandı' };
   return rememberPlace(row[0], place);
 }
@@ -203,9 +224,9 @@ function osmPlace(row: Row, info: TypeInfo, province: string, district: string |
     icon: info.icon,
     color: info.category === 'Manzara' ? '#D2573F' : '#0E6B66',
     mapX: 0.5, mapY: 0.5, worldX: 0.5, worldY: 0.5,
-    lesserKnown: row[5] === 0,
+    lesserKnown: row[5] === 0 && rowPopularity(row[0], 0) < 55,
     typeLabel: info.label,
-    imageUrl: image ? image + '?width=640' : undefined,
+    imageUrl: image,
   };
 }
 
@@ -230,13 +251,16 @@ function placeAt(index: number, data: Catalog, regionName: string) {
   return placeFor(row, data.types[row[4]], data.districts, regionName);
 }
 
+/** Satırın ne kadar gidildiği, "dil sayısı" terazisinde (data/popularity). */
+const rowLinks = (row: Row) => linksForScore(rowPopularity(row[0], row[5]));
+
 /** Synchronous, bounded lookups for trip planning and saved areas. */
 export function offlinePlacesIn(area: Area, regionName: string, limit = 900): Place[] {
   if (!inCoverage(area) || limit <= 0) return [];
   let data: Catalog;
   try { data = loadDataset(); } catch { return []; }
   const places: Place[] = [];
-  for (const rowId of datasetOrder(rows, area)) {
+  for (const rowId of datasetOrder(rows, area, rowLinks)) {
     const place = placeAt(rowId, data, regionName);
     if (place && places.push(place) >= limit) break;
   }
@@ -249,7 +273,7 @@ export async function offlinePlacesForMap(area: Area, regionName: string, signal
   if (signal.aborted) return [];
   const data = getCatalog();
   // The native core reuses one output buffer. Snapshot it before yielding.
-  const order = datasetOrder(rows, area).slice();
+  const order = datasetOrder(rows, area, rowLinks).slice();
   const places: Place[] = [];
   let i = 0;
   const complete = await runCatalogSlices(() => {
@@ -300,7 +324,7 @@ function onlyInBooks(row: Row, ancient: number, monastery: number) {
   return row[4] === ancient ? row[5] <= 3 || !row[10] : row[4] === monastery && row[5] > 0 && !row[10];
 }
 
-/** En bilinen yerler (Vikipedi dil sayısı + UNESCO), ağsız: il plakaları ya da bir noktanın çevresi. Satır sıraları döner.
+/** En çok gidilen yerler (data/popularity), ağsız: il plakaları ya da bir noktanın çevresi. Satır sıraları döner.
  *  Yalnız eski kaynaklardan bilinen yerleşimler sayılmaz. */
 export function catalogTop(where: { plates?: readonly number[]; point?: { latitude: number; longitude: number }; meters?: number; minLinks?: number }, limit: number) {
   const { plates, point, meters = 15_000, minLinks = 1 } = where;
@@ -313,13 +337,14 @@ export function catalogTop(where: { plates?: readonly number[]; point?: { latitu
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index];
     if (onlyInBooks(row, ancient, monastery)) continue;
-    if (row[5] < minLinks || (plates && !plates.includes(row[7]))) continue;
+    const score = rowPopularity(row[0], row[5]);
+    if ((row[5] < minLinks && linksForScore(score) < minLinks) || (plates && !plates.includes(row[7]))) continue;
     if (point) {
       const y = (row[2] / 1e5 - point.latitude) / north;
       const x = (row[3] / 1e5 - point.longitude) / east;
       if (x * x + y * y > 1) continue;
     }
-    found.push({ index, weight: row[5] + (row[6] & 2 ? 40 : 0) });
+    found.push({ index, weight: score + (row[9] ? .5 : 0) });
   }
   return found.sort((a, b) => b.weight - a.weight).slice(0, limit).map((item) => item.index);
 }
@@ -327,7 +352,7 @@ export function catalogRow(index: number) {
   const row = rows[index];
   if (!row) return undefined;
   const { districts, types } = getCatalog();
-  return { name: row[1], point: { latitude: row[2] / 1e5, longitude: row[3] / 1e5 }, type: types[row[4]], links: row[5],
+  return { name: row[1], point: { latitude: row[2] / 1e5, longitude: row[3] / 1e5 }, type: types[row[4]], links: rowLinks(row),
     plate: row[7], district: row[8] >= 0 ? districts[row[8]] : undefined, unesco: (row[6] & 2) !== 0, modern: (row[6] & 32) !== 0, photo: Boolean(row[9]) };
 }
 export function catalogPlace(index: number): Place | undefined {

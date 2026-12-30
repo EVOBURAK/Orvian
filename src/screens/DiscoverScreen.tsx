@@ -49,6 +49,7 @@ import { routeExamples } from '../data/routes';
 import type { RouteExample } from '../data/routes';
 import { getPlaceCoordinates, getPlacesForRegion, places as seedPlaces } from '../data/places';
 import type { Place } from '../data/places';
+import { popularityOf } from '../data/popularity';
 import type { IconName } from '../icons';
 import { useSceneFocused } from '../navigation/sceneFocus';
 import type { RootTabParamList } from '../navigation/types';
@@ -361,11 +362,11 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
       const image = placeImage(place);
       if (image) score += typeof image === 'number' ? 10 : 7;
       if (place.lesserKnown) score += 3;
-      if (place.details?.unesco) score += 3;
+      if (place.details?.unesco) score += 1;
       if (place.details?.heritageRef) score += 1;
       // Bilinirlik: İstanbul'da 800 yer merkeze yakın; yalnız yakınlıkla "Tapu ve Kadastro Binası" öne çıkıyordu.
       // Küçük günlük kayma aynı üç yerin her gün başta kalmasını önler.
-      score += Math.min(10, 1.6 * Math.log2(1 + (place.details?.sitelinks ?? 0)));
+      score += popularityOf(place) / 8;
       score += (place.id.charCodeAt(place.id.length - 1) + today) % 5 * 0.7;
       if (indoorDay) score += isMuseum(place) ? 6 : isOutdoor(place) ? -5 : 0;
       if (brightDay && isOutdoor(place)) score += 3;

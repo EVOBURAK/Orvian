@@ -1,6 +1,7 @@
 import { placeMatches, type PlaceTheme } from './placeScope';
 import type { Place } from '../data/places';
 import { getPlaceCoordinates } from '../data/places';
+import { popularityOf, visitLinks } from '../data/popularity';
 import { lowerTr } from '../data/turkishCase';
 import type { GeoPoint } from './geocoding';
 import { isModernCity, isPaperCity, isPlainName } from './coordinateRefine';
@@ -36,7 +37,14 @@ const MODE = {
 /** Yer türüne göre tahmini ziyaret süresi (dk). */
 export function visitMinutes(place: Place) {
   const label = lowerTr(place.typeLabel ?? place.kind ?? '');
+  // Galata Kulesi, Kız Kulesi "müze" diye geçer; içi yarım saatte gezilir.
+  if (/ [Kk]ulesi$/.test(place.name)) return 20;
   if (/müze/.test(label)) return 75;
+  if (/^(eğlence parkı|kayak merkezi)$/.test(label)) return 210;
+  if (/^(kasaba|hayvanat bahçesi)$/.test(label)) return 120;
+  if (/^(akvaryum|köy|orman)$/.test(label)) return 80;
+  if (/^(tarihî çarşı|semt|cadde|sahil|park)$/.test(label)) return 50;
+  if (/^(meydan|deniz feneri)$/.test(label)) return 20;
   if (/antik kent|ören yeri|açık hava müzesi|arkeolojik/.test(label)) return 90;
   if (/milli park|doğa koruma|tabiat parkı/.test(label)) return 120;
   if (/plaj|yayla|ada$|lagün/.test(label)) return 90;
@@ -51,23 +59,27 @@ export function visitMinutes(place: Place) {
   return 30;
 }
 
+/** Kalabalığı bilet alınan bir yerden gelmeyenler: ünü, kalma süresini uzatmaz. */
+const busyPlace = /^(Meydan|Semt|Köy|Kasaba|Cadde|Sahil|Park|Orman|Plaj|Tarihî çarşı|Akvaryum|Eğlence parkı|Hayvanat bahçesi|Kayak merkezi|Yayla|Göl|Milli park|Tabiat parkı)$/;
+
 const minor = /çeşme|sebil|mezar|anıt$|kapısı|tarihî bina/;
 
 /**
- * Bilinirlik puanı. Wikidata kayıtlarında Vikipedi bağlantı sayısı (Ayasofya 152 → ~18, köy camisi 1 → ~4),
+ * Bilinirlik puanı: yere ne kadar gidildiği (data/popularity; Ayasofya 98 → ~18, köy camisi 8 → ~3),
  * diğerlerinde tür/etiket. İlk sürüm kaba puanla (bilinen = 6) küçük camileri seçip Sultanahmet Camii, Topkapı,
  * Göreme Açık Hava Müzesi gibi asıl görülecek yerleri atlıyordu.
  */
 function baseScore(place: Place, interest: PlanInterest) {
   const label = lowerTr(place.typeLabel ?? '');
-  const links = place.details?.sitelinks;
-  let score = typeof links === 'number' ? 2 + 2.2 * Math.log2(1 + links)
+  const visits = popularityOf(place);
+  // Dik artar: üç sıradan durak bir Galata Kulesi etmesin (98 → 18, 80 → 13, 60 → 8, 40 → 4).
+  let score = visits > 0 ? 1 + 17 * (visits / 98) ** 1.8
     : place.details?.wikidata ? 6
       : place.details?.heritageRef || (place.kind === 'Bilinen tarihî yer' && !place.lesserKnown) ? 5
         : place.kind === 'Gizli seyir noktası' ? 4.5
           : place.lesserKnown ? 2.5 : 3.5;
-  if (place.details?.unesco) score += 6;
-  if (place.imageUrl) score += 0.6;
+  if (place.details?.unesco) score += 2;
+  if (place.imageUrl) score += 0.4;
   if (minor.test(label)) score *= 0.45;
   if (/^dağ$/.test(label) && interest !== 'Doğa') score *= 0.4;
   const history = place.category === 'Tarih' || place.category === 'Mimari miras';
@@ -110,9 +122,21 @@ function slowNameKey(name: string) {
     .replace(/\u0302/g, '').normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, '');
 }
 
+/** İstanbul Boğazı'nın orta çizgisi (enlem, boylam): kuş uçuşu 2 km görünen karşı yaka yürüyerek gidilmez, araçla köprü ister. */
+const bosphorus = [[40.94, 28.985], [41.005, 28.999], [41.03, 29.012], [41.045, 29.035], [41.08, 29.058], [41.12, 29.068], [41.17, 29.06], [41.23, 29.13]] as const;
+function shore({ latitude, longitude }: GeoPoint): 0 | 1 | 2 {
+  if (latitude < 40.94 || latitude > 41.23 || longitude < 28.5 || longitude > 29.6) return 0;
+  const at = Math.max(1, bosphorus.findIndex(([lat]) => lat >= latitude));
+  const [south, west] = bosphorus[at - 1];
+  const [north, east] = bosphorus[at];
+  return longitude > west + (east - west) * (latitude - south) / (north - south) ? 2 : 1;
+}
+
 export function planDay(start: GeoPoint, pool: Place[], options: {
   hours: number; mode: PlanMode; interest: PlanInterest; visited?: Set<string>; approximate?: (place: Place) => boolean; maxStops?: number;
   excludedPoints?: readonly GeoPoint[]; strictInterest?: boolean; flexibleTime?: boolean; minimumStartMeters?: number;
+  /** Boşluğu doldururken en iyi durağın puanına göre alt sınır (0–1): üç duraktan sonra adı duyulmamış yerler eklenmez. */
+  fillAbove?: number;
 }): DayPlan {
   const { hours, mode, interest } = options;
   const speed = MODE[mode];
@@ -120,9 +144,13 @@ export function planDay(start: GeoPoint, pool: Place[], options: {
   // Araçla saat başına ~5 km yarıçap (6 saatte 30 km: Manisa planı İzmir'e kaçmasın), en çok 50 km; yürüyerek 1,5–5 km.
   const radiusKm = mode === 'Araç' ? Math.min(50, 5 * hours) : Math.min(5, 0.75 * hours);
   const travel = (a: GeoPoint, b: GeoPoint) => {
-    const km = (distanceMeters(a, b) / 1000) * speed.detour;
+    const from = shore(a);
+    const across = from !== 0 && shore(b) === 3 - from ? 12 : 0;
+    const km = (distanceMeters(a, b) / 1000) * speed.detour + across;
     return { km, min: (km / speed.kmh) * 60 + (km > 0.3 ? speed.overheadMin : 0) };
   };
+
+  const startShore = shore(start);
 
   // 1) Adaylar
   const seen = new Set<string>();
@@ -134,6 +162,7 @@ export function planDay(start: GeoPoint, pool: Place[], options: {
     if (!point) continue;
     const fromStart = distanceMeters(start, point);
     if (fromStart > radiusKm * 1000 || fromStart < (options.minimumStartMeters ?? 0)) continue;
+    if (mode === 'Yaya' && startShore && shore(point) === 3 - startShore) continue;
     if (options.excludedPoints?.some((previous) => Math.abs(previous.latitude - point.latitude) < 0.0006
       && distanceMeters(previous, point) < 60)) continue;
     // Bugünkü şehrin merkezine oturan antik kent kaydı (Konstantinopolis, Magnesia ad Sipylum) şehrin kendisidir,
@@ -144,7 +173,7 @@ export function planDay(start: GeoPoint, pool: Place[], options: {
     if (options.visited?.has(place.id)) score *= 0.3;
     if (options.approximate?.(place)) score *= 0.75;
     // Ünlü yerde daha uzun kalınır: Ayasofya 20 dk değil ~50 dk, Topkapı ~100 dk.
-    const links = place.details?.sitelinks ?? 0;
+    const links = busyPlace.test(place.typeLabel ?? '') ? 0 : visitLinks(place);
     const visit = Math.round((visitMinutes(place) * (1 + Math.min(1.5, links / 60))) / 5) * 5;
     candidates.push({ place, point, nameKey: planStopNameKey(place.name), score, visit });
   }
@@ -157,7 +186,10 @@ export function planDay(start: GeoPoint, pool: Place[], options: {
   const typeOf = (item: Candidate) => item.place.typeLabel ?? item.place.category;
   const allowed = (item: Candidate) => !chosen.includes(item) && !names.has(item.nameKey)
     // Aynı yerin iki kaydı (ör. "Manisa Kalesi" ve "Sandıkkale" 60 m arayla) iki durak olmasın.
-    && !chosen.some((other) => distanceMeters(other.point, item.point) < 60);
+    && !chosen.some((other) => distanceMeters(other.point, item.point) < 60
+      // İçindeki yapı ya da çevresindeki park ayrı durak değil: Efes ile Efes Tiyatrosu, Abant Gölü ile millî parkı.
+      || (Math.min(other.nameKey.length, item.nameKey.length) >= 4 && (other.nameKey.startsWith(item.nameKey) || item.nameKey.startsWith(other.nameKey))
+        && distanceMeters(other.point, item.point) < 3_000));
   const take = (item: Candidate) => {
     chosen.push(item);
     names.add(item.nameKey);
@@ -173,6 +205,9 @@ export function planDay(start: GeoPoint, pool: Place[], options: {
     for (let from = 0; from < n; from += 1) for (let to = 0; to < n; to += 1) if (from !== to) cost[from * n + to] = travel(points[from], points[to]).km;
     return twoOptOpen(cost, n, list.map((_, index) => index + 1), 0.01, 50).map((index) => list[index - 1]);
   };
+  // Yürüyerek gezilen günün yolu: süre yetse de 7,5 km'den uzunu yorucu olur.
+  const walkLimit = mode === 'Yaya' ? 7.5 : Infinity;
+  const length = (list: Candidate[]) => list.reduce((sum, item, index) => sum + travel(index ? list[index - 1].point : start, item.point).km, 0);
   const duration = (list: Candidate[]) => list.reduce((sum, item, index) => sum + travel(index ? list[index - 1].point : start, item.point).min + item.visit, 0);
 
   // 2) "Mutlaka görülecekler": bütçenin yarısına kadar en önemli yerler (Topkapı, Ayasofya, Göreme…). Tek aşamalı
@@ -181,17 +216,22 @@ export function planDay(start: GeoPoint, pool: Place[], options: {
   for (const item of [...candidates].sort((a, b) => b.score - a.score)) {
     if (item.score < top * 0.6 || chosen.length >= Math.ceil(maxStops / 2)) break;
     if (!allowed(item)) continue;
-    if (duration(optimize([...chosen, item])) > budget * 0.6) continue;
+    // En ünlü yer tek başına günün çoğunu alabilir (Efes ~3,5 saat): yarım günlük planda dışarıda kalmasın.
+    const longer = optimize([...chosen, item]);
+    if (duration(longer) > budget * (chosen.length ? 0.6 : 0.9) || length(longer) > walkLimit) continue;
     take(item);
   }
 
   // 3) Boşluğu doldur: önem baskın (puanın 1,6. kuvveti), ek süre = en yakın seçili noktadan sapma + ziyaret.
   while (chosen.length < maxStops) {
     let best: { item: Candidate; value: number } | undefined;
-    const used = duration(optimize(chosen));
+    const path = optimize(chosen);
+    const used = duration(path);
+    const walked = length(path);
     for (const item of candidates) {
-      if (!allowed(item)) continue;
+      if (!allowed(item) || (chosen.length >= 3 && item.score < top * (options.fillAbove ?? 0))) continue;
       const near = Math.min(travel(start, item.point).min, ...chosen.map((other) => travel(other.point, item.point).min));
+      if (walked + near / 60 * speed.kmh > walkLimit) continue;
       const cost = near + item.visit;
       if (used + cost > budget) continue;
       const repeats = typeCount.get(typeOf(item)) ?? 0;
@@ -204,7 +244,7 @@ export function planDay(start: GeoPoint, pool: Place[], options: {
 
   // 4) Sırala; tahmin bütçeyi aşarsa en düşük puanlı durağı çıkar.
   let order = optimize(chosen);
-  while (order.length > 1 && duration(order) > budget) {
+  while (order.length > 1 && (duration(order) > budget || length(order) > walkLimit)) {
     const weakest = order.reduce((low, item) => (item.score < low.score ? item : low));
     order = optimize(order.filter((item) => item !== weakest));
   }
@@ -263,7 +303,7 @@ export async function refinePlanWithRoads(start: GeoPoint, plan: DayPlan, option
   };
   let result = build(order);
   while (options.trim && order.length && result.totalMin > options.hours * 60) {
-    const weakest = order.reduce((low, index) => ((plan.stops[index - 1].place.details?.sitelinks ?? 0) < (plan.stops[low - 1].place.details?.sitelinks ?? 0) ? index : low));
+    const weakest = order.reduce((low, index) => (popularityOf(plan.stops[index - 1].place) < popularityOf(plan.stops[low - 1].place) ? index : low));
     order = bestStopOrder(matrix, order.filter((index) => index !== weakest));
     result = build(order);
   }

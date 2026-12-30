@@ -48,6 +48,26 @@ V2 satırları, harita açılışında kademeli okunabilmesi için en çok 192 s
   planına girmez. Ölçüt: fotoğraf yok, konum doğrulanmamış, ≤ 3 dilde yazı (açıklaması da yoksa ≤ 6 dil).
   `scripts/test-place-lists.mjs` iki kuralın bütün kayıtlarda aynı kararı verdiğini denetler.
 
+## Ne kadar gidiliyor: `placePopularity.json` ve `placeVisits.ts` (30 Aralık 2026)
+
+Eski sıralama Vikipedi'deki dil sayısıydı: Truva (112 dil, yılda 360 bin kişi) Topkapı Sarayı'nın (78 dil, 4,7 milyon) önündeydi; Kapalıçarşı,
+Taksim, Kordon ve Kaleiçi ise veri setinde hiç yoktu. Şimdi bütün öneriler (gün planı, gezi, Keşfet, harita, asistan, bildirim) tek puanı okur:
+`data/popularity.ts` `popularityOf(place)` / `rowPopularity(kimlik, dil)`, 0–100, `20 × (log10(yıllık kişi) − 2)`: 100 bin = 60, 1 milyon = 80, 8 milyon = 98.
+
+1. **Yayımlanmış sayı** (`placeVisits.ts`): bakanlık, müze, milli park ve belediye açıklamaları. Üçüncü değer `1` ise haber tahminidir, ekranda yazmaz.
+2. **El tablosu** (`scripts/build-place-popularity.mjs` `KNOWN`): sayacı olmayan meydan, cadde, semt, sahil.
+3. **Tahmin**: tr + 0,15 × en Vikipedi okunması, dil sayısı ve tür; en çok 72. Ayar yayımlanmış sayılara oturtuldu.
+
+Yenileme: `node scripts/build-place-popularity.mjs` okunmaları toplar (Wikimedia kotası sıkı, saatler sürer, kaldığı yerden devam eder),
+`--write` yazar, `--show` il il ilk sıraları basar. Denetim: `test-place-lists.mjs`, `test-trip-planner.mjs`.
+
+Aynı gün eklenen yerler: 32 tarihî çarşı (`scripts/add-turkey-bazaars.mjs`), 124 çok gidilen yer (`scripts/add-popular-places.mjs`): meydan, semt, köy, kasaba,
+park, cadde, köprü, akvaryum, eğlence parkı, sahil, kayak merkezi… Toplam **16.270 yer**. `build-turkey-places.mjs` yeniden çalıştırılırsa ardından bu iki betik ve `--write` çalışır.
+
+Sayıların kaynakları: Kültür ve Turizm Bakanlığı ve müze açıklamalarını aktaran gazeteoksijen, tgrthaber, posta, milliyet (7514058), sabah (7670125, 7249799, 6899207),
+ekonomigazetesi (70199), benguturk, hurriyetdailynews (204336, 217842, 217412), cnnturk (3431421, 3432029), haberturk, cumhuriyet ve bianet (Yerebatan),
+trthaber ve gazetebirlik (Çamlıca Camii), sozcu (Safranbolu), dha (Uzungöl), ntv (Muğla); milli parklar Tarım ve Orman Bakanlığı (tarimorman.gov.tr/Haber/6609).
+
 ## Yenileme
 
 `node scripts/build-turkey-places.mjs` (önbellek `scripts/.cache/`, git dışı; `--refresh` baştan indirir). Wikidata

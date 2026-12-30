@@ -257,7 +257,7 @@ test('Sorulan tür veri setinden örneklenir', () => {
   const { themedPlaces } = src('services/travelFacts.ts');
   const spot = (query) => find(query)[0]?.spot;
   assert.match(themedPlaces("Muğla'nın en güzel plajları", spot("Muğla'nın en güzel plajları")), /^Best-known beaches in the area: .*İztuzu/);
-  assert.match(themedPlaces('en etkileyici antik kentler hangisi'), /Troya.*Efes/);
+  assert.match(themedPlaces('en etkileyici antik kentler hangisi'), /Efes.*Hierapolis/);
   assert.equal(themedPlaces('orada ne yenir', spot("Kaş'ta")), '');
 });
 

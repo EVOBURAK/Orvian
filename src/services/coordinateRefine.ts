@@ -133,6 +133,8 @@ export function isPaperCity(place: Place) {
 const plainName = /^(?:(?:eski|yeni|büyük|küçük|tarih[iî]|antik|roma|bizans|osmanlı|rum|ermeni|taş|kaya|su|yapı|kilise|manastır|cami|mescit|türbe|mezar|hamam|han|köprü|çeşme|kale|kule|sur|kemer|sarnı[cç]|şapel|tapına[kğ]|mağara|şelale|göl|ada|değirmen|kalıntı|harabe|höyü[kğ]|tümülüs|kona[kğ]|ev)(?:s?[ıiuü]|l[ae]r[ıi]?)?(?: |$))+$/;
 /** Adı bir şey anlatmayan kayıt: "Kalıntı 2", "Eski Kilise", "Galata Sur Kalıntısı 21". Fotoğrafı ya da bir dilde yazısı yoksa rota önermez. */
 export function isPlainName(place: Place) {
+  // Asma köprü ve boğazın kendisi durulacak nokta değil: ortası araç yolu ya da deniz. Haritada ve aramada dururlar.
+  if (place.typeLabel === 'Köprü' || place.typeLabel === 'Boğaz') return true;
   if (place.imageUrl || place.details?.sitelinks) return false;
   return /\s\d{1,2}$|^\d+-\d+$/.test(place.name) || plainName.test(lowerTr(place.name));
 }

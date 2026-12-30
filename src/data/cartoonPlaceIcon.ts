@@ -17,6 +17,18 @@ const typeIcons: readonly [RegExp, CartoonIconName][] = [
   [/^(hamam|sarnıç)$/, 'thermal'],
   [/^(saat kulesi|türbe|sebil|tarihî çeşme)$/, 'monument'],
   [/^(sur|şehir kapısı)$/, 'castle'],
+  [/^(tarihî çarşı|cadde)$/, 'bazaar'],
+  [/^(meydan|semt|köy|kasaba)$/, 'flag'],
+  [/^park$/, 'garden'],
+  [/^(orman|hayvanat bahçesi)$/, 'picnic'],
+  [/^akvaryum$/, 'aquarium'],
+  [/^eğlence parkı$/, 'balloon'],
+  [/^kültür merkezi$/, 'theatre'],
+  [/^sahil$/, 'beach'],
+  [/^boğaz$/, 'ferry'],
+  [/^köprü$/, 'bridge'],
+  [/^deniz feneri$/, 'lighthouse'],
+  [/^kayak merkezi$/, 'ski'],
   [/^(konak|yalı)$/, 'palace'],
 ];
 

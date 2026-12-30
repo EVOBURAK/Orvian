@@ -2,6 +2,7 @@ import { distanceMeters } from './mapGeometry';
 import { catalogTwins, curatedPlaceIds, getPlaceCoordinates, type Place } from '../data/places';
 import { provincePlateAt, provincePlatesOf } from '../data/provinceLocation';
 import { findProvince, provinces } from '../data/provinces';
+import { popularityOf } from '../data/popularity';
 import { lowerTr } from '../data/turkishCase';
 import { isPaperCity } from './coordinateRefine';
 import type { GeoPoint } from './geocoding';
@@ -61,7 +62,7 @@ export function resolvePlanOrigin({ selected, focus, current, fallback }: {
 }
 
 const markedPlace = (place: Place, saved: ReadonlySet<string>, visited: ReadonlySet<string>) => saved.has(place.id) || visited.has(place.id);
-const recognised = (place: Place) => curatedPlaceIds.has(place.id) || Boolean(place.details?.unesco) || (place.details?.sitelinks ?? 0) >= 5;
+const recognised = (place: Place) => curatedPlaceIds.has(place.id) || Boolean(place.details?.unesco) || (place.details?.sitelinks ?? 0) >= 5 || popularityOf(place) >= 40;
 const twinIds: ReadonlySet<string> = new Set(catalogTwins.values());
 const twinKey = (place: Place) => catalogTwins.get(place.id) ?? (twinIds.has(place.id) ? place.id : lowerTr(place.name.trim()));
 /** Elle seçilmiş yerlerin ve bazı UNESCO kayıtlarının noktası yaklaşıktır (Efes'in UNESCO kaydı 2,2 km yanda). */
@@ -146,15 +147,14 @@ export function distinctPlaces<T extends { place: Place }>(
 
 /**
  * Bilinirlik (28 Aralık 2026). Şehir listeden seçilince "merkeze en yakın" sıralama anlamsızdı: İstanbul'da ilk sırada
- * merkeze en yakın mescit ve sur burcu çıkıyordu. Ölçü Vikipedi'deki dil sayısıdır (log ölçekli: 141 ile 87 dil arasındaki
- * fark, 2 ile 20 arasındakinden küçüktür); elle seçilmiş yerler, UNESCO ve tescil ayrıca öne alır.
+ * merkeze en yakın mescit ve sur burcu çıkıyordu. Ölçü 30 Aralık'tan beri yere gerçekte ne kadar gidildiğidir
+ * (data/popularity: ziyaretçi sayısı, yoksa tahmini); elle seçilmiş yerler ve tescil ayrıca öne alır.
  */
 export function placeFame(place: Place) {
   const details = place.details;
-  const links = 10 * Math.log2(1 + Math.max(0, details?.sitelinks ?? 0)) * (isPaperCity(place) ? .4 : 1);
-  const known = curatedPlaceIds.has(place.id) ? Math.max(48, links) : place.lesserKnown ? links * .6 : links;
-  return known + (details?.unesco ? 15 : 0) + (details?.heritageRef ? 3 : 0)
-    + 2 * (Number.parseInt(details?.popularity ?? '', 10) || 0) + (place.imageUrl || place.photoUri ? 3 : 0);
+  const visits = popularityOf(place) * (isPaperCity(place) ? .4 : 1);
+  return (curatedPlaceIds.has(place.id) ? Math.max(48, visits) : visits) + (details?.heritageRef ? 2 : 0)
+    + 2 * (Number.parseInt(details?.popularity ?? '', 10) || 0) + (place.imageUrl || place.photoUri ? 2 : 0);
 }
 
 /** En bilinenden başlayarak; eşitlikte yakın olan önce. */

@@ -55,6 +55,9 @@ function prepareMark(speed: number, walking: boolean) {
     : speed >= 12 ? 250 : speed >= 9 ? 200 : speed >= 7 ? 150 : 100;
 }
 
+/** Rota açılış cümlesiyle sesli reklam arasındaki sessizlik. */
+const SPONSOR_GAP_MS = 1_800;
+
 export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alertsOnly = false, destination, speedMs, walking, driving, fixAt, routeRevision, advisory, services = noServices, camera, signal, report, fasterRoute, limit, speedTolerance = 3, traffic }: {
   sponsor?: string;
   /** Hız uyarısı: sınırın kaç km/sa üstünde (Ayarlar › Navigasyon; varsayılan 3). */
@@ -105,6 +108,9 @@ export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alerts
   const started = useRef(false);
   const sponsorUntil = useRef(0);
   const sponsorPlayed = useRef(false);
+  const sponsorAt = useRef(0);
+  const quietSince = useRef(0);
+  useEffect(() => { if (!speaking) quietSince.current = Date.now(); }, [speaking]);
   const previouslyMuted = useRef(false);
   const arrived = useRef(false);
   const wasRerouting = useRef(false);
@@ -285,7 +291,7 @@ export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alerts
     }
     if (driving && signal && (speedMs ?? 0) >= 4 && signal.distance <= 300 && signal.distance >= 40
       && !announcedSignals.current.has(signal.key) && Date.now() - lastSignalTalk.current > 30_000) {
-      if (play([navText('signal')], false)) {
+      if (play([navText('signal')], 'patient')) {
         announcedSignals.current.add(signal.key);
         lastSignalTalk.current = Date.now();
       }
@@ -294,7 +300,7 @@ export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alerts
     if (alertsOnly) return;
 
     if (driving && (!progress.next || distance > Math.max(300, speed * 30))) {
-      if (advisory && !spokenAdvisories.current.has(advisory.id) && play([navText(advisory.cue)], false)) {
+      if (advisory && !spokenAdvisories.current.has(advisory.id) && play([navText(advisory.cue)], 'patient')) {
         spokenAdvisories.current.add(advisory.id);
         return;
       }
@@ -303,7 +309,7 @@ export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alerts
       if (distance >= 2_500 && !announcedSteps.current.has(straightKey)) {
         const clip = navText('continue-km', straightKm(distance));
         if (!sayable(clip)) announcedSteps.current.add(straightKey);
-        else if (play([clip], false)) {
+        else if (play([clip], 'patient')) {
           announcedSteps.current.add(straightKey);
           return;
         }
@@ -318,7 +324,7 @@ export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alerts
       const previous = lastServiceAlong.current[item.kind];
       return ahead >= 150 && ahead <= Math.max(500, speed * 22) && (previous === undefined || item.alongMeters - previous > 3_000);
     });
-    if (!service || service.kind === 'food' || !play([navText(serviceCues[service.kind])], false)) return;
+    if (!service || service.kind === 'food' || !play([navText(serviceCues[service.kind])], 'patient')) return;
     announcedServices.current.add(service.id);
     lastServiceTime.current = Date.now();
     lastServiceAlong.current[service.kind] = service.alongMeters;
@@ -330,7 +336,7 @@ export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alerts
     if (!fasterRoute) { fasterSaid.current = false; return; }
     if (!onRoute || fasterSaid.current || alertsOnly) return;
     const clip = navText('faster-route');
-    if (play([clip], false)) fasterSaid.current = true;
+    if (play([clip], 'patient')) fasterSaid.current = true;
   }, [fasterRoute, onRoute, alertsOnly, play]);
 
   // An upcoming camera is not a measurement of the current road.
@@ -352,7 +358,10 @@ export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alerts
     const nextKey=String((progress?.stepIndex ?? 0)+1)+':'+cue;
     const prepared=announcedSteps.current.has(nextKey+':prepare');
     const nextPrompt=!cue || cue==='continue' ? 0 : prepared ? directAt : mark;
-    const seconds=3+(sponsor?.length ?? 0)/10;
+    // Başlamış reklamın yalnız KALAN süresi sayılır (30 Aralık 2026): eskiden her saniye baştan sayılıyor, yaklaşan dönüşe
+    // daha vakit varken reklam cümle ortasında kesiliyordu. Başlarken de dönüşe geniş pay bırakılır ki hiç kesilmesin.
+    const length=3+(sponsor?.length ?? 0)/10;
+    const seconds=sponsorAt.current ? Math.max(1,length-(Date.now()-sponsorAt.current)/1000) : length+5;
     const stationary=speedMs!=null && speedMs<0.5 && prepared;
     const hazard=(driving && camera && !announcedCameras.current.has(camera.key))
       || (report && report.distance<=1200 && !announcedReports.current.has(report.key))
@@ -363,7 +372,12 @@ export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alerts
       return;
     }
     if(speaking || sponsorPlayed.current || Date.now()>=sponsorUntil.current)return;
-    play([sponsor],false,true,()=>{sponsorPlayed.current=true;});
+    // Bir önceki cümleyle arasında soluk: iki ses tek cümle gibi duyulmasın.
+    const wait=SPONSOR_GAP_MS-(Date.now()-quietSince.current);
+    const begin=()=>{play([sponsor],false,true,()=>{sponsorPlayed.current=true;sponsorAt.current=Date.now();});};
+    if(wait<=0){begin();return;}
+    const timer=setTimeout(begin,wait);
+    return ()=>clearTimeout(timer);
   },[onRoute,alertsOnly,sponsor,speaking,progress,cue,mark,speed,voiceSpeed,directAt,
     driving,camera,report,limit,speedMs,play,stopSponsor,speedTolerance]);
 

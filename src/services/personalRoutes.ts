@@ -1,5 +1,6 @@
 import type { Place } from '../data/places';
 import { getPlaceCoordinates } from '../data/places';
+import { popularityOf } from '../data/popularity';
 import type { ProfileInterest } from '../data/profileInterests';
 import { lowerTr } from '../data/turkishCase';
 import { twoOptOpen } from '../core';
@@ -196,12 +197,12 @@ function hash(text: string) {
   return value >>> 0;
 }
 
-/** Bilinirlik: Vikipedi bağlantı sayısı, UNESCO; küçük duraklar (çeşme, türbe) rotanın nedeni olmasın. */
+/** Bilinirlik: yere ne kadar gidildiği (data/popularity), UNESCO; küçük duraklar (çeşme, türbe) rotanın nedeni olmasın. */
 function fameOf(place: Place) {
-  const links = place.details?.sitelinks;
-  let fame = typeof links === 'number' ? 1.5 + 1.9 * Math.log2(1 + links)
+  const visits = popularityOf(place);
+  let fame = visits > 0 ? 1.5 + 1.9 * visits / 13.7
     : place.kind === 'Bilinen tarihî yer' && !place.lesserKnown ? 5 : 2.6;
-  if (place.details?.unesco) fame += 4;
+  if (place.details?.unesco) fame += 1.5;
   if (place.imageUrl) fame += 1;
   if (minorTypes.test(lowerTr(place.typeLabel ?? ''))) fame *= 0.45;
   return fame;

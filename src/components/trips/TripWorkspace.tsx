@@ -12,14 +12,10 @@ import { useDiscovery } from '../../context/DiscoveryContext';
 import type { Trip } from '../../context/DiscoveryContext';
 import type { Place } from '../../data/places';
 import { getPlaceCoordinates } from '../../data/places';
-import { offlinePlacesIn } from '../../data/turkeyPlaces';
-import { insideProvince, provincePlateAt } from '../../data/provinceLocation';
-import { findProvince, provinces } from '../../data/provinces';
 import { isInTurkey } from '../../data/turkeyBorder';
-import { locationStatus } from '../../services/coordinateRefine';
-import { planDay, planStopNameKey, refinePlanWithRoads } from '../../services/dayPlanner';
+import { refinePlanWithRoads } from '../../services/dayPlanner';
+import { destinationProvince, draftTripDays } from '../../services/tripPlanner';
 import type { DayPlan } from '../../services/dayPlanner';
-import type { GeoPoint } from '../../services/geocoding';
 import { countdownLabel, shortDate, weekday } from '../../i18n/dates';
 import { addDays, parseISODate } from '../../services/dates';
 import { haptics } from '../../services/haptics';
@@ -46,13 +42,6 @@ type Props = {
   /** Gezinin ili haritada (dışı gri); `stays`: otel listesi ve karşılaştırmayla aç. */
   onExploreCity: (plate: number, stays: boolean) => void;
 };
-
-/** Gezinin ili: seçilen yerin konumundan, yoksa adından ("İzmir", "İzmir, Türkiye"). */
-function tripProvince(trip: Trip) {
-  const plate = trip.destinationPoint ? provincePlateAt(trip.destinationPoint) : undefined;
-  if (plate) return provinces.find((item) => item.plate === plate);
-  return trip.destination.split(',').map(findProvince).find(Boolean);
-}
 
 type StopEdit = { day: number; index: number; id: string; showDays?: boolean };
 type AutoPlanResult = { count: number; days: number; undo: () => void };
@@ -164,8 +153,7 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
 
   async function autoPlan(onlyToday: boolean) {
     if (planRequest.current) return;
-    const city = tripProvince(trip);
-    const origin = trip.destinationPoint ?? city?.point
+    const origin = trip.destinationPoint ?? destinationProvince(trip.destination)?.point
       ?? trip.days.flatMap(({ placeIds }) => placeIds).map((id) => {
         const place = all.get(id);
         return place ? getPlaceCoordinates(place) : undefined;
@@ -186,44 +174,11 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
     try {
       await yieldToUi();
       if (stale()) return;
-      const offline = offlinePlacesIn({ ...origin, latitudeDelta: 0.9, longitudeDelta: 1.15 }, trip.destination, 3000);
-      // Bazı kıyı ve ada kayıtları sınırı aşar ama gömülü katalogda doğru il ile eşleştirilir.
-      const eligible = new Map<string, Place>();
-      for (const place of offline) if (!city || place.region === city.name) eligible.set(place.id, place);
-      for (const place of all.values()) {
-        const point = getPlaceCoordinates(place);
-        if (!city || (point && insideProvince(point, city.plate)) || eligible.has(place.id)) eligible.set(place.id, place);
-      }
-      const offlineById = new Map(offline.map((place) => [place.id, place]));
-      const used = new Set(trip.days.flatMap((value) => value.placeIds));
-      const usedNames = new Set<string>();
-      const usedPoints: GeoPoint[] = [];
-      for (const id of used) {
-        const place = all.get(id) ?? offlineById.get(id);
-        if (!place) continue;
-        usedNames.add(planStopNameKey(place.name));
-        const point = getPlaceCoordinates(place);
-        if (point) usedPoints.push(point);
-      }
-      const pool = [...eligible.values()].map((place) => ({ place, key: planStopNameKey(place.name) }));
+      const planned = new Set(trip.days.flatMap((value) => value.placeIds));
+      const drafts = await draftTripDays({ destination: trip.destination, point: origin, targets, visited: new Set(visitedPlaceIds), extra: all.values(),
+        taken: [...planned].flatMap((id) => all.get(id) ?? []) }, controller.signal);
       const plans = new Map<number, DayPlan>();
-      const visited = new Set(visitedPlaceIds);
-      for (const index of targets) {
-        if (stale()) return;
-        if (latestTrip.current.days[index]?.placeIds.length !== 0) continue;
-        const plan = planDay(origin, pool.filter(({ place, key }) => !used.has(place.id) && !usedNames.has(key)).map(({ place }) => place), {
-          hours: 7, mode: 'Araç', interest: 'Karışık', visited, maxStops: 6, excludedPoints: usedPoints,
-          approximate: (place) => locationStatus(place) === 'approximate',
-        });
-        if (!plan.stops.length) break;
-        for (const { place, point } of plan.stops) {
-          used.add(place.id);
-          usedNames.add(planStopNameKey(place.name));
-          usedPoints.push(point);
-        }
-        plans.set(index, plan);
-        await yieldToUi();
-      }
+      for (const [index, draft] of drafts) if (latestTrip.current.days[index]?.placeIds.length === 0) plans.set(index, draft.plan);
       if (stale()) return;
       if (!plans.size) {
         Alert.alert(t('Plan çıkmadı'), t(isInTurkey(origin) ? 'Bu bölgede uygun durak bulunamadı. Haritada bölgeyi gezip tekrar dene.'
@@ -276,7 +231,7 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
           const plan = plans.get(index);
           if (roadController.signal.aborted) break;
           if (!plan || ids.length < 2 || plan.stops.length !== ids.length) continue;
-          const better = await refinePlanWithRoads(origin, plan, { mode: 'Araç', hours: 7 }, roadController.signal).catch(() => plan);
+          const better = await refinePlanWithRoads(drafts.get(index)?.origin ?? origin, plan, { mode: 'Araç', hours: 7 }, roadController.signal).catch(() => plan);
           if (roadController.signal.aborted) break;
           const ordered = better.stops.map(({ place }) => place.id);
           if (!better.roads || sameStops(ordered, ids) || new Set(ordered).size !== ids.length || ordered.some((id) => !ids.includes(id))) continue;
@@ -334,7 +289,7 @@ export function TripWorkspace({ trip, all, dayIndex, onDay, onEdit, onAddPlace, 
   }
 
   const emptyDays = trip.days.filter((value) => !value.placeIds.length).length;
-  const city = tripProvince(trip);
+  const city = destinationProvince(trip.destination, trip.destinationPoint);
   const destination = trip.title !== trip.destination ? trip.destination : undefined;
   const tripStatus = start ? countdownLabel(start, Math.max(1, trip.days.length)) : undefined;
 

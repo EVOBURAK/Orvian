@@ -1,6 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { StyleSheet, Text, View } from 'react-native';
 import type { Place } from '../data/places';
+import { popularityOf } from '../data/popularity';
 import type { IconName } from '../icons';
 import { radius } from '../theme';
 import { travel } from './TravelUI';
@@ -18,7 +19,7 @@ export function placeBadges(place: Place): Badge[] {
   if (details?.unesco) list.push({ key: 'unesco', icon: 'ribbon', label: 'UNESCO Dünya Mirası', short: 'UNESCO', tone: badgeTones.unesco });
   if (details?.heritageRef) list.push({ key: 'heritage', icon: 'shield-checkmark', label: 'Tescilli kültür varlığı', short: 'Tescilli', tone: badgeTones.heritage });
   if (isLittleKnown(place)) list.push({ key: 'lesser', icon: 'sparkles', label: 'Az bilinen', short: 'Az bilinen', tone: badgeTones.lesser });
-  if (details?.popularity && /^3/.test(details.popularity)) list.push({ key: 'popular', icon: 'flame', label: 'Çok ziyaret edilen', short: 'Popüler', tone: badgeTones.popular });
+  if (popularityOf(place) >= 76) list.push({ key: 'popular', icon: 'flame', label: 'Çok ziyaret edilen', short: 'Popüler', tone: badgeTones.popular });
   if (details?.rating) list.push({ key: 'rating', icon: 'star', label: 'Google ' + details.rating, short: details.rating.split(' ·')[0], tone: badgeTones.rating });
   if (details?.stars) list.push({ key: 'stars', icon: 'star', label: t('{n} yıldızlı', { n: details.stars }), short: details.stars + '★', tone: badgeTones.stars });
   return list;

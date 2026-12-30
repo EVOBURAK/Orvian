@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import type { Trip } from '../context/DiscoveryContext';
 import { offlinePlacesIn } from '../data/turkeyPlaces';
 import { getPlaceCoordinates, type Place } from '../data/places';
+import { popularityOf } from '../data/popularity';
 import { distanceMeters, type GeoPoint } from '../routing/geo';
 import { t, tn, tType, tx } from '../i18n';
 import { localNumber } from '../i18n/routeUnits';
@@ -110,7 +111,7 @@ function candidates(input: SmartInput, delta: number, limit: number) {
     })
     .filter((item): item is { place: Place; point: GeoPoint; distance: number } => Boolean(item))
     // Bilinen + yakın önde; yakınlık tek başına seçmesin (hep aynı çeşme gelmesin).
-    .sort((a, b) => (b.place.details?.sitelinks ?? 0) - (a.place.details?.sitelinks ?? 0) || a.distance - b.distance)
+    .sort((a, b) => popularityOf(b.place) - popularityOf(a.place) || a.distance - b.distance)
     .slice(0, limit);
 }
 

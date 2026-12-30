@@ -48,17 +48,17 @@ let placesRows: readonly DatasetRow[] | undefined;
 let placesOut: Uint32Array | undefined;
 
 /**
- * Alandaki veri seti satırları, gösterilecek sırayla: geniş görünümde önem (site bağlantısı + UNESCO 40 + trWiki 2),
+ * Alandaki veri seti satırları, gösterilecek sırayla: geniş görünümde önem (`weightOf`: ne kadar gidildiği; UNESCO içinde),
  * yakında merkezden dışa (yaklaşık konumlular ×1,6 geride). Dönen dizi bir sonraki çağrıda yeniden yazılır: hemen tüket.
  */
-export function datasetOrder(rows: readonly DatasetRow[], area: { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number }): Uint32Array {
+export function datasetOrder<Row extends DatasetRow>(rows: readonly Row[], area: { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number }, weightOf: (row: Row) => number): Uint32Array {
   if (!rows.length) return new Uint32Array(0);
   const native = requireCore();
   if (placesRows !== rows) {
     const flat = new Float64Array(rows.length * 4);
     for (let i = 0; i < rows.length; i += 1) {
       const row = rows[i];
-      flat[i * 4] = row[2]; flat[i * 4 + 1] = row[3]; flat[i * 4 + 2] = row[5]; flat[i * 4 + 3] = row[6];
+      flat[i * 4] = row[2]; flat[i * 4 + 1] = row[3]; flat[i * 4 + 2] = weightOf(row); flat[i * 4 + 3] = row[6] & ~2;
     }
     if (native.placesLoad(flat) !== rows.length) throw new Error('Orvian çekirdeği: yer veri seti yüklenemedi');
     placesRows = rows;

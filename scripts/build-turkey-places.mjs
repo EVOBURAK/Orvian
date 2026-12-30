@@ -405,7 +405,7 @@ async function main() {
   const NOT_PLACES = new Set(['Q406']);
   // Wikidata noktası gezilen yerden uzak olanlar, OpenStreetMap'ten: Köprülü Kanyon → Oluk Köprü (eski nokta 11,6 km kuzeyde),
   // Özkonak Yeraltı Şehri → giriş (700 m), Pergamon → akropol (290 m).
-  const MOVED = { Q2090725: [3719207, 3118089], Q118868223: [3880687, 3484073], Q18986: [3913206, 2718402] };
+  const MOVED = { Q2090725: [3719207, 3118089], Q118868223: [3880687, 3484073], Q18986: [3913206, 2718402], Q49319932: [3765974, 3037578] };
   for (const id of candidateIds) {
     const entity = entities[id];
     if (!entity?.c || NOT_PLACES.has(id)) continue;

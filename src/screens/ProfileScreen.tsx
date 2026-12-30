@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AddDiscoveryModal } from '../components/AddDiscoveryModal';
 import { CityBadgeCollection } from '../components/CityBadgeCollection';
 import { EmptyState, Group, PlaceRow, Row } from '../components/ProfileUI';
+import { BusinessCard } from '../components/business/BusinessCard';
 import { PlusBadge } from '../components/PlusBadge';
 import { PlusBanner } from '../components/PlusBanner';
 import { usePremium } from '../context/PremiumContext';
@@ -45,6 +46,7 @@ import { DuelCard } from '../components/social/ProvinceDuel';
 import { DiscoverNotifications } from '../components/DiscoverNotifications';
 import { useKeepMounted } from '../components/useKeepMounted';
 import { useSocial } from '../context/SocialContext';
+import { useMyBusiness } from '../services/social/accounts';
 import { useRemoteFeed } from '../services/social/useRemoteFeed';
 import type { RemotePost, SocialPerson } from '../services/social/api';
 import { useDiscovery } from '../context/DiscoveryContext';
@@ -162,7 +164,7 @@ function Profile() {
     const [latitude, longitude] = hereKey.split(',').map(Number);
     return provinceNameAt({ latitude, longitude }, '');
   }, [hereKey]);
-  return <ProfileContent homeProvince={homeProvince} openArchive={!!(focused && route.params?.openArchive)}
+  return <ProfileContent homeProvince={homeProvince} openArchive={!!(focused && route.params?.openArchive)} openBusiness={focused ? route.params?.openBusiness : undefined}
     tab={tab} setTab={setTab} showShares={focused && tab === 'shares'} />;
 }
 
@@ -171,8 +173,8 @@ function SettingsAction({ active, floating, open }: { active: boolean; floating?
   return <IconButton animate={focused && active} icon="settings-outline" label={t('Ayarlar')} floating={floating} onPress={open} />;
 }
 
-const ProfileContent = memo(function ProfileContent({ homeProvince, tab, setTab, showShares, openArchive }: {
-  homeProvince: string; tab: ProfileTab; setTab: (value: ProfileTab) => void; showShares: boolean; openArchive: boolean;
+const ProfileContent = memo(function ProfileContent({ homeProvince, tab, setTab, showShares, openArchive, openBusiness }: {
+  homeProvince: string; tab: ProfileTab; setTab: (value: ProfileTab) => void; showShares: boolean; openArchive: boolean; openBusiness?: number;
 }) {
   const { active: premiumActive } = usePremium();
   const navigation = useNavigation<BottomTabNavigationProp<RootTabParamList, 'Profil'>>();
@@ -201,6 +203,14 @@ const ProfileContent = memo(function ProfileContent({ homeProvince, tab, setTab,
     setPanel('places');
     navigation.setParams({ openArchive: undefined });
   }, [openArchive, navigation]);
+  const [settingsPage, setSettingsPage] = useState<'company'>();
+  const manageBusiness = useCallback(() => { setSettingsPage('company'); setPanel('settings'); }, []);
+  useEffect(() => {
+    if (!openBusiness) return;
+    manageBusiness();
+    navigation.setParams({ openBusiness: undefined });
+  }, [openBusiness, manageBusiness, navigation]);
+  const business = useMyBusiness(Boolean(social.me?.biz));
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const coverHeight = useCoverHeight();
@@ -318,7 +328,7 @@ const ProfileContent = memo(function ProfileContent({ homeProvince, tab, setTab,
   const openPost = useCallback((post: RemotePost) => navigation.navigate('Akış', { openPost: { id: post.id, request: Date.now() } }), [navigation]);
   const openDesign = useCallback(() => { setPassportDraft(passportStyle); setPanel('design'); }, [passportStyle]);
   const openShare = useMemo(() => openPanel('share'), [openPanel]);
-  const openSettings = useCallback(() => setPanel('settings'), []);
+  const openSettings = useCallback(() => { setSettingsPage(undefined); setPanel('settings'); }, []);
   const openInbox = useMemo(() => openPanel('inbox'), [openPanel]);
   const openChat = useCallback((friend: SocialPerson) => { setChatPeer(friend); setPanel('chat'); }, []);
 
@@ -434,7 +444,7 @@ const ProfileContent = memo(function ProfileContent({ homeProvince, tab, setTab,
           {premiumActive ? <PlusBadge size={18} /> : null}
         </View>}
         action={<SettingsAction active={!panel} open={openSettings} />}>
-        <ProfileIdentity name={profileName} plus={premiumActive} uri={profilePhotoUri} accent={profileAccent}
+        <ProfileIdentity name={profileName} plus={premiumActive} biz={social.me?.biz} uri={profilePhotoUri} accent={profileAccent}
           handle={social.me?.handle} city={homeProvince || undefined} badge={level.title} bio={profileBio} onEdit={showEditRef}
           link={social.status === 'guest' ? null : <FriendsCard onChat={openChat} />}
           actions={<>
@@ -445,6 +455,10 @@ const ProfileContent = memo(function ProfileContent({ homeProvince, tab, setTab,
             <Button secondary icon="share-outline" title={t('Paylaş')} onPress={openShare} style={styles.flex} />
           </>} />
         <ProfileStats items={heroStats} />
+        {business ? <View style={styles.business}>
+          <BusinessCard business={business} onDirections={(directionsTo) => navigation.navigate('Harita', { directionsTo })} />
+          <Button secondary title={t('Sayılarını gör ve düzenle')} icon="stats-chart-outline" onPress={manageBusiness} />
+        </View> : null}
         {social.status === 'ready' && social.me ? <HighlightsRow own author={{ id: social.me.id, name: profileName || social.me.name, handle: social.me.handle, avatar: profilePhotoUri ?? social.me.avatar, plus: premiumActive }}
           onMap={({ name, ...point }) => openPlace(stopFromLocation({ id: 'story-' + point.latitude + ',' + point.longitude, name, fullName: name, subtitle: '', country: 'Türkiye', point }))} /> : null}
         {social.status === 'guest' ? <View style={styles.guest}><SignInPrompt icon="cloud-done-outline" title={t('Gezilerin seninle gelsin')}
@@ -592,7 +606,7 @@ const ProfileContent = memo(function ProfileContent({ homeProvince, tab, setTab,
       {ProfileShareSheet ? <ProfileShareSheet name={profileName || t('Gezgin')} photo={profilePhotoUri} bio={profileBio} design={passportStyle}
         cover={cover} level={level.title} visited={visited} visits={visited.length} cityCount={cityCount} provinces={provinceStamps}
         badges={badges} handle={social.me?.handle} onClose={close} /> : null}
-      {SettingsSheet ? <SettingsSheet visible={panel === 'settings'} onClose={close} onEditProfile={showEditRef} shortcuts={[
+      {SettingsSheet ? <SettingsSheet visible={panel === 'settings'} start={settingsPage} onClose={close} onEditProfile={showEditRef} shortcuts={[
         { title: 'Arşivim', items: [
           { icon: 'bookmark-outline', jelly: 'Bookmark', title: 'Kaydedilenler', detail: saved.length ? tn('{n} yer', saved.length) : undefined, onPress: () => setPanel('places') },
           { icon: 'git-branch-outline', jelly: 'Pin', title: 'Kaydedilen rotalar', detail: routeCount ? tn('{n} rota', routeCount) : undefined, onPress: () => setPanel('routes') },
@@ -629,6 +643,7 @@ const styles = StyleSheet.create({
   mainAction: { ...liquid.primary, flex: 1, minHeight: 50, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 25, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
   mainActionText: { color: '#FFFFFF', fontSize: 15, lineHeight: 20, fontWeight: '700', textAlign: 'center' },
   guest: { marginTop: 16 },
+  business: { marginTop: 18, gap: 10 },
   tabBody: { gap: 12, paddingTop: 14 },
   entries: { gap: 2, marginBottom: -6 },
   passportArt: { width: 36, height: 36 },

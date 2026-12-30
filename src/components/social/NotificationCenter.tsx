@@ -103,6 +103,8 @@ export function NotificationCenter() {
       current.closeNotifications();
       if (data.userId) nav.navigate('Akış', { openProfile: { id: data.userId, request: Date.now() } });
       else setPeopleOpen(true);
+    } else if (data.type === 'business') {
+      nav.navigate('Profil', { openBusiness: Date.now() });
     } else if (data.type === 'message') {
       nav.navigate('Akış',data.userId?{openChat:{id:data.userId,request:Date.now()}}:undefined);
     } else if (data.type === 'like' || data.type === 'comment') {
@@ -190,7 +192,7 @@ export function NotificationList({ onOpen, embedded }: { onOpen: (item: RemoteNo
           accessibilityRole="button" accessibilityLabel={t('{name} profilini aç', { name: item.user.name })} onPress={() => onOpen(item)}>
         <PersonAvatar name={item.user.name} avatar={item.user.avatar} size={44} />
         <View style={styles.copy}>
-          <PersonName style={styles.name} name={item.user.name} plus={item.user.plus} />
+          <PersonName style={styles.name} name={item.user.name} plus={item.user.plus} biz={item.user.biz} />
           <Text style={styles.detail} numberOfLines={1}>@{item.user.handle} · {timeAgo(item.at)}</Text>
         </View>
         </Pressable>
@@ -222,7 +224,7 @@ export function NotificationList({ onOpen, embedded }: { onOpen: (item: RemoteNo
 }
 
 /** Uygulama içi kartın simgesi (bildirim türüne göre). */
-const noticeIcon: Partial<Record<NonNullable<NotificationTap['data']['type']>, IconName>> = { message: 'chatbubble-ellipses', arrival: 'flag', plus_gift: 'gift', friend_post: 'images', digest: 'images', group: 'people',
+const noticeIcon: Partial<Record<NonNullable<NotificationTap['data']['type']>, IconName>> = { message: 'chatbubble-ellipses', arrival: 'flag', plus_gift: 'gift', business: 'storefront', friend_post: 'images', digest: 'images', group: 'people',
   place: 'location', nearby: 'compass', planned: 'bookmark', trip: 'briefcase', shared_trip: 'people' };
 const kindIcon = { friend_request: 'person-add', friend_accepted: 'people', like: 'heart', comment: 'chatbubble' } as const;
 const kindColor = { friend_request: '#6B44C9', friend_accepted: '#2E8B57', like: '#E0245E', comment: '#1F6FEB' } as const;

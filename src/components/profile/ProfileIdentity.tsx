@@ -4,7 +4,7 @@ import { dual } from '../../appearance/darkColors';
 import { profileInitials } from '../../context/DiscoveryContext';
 import { currentLocale, t, tx } from '../../i18n';
 import { haptics } from '../../services/haptics';
-import { PlusBadge } from '../PlusBadge';
+import { BusinessBadge, PlusBadge } from '../PlusBadge';
 import { Pressable } from '../Pressable';
 import { travel } from '../TravelUI';
 
@@ -14,8 +14,8 @@ const { ink, muted, line } = travel;
  * Profilin üst bölümü, kapağın hemen altında: portre, ad, tek satır künye, kısa tanıtım ve eylemler. Kendi profilin ve
  * başkasının profili aynı bileşeni kullanır. Portre kapağın üstüne taşar.
  */
-export function ProfileIdentity({ name, plus, uri, accent, handle, city, badge, bio, onEdit, link, actions }: {
-  name: string; plus?: boolean; uri?: string | null; accent: string; handle?: string; city?: string;
+export function ProfileIdentity({ name, plus, biz, uri, accent, handle, city, badge, bio, onEdit, link, actions }: {
+  name: string; plus?: boolean; /** Onaylı işletme hesabı. */ biz?: string; uri?: string | null; accent: string; handle?: string; city?: string;
   /** Künyenin vurgulu son parçası: gezgin seviyesi ya da "Arkadaşın". */
   badge?: string; bio?: string | null;
   /** Yalnız kendi profilinde: portreye ve boş tanıtıma dokununca düzenleme açılır. */
@@ -35,6 +35,7 @@ export function ProfileIdentity({ name, plus, uri, accent, handle, city, badge, 
     <View style={styles.nameRow}>
       <Text accessibilityRole="header" style={[styles.name, shown.length > 18 && styles.longName]}>{shown}</Text>
       {plus ? <PlusBadge size={25} explain /> : null}
+      {biz ? <BusinessBadge size={24} explain /> : null}
     </View>
     {facts || badge ? <Text style={styles.facts}>{facts}{facts && badge ? ' · ' : ''}{badge ? <Text style={[styles.badge, { color: accent }]}>{tx(badge)}</Text> : null}</Text> : null}
     {bio ? <Text style={styles.bio}>{bio}</Text>

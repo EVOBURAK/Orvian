@@ -1,5 +1,5 @@
 import { campaignPlan, placeExtras, sponsorConsoleRead, sponsorConsoleWrite } from './sponsors.js';
-import { dropStory } from './stories.js';
+import { moderate, reviewBusiness, ROLES } from './accounts.js';
 
 // Rotate sponsor files when the acoustic profile changes. Existing turn files stay hot.
 export async function voiceClipId(sha256,lang,line) {
@@ -7,8 +7,8 @@ export async function voiceClipId(sha256,lang,line) {
   return (await sha256(revision+':'+lang+':'+line)).slice(0,32);
 }
 
-// The console has its own credentials. User tokens never grant moderation privileges.
-export async function consoleRoute(request, db, { json, fail, sha256, newId, cleanText, fold, randomToken, passwordHash, accountDeletion, strike }) {
+// The console has its own credentials. User tokens never open it; the limited in-app staff role lives in accounts.js.
+export async function consoleRoute(request, db, { json, fail, sha256, newId, cleanText, fold, randomToken, passwordHash, accountDeletion, strike, businessNotice }) {
   const url = new URL(request.url);
   const path = url.pathname;
   const read = request.method === 'GET';
@@ -106,10 +106,17 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
       const q = cleanText(url.searchParams.get('q'),80) || '';
       return rows(`SELECT 'user:'||u.id target,u.id member,u.name,u.handle,u.bio,u.avatar media,u.created_at,s.reason banned,
         EXISTS(SELECT 1 FROM email_logins WHERE user=u.id AND verified=1) has_password,
-        (SELECT until FROM plus_members WHERE member=u.id) plus_until,(SELECT gift FROM plus_members WHERE member=u.id) plus_gift
+        (SELECT until FROM plus_members WHERE member=u.id) plus_until,(SELECT gift FROM plus_members WHERE member=u.id) plus_gift,
+        (SELECT role FROM account_roles WHERE member=u.id) role,(SELECT status FROM business_accounts WHERE member=u.id) business
         FROM users u LEFT JOIN suspended_accounts s ON s.member=u.id
         WHERE instr(u.search,?)>0 OR u.id=? OR u.handle=? ORDER BY u.created_at DESC,u.id`,fold(q),q,q);
     }
+    if (action === 'roles') return rows(`SELECT 'user:'||u.id target,u.id member,u.name,u.handle,u.avatar media,r.role,r.granted_at created_at,
+      (SELECT count(*) FROM moderation_log WHERE operator='user:'||u.id) actions FROM account_roles r JOIN users u ON u.id=r.member ORDER BY r.role,r.granted_at DESC`);
+    // Bekleyenler önce. `place`: işletmenin haritadaki sponsorlu kaydı (raporu sahibinin panelinde de görünür).
+    if (action === 'business') return rows(`SELECT 'user:'||b.member target,b.member,b.name title,b.kind,b.about text,b.phone,b.url,b.address,b.hours,b.lat,b.lon,b.status,b.note,b.updated_at created_at,
+      u.name,u.handle,u.avatar media,b.place,p.name place_name FROM business_accounts b JOIN users u ON u.id=b.member LEFT JOIN sponsored_places p ON p.id=b.place
+      ORDER BY b.status='pending' DESC,b.updated_at DESC`);
     if (action === 'ads') return json({rows:await ads()});
     if (action === 'places') return rows("SELECT 'place:'||p.id target,p.id,name title,kind,detail text,url,phone,lat,lon,ends_at,created_at,updated_at,image IS NOT NULL photo,coalesce(x.tier,1) tier,x.offer,x.code,coalesce(x.starts_at,0) starts_at FROM sponsored_places p LEFT JOIN sponsor_extras x ON x.id=p.id ORDER BY created_at DESC,p.id");
     return fail(404,'Bulunamadı');
@@ -247,6 +254,30 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
     await db.batch(ops);
     return json({ok:true});
   }
+  // Uygulama içi yetki yalnız buradan verilir ve alınır (accounts.js). Boş rol yetkiyi kaldırır.
+  if (action === 'set-role' && kind === 'user') {
+    const role = String(body.role ?? '');
+    if (role && !ROLES.includes(role)) return fail(400,'Yetki geçersiz.');
+    if (!await stmt('SELECT id FROM users WHERE id=?',id).first()) return fail(404,'Kullanıcı bulunamadı');
+    await db.batch([role ? stmt('INSERT INTO account_roles(member,role,granted_at) VALUES(?1,?2,?3) ON CONFLICT(member) DO UPDATE SET role=?2,granted_at=?3',id,role,now)
+      : stmt('DELETE FROM account_roles WHERE member=?',id),log(target,role || 'yok')]);
+    return json({ok:true});
+  }
+  if (action === 'review-business' && kind === 'user') {
+    if (body.approve !== true && !note) return fail(400,'Gerekçe gerekli');
+    const row = await reviewBusiness(db,{ member:id, approve:body.approve === true, note, now, log });
+    if (!row) return fail(404,'Başvuru bulunamadı.');
+    await businessNotice?.(row, body.approve === true);
+    return json({ok:true});
+  }
+  if (action === 'link-business' && kind === 'user') {
+    const place = body.place ? String(body.place) : null;
+    if (place && !await stmt('SELECT 1 FROM sponsored_places WHERE id=?',place).first()) return fail(404,'Sponsorlu yer bulunamadı.');
+    const done = await stmt('UPDATE business_accounts SET place=? WHERE member=?',place,id).run();
+    if (!done.meta.changes) return fail(404,'İşletme bulunamadı.');
+    await log(target,place ?? 'yok').run();
+    return json({ok:true});
+  }
   // Hediye Plus: `gift` bitiş anıdır; 0 gün hediyeyi geri alır, satın alınan üyeliğe dokunmaz (plus.js).
   if (action === 'gift-plus' && kind === 'user') {
     if (!Number.isInteger(body.days) || body.days < 0 || body.days > 3660) return fail(400,'Gün sayısı geçersiz.');
@@ -257,46 +288,10 @@ export async function consoleRoute(request, db, { json, fail, sha256, newId, cle
   }
   if (action === 'withdraw' && kind === 'place') ops.push(stmt('DELETE FROM sponsored_places WHERE id=?',id),stmt('DELETE FROM sponsor_extras WHERE id=?',id));
   else if (action === 'withdraw' && kind === 'ad') ops.push(stmt('DELETE FROM campaigns WHERE id=?',id),stmt('DELETE FROM campaign_plans WHERE id=?',id));
-  else if (kind === 'user' && (action === 'ban' || action === 'unban')) {
-    if (!await stmt('SELECT id FROM users WHERE id=?',id).first()) return fail(404,'Kullanıcı bulunamadı');
-    if (action === 'ban') {
-      if (!note) return fail(400,'Gerekçe gerekli');
-      ops.push(stmt('INSERT OR REPLACE INTO suspended_accounts VALUES(?,?,?)',id,note,now),
-        stmt('DELETE FROM push_tokens WHERE user=?',id));
-    } else ops.push(stmt('DELETE FROM suspended_accounts WHERE member=?',id));
-  } else if ((action === 'dismiss' || action === 'delete') && kind !== 'ad' && kind !== 'place') {
-    if (action === 'dismiss') {
-      if (kind === 'post' || kind === 'photo') ops.push(stmt('UPDATE '+(kind==='post'?'posts':'place_photos')+' SET flags=0 WHERE id=?',id));
-      // Geri alınmış mesajın inceleme için saklanan kopyası, inceleme bitince silinir.
-      if (kind === 'message') ops.push(stmt('UPDATE direct_message_unsent SET kept=NULL WHERE message_id=?',id),
-        ...['photos','voices'].map((part) => stmt('DELETE FROM direct_message_'+part+' WHERE message_id=? AND message_id IN (SELECT message_id FROM direct_message_unsent)',id)));
-    } else {
-      if (kind === 'user') return fail(400,'Hesap silinemez');
-      if (kind === 'comment') ops.push(
-        stmt('DELETE FROM comment_likes WHERE comment IN (SELECT id FROM comments WHERE id=? OR parent=?)',id,id),
-        stmt("DELETE FROM flags WHERE target IN (SELECT 'comment:'||id FROM comments WHERE parent=?)",id),
-        stmt('DELETE FROM comments WHERE id=? OR parent=?',id,id));
-      else if (kind === 'message') ops.push(stmt('DELETE FROM direct_messages WHERE id=?',id));
-      else if (kind === 'reply') ops.push(stmt('DELETE FROM journey_replies WHERE id=?',id));
-      else if (kind === 'event') ops.push(stmt('DELETE FROM group_events WHERE id=?',id));
-      // Hazır gruplar panelden silinmez.
-      else if (kind === 'group') ops.push(stmt('DELETE FROM travel_groups WHERE id=? AND official=0',id));
-      else if (kind !== 'ai') {
-        const table = kind==='post'?'posts':'place_photos';
-        const item = await stmt('SELECT media FROM '+table+' WHERE id=?',id).first();
-        if (!item) return fail(404,'İçerik artık mevcut değil');
-        if (kind==='post') ops.push(stmt('DELETE FROM likes WHERE post=?',id),
-          stmt('DELETE FROM comment_likes WHERE comment IN (SELECT id FROM comments WHERE post=?)',id),
-          stmt("DELETE FROM flags WHERE target IN (SELECT 'comment:'||id FROM comments WHERE post=?)",id),
-          stmt('DELETE FROM comments WHERE post=?',id), ...dropStory(db,id));
-        ops.push(stmt('DELETE FROM '+table+' WHERE id=?',id));
-        if (item.media) {
-          const orphan = ' WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM posts WHERE media=?1) AND NOT EXISTS(SELECT 1 FROM place_photos WHERE media=?1) AND NOT EXISTS(SELECT 1 FROM users WHERE avatar=?1) AND NOT EXISTS(SELECT 1 FROM backup_photos WHERE media=?1)';
-          ops.push(stmt('DELETE FROM media_parts'+orphan,item.media),stmt('DELETE FROM media'+orphan,item.media));
-        }
-      }
-    }
-    ops.push(stmt('DELETE FROM flags WHERE target=?',target));
+  else if (kind !== 'ad' && kind !== 'place') {
+    const result = await moderate(db, { action, kind, id, note, now });
+    if (result.error) return fail(result.status, result.error);
+    ops.push(...result.ops);
   } else return fail(400,'İşlem geçersiz');
   await db.batch([...ops,log(target,note)]);
   return json({ok:true});

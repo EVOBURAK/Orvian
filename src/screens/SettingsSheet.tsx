@@ -1,6 +1,8 @@
 import { followsPhone, setThemeChoice, useAppearance, type ThemeChoice } from '../appearance/appearance';
 import { dual, pin } from '../appearance/darkColors';
 import { SponsorForm } from '../components/sponsor/SponsorForm';
+import { BusinessAccount } from '../components/business/BusinessAccount';
+import { StaffPanel } from '../components/account/StaffPanel';
 import { AdPrivacyOptions } from '../components/DiscoveryAd';
 import { appIcon } from '../data/entryArtwork';
 import { IntroTour } from './IntroTour';
@@ -78,8 +80,9 @@ import { languages, t, tx, useLanguage } from '../i18n';
 const OPEN_SOURCE_CREDIT = 'Icons: Lucide (ISC), AnimateIcons (MIT), Made of Jelly (MIT). Map engine: MapLibre GL JS (BSD-3-Clause). Place index: GeoNames (CC BY 4.0).';
 /** Ayarlar ana sayfasında gösterilen kısayol grupları (12 Aralık 2026: Profil'deki Arşiv ve Gezgin araçları buraya taşındı). */
 export type SettingsShortcutGroup = { title: string; items: { icon: IconName; jelly?: JellyName; title: string; detail?: string; onPress: () => void }[] };
-type Props = { visible: boolean; onClose: () => void; onEditProfile: () => void; shortcuts?: SettingsShortcutGroup[] };
-type PageId = 'account' | 'notifications' | 'look' | 'language' | 'assistant' | 'route' | 'sound' | 'vehicle' | 'drives' | 'map' | 'history' | 'data' | 'help' | 'about' | 'licenses' | 'business';
+type Props = { visible: boolean; onClose: () => void; onEditProfile: () => void; shortcuts?: SettingsShortcutGroup[];
+  /** Doğrudan bu sayfayla açılır (işletme bildirimi, profildeki işletme kartı). */ start?: 'company' };
+type PageId = 'account' | 'notifications' | 'look' | 'language' | 'assistant' | 'route' | 'sound' | 'vehicle' | 'drives' | 'map' | 'history' | 'data' | 'help' | 'about' | 'licenses' | 'business' | 'company' | 'staff';
 
 /**
  * 30 Aralık 2026: sayfalar kullanıcının aradığı işe göre ayrıldı (bildirimler hesabın, ses ve araç rotanın içindeydi).
@@ -102,12 +105,17 @@ const pages: Record<PageId, { title: string; icon: IconName; jelly?: JellyName; 
   about: { title: 'Hakkında', icon: 'information-circle-outline', jelly: 'Info', tint: '#E0EEFA', color: '#1F62A8' },
   licenses: { title: 'Kaynaklar ve lisanslar', icon: 'ribbon-outline' },
   business: { title: 'Orvian’da reklam ver', icon: 'megaphone-outline', jelly: 'Announce', tint: '#FBE6EE', color: '#A8316A' },
+  company: { title: 'İşletme hesabı', icon: 'storefront-outline', jelly: 'ShoppingBag', tint: '#E1F4EA', color: '#1C7049' },
+  staff: { title: 'Yönetim', icon: 'shield-checkmark-outline', jelly: 'Approval', tint: '#E0EEFA', color: '#1F62A8' },
 };
 /** Ana sayfadaki sıra. */
 const groups: ReadonlyArray<{ title: string; items: readonly PageId[] }> = [
   { title: 'Uygulama', items: ['notifications', 'look', 'language', 'assistant'] },
   { title: 'Yolculuk', items: ['route', 'sound', 'vehicle', 'drives', 'map', 'history'] },
-  { title: 'Gizlilik ve destek', items: ['data', 'help', 'about', 'business'] },
+  { title: 'İşletmeler için', items: ['company', 'business'] },
+  { title: 'Gizlilik ve destek', items: ['data', 'help', 'about'] },
+  // Yalnız yönetim yetkisi olan hesapta (sunucu söyler).
+  { title: 'Orvian ekibi', items: ['staff'] },
 ];
 
 /** Uygulamanın ortak mor paleti (TravelUI). Ayarlar bir ara maviydi, öteki ekranlardan kopuk duruyordu (27 Aralık 2026). */
@@ -165,6 +173,7 @@ const searchIndex: Array<{ label: string; page: PageId; words: string }> = [
   { label: 'Bize yaz', page: 'help', words: 'destek yardım iletişim sorun hata öneri şikâyet mail' },
   { label: 'Gizlilik Politikası', page: 'about', words: 'kvkk koşullar sözleşme yasal' },
   { label: 'Orvian’da reklam ver', page: 'business', words: 'işletme sponsor tanıtım banner' },
+  { label: 'İşletme hesabı', page: 'company', words: 'işletme dükkân mağaza restoran otel kafe rehber onay rozet' },
   { label: 'Orvian’ı paylaş', page: 'about', words: 'arkadaş öner davet' },
 ];
 
@@ -194,7 +203,7 @@ function fold(text: string) {
 }
 
 
-export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Props) {
+export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts, start }: Props) {
   const { bottom } = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const reduce = useReduceMotion();
@@ -245,6 +254,7 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
   // Ayarlar kapandıktan sonra açılacak sayfa (iOS'ta iki sayfa aynı anda açılamaz: kapanma bitince açılır).
   const afterDismiss = useRef<(() => void) | undefined>(undefined);
   const progress = useRef(new Animated.Value(0)).current;
+  const parent = useRef<PageId | null>(null);
   const ios = Platform.OS === 'ios';
   const version = Constants.expoConfig?.version ?? '1.0.0';
 
@@ -264,7 +274,6 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
     Animated.timing(progress, { toValue: value, duration: reduce ? 0 : value ? 340 : 260, easing: Easing.out(Easing.cubic), useNativeDriver: true })
       .start(({ finished }) => { if (finished) done?.(); });
   }
-  const parent = useRef<PageId | null>(null);
   function openInner(from: PageId, next: PageId) {
     parent.current = from;
     setPage(next);
@@ -341,6 +350,13 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
       .catch(() => Alert.alert(t('E-posta açılamadı'), legalContact));
   }
   const openUrl = (url: string) => { Linking.openURL(url).catch(() => undefined); };
+
+  useEffect(() => {
+    if (!visible || !start) return;
+    parent.current = null;
+    setPage(start);
+    progress.setValue(1);
+  }, [visible, start, progress]);
 
   // --- Ana sayfa özetleri ---
   const guest = auth.status === 'guest';
@@ -666,6 +682,8 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
         </Group>
       </>;
       case 'business': return <SponsorForm onSent={back} />;
+      case 'company': return <BusinessAccount />;
+      case 'staff': return social.me?.role ? <StaffPanel /> : null;
       case 'licenses': return <>
         <Group title={t('Kaynaklar')}>
           {sources.map((source, index) => <Row key={source.name} icon="server" title={source.name} subtitle={source.detail}
@@ -721,8 +739,8 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts }: Pr
       </View> : null}
 
       {groups.map((group) => {
-        const items = group.items.filter((id) => id !== 'notifications' || showPush);
-        return <Group key={group.title} title={group.title}>
+        const items = group.items.filter((id) => id === 'notifications' ? showPush : id === 'staff' ? Boolean(social.me?.role) : id !== 'company' || social.enabled);
+        return items.length === 0 ? null : <Group key={group.title} title={group.title}>
           {items.map((id, index) => <Row key={id} icon={pages[id].icon} jelly={pages[id].jelly} title={pages[id].title} summary={summaries[id]} tint={pages[id].tint} color={pages[id].color}
             onPress={() => open(id)} last={index === items.length - 1} />)}
         </Group>;

@@ -9,6 +9,7 @@ import { FREE_VOICE_MS, freeTier, giftRoute, PLUS, plusHook, plusOf, syncPlus } 
 import { acceptedLanguage, dirOf, langOf, mailText, pageText, pushText } from './strings.js';
 import { profanityFilter } from './profanity.js';
 import { sponsorRoute } from './sponsors.js';
+import { businessOf, businessRoute, notifyBusiness, roleOf, staffRoute } from './accounts.js';
 import { CHAT_LEVEL, chatExtras } from './messages.js';
 import { dropMember, dropStory, purgeStories, readPoll, savePoll, STORY_MS, storyRoute } from './stories.js';
 import { visitRoute } from './visits.js';
@@ -836,6 +837,9 @@ function accountDeletion(db,meId) {
     db.prepare('DELETE FROM email_codes WHERE user = ?1 OR email IN (SELECT email FROM email_logins WHERE user = ?1)').bind(meId),
     db.prepare('DELETE FROM email_logins WHERE user = ?1').bind(meId),
     db.prepare('DELETE FROM tokens WHERE user = ?1').bind(meId),
+    db.prepare("DELETE FROM sponsor_stats WHERE target = 'biz:' || ?1").bind(meId),
+    db.prepare('DELETE FROM business_accounts WHERE member = ?1').bind(meId),
+    db.prepare('DELETE FROM account_roles WHERE member = ?1').bind(meId),
     db.prepare('DELETE FROM users WHERE id = ?1').bind(meId),
   ];
 }
@@ -1375,6 +1379,7 @@ async function route(request, env, ctx) {
   }
   if (path.startsWith('/v1/campaigns/') || path === '/v1/campaigns' || path === '/v1/sponsored-places' || path.startsWith('/v1/sponsored-places/') || path.startsWith('/v1/console/')) {
     const answer = await consoleRoute(request, db, { json, fail, sha256, newId, cleanText, fold, randomToken, passwordHash, accountDeletion,
+      businessNotice: (row, approve) => notifyBusiness(env, ctx, notifyUser, row, approve),
       strike: async () => limited(env, 'console-key', await who(request, env), 20, 600_000) });
     // Yönetim yolları tarayıcıdan çağrılmaz: hiçbir site sonucu okuyamasın.
     if (path.startsWith('/v1/console/')) for (const name of Object.keys(cors)) answer.headers.delete(name);
@@ -1824,6 +1829,9 @@ async function route(request, env, ctx) {
     return json({ plus: await syncPlus(env, meId, now) });
   }
   if (path === '/v1/plus/gift') return giftRoute(request, env, ctx, { me, method, now }, { json, fail, limited, readBody: readMessageBody, notifyUser });
+  // Yönetici ve işletme hesapları (30 Aralık 2026): accounts.js
+  if (segments[1] === 'staff') return staffRoute(request, env, ctx, { me, segments, method, url, now, origin }, { json, fail, limited, readBody: readMessageBody, cleanText, fold, mediaUrl, notifyUser });
+  if (segments[1] === 'business') return await businessRoute(request, env, { me, path, method, now }, { json, fail, limited, readBody: readMessageBody, cleanText, offensive }) ?? fail(404, 'İçerik bulunamadı.');
   if (path === '/v1/visits') return visitRoute(request, env, { me, method, url, now }, { json, fail, limited, readBody: (req) => readMessageBody(req, 80_000) });
   if (segments[1] === 'groups' || segments[1] === 'group-events') {
     const handled = await groupRoute(request, env, ctx, { me, segments, method, url, now, origin },
@@ -1924,7 +1932,8 @@ async function route(request, env, ctx) {
   if (path === '/v1/me') {
     if (method === 'GET') {
       const chosen = await db.prepare('SELECT handle FROM chosen_handles WHERE member=?').bind(meId).first();
-      return json({ user: {...userView(origin, me), chosen: chosen?.handle === me.handle} });
+      const role = await roleOf(db, meId);
+      return json({ user: {...userView(origin, me), chosen: chosen?.handle === me.handle, ...(role ? { role } : {})} });
     }
     if (method === 'PATCH') {
       const body = await request.json().catch(() => null);
@@ -1958,7 +1967,8 @@ async function route(request, env, ctx) {
         const result=await db.batch([...writes,read]);
         const user=result[result.length-1].results[0];
         if (!user)return fail(401,'Oturum geçersiz');
-        return json({user:{...userView(origin,user),chosen:user.picked===user.handle}});
+        const role=await roleOf(db,meId);
+        return json({user:{...userView(origin,user),chosen:user.picked===user.handle,...(role?{role}:{})}});
       } catch (e) {
         if (String(e).includes('UNIQUE constraint failed: users.handle')) return fail(409,'Kullanıcı adı alınmış.');
         throw e;
@@ -1997,6 +2007,7 @@ async function route(request, env, ctx) {
     return json({ user: { ...userView(origin, row), relation: await relation(env, meId, row.id), posts: counts.posts, friends: counts.friends,
       // Katıldığı ay yeter; gün ve saat verilmez.
       joined: row.created_at ? new Date(row.created_at).toISOString().slice(0, 7) : undefined,
+      ...(row.biz ? { business: await businessOf(db, row.id) } : {}), ...(await roleOf(db, row.id) ? { staff: true } : {}),
       groups: row.id === meId ? [] : await groupsInCommon(db, meId, row.id, now, (cover) => mediaUrl(origin, cover)) } });
   }
 

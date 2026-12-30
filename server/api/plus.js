@@ -12,9 +12,9 @@ import { storeEnabled, subscriber } from './journeyStore.js';
 export const FREE_ASKS = 5;
 export const FREE_VOICE_MS = 60_000;
 
-/** `users u` satırına eklenen sütun: Plus'ın bittiği an ya da null. */
-export const PLUS = '(SELECT max(until, gift) FROM plus_members WHERE member = u.id) AS plus';
-export const plusOf = (row) => (Number(row?.plus) > Date.now() ? { plus: true } : {});
+/** `users u` satırına eklenen sütunlar: Plus'ın bittiği an ya da null; onaylı işletme hesabının türü ya da null (accounts.js). */
+export const PLUS = "(SELECT max(until, gift) FROM plus_members WHERE member = u.id) AS plus, (SELECT kind FROM business_accounts WHERE member = u.id AND status = 'approved') AS biz";
+export const plusOf = (row) => ({ ...(Number(row?.plus) > Date.now() ? { plus: true } : {}), ...(row?.biz ? { biz: row.biz } : {}) });
 /** Bu hesaba ücretsiz sınırlar uygulanır mı. `me`: `authenticate` satırı. */
 export const freeTier = (env, me) => storeEnabled(env) && !(Number(me?.plus) > Date.now());
 

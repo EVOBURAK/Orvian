@@ -10,7 +10,7 @@ export type Group = {
   /** Orvian'ın hazır grubu: adı ve açıklaması çevrilir, kurucusu yoktur. */
   official: boolean; open: boolean; members: number; role: GroupRole | null; nextEvent: number | null;
 };
-export type GroupPerson = { id: string; name: string; handle: string; avatar: string | null; plus?: boolean; role?: GroupRole };
+export type GroupPerson = { id: string; name: string; handle: string; avatar: string | null; plus?: boolean; biz?: string; role?: GroupRole };
 export type GroupEvent = {
   id: string; title: string; text: string; place: string | null; at: number; point: GeoPoint | null;
   author: GroupPerson; going: number; joined: boolean; people: GroupPerson[];

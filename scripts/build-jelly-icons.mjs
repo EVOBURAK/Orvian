@@ -18,7 +18,7 @@ const from = process.argv[2];
 if (!from || !existsSync(join(from, 'source'))) throw new Error('Kullanım: node scripts/build-jelly-icons.mjs <madeofjelly paketinin klasörü>');
 /** Uygulamada kullanılanlar. Yenisi gerekince adı buraya eklenir, betik yeniden çalıştırılır. */
 const icons = ('Agent Alarm Announce Approval Bell Bookmark Briefcase Calendar Camera Car Checklist Clock Cloud Coffee Compass Contact Coupon Gem Gift Globe Headphones History ' +
-  'Image Info Invite Knowledge Layers Lightbulb Like Location Lock LogOut Map Medal Moon Navigation Palette Phone Pin Plane Plus Reply Rocket Search Settings Share ShieldAlert Smartphone Sparkles ' +
+  'Image Info Invite Knowledge Layers Lightbulb Like Location Lock LogOut Map Medal Moon Navigation Palette Phone Pin Plane Plus Reply Rocket Search Settings Share ShieldAlert ShoppingBag Smartphone Sparkles ' +
   'Star Sun Swap Target Ticket Translate Trash Trophy TokenUsage Typing User Users Verified Volume Wallet Warning').split(' ');
 /** Uygulamada mor yok (kullanıcı kararı): paketin moru uygulamanın mavisine çekilir. */
 const recolor = { '#977AFF': '#5B8DEF', '#8D5CFF': '#4C7FF0' };

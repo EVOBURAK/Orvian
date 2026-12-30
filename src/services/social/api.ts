@@ -1,3 +1,4 @@
+import type { BusinessProfile, StaffRole } from './accounts';
 import type { Group } from './groups';
 import { File, UploadTask } from 'expo-file-system';
 import { discardLabFile } from '../media/lab';
@@ -13,15 +14,19 @@ export const apiBase = (process.env.EXPO_PUBLIC_ORVIAN_API_URL ?? '').replace(/\
 export const apiEnabled = Boolean(apiBase);
 
 export type SocialUser = { chosen?:boolean; id: string; name: string; handle: string; avatar: string | null; bio: string | null;
-  /** Orvian Plus üyesi: mavi tik (29 Aralık 2026). */
-  plus?: boolean };
+  /** Orvian Plus üyesi: mavi tik (29 Aralık 2026). `biz`: onaylı işletme hesabının türü (30 Aralık). */
+  plus?: boolean; biz?: string;
+  /** Yalnız kendi hesabında (/v1/me): uygulama içi yönetim yetkisi. */
+  role?: StaffRole };
 export type Relation = 'none' | 'friend' | 'outgoing' | 'incoming' | 'self';
 export type SocialPerson = SocialUser & { relation?: Relation; since?: number; posts?: number; friends?: number;
   /** "2026-11": katıldığı ay · groups: ikinizin de üyesi olduğu gruplar (yalnız profil isteğinde). */
-  joined?: string; groups?: Group[] };
+  joined?: string; groups?: Group[];
+  /** İşletmenin kartı ve "Orvian ekibi" işareti (yalnız profil isteğinde). */
+  business?: BusinessProfile; staff?: boolean };
 export type RemotePost = {
   id: string;
-  author: { id: string; name: string; handle: string; avatar: string | null; plus?: boolean };
+  author: { id: string; name: string; handle: string; avatar: string | null; plus?: boolean; biz?: string };
   title: string | null; text: string; location: string | null; kind: string | null; tags: string[];
   point: { latitude: number; longitude: number } | null;
   photo: string | null; aspect: number | null;
@@ -30,7 +35,7 @@ export type RemotePost = {
   group?: { id: string; name: string };
   likes: number; comments: number; liked: boolean;
 };
-export type RemoteComment = { id: string; text: string; createdAt: number; mine: boolean; author: { id: string; name: string; handle: string; avatar: string | null; plus?: boolean };
+export type RemoteComment = { id: string; text: string; createdAt: number; mine: boolean; author: { id: string; name: string; handle: string; avatar: string | null; plus?: boolean; biz?: string };
   /** 12 Aralık 2026: yanıtın bağlı olduğu üst yorum (tek seviye), sabitli mi (gönderi sahibi), beğeni. Eski sunucuda yok. */
   parent?: string | null; pinned?: boolean; likes?: number; liked?: boolean };
 

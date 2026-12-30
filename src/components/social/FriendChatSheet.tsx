@@ -1,3 +1,5 @@
+import { useNavigation } from '@react-navigation/native';
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -8,6 +10,7 @@ import type { KeyboardEvent } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSocial } from '../../context/SocialContext';
 import { haptics } from '../../services/haptics';
+import type { RootTabParamList } from '../../navigation/types';
 import type { SocialPerson } from '../../services/social/api';
 import { clearChatPhotos } from '../../services/social/messages';
 import type { FriendMessage } from '../../services/social/messages';
@@ -62,12 +65,13 @@ function ChatThreadView({ visible, friend, startAt, onBack, onLeave, back }: { v
   return <View style={styles.chatColumn}>
     <Thread key={(meId ?? 'no-user') + ':' + friend.id} visible={visible} friend={friend} startAt={startAt} meId={meId} bearer={bearer} back={back}
       onBack={onBack} onLeave={onLeave} onProfile={openProfile} onReport={reportMessage} />
-    <ChatProfile open={profileOpen} friend={friend} onClose={closeProfile} onBlocked={onBack} />
+    <ChatProfile open={profileOpen} friend={friend} onClose={closeProfile} onBlocked={onBack} onLeave={onLeave} />
   </View>;
 }
 
 /** Sohbetin içinde sağdan kayan kişi profili (Profil sayfasıyla aynı kartlar). Geri: başlıktaki ok ya da Android geri tuşu. */
-function ChatProfile({ open, friend, onClose, onBlocked }: { open: boolean; friend: SocialPerson; onClose: () => void; onBlocked: () => void }) {
+function ChatProfile({ open, friend, onClose, onBlocked, onLeave }: { open: boolean; friend: SocialPerson; onClose: () => void; onBlocked: () => void; onLeave: () => void }) {
+  const navigation = useNavigation<BottomTabNavigationProp<RootTabParamList>>();
   const { width } = useWindowDimensions();
   const reduce = useReduceMotion();
   const [shown, setShown] = useState(open);
@@ -81,7 +85,7 @@ function ChatProfile({ open, friend, onClose, onBlocked }: { open: boolean; frie
   useBackLayer(open, onClose);
   if (!shown) return null;
   return <Animated.View accessibilityViewIsModal={open} style={[styles.profileLayer, { transform: [{ translateX: slide.interpolate({ inputRange: [0, 1], outputRange: [0, I18nManager.isRTL ? -width : width] }) }] }]}>
-    <PersonProfile person={friend} back onClose={onClose} onBlocked={onBlocked} />
+    <PersonProfile person={friend} back onClose={onClose} onBlocked={onBlocked} onDirections={(directionsTo) => { navigation.navigate('Harita', { directionsTo }); onLeave(); }} />
   </Animated.View>;
 }
 

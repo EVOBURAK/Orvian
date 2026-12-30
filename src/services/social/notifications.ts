@@ -7,7 +7,7 @@ import { t } from '../../i18n';
  * ekranın üstünde kısa bir afişle gösterilir. Kilit ekranı bildirimi (push): services/pushNotifications.ts +
  * sunucu /v1/push-tokens (expo-notifications yerel modül: yeni derleme ister, OTA ile gelmez).
  */
-export type NotificationUser = { id: string; name: string; handle: string; avatar: string | null; plus?: boolean };
+export type NotificationUser = { id: string; name: string; handle: string; avatar: string | null; plus?: boolean; biz?: string };
 export type RemoteNotification = {
   id: string;
   type: 'friend_request' | 'friend_accepted' | 'like' | 'comment';

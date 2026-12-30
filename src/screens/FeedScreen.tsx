@@ -451,7 +451,7 @@ function CommunityFeed() {
     if (shared) return remoteCard(shared, place);
     // Yalnız bu cihazda duran paylaşım (topluluğa bağlı değilken yazılan).
     const photo = localPhoto(item.entry), isLiked = liked.has(post.id);
-    return <FeedCard author={profileName || t('Gezgin')} plus={social.me?.plus} avatar={profilePhotoUri} location={post.location || undefined} time={ageLabel(post.createdAt, now)}
+    return <FeedCard author={profileName || t('Gezgin')} plus={social.me?.plus} biz={social.me?.biz} avatar={profilePhotoUri} location={post.location || undefined} time={ageLabel(post.createdAt, now)}
       note={social.enabled ? t('Yalnız sende') : undefined} title={post.title} body={post.text} photo={photo} photoAspectRatio={post.photoAspectRatio}
       liked={isLiked} likeCount={isLiked ? 1 : 0} commentCount={commentsByPost.get(post.id)?.length} saved={post.placeId ? saved.has(post.placeId) : savedPosts.has(post.id)}
       onLike={() => { haptics.light(); toggleLike(post.id); }} onSave={() => { haptics.light(); if (post.placeId) toggleSaved(post.placeId); else toggleSavedPost(post.id); }}
@@ -462,7 +462,7 @@ function CommunityFeed() {
           { text: t('Vazgeç'), style: 'cancel' }, { text: t('Sil'), style: 'destructive', onPress: () => { removeFeedPost(post.id); haptics.success(); } }]) },
         { text: t('Vazgeç'), style: 'cancel' }])}
       onPlace={place ? () => { haptics.light(); showPlace(place); } : undefined} onPhoto={photo ? () => setPanel({ kind: 'photo', photo }) : undefined} />;
-  }, [commentsByPost, liked, now, openPlace, profileName, profilePhotoUri, remoteCard, removeFeedPost, saved, savedPosts, showPlace, social.enabled, social.me?.plus, toggleLike, toggleSaved, toggleSavedPost]);
+  }, [commentsByPost, liked, now, openPlace, profileName, profilePhotoUri, remoteCard, removeFeedPost, saved, savedPosts, showPlace, social.enabled, social.me?.biz, social.me?.plus, toggleLike, toggleSaved, toggleSavedPost]);
 
   // Akış ilk dolduğunda kartlar sırayla yükselir; sonradan kaydırılıp gelenler düz çizilir.
   const rowsBorn = useRef(0);
@@ -644,7 +644,7 @@ function CommunityFeed() {
         onOpenPlace={place ? () => { closePanel(); openPlace(place); } : undefined} />;
     })() : null}
     <PeopleSheet visible={panel?.kind === 'people'} onClose={closePanel} />
-    <PersonProfileSheet person={panel?.kind === 'person' ? panel.person : null} onClose={closePanel} />
+    <PersonProfileSheet person={panel?.kind === 'person' ? panel.person : null} onClose={closePanel} onDirections={(target) => { closePanel(); directions(target); }} />
     {FriendInboxSheet ? <FriendInboxSheet visible={inboxOpen} onClose={closeInbox} openChat={chatRequest} /> : null}
     {panel?.kind === 'photo' ? <PhotoViewer photo={panel.photo} onClose={closePanel} /> : null}
     {GroupSheet && group ? <GroupSheet key={group.id} id={group.id} initial={group.initial ?? groups.mine?.find((item) => item.id === group.id)} onClose={() => setGroup(undefined)} onDirections={directions} /> : null}

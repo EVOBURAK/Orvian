@@ -6,6 +6,7 @@ import type { PropsWithChildren } from 'react';
 import { Platform } from 'react-native';
 import { useAppForeground } from '../services/appForeground';
 import { googleIdToken } from '../services/googleSignIn';
+import { forgetBusiness } from '../services/social/accounts';
 import { api, apiEnabled, ApiError, setApiToken, uploadPhoto } from '../services/social/api';
 import type { Relation, SocialPerson, SocialUser } from '../services/social/api';
 import { fetchNotifications } from '../services/social/notifications';
@@ -114,6 +115,7 @@ export function SocialProvider({ children }: PropsWithChildren) {
 
   // Bağlan: kayıtlı anahtar varsa onu kullan, yoksa profil adıyla hesap aç.
   useEffect(() => {
+    forgetBusiness();
     if (!apiEnabled || !accountId) { setApiToken(undefined); setMe(undefined); setLists(empty); setStatus(apiEnabled ? 'connecting' : 'off'); return undefined; }
     let active = true;
     setStatus('connecting');

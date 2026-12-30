@@ -29,7 +29,8 @@ export type RootTabParamList = {
     openGroup?: { id: string; request: number };
     /** Profil › Paylaşımlar: yeni paylaşım ya da hikâye penceresi açık gelir. */
     compose?: { mode: 'post' | 'story'; request: number } } | undefined;
-  Profil: { openArchive?: boolean } | undefined;
+  /** `openBusiness`: işletme başvurusu bildirimi, Ayarlar'ı İşletme hesabı sayfasıyla açar. */
+  Profil: { openArchive?: boolean; openBusiness?: number } | undefined;
 };
 
 /** Sekme ekranları: çizilmiş çubuk ve iOS 26 yerel çubuk aynı ekranları kullanır (navigation/route özelliklerini gezgin verir). */

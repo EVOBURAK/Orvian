@@ -336,6 +336,15 @@ CREATE TABLE IF NOT EXISTS sponsor_deals (
 CREATE TABLE IF NOT EXISTS sponsor_leads (id TEXT PRIMARY KEY, name TEXT NOT NULL, contact TEXT NOT NULL, city TEXT, tier INTEGER NOT NULL DEFAULT 1, note TEXT, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS partner_links (kind TEXT PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL DEFAULT 0);
 
+-- Yönetici ve işletme hesapları (30 Aralık 2026, accounts.js). role: mod | admin, yalnız yönetim konsolundan verilir.
+-- status: pending | approved | rejected · place: konsolun bağladığı sponsorlu yer (sponsored_places.id).
+CREATE TABLE IF NOT EXISTS account_roles (member TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, role TEXT NOT NULL, granted_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS business_accounts (
+ member TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, kind TEXT NOT NULL, about TEXT, phone TEXT, url TEXT, address TEXT, hours TEXT,
+ lat REAL, lon REAL, status TEXT NOT NULL DEFAULT 'pending', note TEXT, place TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, reviewed_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS business_accounts_status ON business_accounts(status, updated_at);
+
 -- Gruplar (30 Aralık 2026, groups.js). Hazır grupların sahibi yoktur (official = 1). role: owner | admin | member | pending.
 CREATE TABLE IF NOT EXISTS travel_groups (
  id TEXT PRIMARY KEY, name TEXT NOT NULL, search TEXT NOT NULL, topic TEXT NOT NULL, about TEXT, city TEXT, cover TEXT,

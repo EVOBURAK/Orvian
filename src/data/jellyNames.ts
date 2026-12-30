@@ -47,6 +47,7 @@ export type JellyName =
   | 'Settings'
   | 'Share'
   | 'ShieldAlert'
+  | 'ShoppingBag'
   | 'Smartphone'
   | 'Sparkles'
   | 'Star'

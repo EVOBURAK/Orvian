@@ -244,7 +244,7 @@ const ConversationRow = memo(function ConversationRow({ row, meId, modern, draft
     </View>
     <View style={styles.spread}>
       <View style={styles.nameRow}>
-        <PersonName style={styles.name} name={friend.name} plus={friend.plus} />
+        <PersonName style={styles.name} name={friend.name} plus={friend.plus} biz={friend.biz} />
         {muted ? <Ionicons name="notifications-off" size={13} color="#9187A0" /> : null}
       </View>
       {conversation?.typing ? <Text numberOfLines={1} style={[styles.meta, styles.typing]}>{t('yazıyor…')}</Text>
@@ -278,7 +278,7 @@ const FoundRow = memo(function FoundRow({ row, query, meId, actions }: { row: Ro
   return <SpringPressable accessibilityRole="button" accessibilityLabel={row.friend.name + ': ' + text} onPress={() => actions.open(row)} scaleTo={0.97} style={styles.row}>
     <PersonAvatar name={row.friend.name} avatar={row.friend.avatar} size={42} />
     <View style={styles.spread}>
-      <PersonName style={styles.name} name={row.friend.name} plus={row.friend.plus} />
+      <PersonName style={styles.name} name={row.friend.name} plus={row.friend.plus} biz={row.friend.biz} />
       <Text numberOfLines={2} style={styles.meta}>{message.senderId === meId ? t('Sen') + ': ' : ''}{message.photo ? '📷 ' : ''}
         {highlightParts(text, query).map((part, index) => part.hit ? <Text key={index} style={styles.hit}>{part.text}</Text> : part.text)}</Text>
     </View>

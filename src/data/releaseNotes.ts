@@ -9,12 +9,13 @@ export type ReleaseNote = { icon: IconName; title: string; detail: string };
 export type Release = { id: string; title: string; notes: ReleaseNote[] };
 
 export const currentRelease: Release = {
-  id: 'orvian-gruplar-2026-12-30',
-  title: 'Gruplar, garaj ve yeni Akış',
+  id: 'orvian-hikaye-2026-12-30',
+  title: 'Yeni rota ekranı ve hikâyeler',
   notes: [
-    { icon: 'people-outline', title: 'Gruplar ve buluşmalar', detail: 'Dağcılar, kampçılar, motorcular: ilgini bul, birlikte yola çık.' },
-    { icon: 'car-sport-outline', title: 'Garajın', detail: 'Aracını seç, rengini ver; yakıtını tahmin edelim, haritada o gitsin.' },
-    { icon: 'volume-high-outline', title: 'Navigasyon senin dilinde', detail: 'Sesli yönlendirme artık on iki dilde konuşuyor.' },
-    { icon: 'paw-outline', title: 'Orvian’ın yeni yüzü', detail: 'Bir gözü mavi, bir gözü kehribar Van kedisi seni bekliyor.' },
+    { icon: 'navigate-outline', title: 'Rota planlamak daha kolay', detail: 'Varışını seç, durakları biz en kısa sıraya dizelim.' },
+    { icon: 'aperture-outline', title: 'Hikâyeler yenilendi', detail: 'Yazı, çıkartma, anket ve yer ekle; kimler görmüş bak.' },
+    { icon: 'briefcase-outline', title: 'Gezini üç adımda kur', detail: 'Yeri ve günleri seç, planın hazır gelsin.' },
+    { icon: 'card-outline', title: 'MüzeKart nerede geçiyor?', detail: 'Müze ve ören yerlerinde artık yazıyor.' },
+    { icon: 'storefront-outline', title: 'İşletme hesabı', detail: 'İşletmeni Orvian’da aç, gezginler seni bulsun.' },
   ],
 };

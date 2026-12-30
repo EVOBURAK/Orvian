@@ -268,7 +268,8 @@ Taslakta 11 veri türü var, **henüz yayınlanmadı**; aşağıdaki tablo eksik
 | Kullanıcı kimliği | hesap kimliği | Evet |
 | Cihaz kimliği | bildirim anahtarı | Evet |
 | Ürün etkileşimi (Product Interaction) | uygulamanın en son kullanıldığı saat (kişi araması sırası), mesajda okundu ve yazıyor bilgisi, hikâyeyi görenler ve anket oyları | Evet |
-| Telefon numarası (Phone Number) | işletmenin reklam başvurusunda kendi yazdığı telefon | Evet |
+| Telefon numarası (Phone Number) | işletme hesabında ve reklam başvurusunda işletmenin kendi yazdığı telefon | Evet |
+| Fiziksel adres (Physical Address) | işletme hesabında yazılan iş yeri adresi (`app.json` bildirimine sonraki derlemede eklenir) | Evet |
 | Reklam verileri (Advertising Data) | sponsorlu içeriğin toplam görülme ve dokunma sayısı; amaç Third-Party Advertising | Hayır |
 
 (Satın alma geçmişi yalnız Orvian Plus açılınca eklenir; `app.json` bildiriminde şimdiden var, sorun olmaz.)

@@ -23,11 +23,11 @@ const packages: ReadonlyArray<{ tier: 1 | 2 | 3; icon: IconName; title: string; 
 const offersPackages = Platform.OS !== 'ios';
 
 /** İşletme başvurusu (30 Aralık 2026): yönetim konsoluna düşer. Uygulamada ödeme alınmaz; fiyat ve tarih görüşmede belirlenir. */
-export function SponsorForm({ onSent }: { onSent?: () => void }) {
+export function SponsorForm({ onSent, initial }: { onSent?: () => void; /** İşletme hesabından açılınca bilinenler dolu gelir. */ initial?: { name: string; contact: string; city: string } }) {
   const [tier, setTier] = useState<1 | 2 | 3>(offersPackages ? 2 : 1);
-  const [name, setName] = useState('');
-  const [contact, setContact] = useState('');
-  const [city, setCity] = useState('');
+  const [name, setName] = useState(initial?.name ?? '');
+  const [contact, setContact] = useState(initial?.contact ?? '');
+  const [city, setCity] = useState(initial?.city.slice(0, 60) ?? '');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);

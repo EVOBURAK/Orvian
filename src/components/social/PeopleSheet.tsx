@@ -178,7 +178,7 @@ export function PersonRow({ person, divider, onChat }: { person: SocialPerson; d
     </Pressable>
     <Pressable accessibilityRole="button" accessibilityLabel={t('{name} profilini aç', { name: person.name })} accessibilityHint={t('Seçenekler için basılı tut')}
       onPress={() => { haptics.selection(); setProfileOpen(true); }} onLongPress={more} style={styles.copy}>
-      <PersonName style={styles.name} name={person.name} plus={person.plus} />
+      <PersonName style={styles.name} name={person.name} plus={person.plus} biz={person.biz} />
       <Text style={styles.muted} numberOfLines={1}>@{person.handle}{relation === 'incoming' ? ' · ' + t('seni eklemek istiyor') : ''}</Text>
     </Pressable>
     {onChat && relation === 'friend' ? <Pressable accessibilityRole="button" accessibilityLabel={t('{name} ile mesajlaş', { name: person.name })}

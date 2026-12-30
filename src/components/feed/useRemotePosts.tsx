@@ -30,7 +30,7 @@ export function useRemoteCard({ toggleLike, now, onComments, onMenu, onPerson, o
     const post = remoteToPost(shared), own = shared.author.id === me?.id;
     const person: SocialPerson = { ...shared.author, bio: null };
     const relation = own || !onPerson ? 'self' : relationOf(shared.author.id);
-    return <FeedCard author={own ? profileName || shared.author.name : shared.author.name} plus={own ? me?.plus : shared.author.plus}
+    return <FeedCard author={own ? profileName || shared.author.name : shared.author.name} plus={own ? me?.plus : shared.author.plus} biz={own ? me?.biz : shared.author.biz}
       avatar={own ? profilePhotoUri ?? shared.author.avatar : shared.author.avatar} time={ageLabel(shared.createdAt, now)}
       note={shared.visibility === 'friends' ? t('Arkadaşlar') : undefined} group={shared.group && onGroup ? groupName(shared.group) : undefined}
       location={shared.location ?? undefined} title={shared.title ?? undefined} body={shared.text}

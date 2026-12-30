@@ -16,6 +16,7 @@ import { api, type RemotePost, type SocialPerson } from '../../services/social/a
 import type { Group } from '../../services/social/groups';
 import { useRemoteFeed } from '../../services/social/useRemoteFeed';
 import { useVisits, visitWhen, type VisitRow } from '../../services/social/visits';
+import { BusinessCard, type BusinessTarget } from '../business/BusinessCard';
 import { MediaGlass } from '../Glass';
 import { GroupCard } from '../groups/GroupParts';
 import { liquid } from '../liquid';
@@ -39,7 +40,7 @@ import { PersonPosts } from './PersonPosts';
  * fotoğrafı), taşan portre, künye, eylemler, sayılar; altında Paylaşımlar, Haritası ve Ortak gruplar sekmeleri.
  * Profil `GET /v1/users/:id`, paylaşımlar `GET /v1/feed?scope=user` (yalnız görebildiklerin).
  */
-export function PersonProfileSheet({ person, onClose }: { person: SocialPerson | null; onClose: () => void }) {
+export function PersonProfileSheet({ person, onClose, onDirections }: { person: SocialPerson | null; onClose: () => void; onDirections?: (target: BusinessTarget) => void }) {
   // Kapanırken içerik boşalmasın diye son kişi tutulur.
   const last = useRef(person);
   if (person) last.current = person;
@@ -48,7 +49,7 @@ export function PersonProfileSheet({ person, onClose }: { person: SocialPerson |
   useEffect(() => { setChat(false); }, [person?.id]);
   const Chat = useKeepMounted(chat) ? (require('./FriendChatSheet') as typeof import('./FriendChatSheet')).FriendChatSheet : null;
   return <Modal visible={Boolean(person)} animationType="slide" presentationStyle="overFullScreen" onRequestClose={onClose}>
-    {shown ? <PersonProfile key={shown.id} person={shown} onClose={onClose} onBlocked={onClose} onMessage={() => setChat(true)} /> : null}
+    {shown ? <PersonProfile key={shown.id} person={shown} onClose={onClose} onBlocked={onClose} onMessage={() => setChat(true)} onDirections={onDirections} /> : null}
     {Chat && shown ? <Chat visible={chat} friend={shown} onClose={() => setChat(false)} /> : null}
   </Modal>;
 }
@@ -57,8 +58,9 @@ type Tab = 'posts' | 'map' | 'groups';
 const accent = travel.accent;
 
 /** Profilin kendisi; sohbetin içinde sağdan kayan katmanda da kullanılır (`back`). */
-export function PersonProfile({ person, onClose, back, onMessage, onBlocked }: {
+export function PersonProfile({ person, onClose, back, onMessage, onBlocked, onDirections }: {
   person: SocialPerson; onClose: () => void; back?: boolean; onMessage?: () => void; onBlocked: () => void;
+  /** İşletme kartındaki yol tarifi: açık sayfaları kapatıp haritaya geçmek açanın işidir. */ onDirections?: (target: BusinessTarget) => void;
 }) {
   const social = useSocial();
   const { width } = useWindowDimensions();
@@ -181,9 +183,10 @@ export function PersonProfile({ person, onClose, back, onMessage, onBlocked }: {
         <Text style={styles.barName} numberOfLines={1}>{shown.name}</Text>
         {shown.plus ? <PlusBadge size={18} /> : null}
       </View>}>
-      <ProfileIdentity name={shown.name} plus={shown.plus} uri={shown.avatar} accent={accent} handle={shown.handle} badge={relation === 'friend' ? 'Arkadaşın' : undefined} bio={shown.bio}
-        link={<Facts joined={profile?.joined} plates={visits ? plates.length : 0} />} actions={actions} />
+      <ProfileIdentity name={shown.name} plus={shown.plus} biz={shown.biz} uri={shown.avatar} accent={accent} handle={shown.handle} badge={relation === 'friend' ? 'Arkadaşın' : undefined} bio={shown.bio}
+        link={<Facts joined={profile?.joined} plates={visits ? plates.length : 0} staff={profile?.staff} />} actions={actions} />
       <ProfileStats items={stats} />
+      {profile?.business ? <BusinessCard business={profile.business} memberId={relation === 'self' ? undefined : id} onDirections={onDirections} /> : null}
       <HighlightsRow author={shown} />
       <ProfileTabs items={tabs} value={tabs.some((item) => item.id === tab) ? tab : 'posts'} accent={accent} onChange={setTab} />
       <View style={styles.tabBody}>
@@ -208,11 +211,12 @@ export function PersonProfile({ person, onClose, back, onMessage, onBlocked }: {
 }
 
 /** Künyenin altındaki iki bilgi: gezgin seviyesi (ziyaretlerini paylaşıyorsa) ve ne zamandır burada olduğu. */
-function Facts({ joined, plates }: { joined?: string; plates: number }) {
+function Facts({ joined, plates, staff }: { joined?: string; plates: number; staff?: boolean }) {
   const [year, month] = (joined ?? '').split('-').map(Number);
   const stage = plates ? journeyStages[stageAt(plates)] : undefined;
-  if (!year && !stage) return null;
+  if (!year && !stage && !staff) return null;
   return <View style={styles.facts}>
+    {staff ? <Fact icon="shield-checkmark" text={t('Orvian ekibi')} /> : null}
     {stage ? <Fact icon={stage.icon} text={t(stage.title)} /> : null}
     {year ? <Fact icon="calendar-outline" text={t('{date} tarihinde katıldı', { date: new Date(year, month - 1, 1).toLocaleDateString(currentLocale(), { month: 'long', year: 'numeric' }) })} /> : null}
   </View>;

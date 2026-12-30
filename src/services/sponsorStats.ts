@@ -21,9 +21,10 @@ function flush() {
   void api('/v1/sponsor-events', { method: 'POST', body: { items }, auth: false, timeoutMs: 8000 }).catch(() => undefined);
 }
 
-/** `id`: 'sponsor-…' (haritadaki işletme), 'ad-…' (banner) ya da 'partner-…' (ortaklık). Aynı şeyi 10 dakikada bir kez "görüldü" sayar. */
+/** `id`: 'sponsor-…' (haritadaki işletme), 'ad-…' (banner), 'partner-…' (ortaklık) ya da 'biz-…' (işletme profili). Aynı şeyi 10 dakikada bir kez "görüldü" sayar. */
 export function countSponsor(id: string, event: SponsorEvent) {
-  const target = id.startsWith('sponsor-') ? 'place:' + id.slice(8) : id.startsWith('ad-') ? 'ad:' + id.slice(3) : id.startsWith('partner-') ? 'partner:' + id.slice(8) : undefined;
+  const target = id.startsWith('sponsor-') ? 'place:' + id.slice(8) : id.startsWith('ad-') ? 'ad:' + id.slice(3) : id.startsWith('partner-') ? 'partner:' + id.slice(8)
+    : id.startsWith('biz-') ? 'biz:' + id.slice(4) : undefined;
   if (!apiEnabled || !target || id === 'ad-orvian-partner') return;
   const key = target + '|' + event;
   if (event === 'view') {

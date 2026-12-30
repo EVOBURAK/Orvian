@@ -31,13 +31,14 @@ export async function sponsorRoute(request, db, { json, fail, newId, cleanText, 
     const sum = new Map();
     for (const item of items) {
       const n = Number(item?.n ?? 1);
-      if (!/^(ad|place|partner):[a-zA-Z0-9]{1,40}$/.test(item?.t) || !EVENTS.includes(item?.e) || !Number.isInteger(n) || n < 1) continue;
+      if (!/^(ad|place|partner|biz):[a-zA-Z0-9]{1,40}$/.test(item?.t) || !EVENTS.includes(item?.e) || !Number.isInteger(n) || n < 1) continue;
       const key = item.t + '|' + item.e;
       sum.set(key, Math.min(5, (sum.get(key) ?? 0) + n));
     }
     if (sum.size) await db.batch([...sum].map(([key, n]) => {
       const [target, event] = key.split('|'), id = target.slice(target.indexOf(':') + 1);
-      const table = target.startsWith('ad:') ? 'campaigns WHERE id' : target.startsWith('place:') ? 'sponsored_places WHERE id' : 'partner_links WHERE kind';
+      const table = target.startsWith('ad:') ? 'campaigns WHERE id' : target.startsWith('place:') ? 'sponsored_places WHERE id'
+        : target.startsWith('biz:') ? "business_accounts WHERE status='approved' AND member" : 'partner_links WHERE kind';
       return stmt(`INSERT INTO sponsor_stats(day,target,event,n) SELECT ?1,?2,?3,?4 WHERE EXISTS(SELECT 1 FROM ${table}=?5)
         ON CONFLICT(day,target,event) DO UPDATE SET n=n+excluded.n`, dayOf(now), target, event, n, id);
     }));

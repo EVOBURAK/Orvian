@@ -27,6 +27,8 @@ export type NotificationPayload =
   | { type: 'arrival' }
   /** Bir arkadaş Orvian Plus hediye etti. */
   | { type: 'plus_gift'; userId?: string }
+  /** İşletme başvurusu sonuçlandı. */
+  | { type: 'business' }
   | { type: 'test' }
   // Kişiye özel (smartNotifications.ts) ve sunucunun yeni türleri.
   | { type: 'friend_post'; postId?: string }

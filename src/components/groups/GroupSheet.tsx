@@ -163,7 +163,7 @@ export function GroupSheet({ id, initial, onClose, onDirections }: { id: string;
         <Text style={styles.sectionTitle}>{tn('{n} kişi katılmak istiyor', waiting.length)}</Text>
         {waiting.map((person) => <View key={person.id} style={styles.person}>
           <Pressable accessibilityRole="button" onPress={() => openPerson(person)} style={styles.personTap}><PersonAvatar name={person.name} avatar={person.avatar} size={44} />
-            <View style={styles.flex}><PersonName name={person.name} plus={person.plus} style={styles.personName} /><Text style={styles.personMeta} numberOfLines={1}>@{person.handle}</Text></View></Pressable>
+            <View style={styles.flex}><PersonName name={person.name} plus={person.plus} biz={person.biz} style={styles.personName} /><Text style={styles.personMeta} numberOfLines={1}>@{person.handle}</Text></View></Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={t('Reddet') + ', ' + person.name} disabled={busy} onPress={() => { void answer(person, 'remove'); }} style={[styles.round, liquid.quiet]}><Ionicons name="close" size={20} color={travel.ink} /></Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={t('Kabul et') + ', ' + person.name} disabled={busy} onPress={() => { void answer(person, 'accept'); }} style={[styles.round, liquid.primary]}><Ionicons name="checkmark" size={20} color="#FFFFFF" /></Pressable>
         </View>)}
@@ -213,7 +213,7 @@ export function GroupSheet({ id, initial, onClose, onDirections }: { id: string;
       <View style={styles.people}>{people.map((person) => <Pressable key={person.id} accessibilityRole="button" disabled={person.id === me?.id} onPress={() => { haptics.selection(); if (manager) memberMenu(person); else leaveMembers(person); }}
         style={({ pressed }) => [styles.personTap, pressed && styles.pressed]}>
         <PersonAvatar name={person.name} avatar={person.avatar} size={48} />
-        <View style={styles.flex}><PersonName name={person.name} plus={person.plus} style={styles.personName} /><Text style={styles.personMeta} numberOfLines={1}>@{person.handle}</Text></View>
+        <View style={styles.flex}><PersonName name={person.name} plus={person.plus} biz={person.biz} style={styles.personName} /><Text style={styles.personMeta} numberOfLines={1}>@{person.handle}</Text></View>
         {person.role === 'owner' || person.role === 'admin' ? <Text style={styles.role}>{t(roleText[person.role])}</Text> : null}
       </Pressable>)}</View>
     </Sheet>
@@ -221,7 +221,7 @@ export function GroupSheet({ id, initial, onClose, onDirections }: { id: string;
       onCountChange={(delta) => feed.patch(comments.id, (post) => ({ comments: Math.max(0, post.comments + delta) }))}
       onLike={() => { haptics.light(); void feed.toggleLike(comments); }} onShare={() => { void sharePost(remoteToPost(comments), undefined, comments); }} /> : null}
     {panel?.kind === 'photo' && panel.post.photo ? <PhotoViewer photo={{ source: { uri: panel.post.photo }, label: panel.post.title ?? undefined }} onClose={close} /> : null}
-    {PersonProfileSheet ? <PersonProfileSheet person={person} onClose={() => setPerson(null)} /> : null}
+    {PersonProfileSheet ? <PersonProfileSheet person={person} onClose={() => setPerson(null)} onDirections={onDirections ? (target) => { setPerson(null); onDirections(target); } : undefined} /> : null}
   </Modal>;
 }
 

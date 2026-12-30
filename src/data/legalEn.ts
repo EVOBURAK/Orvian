@@ -172,7 +172,9 @@ export function englishLegal({ contact, entity, address, minAge }: LegalFacts): 
             + 'your phone makes this choice, and your location is not sent anywhere for it.',
           'How many times sponsored content was seen and tapped per day (directions, call, website, coupon) is kept only as a total number; your account, device and location are not written with it.',
           'Links marked “Partner” (such as hotels, tours and car rental) take you to another website; the link can contain the city you are looking at. We may earn a commission from bookings. That website’s own privacy rules apply there.',
-          'If you send a business application, your business name, contact details and note are used only to reply to you; they are deleted when the matter is closed, after 180 days at the latest.',
+          'If you open a business account, the business name, type, description, phone number, website, address, location and opening hours you enter are shown to everyone on your profile once the Orvian team has approved them. '
+            + 'How many times per day your profile was opened and tapped is kept only as a total number; we do not record who looked. This information is deleted when you close the business account.',
+          'If you send an advertising application, your business name, contact details and note are used only to reply to you; they are deleted when the matter is closed, after 180 days at the latest.',
           'In versions that show Google AdMob ads, only non-personalised ads are requested. In that case Google can process your IP address, approximate location, device information, ad interactions and diagnostic data to deliver and measure ads and to prevent abuse. '
             + 'Your trip plans and GPS coordinates are not added to the ad request. Google’s privacy policy: https://policies.google.com/privacy',
         ] },
@@ -223,7 +225,7 @@ export function englishLegal({ contact, entity, address, minAge }: LegalFacts): 
           'Feed, friends, messages, share links and the cloud backup that comes with your account and that you can switch off at any time: performing the contract (KVKK Art. 5/2-c; GDPR Art. 6(1)(b)).',
           'Sending notifications: performing the contract (KVKK Art. 5/2-c; GDPR Art. 6(1)(b)); notifications are sent only if you allow them on your phone.',
           'Recognising and managing an Orvian Plus subscription: performing the contract (KVKK Art. 5/2-c; GDPR Art. 6(1)(b)).',
-          'Replying to the application you send for your business (business name, contact details, note): entering into a contract (KVKK Art. 5/2-c; GDPR Art. 6(1)(b)).',
+          'Reviewing your business account and showing it on your profile (business name, phone, website, address, location, hours) and replying to your advertising application (business name, contact details, note): entering into and performing a contract (KVKK Art. 5/2-c; GDPR Art. 6(1)(b)).',
           'Writing answers with artificial intelligence and collecting speed samples for traffic density, and showing your visits to your friends if you turn that on: your explicit consent (KVKK Art. 5/1; GDPR Art. 6(1)(a)). You can withdraw any of them at any time in Settings › My data and privacy; this does not affect processing that took place before.',
           'Checking the age limit when an account is opened: our legal obligation under Turkish law (KVKK Art. 5/2-ç) and our legitimate interest in keeping the community closed to children (GDPR Art. 6(1)(f)).',
           'Keeping the service secure, preventing fraud, spam and abuse, and reviewing reports: our legitimate interest, as long as it does not harm your fundamental rights and freedoms (KVKK Art. 5/2-f; GDPR Art. 6(1)(f)).',
@@ -245,7 +247,7 @@ export function englishLegal({ contact, entity, address, minAge }: LegalFacts): 
         ] },
         { title: '6. How long we keep data', paragraphs: [
           'Your data is kept as long as your account is open. When you delete your account, your profile, posts, messages and backup are permanently deleted from the server. '
-            + 'Verification codes are kept for 15 minutes, the lists of who viewed a story and voted in it for 48 hours, road reports for 30 minutes to 3 days depending on their type, traffic samples for two hours at most and business applications for 180 days at most.',
+            + 'Verification codes are kept for 15 minutes, the lists of who viewed a story and voted in it for 48 hours, road reports for 30 minutes to 3 days depending on their type, traffic samples for two hours at most and advertising applications for 180 days at most. Business account details stay until you close the business account.',
         ] },
         { title: '7. Your rights', paragraphs: [
           'Under Article 11 of the KVKK you have the right to learn whether your personal data is processed and to request information about it; to learn the purpose of the processing and whether the data is used for that purpose; '

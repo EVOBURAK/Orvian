@@ -54,6 +54,12 @@ assert.equal(vehicleAnswer('{"known":true,"average":95}', 'benzin'), null);
 assert.equal(vehicleAnswer('{"known":false,"average":7}', 'benzin'), null);
 assert.equal(vehicleAnswer('Yaklaşık 7 litre', 'benzin'), null);
 assert.deepEqual(vehicleAnswer('{"average":"17.2","low":20,"high":15}', 'elektrik'), { consumption: 17.2 });
+// Motor hacmi ve vites ayrı bir araçtır; saçma hacim yok sayılır.
+await call({ ...egea, engine: 1.6, gearbox: 'otomatik' });
+assert.deepEqual(JSON.parse(calls.at(-1).messages[1].content), { brand: 'Fiat', model: 'Egea 1.4', year: 2021, energy: 'petrol (gasoline)', engine: '1.6 litre', gearbox: 'automatic' });
+const asked = calls.length;
+assert.equal((await call({ ...egea, engine: 900, gearbox: 'x' })).data.cached, true);
+assert.equal(calls.length, asked);
 reply = 'bilmiyorum';
 assert.equal((await call({ ...egea, model: 'Uydurma' })).status, 422);
 console.log('Araç tahmini: oturum, önbellek, ad temizleme ve aralık denetimi geçti.');

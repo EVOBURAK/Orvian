@@ -144,7 +144,7 @@ export function englishLegal({ contact, entity, address, minAge }: LegalFacts): 
             + 'The posts, meetups and members of open groups can be seen by all users, those of groups that need approval only by members; someone looking at your profile sees only the groups you both belong to. '
             + 'When you leave a group your membership is deleted, and when you delete your account your group records are deleted too.',
           'Garage: your vehicle details, mileage, fuel log and drive report stay on your phone. If you want AI to estimate the consumption, we ask for your permission the first time; '
-            + 'only the make, model, year and fuel type are sent through the Orvian server to Cloudflare (Workers AI).',
+            + 'only the make, model, year, engine, gearbox and fuel type are sent through the Orvian server to Cloudflare (Workers AI).',
           'If you open your visits to friends (Province duel, or Settings › My data and privacy), the provinces you unlocked, the places you visited and the month of each visit are stored on the server; only friends who share their own visits can see them. '
             + 'The day, the time, your current location and places you added yourself are not sent. When you turn this off or delete your account, the record is deleted from the server.',
           'Private messages, the photos in them, voice messages and reactions are stored on the server together with the account identifiers of the sender and the recipient and the time of sending; only these two accounts can open them. '

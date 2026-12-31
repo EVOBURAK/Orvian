@@ -24,6 +24,7 @@ const copy: Record<PlusFeature, { title: string; n?: number; detail: string }> =
   trips: { title: 'Ücretsiz hesapta {n} gezi planlanır', n: countLimits.trips, detail: 'Biten geziler sayılmaz. Yenisi için birini sil ya da Orvian Plus’a geç.' },
   offline: { title: 'Ücretsiz hesapta {n} bölge indirilir', n: countLimits.offline, detail: 'Yeni bölge için eskisini sil ya da Orvian Plus’a geç.' },
   garage: { title: 'Ücretsiz hesapta garajda {n} araç durur', n: countLimits.garage, detail: 'Bütün araçlarını ayrı ayrı izlemek için Orvian Plus’a geç.' },
+  carDetails: { title: 'Aracının motoru Orvian Plus’ta', detail: 'Motor tipi, hacim, vites ve gerçek tüketiminle hesaplanır; LPG’li araçta gaz ve benzin ayrı. Ücretsiz hesapta ortalama araç kullanılır.' },
   fills: { title: 'Bu ayki {n} ücretsiz dolumunu yazdın', n: quotas.fills.n, detail: 'Orvian Plus’ta her dolumu yazarsın. Yazdıkların yerinde kalır.' },
   report: { title: 'Bütün yolculukların bir arada', detail: 'Geçmiş ayların raporu ve tablo dosyası Orvian Plus’ta.' },
   voice: { title: 'Ücretsiz hesapta sesli mesaj 1 dakika', detail: 'Orvian Plus’ta 3 dakikaya kadar konuşabilirsin.' },
@@ -75,8 +76,8 @@ function PlusCard({ feature, onClosed }: { feature: PlusFeature | 'page'; onClos
   const title = t(text.title, text.n === undefined ? undefined : { n: text.n });
   // Sayfa yasal metinler için pencere açar; pencere de bu kartı içerir. Döngü olmasın diye gerekince yüklenir.
   if (plans) {
-    const { PlusPage } = require('../plus/PlusPage') as typeof import('../plus/PlusPage');
-    return <PlusPage key="sayfa" onClosed={onClosed} />;
+    const { PlusVitrin } = require('../plus/vitrin/PlusVitrin') as typeof import('../plus/vitrin/PlusVitrin');
+    return <PlusVitrin key="sayfa" onClosed={onClosed} />;
   }
   return <GateCard title={title} onClosed={onClosed} footer={(close) => <>
     <TravelButton title={t('Orvian Plus’ı incele')} onPress={() => { haptics.selection(); setPlans(true); }} />

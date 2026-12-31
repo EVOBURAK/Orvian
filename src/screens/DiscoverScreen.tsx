@@ -31,6 +31,7 @@ import { startsFromHere, usePersonalRoutes, useSavePersonalRoute } from '../comp
 import type { PersonalRoute } from '../services/personalRoutes';
 import { houseAds as defaultAds, isAdId, useCampaigns } from '../data/houseAds';
 import { PartnerRow, SponsoredShelf } from '../components/sponsor/SponsorParts';
+import { PlusStory } from '../components/plus/vitrin/PlusSpot';
 import { countSponsor } from '../services/sponsorStats';
 import { ShortcutArt } from '../components/AnimatedArtwork';
 import { LocationProbe } from '../components/LocationProbe';
@@ -661,6 +662,7 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
   </View>;
   const promos = <>
     <SponsoredShelf active={active} center={(nearMe ? location : undefined) ?? regionPoint} onOpen={openSponsored} />
+    <PlusStory id="discover" style={styles.plusStory} />
     <PartnerRow active={active} city={broad ? 'Türkiye' : region} point={broad ? undefined : regionPoint} />
     <DiscoveryAd active={active && !selected && !filtersOpen && !routesOpen && !searchOpen && !placesOpen} />
   </>;
@@ -1014,6 +1016,7 @@ const styles = StyleSheet.create({
   editorialFeature: { marginTop: 16, marginHorizontal: -8 },
   editorialRoutes: { marginTop: 25 },
   sectionTitle: { color: '#15142B', fontSize: 27, lineHeight: 34, fontWeight: '900', letterSpacing: -0.65 },
+  plusStory: { marginTop: 26, marginHorizontal: 18 },
   placeShelf: { marginTop: 26, borderRadius: 28, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: '#FFFFFF',
     borderWidth: StyleSheet.hairlineWidth, borderColor: '#EAE5F5' },
   placeShelfHeader: { flexDirection: 'row', alignItems: 'center', minHeight: 94, paddingHorizontal: 17, paddingVertical: 9, gap: 8 },

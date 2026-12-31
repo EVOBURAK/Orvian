@@ -14,9 +14,12 @@ import {
   BREAK_LENGTH_S, estimateFuel, hazardMeta, overnightStop, planBreaks, routeElevation, routeWeather, timeProfile, weatherLook,
 } from '../../services/tripInsights';
 import type { ElevationProfile, HazardKind, RouteWeatherPoint } from '../../services/tripInsights';
-import { carName } from '../../services/garage';
+import { useFuelPrices } from '../../services/fuelPrices';
+import { carName, knowsCar } from '../../services/garage';
 import { fuelLabels, GarageSheet } from '../garage/Garage';
+import { PlusNudge } from '../plus/vitrin/PlusSpot';
 import { BestTime } from './BestTime';
+import { dual } from '../../appearance/darkColors';
 import { colors, spacing } from '../../theme';
 import { ui } from '../ScreenKit';
 import { t, tn, tLower, tType, currentLocale, currentLanguage } from '../../i18n';
@@ -81,6 +84,7 @@ export function TripPlanCard({ route, mode, towns, tone, onShowPoint }: Props) {
   const [weather, setWeather] = useState<{ status: 'idle' | 'loading' | 'ready' | 'error'; points: RouteWeatherPoint[] }>({ status: 'idle', points: [] });
   const [elevation, setElevation] = useState<ElevationProfile | undefined>();
   const [vehicle] = useVehicle();
+  const bulletin = useFuelPrices();
   const [garage, setGarage] = useState(false);
   const timeAt = useMemo(() => timeProfile(route), [route]);
   const driving = mode === 'Araç';
@@ -112,7 +116,8 @@ export function TripPlanCard({ route, mode, towns, tone, onShowPoint }: Props) {
   const breakTotal = breaks.length * BREAK_LENGTH_S;
   const overnight = useMemo(() => driving ? overnightStop(route.durationSeconds, towns, timeAt) : undefined, [driving, route, towns, timeAt]);
   const [allBreaks, setAllBreaks] = useState(false);
-  const fuel = driving && route.distanceMeters >= 1_000 ? estimateFuel(route, vehicle, elevation?.climb ?? 0) : undefined;
+  const fuel = driving && route.distanceMeters >= 1_000 ? estimateFuel(route, vehicle, elevation?.climb ?? 0, bulletin?.prices) : undefined;
+  const fuelKnown = knowsCar(vehicle);
   const arrive = departAt + (route.durationSeconds + breakTotal) * 1000;
 
   // Uyarılar: her tür için ilk görüldüğü yer (kalkıştan en yakın), önem sırasıyla.
@@ -196,17 +201,22 @@ export function TripPlanCard({ route, mode, towns, tone, onShowPoint }: Props) {
       <Pressable accessibilityRole="button" accessibilityLabel={t('Yakıt tahmini, aracını düzenle')} onPress={() => { haptics.selection(); setGarage(true); }} style={styles.rowLine}>
         <Ionicons name={vehicle.fuel === 'elektrik' ? 'flash' : 'water'} size={18} color={tone} />
         <Text style={styles.summaryText}>
-          {'≈ ' + number(fuel.amount, fuel.amount < 10 ? 1 : 0) + ' ' + fuel.unit + ' ' + tLower(fuelLabels[vehicle.fuel])}
+          {'≈ ' + number(fuel.amount, fuel.amount < 10 ? 1 : 0) + ' ' + fuel.unit + ' ' + (vehicle.fuel === 'lpg' ? 'LPG' : tLower(fuelLabels[vehicle.fuel]))}
           {fuel.cost ? ' · ≈ ' + number(fuel.cost) + ' ₺' : ''}
         </Text>
         <Text style={[styles.edit, { color: tone }]}>{carName(vehicle) || t('Aracım')}</Text>
         <Ionicons name="chevron-forward" size={15} color={tone} />
       </Pressable>
       <Text style={ui.muted}>
-        {t('{rate} {unit}/100 km bu rotada (aracın {own})', { rate: number(fuel.perHundred, 1), unit: fuel.unit, own: number(vehicle.consumption, 1) })}
+        {fuelKnown ? t('{rate} {unit}/100 km bu rotada (aracın {own})', { rate: number(fuel.perHundred, 1), unit: fuel.unit, own: number(vehicle.consumption, 1) })
+          : t('Ortalama benzinli araca göre: {rate} L/100 km', { rate: number(fuel.perHundred, 1) })}
         {fuel.climbShare >= 0.05 ? ' ' + t('· %{n}\'i yokuştan', { n: Math.round(fuel.climbShare * 100) }) : ''}
-        {!fuel.cost ? ' ' + t('· fiyat girersen tutarı da hesaplarım') : ''}
+        {!fuel.cost ? ' ' + t('· fiyat girersen tutarı da hesaplarım') : bulletin && vehicle.fuel !== 'elektrik' && !vehicle.ownPrice ? ' ' + t('· {date} fiyatıyla', { date: new Date(bulletin.date + 'T12:00:00').toLocaleDateString(currentLocale(), { day: 'numeric', month: 'long' }) }) : ''}
       </Text>
+      {fuel.cost && fuel.petrolOnlyCost && fuel.petrolOnlyCost - fuel.cost > 5 ? <Text style={styles.saving}>
+        {t('Benzinle ≈ {petrol} ₺ tutardı, LPG {saved} ₺ kazandırıyor', { petrol: number(fuel.petrolOnlyCost), saved: number(fuel.petrolOnlyCost - fuel.cost) })}
+      </Text> : null}
+      {fuelKnown ? null : <PlusNudge id="route-fuel" feature="carDetails" text={t('Motorunu yaz, yakıtın kendi aracına göre hesaplansın')} />}
       <GarageSheet visible={garage} onClose={() => setGarage(false)} />
       <Costs key={route.distanceMeters} fuel={fuel.cost} tone={tone} />
     </View> : null}
@@ -278,6 +288,7 @@ const styles = StyleSheet.create({
   block: { gap: 6, paddingTop: spacing.xs },
   rowLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: 30 },
   edit: { marginLeft: 'auto', fontSize: 14, fontWeight: '700' },
+  saving: { fontSize: 14, lineHeight: 19, fontWeight: '700', color: dual('#12734C', '#5BD8A2') },
   spark: { flexDirection: 'row', alignItems: 'flex-end', height: 34, gap: 1.5 },
   bar: { flex: 1, borderTopLeftRadius: 2, borderTopRightRadius: 2, opacity: 0.55 },
   breakRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 34 },

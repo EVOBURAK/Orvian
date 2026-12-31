@@ -8,6 +8,7 @@ import { t } from '../../i18n';
 import { haptics } from '../../services/haptics';
 import { plusOnly } from '../../services/plusGate';
 import { PlusCorner } from '../PlusBadge';
+import { PlusNudge } from '../plus/vitrin/PlusSpot';
 import { Pressable } from '../Pressable';
 import { travel } from '../TravelUI';
 import { mapLooks, type MapLookId } from './mapLooks';
@@ -34,7 +35,7 @@ export const MapLookArt = memo(function MapLookArt({ id }: { id: MapLookId }) {
 
 export function MapLookPicker({ value, onChange }: { value: MapLookId; onChange: (next: MapLookId) => void }) {
   const { limited } = usePremium();
-  return <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityRole="radiogroup" contentContainerStyle={styles.list}>
+  return <><ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityRole="radiogroup" contentContainerStyle={styles.list}>
     {(Object.keys(mapLooks) as MapLookId[]).map((id) => {
       const on = id === value;
       return <Pressable key={id} accessibilityRole="radio" accessibilityLabel={t(mapLooks[id].label)} accessibilityState={{ checked: on }} style={({ pressed }) => [styles.item, pressed && styles.pressed]}
@@ -46,7 +47,8 @@ export function MapLookPicker({ value, onChange }: { value: MapLookId; onChange:
         <Text style={[styles.label, on && styles.labelOn]} numberOfLines={1} adjustsFontSizeToFit>{t(mapLooks[id].label)}</Text>
       </Pressable>;
     })}
-  </ScrollView>;
+  </ScrollView>
+  <PlusNudge id="looks" feature="looks" text={t('Bütün harita görünümleri ve araç renkleri Plus’ta')} style={styles.nudge} /></>;
 }
 
 const styles = StyleSheet.create({
@@ -67,4 +69,5 @@ const styles = StyleSheet.create({
   label: { maxWidth: '100%', fontSize: 13, fontWeight: '600', color: travel.muted },
   labelOn: { color: travel.ink, fontWeight: '800' },
   pressed: { opacity: 0.7 },
+  nudge: { marginHorizontal: 13, marginBottom: 13 },
 });

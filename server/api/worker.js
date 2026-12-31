@@ -23,6 +23,7 @@ import iconStampCool from './mail/i-stamp-cool.gif';
 import iconPinWarm from './mail/i-pin-warm.gif';
 import iconRouteWarm from './mail/i-route-warm.gif';
 import iconStampWarm from './mail/i-stamp-warm.gif';
+import { fuelRoute, fuelTick } from './fuel.js';
 
 /** Postadaki hareketli ikonlar (GIF; Outlook ilk kareyi gösterir). */
 const mailIcons = {
@@ -1346,6 +1347,8 @@ async function route(request, env, ctx) {
 
   if (method === 'OPTIONS') return new Response(null, { headers: cors });
 
+  if (method === 'GET' && path === '/v1/fuel-prices') return fuelRoute(env, { json, fail, limited });
+
   // Sesli yönlendirme kayıtları (15 Aralık 2026'dan beri uygulama paketinde değil, buradan indirilir).
   // Kimlik = sha256(sürüm:dil:cümle) → içerik değişirse kimlik de değişir; uçta (Cloudflare önbelleği) bir yıl tutulur.
   if (method==='GET' && /^\/v1\/guidance\/[a-f0-9]{32}$/.test(path)) {
@@ -2526,6 +2529,7 @@ export default {
     if (at.getUTCHours() === 15 && at.getUTCMinutes() < 30) await eveningDigest(env, now);
     await env.DB.prepare('DELETE FROM journey_shares WHERE expires<=? OR (updated IS NOT NULL AND updated<?)').bind(now,now-90000).run().catch(()=>{});
     await clearUploads(env, now).catch((error) => console.error('video', String(error)));
+    await fuelTick(env, now).catch((error) => console.error('yakıt', String(error)));
     await flushTripActivity(env, now, notifyUser).catch((error) => console.error('trip activity', String(error)));
   },
 };

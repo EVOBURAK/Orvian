@@ -140,6 +140,7 @@ import { parkingNear } from '../services/arrivalAccess';
 import { useStored } from '../features/storage';
 import { accountNeeded, canDriveAsGuest, guestDrivesLeft, isGuest, withGuestDrive } from '../services/accountGate';
 import { plusNeededFor, plusOnly } from '../services/plusGate';
+import { PlusNudge } from '../components/plus/vitrin/PlusSpot';
 import type { GuestDrive } from '../services/accountGate';
 import { useDriveLog, usePersonalPace } from '../services/driveLog';
 import { carName, driveFuel } from '../services/garage';
@@ -3898,6 +3899,7 @@ export function MapScreen({ navigation, route }: {
                   <Ionicons name="close" size={18} color={travel.muted} />
                 </Pressable>
               </View>)}</View>
+              <PlusNudge id="offline" feature="offline" text={t('Plus’ta istediğin kadar bölge indir')} />
             </> : null}
           </> : null}
         </ScrollView>

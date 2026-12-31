@@ -157,7 +157,7 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
           + 'Açık grupların paylaşımlarını, buluşmalarını ve üyelerini bütün kullanıcılar, onayla girilen gruplarınkini yalnız üyeler görür; profiline bakan kişi yalnız ikinizin de üyesi olduğu grupları görür. '
           + 'Gruptan ayrıldığında üyeliğin, hesabını sildiğinde grup kayıtların da silinir.',
         'Garaj: aracının bilgileri, kilometresi, yakıt defterin ve sürüş raporun telefonunda kalır. Tüketimi yapay zekâya hesaplatmak istersen, ilk kullanımda iznini alırız; '
-          + 'yalnız marka, model, yıl ve yakıt türü Orvian sunucusundan Cloudflare’e (Workers AI) gönderilir.',
+          + 'yalnız marka, model, yıl, motor, vites ve yakıt türü Orvian sunucusundan Cloudflare’e (Workers AI) gönderilir.',
         'Ziyaretlerini arkadaşlarına açarsan (İl kapışması ya da Ayarlar › Verilerim ve gizlilik) açtığın iller, gittiğin yerler ve hangi ay gittiğin sunucuda saklanır; yalnız kendi ziyaretlerini paylaşan arkadaşların görür. '
           + 'Gün, saat, anlık konumun ve kendi eklediğin yerler gönderilmez. Kapattığında ya da hesabını sildiğinde bu kayıt sunucudan silinir.',
         'Hikâyeler 24 saat görünür. Hikâyeni kimlerin gördüğünü, beğendiğini ve anketine ne yanıt verdiğini yalnız sen görürsün; sen bir hikâyeye baktığında sahibi de senin gördüğünü bilir. '

@@ -384,3 +384,5 @@ INSERT OR IGNORE INTO travel_groups (id, name, search, topic, about, official, o
  ('orvdeniz', 'Deniz ve Dalış', 'deniz dalis koy plaj tekne', 'deniz', 'Koylar, plajlar, dalış noktaları ve tekne.', 1, 1, 10),
  ('orvkis', 'Kayak ve Kar', 'kayak kar snowboard kis', 'kis', 'Kayak merkezleri, kar durumu ve kış yolları.', 1, 1, 11),
  ('orvaile', 'Çocuklu Geziler', 'cocuklu geziler aile cocuk', 'aile', 'Çocukla rahat gezilen yerler, molalar ve öneriler.', 1, 1, 12);
+-- Günün akaryakıt fiyatı (fuel.js): EPDK bülteninden, ₺/L. Kişisel veri yok.
+CREATE TABLE IF NOT EXISTS fuel_prices (day TEXT PRIMARY KEY, benzin REAL, dizel REAL, lpg REAL, checked_at INTEGER NOT NULL);

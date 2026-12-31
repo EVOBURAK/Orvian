@@ -1,8 +1,9 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import type { CarBody } from '../data/carBodies';
-import { knownConsumption } from '../data/carModels';
+import { bodyOf, engineFactor, knownConsumption } from '../data/carModels';
 import { newId, useStored } from '../features/storage';
 import { currentLanguage } from '../i18n';
+import { fuelPrices, loadFuelPrices } from './fuelPrices';
 import { api, ApiError, apiEnabled, hasApiToken } from './social/api';
 import { defaultVehicle, estimateFuel, type FuelKind, type Vehicle } from './tripInsights';
 
@@ -11,6 +12,9 @@ import { defaultVehicle, estimateFuel, type FuelKind, type Vehicle } from './tri
  *  - Etkin araç eski anahtarda (`nav.vehicle`) durur: rota paneli, sürüş günlüğü ve harita işareti onu okur. Bütün araçlar `nav.garage`'da.
  *  - Tüketim üç kaynaktan gelir, sonraki öncekini geçer: model listesi (data/carModels) → yapay zekâ (server/api/vehicle.js; yalnız
  *    marka, model, yıl ve yakıt gider) → aracın kendi yakıt defteri (iki dolum arasında gerçekten yakılan).
+ *  - Fiyat günün bülteninden gelir (services/fuelPrices); kişi isterse kendi fiyatını sabitler.
+ *  - LPG'li araç iki depoludur: gazla ve benzinle ayrı tüketim, defterde ayrı dolum.
+ *  - Ücretsiz hesapta aracın adı yazılır; marka, motor, tüketim ve gövde Orvian Plus'ta (data/plus.ts 'carDetails'). Önceden girilmiş bilgi kalır.
  *  - Hepsi cihazda kalır.
  */
 export type CarColor = 'mavi' | 'kirmizi' | 'beyaz' | 'siyah' | 'gumus' | 'turuncu' | 'yesil';
@@ -20,11 +24,16 @@ export const carColors: Record<CarColor, { label: string; paint: `#${string}` }>
   gumus: { label: 'Gümüş', paint: '#AEB6C1' }, kirmizi: { label: 'Kırmızı', paint: '#D22B2B' }, turuncu: { label: 'Turuncu', paint: '#EE7A1E' }, yesil: { label: 'Yeşil', paint: '#1E8A55' },
 };
 export type ConsumptionSource = 'self' | 'list' | 'ai' | 'log';
-export type Car = Vehicle & { id: string; brand?: string; model?: string; year?: number; km?: number; color?: CarColor; /** Seçilmediyse modele göre (data/carModels bodyOf). */ body?: CarBody; source?: ConsumptionSource };
-export type FillUp = { id: string; car: string; at: number; /** Dolumdaki kilometre sayacı. */ km: number; amount: number; /** Ödenen toplam. */ paid?: number };
+export type Gearbox = 'manuel' | 'otomatik';
+export type Car = Vehicle & { id: string; /** Kişinin verdiği ad ("Bizim Egea"). */ name?: string; brand?: string; model?: string; year?: number; km?: number; /** Motor hacmi (litre). */ engine?: number; gearbox?: Gearbox;
+  color?: CarColor; /** Seçilmediyse modele göre (data/carModels bodyOf). */ body?: CarBody; source?: ConsumptionSource };
+export type FillUp = { id: string; car: string; at: number; /** Dolumdaki kilometre sayacı. */ km: number; amount: number; /** Ödenen toplam. */ paid?: number; /** LPG'li araçta benzin deposuna alındı. */ petrol?: boolean };
 
 const FIRST = 'ilk';
-export const carName = (car: Pick<Car, 'brand' | 'model'>) => [car.brand, car.model].filter(Boolean).join(' ');
+export const carModelName = (car: Pick<Car, 'brand' | 'model'>) => [car.brand, car.model].filter(Boolean).join(' ');
+export const carName = (car: Pick<Car, 'name' | 'brand' | 'model'>) => car.name || carModelName(car);
+/** Genel ortalamadan fazlasını biliyor muyuz: marka, motor ya da kendi tüketimi girilmiş araç. */
+export const knowsCar = (car: Pick<Car, 'brand' | 'model' | 'engine' | 'source' | 'fuel'>) => Boolean(car.brand || car.model || car.engine || car.source || car.fuel !== 'benzin');
 
 /** Yaşlanan motorun payı: 80.000 km'den sonra her 100.000 km'de %2, en çok %8. Elektrikli araçta pil menzili azaltır, tüketimi değil. */
 export function wearFactor(km: number | undefined, fuel: FuelKind) {
@@ -33,18 +42,19 @@ export function wearFactor(km: number | undefined, fuel: FuelKind) {
 const tenth = (value: number) => Math.round(value * 10) / 10;
 
 /** Model listesinden tahmin (internetsiz). 2008'den eski motorlar listedekinden fazla yakar. */
-export function listEstimate(car: Pick<Car, 'brand' | 'model' | 'year' | 'km' | 'fuel'>) {
+export function listEstimate(car: Pick<Car, 'brand' | 'model' | 'year' | 'km' | 'fuel' | 'engine' | 'gearbox'>) {
   const base = knownConsumption(car.brand ?? '', car.model ?? '', car.fuel);
-  return base === undefined ? undefined : tenth(base * (car.year && car.year < 2008 && car.fuel !== 'elektrik' ? 1.06 : 1) * wearFactor(car.km, car.fuel));
+  return base === undefined ? undefined : tenth(base * (car.year && car.year < 2008 && car.fuel !== 'elektrik' ? 1.06 : 1) * wearFactor(car.km, car.fuel)
+    * engineFactor({ ...car, body: bodyOf(car.brand, car.model) }));
 }
 
 export type AiEstimate = { consumption: number; low?: number; high?: number; note?: string };
 /** Yapay zekâdan tahmin. Sunucuda bu uç yoksa (eski sürüm) ya da oturum yoksa undefined. */
-export async function aiEstimate(car: Pick<Car, 'brand' | 'model' | 'year' | 'km' | 'fuel'>, signal?: AbortSignal): Promise<AiEstimate | undefined> {
+export async function aiEstimate(car: Pick<Car, 'brand' | 'model' | 'year' | 'km' | 'fuel' | 'engine' | 'gearbox'>, signal?: AbortSignal): Promise<AiEstimate | undefined> {
   if (!apiEnabled || !hasApiToken() || !car.brand || !car.model) return undefined;
   try {
     const { consumption, low, high, note } = await api<AiEstimate>('/v1/ai/vehicle', { method: 'POST', signal, timeoutMs: 30_000,
-      body: { brand: car.brand, model: car.model, year: car.year, fuel: car.fuel, lang: currentLanguage() } });
+      body: { brand: car.brand, model: car.model, year: car.year, fuel: car.fuel, engine: car.engine, gearbox: car.gearbox, lang: currentLanguage() } });
     if (typeof consumption !== 'number' || !(consumption > 0)) return undefined;
     const wear = wearFactor(car.km, car.fuel);
     return { consumption: tenth(consumption * wear), low: low && tenth(low * wear), high: high && tenth(high * wear), note };
@@ -54,9 +64,9 @@ export async function aiEstimate(car: Pick<Car, 'brand' | 'model' | 'year' | 'km
   }
 }
 
-/** Yakıt defterinden gerçek tüketim: ilk dolumdan sonra yakılanların toplamı / gidilen yol. İki dolum ve 100 km yoksa undefined. */
+/** Yakıt defterinden gerçek tüketim: ilk dolumdan sonra yakılanların toplamı / gidilen yol. İki dolum ve 100 km yoksa undefined. LPG'li araçta yalnız gaz dolumları. */
 export function measuredConsumption(fills: readonly FillUp[]) {
-  const sorted = [...fills].sort((a, b) => a.km - b.km);
+  const sorted = fills.filter((fill) => !fill.petrol).sort((a, b) => a.km - b.km);
   const distance = sorted.length > 1 ? sorted[sorted.length - 1].km - sorted[0].km : 0;
   if (distance < 100) return undefined;
   const used = sorted.slice(1).reduce((sum, fill) => sum + fill.amount, 0);
@@ -100,8 +110,9 @@ export function useGarage() {
     setFills(next);
     const car = cars.find((item) => item.id === fill.car);
     if (!car) return;
-    const measured = measuredConsumption(next.filter((item) => item.car === car.id));
-    save({ ...car, km: Math.max(car.km ?? 0, fill.km), ...(fill.paid && { price: Math.round(fill.paid / fill.amount * 100) / 100 }),
+    const measured = fill.petrol ? undefined : measuredConsumption(next.filter((item) => item.car === car.id));
+    // Son ödenen fiyat yalnız günün fiyatı bilinmiyorken (elektrik, internetsiz) kullanılır; sabitlenen fiyata dokunulmaz.
+    save({ ...car, km: Math.max(car.km ?? 0, fill.km), ...(fill.paid && !fill.petrol && !car.ownPrice && { price: Math.round(fill.paid / fill.amount * 100) / 100 }),
       ...(measured && { consumption: measured.consumption, source: 'log' as const }) });
   }, [loaded, fills, cars, save, setFills]);
   const removeFill = useCallback((id: string) => setFills((current) => current.filter((fill) => fill.id !== id)), [setFills]);
@@ -112,13 +123,14 @@ export function useGarage() {
 /** Etkin araç: rota paneli ve sürüş günlüğü. Buradan yapılan düzeltme garajdaki araca da yazılır. */
 export function useVehicle() {
   const { active, save } = useGarage();
+  useEffect(() => { void loadFuelPrices(); }, []);
   const update = useCallback((next: Vehicle) => save({ ...active, ...next, price: next.price,
     ...(next.consumption !== active.consumption && { source: 'self' as const }) }), [active, save]);
   return [active, update] as const;
 }
 
-/** Tamamlanan yolculuğun yakıtı ve tutarı (ortalama hıza göre). */
-export function driveFuel(car: Car, meters: number, seconds: number) {
-  const { amount, unit, cost } = estimateFuel({ distanceMeters: meters, durationSeconds: seconds, steps: [] }, car);
-  return { fuel: Math.round(amount * 100) / 100, unit, ...(cost && { cost: Math.round(cost) }) };
+/** Tamamlanan yolculuğun yakıtı ve günün fiyatıyla tutarı (ortalama hıza göre). LPG'li araçta iki depodan yakılanın toplamı. */
+export function driveFuel(car: Car, meters: number, seconds: number, prices = fuelPrices()) {
+  const { amount, petrol = 0, unit, cost } = estimateFuel({ distanceMeters: meters, durationSeconds: seconds, steps: [] }, car, 0, prices);
+  return { fuel: Math.round((amount + petrol) * 100) / 100, unit, ...(cost && { cost: Math.round(cost) }) };
 }

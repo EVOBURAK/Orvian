@@ -17,6 +17,7 @@ import { haptics } from '../../services/haptics';
 import { useIncomingLinks } from '../../services/incomingLinks';
 import { isNavigationRunning } from '../../navigation/chrome';
 import { showNotice } from '../../services/inAppNotice';
+import { openPlus } from '../../services/plusGate';
 import { onForegroundNotice, onNotificationTap, type NotificationTap } from '../../services/pushNotifications';
 import { notificationText, timeAgo } from '../../services/social/notifications';
 import type { RemoteNotification } from '../../services/social/notifications';
@@ -104,6 +105,8 @@ export function NotificationCenter() {
       current.closeNotifications();
       if (data.userId) nav.navigate('Akış', { openProfile: { id: data.userId, request: Date.now() } });
       else setPeopleOpen(true);
+    } else if (data.type === 'plus') {
+      openPlus();
     } else if (data.type === 'business') {
       nav.navigate('Profil', { openBusiness: Date.now() });
     } else if (data.type === 'message') {

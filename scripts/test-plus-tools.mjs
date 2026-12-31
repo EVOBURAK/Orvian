@@ -28,8 +28,11 @@ const src = (name) => require(path.join(root, 'src', name));
 
 const { scoreDeparture, rankDepartures, inBusyCity } = src('services/bestTime.ts');
 const { driveMonth, drivesCsv } = src('services/driveLog.ts');
-const { carColors, driveFuel, listEstimate, measuredConsumption, wearFactor } = src('services/garage.ts');
-const { bodyOf, carBrands, knownConsumption, modelFuels, suggestModels, findBrand } = src('data/carModels.ts');
+const { carColors, carName, driveFuel, knowsCar, listEstimate, measuredConsumption, wearFactor } = src('services/garage.ts');
+const { estimateFuel, petrolOf, unitPrice } = src('services/tripInsights.ts');
+const { nextRest, resting, storyOf } = src('services/plusSpots.ts');
+const { readBulletin } = src('services/fuelPrices.ts');
+const { bodyOf, carBrands, engineFactor, knownConsumption, modelFuels, suggestModels, findBrand } = src('data/carModels.ts');
 const { carBodies, carSvg } = src('data/carBodies.ts');
 
 test('marka ve model', () => {
@@ -77,6 +80,52 @@ test('tüketim: yaş, kilometre ve yakıt defteri', () => {
   const trip = driveFuel(car, 100_000, 3_600);
   assert.ok(trip.fuel > 5 && trip.fuel < 9 && trip.unit === 'L');
   assert.ok(Math.abs(trip.cost - trip.fuel * 50) < 1.5);
+});
+
+test('iki depolu araç, günün fiyatı ve motor', () => {
+  const prices = { benzin: 80, dizel: 85, lpg: 45 }, road = { distanceMeters: 100_000, durationSeconds: 5_143, steps: [] }; // 70 km/s
+  const plain = estimateFuel(road, { fuel: 'benzin', consumption: 7 }, 0, prices);
+  assert.ok(Math.abs(plain.cost - plain.amount * 80) < 1e-9 && plain.petrol === undefined);
+  const lpg = estimateFuel(road, { fuel: 'lpg', consumption: 10 }, 0, prices);
+  // İlk 2 km benzin, gerisi gaz; hepsi benzin olsaydı tutar daha yüksek.
+  assert.ok(Math.abs(lpg.petrol - 0.02 * 8 * 0.92) < 1e-9 && Math.abs(lpg.amount - 0.98 * 10 * 0.92) < 1e-9);
+  assert.ok(Math.abs(lpg.cost - (lpg.amount * 45 + lpg.petrol * 80)) < 1e-9 && Math.abs(lpg.petrolOnlyCost - 8 * 0.92 * 80) < 1e-9);
+  // 1 km'lik yolda gaza hiç geçilmez.
+  assert.equal(estimateFuel({ ...road, distanceMeters: 1_000, durationSeconds: 60 }, { fuel: 'lpg', consumption: 10 }, 0, prices).amount, 0);
+  assert.equal(petrolOf({ consumption: 10 }), 8);
+  assert.equal(petrolOf({ consumption: 10, petrol: 7.2 }), 7.2);
+  // Fiyat sırası: sabitlenen, günün fiyatı, son girilen.
+  assert.equal(unitPrice({ fuel: 'benzin', price: 50 }, prices), 80);
+  assert.equal(unitPrice({ fuel: 'benzin', price: 50, ownPrice: true }, prices), 50);
+  assert.equal(unitPrice({ fuel: 'benzin', price: 50 }), 50);
+  assert.equal(unitPrice({ fuel: 'hibrit' }, prices), 80);
+  assert.equal(unitPrice({ fuel: 'elektrik', price: 9 }, prices), 9);
+  assert.equal(unitPrice({ fuel: 'lpg' }), undefined);
+  // LPG defteri: benzin dolumları gazın tüketimine karışmaz.
+  const fill = (km, amount, petrol) => ({ id: km + '-' + petrol, car: 'a', at: km, km, amount, petrol });
+  assert.equal(measuredConsumption([fill(1_000, 40), fill(1_300, 20, true), fill(1_500, 45)]).consumption, 9);
+  // Motor hacmi ve vites tahmini az oynatır.
+  const car = { brand: 'Fiat', model: 'Egea', fuel: 'benzin' };
+  assert.ok(listEstimate({ ...car, engine: 2 }) > listEstimate(car) && listEstimate({ ...car, engine: 1 }) < listEstimate(car));
+  assert.ok(listEstimate({ ...car, gearbox: 'otomatik' }) >= listEstimate(car));
+  assert.equal(engineFactor({ engine: 3, fuel: 'elektrik', body: 'sedan' }), 1);
+  assert.equal(carName({ name: 'Bizim Egea', brand: 'Fiat' }), 'Bizim Egea');
+  assert.ok(!knowsCar({ fuel: 'benzin' }) && knowsCar({ fuel: 'lpg' }));
+});
+test('uygulama içi Plus kartları: kapatınca dinlenir, üçüncüde gelmez', () => {
+  const now = 1_798_000_000_000, day = 86_400_000;
+  assert.equal(resting(undefined, now), false);
+  const first = nextRest(undefined, now);
+  assert.ok(resting(first, now + 20 * day) && !resting(first, now + 22 * day));
+  const third = nextRest(nextRest(first, now), now);
+  assert.ok(resting(third, now + 900 * day));
+  assert.equal(new Set([0, 7, 14, 21].map((days) => storyOf(now + days * day))).size, 4);
+});
+test('fiyat bülteni', () => {
+  const now = Date.parse('2027-01-01T10:00:00Z');
+  assert.deepEqual(readBulletin({ date: '2027-01-01', prices: { benzin: 77.54, dizel: 'x', lpg: 47.56 } }, now), { date: '2027-01-01', prices: { benzin: 77.54, dizel: undefined, lpg: 47.56 } });
+  assert.equal(readBulletin({ date: '2026-12-01', prices: { benzin: 77 } }, now), undefined);
+  for (const bad of [null, {}, { date: 'dün', prices: { benzin: 7 } }, { date: '2027-01-01', prices: {} }]) assert.equal(readBulletin(bad, now), undefined);
 });
 
 const day = (hour) => new Date(2027, 0, 13, hour).getTime(); // Çarşamba

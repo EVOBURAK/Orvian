@@ -11,6 +11,8 @@ import { t } from '../i18n';
 import { isNavigationRunning } from '../navigation/chrome';
 import { plusMoments, setPlusGate } from '../services/plusGate';
 import { plusPreview } from '../data/plus';
+import { useStored } from '../features/storage';
+import { REMIND_KEY, syncTrialReminder } from '../services/trialReminder';
 
 const apiKey = Platform.select({
   ios: process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY?.trim(),
@@ -174,6 +176,13 @@ export function PremiumProvider({ children }: PropsWithChildren) {
       if (listening) Purchases.removeCustomerInfoUpdateListener(update);
     };
   }, [attempt, social.me?.id, social.status]);
+
+  // Kişi istediyse deneme bitmeden iki gün önce telefon haber verir; iptalde ve üyelik başlayınca bildirim silinir.
+  const [remind, , remindLoaded] = useStored(REMIND_KEY, false);
+  const { until, renews, trial } = membership;
+  useEffect(() => {
+    if (status === 'ready' && remindLoaded) void syncTrialReminder({ wanted: remind, trial, renews, until }).catch(() => undefined);
+  }, [status, remindLoaded, remind, trial, renews, until]);
 
   const loadPlans = useCallback(async () => {
     await connectStore();

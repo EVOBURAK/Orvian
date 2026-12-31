@@ -90,6 +90,20 @@ export function knownConsumption(brand: string, model: string, fuel: FuelKind) {
   return value > 0 ? value : fuel === 'lpg' && numbers[0] > 0 ? Math.round(numbers[0] * 12.5) / 10 : undefined;
 }
 
+/** Motor hacmi seçenekleri (litre); elektriklide yok. */
+export const engineSizes: Partial<Record<FuelKind, readonly number[]>> = {
+  benzin: [1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.8, 2, 2.5, 3], dizel: [1.3, 1.4, 1.5, 1.6, 1.9, 2, 2.2, 2.5, 3], lpg: [1, 1.2, 1.3, 1.4, 1.6, 1.8, 2, 2.5], hibrit: [1.2, 1.5, 1.6, 1.8, 2, 2.5],
+};
+/** Gövdenin alışılmış motoru: listedeki tüketim bu hacme göredir. */
+const usualEngine: Partial<Record<CarBody, number>> = { hatchback: 1.3, sedan: 1.5, station: 1.6, suv: 1.5, minivan: 1.5, pikap: 2.3, spor: 2 };
+/** Motor hacmi ve vitesin payı: alışılmıştan her 0,1 litre %1,5 (en çok ±%15), otomatik vites %3. Yapay zekâ ve yakıt defteri yokken kullanılan kaba bir tahmin. */
+export function engineFactor({ engine, gearbox, fuel, body }: { engine?: number; gearbox?: 'manuel' | 'otomatik'; fuel: FuelKind; body: CarBody }) {
+  if (fuel === 'elektrik') return 1;
+  const usual = usualEngine[body];
+  const size = engine && usual ? Math.max(0.85, Math.min(1.15, 1 + (engine - usual) * 0.15)) : 1;
+  return size * (gearbox === 'otomatik' && fuel !== 'hibrit' ? 1.03 : 1);
+}
+
 /** Modelin gövdesi (haritadaki ve garajdaki çizim). Burada olmayanlar hatchback'tir; kişi garajda değiştirebilir. */
 const bodies: Partial<Record<CarBody, string>> = {
   sedan: 'Egea Linea Albea Symbol Taliant Fluence Logan Passat Jetta Bora Arteon Mondeo Corolla Avensis Camry Accent Elantra Cerato Civic City Accord Insignia Vectra 301 408 508 C4X CElysee C5X Rapid Octavia Superb Toledo T10F Model3 Seal 3Serisi 5Serisi 7Serisi i4 i5 CSerisi ESerisi SSerisi CLA A4 A6 S60 S90 Lancer Şahin Doğan Safrane Latitude Talisman',

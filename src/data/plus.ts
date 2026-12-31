@@ -54,8 +54,8 @@ export const quotaText: Record<QuotaFeature, string> = {
 /** Kaç hak kalınca haber verilir: bir tane kalınca ve bitince; çok haklı işte (soru) üç kalınca da. */
 export const quotaWarnsAt = (feature: QuotaFeature, left: number) => left <= 1 || (left === 3 && quotas[feature].n >= 8);
 export type CountFeature = keyof typeof countLimits;
-/** `dayPlan`: Günün planı, gezide otomatik doldurma, Akıllı gün planı ve Şehir paketi. */
-export type PlusFeature = QuotaFeature | CountFeature | 'dayPlan' | 'groups' | 'voice' | 'files' | 'looks' | 'report';
+/** `dayPlan`: Günün planı, gezide otomatik doldurma, Akıllı gün planı ve Şehir paketi. `carDetails`: aracın motoru, modeli, tüketimi ve gövdesi (ücretsiz hesapta yalnız adı; 1 Ocak 2027, kullanıcı isteği). */
+export type PlusFeature = QuotaFeature | CountFeature | 'dayPlan' | 'carDetails' | 'groups' | 'voice' | 'files' | 'looks' | 'report';
 
 /** Yalnız Plus'ta seçilen görünümler. Üyelik bitince seçili olan kalır, yenisi seçilemez. */
 export const plusLooks = {

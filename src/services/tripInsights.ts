@@ -16,12 +16,18 @@ import { requestJson } from './request';
  */
 
 export type FuelKind = 'benzin' | 'dizel' | 'lpg' | 'hibrit' | 'elektrik';
+/** Litre fiyatı (₺): günün bülteninden (services/fuelPrices). */
+export type FuelPrices = { benzin?: number; dizel?: number; lpg?: number };
+/** `lpg`: LPG'li araç iki depoludur, benzinle çalışır ve ısınınca gaza geçer. */
 export type Vehicle = {
   fuel: FuelKind;
-  /** L/100 km (elektrikte kWh/100 km), karma kullanım değeri. */
+  /** L/100 km (elektrikte kWh/100 km), karma kullanım değeri. LPG'li araçta gazla. */
   consumption: number;
-  /** Birim fiyat (₺/L ya da ₺/kWh). Yoksa yalnız miktar gösterilir. */
+  /** LPG'li aracın benzinle tüketimi; girilmediyse gazın 1,25'te biri. */
+  petrol?: number;
+  /** Kişinin girdiği ya da son ödediği birim fiyat (₺/L, ₺/kWh). `ownPrice` değilse yakıtta günün fiyatı önce gelir. */
   price?: number;
+  ownPrice?: boolean;
 };
 export const defaultVehicle: Vehicle = { fuel: 'benzin', consumption: 7 };
 export const fuelUnits: Record<FuelKind, string> = { benzin: 'L', dizel: 'L', lpg: 'L', hibrit: 'L', elektrik: 'kWh' };
@@ -155,9 +161,38 @@ export function speedFactor(kmh: number, fuel: FuelKind) {
  */
 const climbPerMeter: Record<FuelKind, number> = { benzin: 0.00092, dizel: 0.00063, lpg: 0.00122, hibrit: 0.0006, elektrik: 0.0016 };
 
-export type FuelEstimate = { amount: number; unit: string; cost?: number; climbShare: number; perHundred: number };
+/** LPG benzinden hacimce fazla yakılır: aynı yolda yaklaşık 1,25 katı litre. */
+export const LPG_RATIO = 1.25;
+/** Gaza geçene kadar benzinle gidilen yol (soğuk motor). */
+export const LPG_WARM_KM = 2;
+export const petrolOf = (vehicle: Pick<Vehicle, 'consumption' | 'petrol'>) => vehicle.petrol ?? Math.round(vehicle.consumption / LPG_RATIO * 10) / 10;
 
-export function estimateFuel(route: Pick<CalculatedRoute, 'distanceMeters' | 'durationSeconds' | 'steps'>, vehicle: Vehicle, climb = 0): FuelEstimate {
+/** Hesapta kullanılan birim fiyat: kişi sabitlediyse onunki, değilse günün fiyatı, o da yoksa son girilen. */
+export function unitPrice(vehicle: Pick<Vehicle, 'fuel' | 'price' | 'ownPrice'>, prices?: FuelPrices) {
+  const { fuel, price, ownPrice } = vehicle;
+  const market = fuel === 'elektrik' ? undefined : prices?.[fuel === 'hibrit' ? 'benzin' : fuel];
+  return (ownPrice ? price ?? market : market ?? price) || undefined;
+}
+
+export type FuelEstimate = { amount: number; unit: string; cost?: number; climbShare: number; perHundred: number;
+  /** LPG'li araç: gaza geçene kadar yakılan benzin (L) ve bütün yol benzinle gidilseydi tutarı. */
+  petrol?: number; petrolOnlyCost?: number };
+
+export function estimateFuel(route: Pick<CalculatedRoute, 'distanceMeters' | 'durationSeconds' | 'steps'>, vehicle: Vehicle, climb = 0, prices?: FuelPrices): FuelEstimate {
+  if (vehicle.fuel === 'lpg') {
+    const gas = burn(route, vehicle, climb), petrol = burn(route, { ...vehicle, fuel: 'benzin', consumption: petrolOf(vehicle) }, climb);
+    const km = route.distanceMeters / 1000;
+    const cold = km > 0 ? Math.min(1, LPG_WARM_KM / km) : 0;
+    const gasPrice = unitPrice(vehicle, prices), petrolPrice = prices?.benzin;
+    const amount = gas.amount * (1 - cold), warmUp = petrol.amount * cold;
+    return { ...gas, amount, petrol: warmUp, cost: gasPrice && petrolPrice ? amount * gasPrice + warmUp * petrolPrice : gasPrice && gas.amount * gasPrice,
+      petrolOnlyCost: gasPrice && petrolPrice ? petrol.amount * petrolPrice : undefined };
+  }
+  const result = burn(route, vehicle, climb), each = unitPrice(vehicle, prices);
+  return { ...result, cost: each && result.amount * each };
+}
+
+function burn(route: Pick<CalculatedRoute, 'distanceMeters' | 'durationSeconds' | 'steps'>, vehicle: Vehicle, climb: number): FuelEstimate {
   let weighted = 0;
   let counted = 0;
   for (const step of route.steps) {
@@ -174,7 +209,6 @@ export function estimateFuel(route: Pick<CalculatedRoute, 'distanceMeters' | 'du
   const amount = base + extra;
   return {
     amount, unit: fuelUnits[vehicle.fuel],
-    cost: vehicle.price && vehicle.price > 0 ? amount * vehicle.price : undefined,
     climbShare: amount > 0 ? extra / amount : 0,
     perHundred: km > 0 ? amount / km * 100 : 0,
   };

@@ -2,6 +2,7 @@ import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRef, useState } from 'react';
 import { Image, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { PlusStory } from '../plus/vitrin/PlusSpot';
 import { Pressable } from '../Pressable';
 import { useDiscovery } from '../../context/DiscoveryContext';
 import { placePhotos } from '../../data/placePhotos';
@@ -92,6 +93,7 @@ export function TripRouteRecommendations({ onOpen }: { onOpen: (id: string) => v
         {recommendations.map((item) => <TripRouteCard key={item.route.id} item={item} height={height}
           saved={savedRouteIds.includes(item.route.id)} onOpen={openCard} onSave={toggleSave} />)}
       </ScrollView>
+      <PlusStory id="trips" story="plan" style={styles.plus} />
 
       <Sheet title={t('Önerilen Rotalar')} visible={allOpen} appearance="minimal" onClose={closeList} onDismiss={afterDismiss}>
         {allOpen ? <View style={styles.allList}>
@@ -154,6 +156,7 @@ function SaveRoute({ title, saved, onPress, overPhoto }: { title: string; saved:
 
 const styles = StyleSheet.create({
   section: { gap: 7 },
+  plus: { marginTop: 16 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   heading: { flex: 1, color: '#111127', fontSize: 20, lineHeight: 25, fontWeight: '900', letterSpacing: -0.5 },
   allButton: { flexDirection: 'row', alignItems: 'center', gap: 2, minHeight: 44, paddingLeft: 6 },

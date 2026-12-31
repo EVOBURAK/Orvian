@@ -5,7 +5,7 @@ Metinler doğrudan yapıştırılmak üzere yazıldı ve Apple'ın karakter sın
 
 ## 0. Sıra
 
-App Store Connect'te **2.5** taslağı dolu (31 Aralık): 12 dilde mağaza sayfası (Orvian Plus bölümü ve koşullarıyla), iPhone ve 13 inç iPad görselleri, 110 ülke, iletişim bilgisi, inceleme notu, 17 satırlık gizlilik yanıtı (31 Aralık sabahı yayınlandı). Derleme 35 bitince ona bağlanır (34 yedekte); iki abonelik aynı gönderime eklenir (abonelik grubunun sayfasındaki “Add for Review”).
+**2.5 (derleme 35) iki abonelikle birlikte 31 Aralık 11:20'de incelemeye gönderildi: “Waiting for Review”.** Onaylanınca kendiliğinden yayınlanır. Reddedilirse App Review sayfasındaki mesajı oku. Gönderilen taslak: 12 dilde mağaza sayfası (Orvian Plus bölümü ve koşullarıyla), iPhone ve 13 inç iPad görselleri, 110 ülke, iletişim bilgisi, inceleme notu, 17 satırlık gizlilik yanıtı (31 Aralık sabahı yayınlandı). Sıra: sürümde, abonelik grubunda ve iki planın her birinde ayrı ayrı “Add for Review” › açık taslak, sonra tek “Submit for Review” (4 parça).
 
 iPad görselleri: ham ekranlar 2064×2752 alınır, `scripts/store-ipad.py` çerçeveler.
 
@@ -17,9 +17,9 @@ Bütün dillerin metinleri: `docs/magaza/metinler.json`.
 | 2 | Mağaza derlemesi (§2) | Derleme 35, sürüm 2.5 (3D gez, satın alma ve iptal ekranları) |
 | 3 | Ekran görüntüleri, metinler, iletişim bilgisi, inceleme notu | ✔ Taslakta |
 | 4 | ✔ AB tüccar beyanı (§3.5): tüccar değil, AB ülkeleri kapalı | Sen |
-| 5 | ☐ Gizlilik yanıtlarını yayınla: App Privacy › **Publish** (§3.7) | Claude, senin onayınla |
+| 5 | ✔ Gizlilik yanıtları yayında (31 Aralık, §3.7) | Claude, senin onayınla |
 | 5b | ✔ `plusPreview = false` (31 Aralık): Plus yalnız mağaza plan döndürünce görünür | Claude |
-| 6 | ☐ “Submit for Review” | Claude, gönderme anında senin onayınla |
+| 6 | ✔ “Submit for Review” (31 Aralık 11:20) | Claude, senin onayınla |
 
 İlk sürüm **Orvian Plus aboneliğiyle** gider (§7). AdMob yok: gerçek reklam kimliği tanımlanana kadar uygulama reklam alanını gizler.
 
@@ -370,7 +370,7 @@ npx eas-cli@latest env:create production --name EXPO_PUBLIC_REVENUECAT_IOS_KEY -
 ```
 5. ✔ Sunucu (`server/api`): `REVENUECAT_V1_SECRET` ve `JOURNEY_STORE = "1"` yayında (31 Aralık). Sınır yalnız uygulamanın `X-Orvian-Limits: 1` başlığı gönderdiği, yani mağazanın o telefonda gerçekten plan sattığı durumda uygulanır (`plus.js` `canBuyOn`; bu kural kodda hazır, sunucuya henüz yayınlanmadı). İsteğe bağlı kalan: `REVENUECAT_WEBHOOK` (en az 16 karakter, kendin uydur). Yokken üyelik uygulama her açıldığında mağazadan sorulur.
 6. ☐ RevenueCat › Webhooks: `https://orvian-api.burakhusta.workers.dev/v1/plus/webhook`, Authorization başlığı 5'teki `REVENUECAT_WEBHOOK` değeri.
-7. ✔ Açıklamalarda Plus bölümü ve koşul bağlantısı, gizlilikte “Satın alma geçmişi”, inceleme notunda satın alma yolu (Profil › Ayarlar › Orvian Plus) var. ☐ Aboneliği sürüm 2.5 ile aynı gönderime ekle.
+7. ✔ Açıklamalarda Plus bölümü ve koşul bağlantısı, gizlilikte “Satın alma geçmişi”, inceleme notunda satın alma yolu (Profil › Ayarlar › Orvian Plus) var. ✔ Abonelikler sürüm 2.5 ile aynı gönderimde.
 
 | | Ücretsiz | Orvian Plus |
 |---|---|---|

@@ -14,6 +14,7 @@ import { Pressable } from '../Pressable';
  */
 /** Android'de geri tuşu önce açık kartı kapatır (pencere içindeyken tuş pencereye gider, components/Modal sorar). */
 let closeCard: (() => void) | undefined;
+export const hasOpenGate = () => Boolean(closeCard);
 export function closeGateCard() {
   if (!closeCard) return false;
   closeCard();

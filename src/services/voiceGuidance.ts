@@ -90,7 +90,13 @@ export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alerts
 }) {
   const [voiceSpeed, , voiceSpeedLoaded] = useStored<NavigationVoiceSpeed>(NAVIGATION_VOICE_SPEED_KEY, DEFAULT_NAVIGATION_VOICE_SPEED);
   const [speaking,setSpeaking] = useState(false);
-  const { play, stop, stopSponsor } = useNavigationAudio(voiceSpeed, { enabled: enabled && voiceSpeedLoaded, onPlaying:setSpeaking });
+  const introTimer = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
+  const clearIntro = useCallback(() => {
+    clearInterval(introTimer.current);
+    introTimer.current = undefined;
+  }, []);
+  const [voiceError, setVoiceError] = useState(false);
+  const { play, stop, stopSponsor } = useNavigationAudio(voiceSpeed, { enabled: enabled && voiceSpeedLoaded, onPlaying:setSpeaking, onVoiceError: () => setVoiceError(true) });
   const activeStep = useRef<string | null>(null);
   const lastSpeedAlert = useRef(0);
   const announcedCameras = useRef(new Set<string>());
@@ -134,6 +140,16 @@ export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alerts
   // coordinates of a previous committed render. Manual requests cannot
   // interrupt a turn or warning and don't consume automatic announcement keys.
   const language = currentLanguage();
+  useEffect(() => {
+    if (!voiceError) return;
+    const timer = setTimeout(() => setVoiceError(false), 5200);
+    return () => clearTimeout(timer);
+  }, [voiceError]);
+  // A first-run clip may still be downloading. A pending greeting must never
+  // follow a different step, an alert or a change of language.
+  const introSafe = onRoute && !alertsOnly && !speaking && !camera && !report && !signal &&
+    (!progress?.next || progress.toManeuver > mark + speed * 5);
+  useLayoutEffect(() => clearIntro, [clearIntro, introSafe, language, play, progress?.stepIndex, routeRevision, cue]);
   const canReplay = onRoute && !!fixAt && !alertsOnly && !!cue && !progress?.next?.waypoint
     && (language === 'tr' || language === 'en' || canSpeak(language));
   const replayAction = useRef<(() => boolean) | null>(null);
@@ -271,7 +287,18 @@ export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alerts
       const intro=changed ? navText('updated') : recovered ? navText('gps-back') : start;
       // İlk açılışta: "Rota başladı. Varışa yaklaşık 25 dakika. İyi yolculuklar."
       const extra = first && !changed && !recovered && !unmuted ? [...tripLength(progress.remainingSeconds), ...optional(navText('good-trip'))] : [];
-      play([unmuted ? navText('voice-on') : intro, ...extra], false);
+      const played = play([unmuted ? navText('voice-on') : intro, ...extra], false);
+      if (!played && first && introSafe && !changed && !recovered && !unmuted &&
+          (language === 'tr' || language === 'en') && !renderedSpeech(intro)) {
+        const until = Date.now() + 2500;
+        clearIntro();
+        introTimer.current = setInterval(() => {
+          if (currentLanguage() !== language || Date.now() >= until) { clearIntro(); return; }
+          if (!renderedSpeech(intro)) return;
+          clearIntro();
+          play([intro], 'patient');
+        }, 160);
+      }
       return;
     }
     if (driving && camera) {
@@ -328,7 +355,7 @@ export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alerts
     announcedServices.current.add(service.id);
     lastServiceTime.current = Date.now();
     lastServiceAlong.current[service.kind] = service.alongMeters;
-  }, [directAt, advisory, alertsOnly, camera, signal, report, traffic, driving, available, mark, cue, speed, destination, gpsLost, play, progress, rerouting, routeRevision, services, speedMs, stop, walking]);
+  }, [introSafe, language, clearIntro, directAt, advisory, alertsOnly, camera, signal, report, traffic, driving, available, mark, cue, speed, destination, gpsLost, play, progress, rerouting, routeRevision, services, speedMs, stop, walking]);
 
   // Daha hızlı yol önerisi bir kez söylenir (öneri kartıyla birlikte).
   const fasterSaid = useRef(false);
@@ -381,5 +408,5 @@ export function useVoiceGuidance({ sponsor, progress, rerouting, enabled, alerts
   },[onRoute,alertsOnly,sponsor,speaking,progress,cue,mark,speed,voiceSpeed,directAt,
     driving,camera,report,limit,speedMs,play,stopSponsor,speedTolerance]);
 
-  return { gpsLost, speaking, replay: canReplay ? replay : undefined };
+  return { gpsLost, speaking, voiceError, replay: canReplay ? replay : undefined };
 }

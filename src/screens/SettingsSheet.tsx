@@ -47,6 +47,7 @@ import type { NavigationVoiceSpeed } from '../data/navigationAudio';
 import { clearToolData, useStored } from '../features/storage';
 import { useNavigationAudio } from '../services/navigationAudio';
 import { canSpeak } from '../services/phoneVoice';
+import { prioritizeVoice } from '../services/modelSpeech';
 import { LegalSheet } from '../components/LegalSheet';
 import { legalContact, type LegalKind } from '../data/legal';
 import type { IconName } from '../icons';
@@ -252,10 +253,13 @@ export function SettingsSheet({ visible, onClose, onEditProfile, shortcuts, star
   const [showTour,setShowTour]=useState(false);
   const modelSupported=language.language==='tr'||language.language==='en'||canSpeak(language.language);
   const [previewing,setPreviewing]=useState(false);
-  const { play: playPreview, stop: stopPreview } = useNavigationAudio(navigationVoiceSpeed, { enabled: visible, preview:true, onPlaying:setPreviewing });
+  const { play: playPreview, stop: stopPreview } = useNavigationAudio(navigationVoiceSpeed, { enabled: visible, preview:true, onPlaying:setPreviewing, onVoiceError: () => Alert.alert(t('Navigasyon sesi'), t('Bu dilin ses paketini cihaz ayarlarından yükleyip tekrar dene.')) });
   const [searchFocused,setSearchFocused]=useState(false);
   const [query, setQuery] = useState('');
   const [page, setPage] = useState<PageId | null>(null);
+  useEffect(() => {
+    if (visible && page === 'sound') prioritizeVoice([navText('distance', 200), navText('roundabout-2')]);
+  }, [visible, page, language.language]);
   const [legal, setLegal] = useState<LegalKind | null>(null);
   // Ayarlar kapandıktan sonra açılacak sayfa (iOS'ta iki sayfa aynı anda açılamaz: kapanma bitince açılır).
   const afterDismiss = useRef<(() => void) | undefined>(undefined);

@@ -10,7 +10,6 @@ import { titles, type Page } from './JourneyLink';
 import { Button, CityPicker } from './UI';
 import { Passport } from './Passport';
 import type { JourneyMove } from './Passport';
-import { RecapPage } from './YearRecap';
 import { CityTools } from './CityTools';
 import { Expenses, LocationSharing } from './Group';
 import { Community } from './Community';
@@ -20,7 +19,7 @@ import { JellyGlyph } from '../../components/JellyIcon';
 
 const menus = {
   trips: ['expenses', 'nearby', 'planner', 'offline', 'movie', 'market', 'passport'],
-  passport: ['recap', 'movie', 'planner', 'offline', 'market'],
+  passport: ['movie', 'planner', 'offline', 'market'],
   social: ['nearby', 'market', 'movie', 'expenses'],
 } as const;
 const icons = {
@@ -31,7 +30,6 @@ const icons = {
   movie: 'film-outline',
   market: 'storefront-outline',
   passport: 'ribbon-outline',
-  recap: 'calendar-outline',
 } as const;
 export function Hub({
   page,
@@ -68,7 +66,6 @@ export function Hub({
         </LinearGradient>
       )}
       {page === 'passport' && <Passport visited={visited} owner={owner} onMove={onMove} />}
-      {page === 'recap' && <RecapPage />}
       {page === 'expenses' && <Expenses owner={owner} />}
       {page === 'nearby' && <LocationSharing />}
       {page === 'movie' && <Movie />}

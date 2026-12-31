@@ -1,7 +1,7 @@
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 import type { ImageSourcePropType, StyleProp, TextStyle } from 'react-native';
 import { Image, StyleSheet, Text, View } from 'react-native';
-import { JellyIcon } from './JellyIcon';
+import { travelMarks, TravelMark } from './TravelMark';
 import { dual, pin } from '../appearance/darkColors';
 import { t } from '../i18n';
 import type { IconName } from '../icons';
@@ -23,7 +23,7 @@ export const plusCover = [pin('#0A1A3C'), pin('#123F8F'), pin('#1D7FE0')] as con
 export type Marked = { plus?: boolean; biz?: string; mark?: AccountMark };
 type Badge = 'plus' | 'verified' | 'creator' | 'business' | 'businessPlus';
 const badges: Record<Badge, { art: ImageSourcePropType; title: string; detail: string }> = {
-  plus: { art: require('../../assets/badges/plus.webp'), title: 'Orvian Plus üyesi', detail: 'Altın rozet bu hesabın Orvian Plus üyesi olduğunu gösterir. Kimlik doğrulaması değildir.' },
+  plus: { art: travelMarks.plus, title: 'Orvian Plus üyesi', detail: 'Altın rozet bu hesabın Orvian Plus üyesi olduğunu gösterir. Kimlik doğrulaması değildir.' },
   verified: { art: require('../../assets/badges/verified.webp'), title: 'Onaylı hesap', detail: 'Orvian ekibi bu hesabın adını taşıdığı kişiye ya da kuruma ait olduğunu doğruladı.' },
   creator: { art: require('../../assets/badges/creator.webp'), title: 'Influencer', detail: 'Orvian ekibi bu hesabı gezi içerikleri üreten, tanınan bir hesap olarak onayladı.' },
   business: { art: require('../../assets/badges/business.webp'), title: 'İşletme hesabı', detail: 'Bu hesabın bilgilerini Orvian ekibi inceledi ve işletme olarak onayladı.' },
@@ -52,7 +52,7 @@ export function AccountBadge({ of, size = 16, explain }: { of: Marked; size?: nu
 /** Orvian Plus işareti: üyelik ekranları ve yalnız Plus'ta olan seçenekler. */
 export function PlusBadge({ size = 16, explain }: { size?: number; explain?: boolean }) {
   // Büyük boyda aynı mühür hareketli gelir: ekrana girince bir kez esner.
-  if (size >= 26 && !explain) return <View accessible accessibilityLabel={t(badges.plus.title)}><JellyIcon name="PlusSeal" size={Math.round(size * 1.08)} autoPlay delay={420} /></View>;
+  if (size >= 26 && !explain) return <View accessible accessibilityLabel={t(badges.plus.title)}><TravelMark name="plus" size={size} delay={200} /></View>;
   return <BadgeArt badge="plus" size={size} explain={explain} />;
 }
 

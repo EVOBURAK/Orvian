@@ -324,3 +324,36 @@ test('Hazır sorular her dilde doğru anlaşılır: yol sorusu güzergâh, hafta
     assert.equal(ask('Bu hafta sonu nereye gideyim?').calculate, false, language);
   }
 });
+
+test('Süre ve tempo değişikliği konuşulan şehirleri korur', () => {
+  const trip = read('İzmir ve Manisa için 3 günlük gezi planı yap').req;
+  assert.equal(trip.tour?.length, 2);
+  const short = read('Günde sadece üç saatim var', trip, 'plan');
+  assert.equal(short.calculate, true);
+  assert.equal(short.req.hours, 3);
+  assert.deepEqual(short.req.tour, trip.tour);
+  const fewer = read('daha az durak olsun', short.req, 'plan');
+  assert.equal(fewer.req.count, trip.count - 1);
+  assert.equal(fewer.req.hours, 3);
+  assert.equal(read('I only have two hours', trip, 'plan').req.hours, 2);
+  assert.equal(read('Müze 3 saat açık mı?', trip, 'plan').req.hours, undefined);
+  assert.equal(read('2 saat sonra hava nasıl?', trip, 'plan').calculate, false);
+});
+test('Devam sorusunda araç değişirken başlangıç ve hedef aynı kalır', () => {
+  const first = read('İzmir’den Manisa’ya nasıl gidilir?').req;
+  const next = read('Peki yürüyerek?', first, 'route');
+  assert.equal(next.calculate, true);
+  assert.equal(next.req.mode, 'Yaya');
+  assert.equal(next.req.from.key, first.from.key);
+  assert.equal(next.req.city.key, first.city.key);
+});
+
+test('Saat bütçesi gerçek geziye uygulanır, gün sorusu planı kısaltmaz', async () => {
+  const { request, days } = await plan('İzmir için 3 günlük, günde 3 saatlik plan yap');
+  assert.equal(request.hours, 3);
+  assert.equal(days.length, 3);
+  assert.ok(days.every((day) => day.totalMin <= 180));
+  const follow = read('2. gün nerede yemek yiyelim?', request, 'plan');
+  assert.equal(follow.calculate, false);
+  assert.equal(follow.req.days, 3);
+});

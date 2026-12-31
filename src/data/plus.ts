@@ -55,7 +55,7 @@ export const quotaText: Record<QuotaFeature, string> = {
 export const quotaWarnsAt = (feature: QuotaFeature, left: number) => left <= 1 || (left === 3 && quotas[feature].n >= 8);
 export type CountFeature = keyof typeof countLimits;
 /** `dayPlan`: Günün planı, gezide otomatik doldurma, Akıllı gün planı ve Şehir paketi. `carDetails`: aracın motoru, modeli, tüketimi ve gövdesi (ücretsiz hesapta yalnız adı; 1 Ocak 2027, kullanıcı isteği). */
-export type PlusFeature = QuotaFeature | CountFeature | 'dayPlan' | 'carDetails' | 'groups' | 'voice' | 'files' | 'looks' | 'report';
+export type PlusFeature = QuotaFeature | CountFeature | 'dayPlan' | 'carDetails' | 'groups' | 'voice' | 'files' | 'looks' | 'report' | 'prep';
 
 /** Yalnız Plus'ta seçilen görünümler. Üyelik bitince seçili olan kalır, yenisi seçilemez. */
 export const plusLooks = {

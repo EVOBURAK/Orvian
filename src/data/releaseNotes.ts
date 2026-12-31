@@ -20,3 +20,12 @@ const latest: Release = {
 };
 
 export const currentRelease: Release = latest;
+const codexRelease: Release = {
+  id: 'orvian-nav-prep-v1',
+  title: 'Yolculuğa hazır',
+  notes: [
+    { icon: 'volume-high-outline', title: 'Navigasyon sesi', detail: 'Farklı dillerde bazı anonsların atlanmasına yol açan bir hata giderildi.' },
+    { icon: 'briefcase-outline', title: 'Gezi hazırlığı', detail: 'Bavulunu hazırla, günlük bütçeni hesapla.' },
+    { icon: 'calendar-outline', title: 'Yılın Özeti', detail: 'Yılın Özeti, Profil ve Geziler’den kaldırıldı.' },
+  ],
+};

@@ -16,14 +16,15 @@ function engine() {
 const locales: Partial<Record<Language, string>> = {
   de: 'de-DE', fr: 'fr-FR', es: 'es-ES', it: 'it-IT', ru: 'ru-RU', az: 'az-AZ', ja: 'ja-JP', zh: 'zh-CN', ko: 'ko-KR', ar: 'ar-SA',
 };
-/** Telefonda bulunan sesler; `null` = bu dilin sesi yok. Liste gelene kadar var sayılır. */
+/** Liste yalnızca bir tercih. Eksik listede sistemin dil koduyla seçim yapmasına izin ver. */
 const chosen = new Map<string, Voice | null>();
 let voices: Promise<void> | undefined;
 
 function pick(list: Array<{ identifier: string; language: string; quality?: string }>, locale: string): Voice | null {
   const wanted = locale.toLowerCase();
-  const near = list.filter((voice) => voice.language.replace('_', '-').toLowerCase().split('-')[0] === wanted.split('-')[0]);
-  const rank = (voice: { language: string; quality?: string }) => (voice.language.replace('_', '-').toLowerCase() === wanted ? 2 : 0) + (voice.quality === 'Enhanced' ? 1 : 0);
+  const near = list.filter((voice) => voice.language?.toLowerCase().split(/[-_]/)[0] === wanted.split('-')[0]
+    && !/network|notinstalled/i.test(voice.identifier));
+  const rank = (voice: { language: string; quality?: string }) => (voice.language.replace('_', '-').toLowerCase() === wanted ? 2 : 0) + (voice.quality?.toLowerCase() === 'enhanced' ? 1 : 0);
   const best = near.sort((a, b) => rank(b) - rank(a))[0];
   return best ? { language: best.language.replace('_', '-'), identifier: best.identifier } : null;
 }
@@ -31,17 +32,17 @@ function pick(list: Array<{ identifier: string; language: string; quality?: stri
 export function loadPhoneVoices() {
   const voice = engine();
   if (!voice) return Promise.resolve();
-  return voices ??= voice.getAvailableVoicesAsync().then((list) => {
+  return voices ??= Promise.resolve().then(() => voice.getAvailableVoicesAsync()).then((list) => {
     if (!list.length) return; // Android'de motor geç uyanabiliyor: liste boşsa dil koduyla denenir
     for (const [language, locale] of Object.entries(locales)) {
       // Azerbaycanca ses iPhone'da yok: Türkçe ses, Türkçe harflerle okur (`readable`).
       chosen.set(language, pick(list, locale) ?? (language === 'az' ? pick(list, 'tr-TR') : null));
     }
-  }).catch(() => { voices = undefined; });
+  }).catch(() => undefined).finally(() => { voices = undefined; });
 }
 
 export function canSpeak(language: Language) {
-  return Boolean(locales[language]) && chosen.get(language) !== null && Boolean(engine());
+  return Boolean(locales[language]) && Boolean(engine());
 }
 
 function readable(text: string, language: Language) {
@@ -49,18 +50,77 @@ function readable(text: string, language: Language) {
   return text.replace(/ə/g, 'e').replace(/Ə/g, 'E').replace(/x/g, 'h').replace(/X/g, 'H').replace(/q/g, 'g').replace(/Q/g, 'G');
 }
 
-/** Okumayı başlatır; `ended` bitince, durdurulunca ya da ses açılamayınca bir kez çağrılır. Döneni çağırmak okumayı keser. */
-export function speakGuidance(parts: readonly string[], language: Language, rate: number, on: { start: () => void; ended: () => void }) {
+// Stop and start are asynchronous on both platforms. Never let a late stop
+// from the previous instruction cancel a newer one.
+let stopping: Promise<void> = Promise.resolve();
+function halt(voice: Speech) {
+  const previous = stopping;
+  const next = Promise.resolve().then(() => voice.stop()).catch(() => undefined);
+  stopping = Promise.all([previous, next]).then(() => undefined);
+  return stopping;
+}
+
+export function speakGuidance(parts: readonly string[], language: Language, rate: number, on: {
+  start: () => void; ended: () => void; failed?: () => void;
+}) {
   const voice = engine();
-  if (!voice) return undefined;
+  const locale = locales[language];
+  if (!voice || !locale) return;
   let over = false;
-  const end = () => { if (!over) { over = true; on.ended(); } };
-  const picked = chosen.get(language);
-  void voice.stop().catch(() => undefined);
-  voice.speak(readable(parts.join('. '), language), {
-    language: picked?.language ?? locales[language], voice: picked?.identifier, rate,
-    onStart: () => { if (!over) on.start(); }, onDone: end, onStopped: end,
-    onError: () => { if (!picked) chosen.set(language, null); end(); },
-  });
-  return () => { over = true; void voice.stop().catch(() => undefined); };
+  let attempt = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const finish = (failed = false) => {
+    if (over) return;
+    over = true;
+    clearTimeout(timer);
+    if (failed) on.failed?.();
+    on.ended();
+  };
+  const run = async (retry: boolean) => {
+    const id = ++attempt;
+    const current = () => !over && attempt === id;
+    let started = false;
+    const failure = () => {
+      if (!current()) return;
+      clearTimeout(timer);
+      if (started || retry) { void halt(voice); finish(!started); return; }
+      // A stale enhanced voice ID is common after a language pack change.
+      chosen.delete(language);
+      void run(true);
+    };
+    try {
+      await halt(voice);
+      if (!current()) return;
+      const { applyAudioMode } = require('./audioMode') as typeof import('./audioMode');
+      const { setIsAudioActiveAsync } = require('expo-audio') as typeof import('expo-audio');
+      await applyAudioMode().catch(() => undefined);
+      if (!current()) return;
+      await setIsAudioActiveAsync(true).catch(() => undefined);
+      if (!current()) return;
+      const picked = retry ? undefined : chosen.get(language);
+      const text = readable(parts.join('. '), language);
+      timer = setTimeout(failure, retry ? 2300 : 1400);
+      voice.speak(text, {
+        language: picked?.language ?? locale,
+        ...(picked?.identifier ? { voice: picked.identifier } : {}),
+        rate, useApplicationAudioSession: true,
+        onStart: () => {
+          if (!current() || started) return;
+          clearTimeout(timer);
+          started = true;
+          on.start();
+        },
+        onDone: () => { if (current()) finish(); },
+        onStopped: () => { if (current()) finish(); },
+        onError: failure,
+      });
+    } catch { failure(); }
+  };
+  void run(false);
+  return () => {
+    if (over) return;
+    over = true;
+    clearTimeout(timer);
+    void halt(voice);
+  };
 }

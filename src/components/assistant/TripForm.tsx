@@ -2,8 +2,8 @@ import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useState } from 'react';
 import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { t, tx } from '../../i18n';
-import type { IconName } from '../../icons';
+import { t, tn, tx } from '../../i18n';
+import { TravelMark } from '../TravelMark';
 import type { Spot } from '../../services/placeNames';
 import { hereSpot, type TravelRequest } from '../../services/travelAssistant';
 import { Pressable } from '../Pressable';
@@ -11,20 +11,20 @@ import { SpotPicker } from '../SpotPicker';
 import { TravelButton } from '../TravelUI';
 import { tone } from './tone';
 
-export const tools: ReadonlyArray<{ kind: TravelRequest['kind']; title: string; icon: IconName; example: string; tint: string; color: string }> = [
-  { kind: 'plan', title: 'Gezi planı', icon: 'calendar-outline', example: 'Örn. İzmir’de 2 gün, günde 4 durak', tint: '#EFE7FF', color: '#6C3BC4' },
-  { kind: 'route', title: 'Güzergâh', icon: 'git-compare-outline', example: 'Örn. Manisa’dan İzmir’e', tint: '#DAF3EF', color: '#0B6A61' },
-  { kind: 'stay', title: 'Konaklama', icon: 'bed-outline', example: 'Örn. İzmir merkezde otel', tint: '#FCE9DD', color: '#974A20' },
+export const tools: ReadonlyArray<{ kind: TravelRequest['kind']; title: string; example: string }> = [
+  { kind: 'plan', title: 'Gezi planı', example: 'Örn. İzmir’de 2 gün, günde 4 durak' },
+  { kind: 'route', title: 'Güzergâh', example: 'Örn. Manisa’dan İzmir’e' },
+  { kind: 'stay', title: 'Konaklama', example: 'Örn. İzmir merkezde otel' },
 ];
 const covers = { plan: require('../../../assets/experience/tour-cappadocia.webp'), route: require('../../../assets/experience/tour-bodrum.webp'), stay: require('../../../assets/experience/tour-istanbul.webp') };
 
-function Step({ label, value, max, onChange }: { label: string; value: number; max: number; onChange: (value: number) => void }) {
+function Step({ label, value, max, onChange, formatted }: { formatted?: string; label: string; value: number; max: number; onChange: (value: number) => void }) {
   return <View style={styles.row}>
     <Text style={[styles.name, styles.flex]}>{label}</Text>
     {([-1, 1] as const).map((step) => {
       const off = value + step < 1 || value + step > max;
       return <View key={step} style={styles.row}>
-        {step > 0 ? <Text style={styles.count}>{value}</Text> : null}
+        {step > 0 ? <Text style={styles.count}>{formatted ?? value}</Text> : null}
         <Pressable accessibilityRole="button" disabled={off} accessibilityLabel={label + (step > 0 ? ' +' : ' −') + ', ' + value} onPress={() => onChange(value + step)} style={[styles.step, off && styles.off]}>
           <Ionicons name={step > 0 ? 'add' : 'remove'} size={19} color={tone.accent} />
         </Pressable>
@@ -44,7 +44,7 @@ export function TripForm({ start, picking: first, note, onRun }: { start: Travel
     <View style={styles.cover}>
       <Image source={covers[r.kind]} style={styles.photo} />
       <LinearGradient colors={['transparent', '#1F1039BA']} style={styles.caption}>
-        <Ionicons name={tool.icon} color="#FFFFFF" size={26} /><Text style={styles.heading}>{t(tool.title)}</Text>
+        <TravelMark name={tool.kind} size={34} /><Text style={styles.heading}>{t(tool.title)}</Text>
       </LinearGradient>
     </View>
     <View style={styles.card}>
@@ -57,6 +57,7 @@ export function TripForm({ start, picking: first, note, onRun }: { start: Travel
       {picking ? <SpotPicker key={picking} value={r[picking]} here={picking === 'from' ? here : undefined} onChange={(spot: Spot) => change({ [picking]: spot, named: true })} /> : null}
       {r.kind === 'plan' ? <>
         <Step label={t('Gün sayısı')} value={r.days} max={5} onChange={(days) => change({ days })} />
+        <Step label={t('Günlük süre')} value={r.hours ?? 8} formatted={tn('{n} saat', r.hours ?? 8)} max={12} onChange={(hours) => change({ hours })} />
         <Step label={t('Günlük durak')} value={r.count} max={8} onChange={(count) => change({ count })} />
         <View style={styles.chips}>{(['Karışık', 'Tarih', 'Doğa', 'Müze', 'Manzara'] as const).map((interest) => <Pressable key={interest} accessibilityRole="button"
           accessibilityState={{ selected: r.interest === interest }} onPress={() => change({ interest })} style={[styles.chip, interest === r.interest && styles.selected]}>

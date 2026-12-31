@@ -18,6 +18,7 @@ import { GateCard } from './GateCard';
 const copy: Record<PlusFeature, { title: string; n?: number; detail: string }> = {
   ask: { title: 'Bu haftaki {n} ücretsiz sorunu kullandın', n: quotas.ask.n, detail: 'Beklemeden sormak için Orvian Plus’a geç.' },
   newTrip: { title: 'Bu ayki {n} ücretsiz gezi planını kullandın', n: quotas.newTrip.n, detail: 'Orvian Plus’ta istediğin kadar gezi planlarsın. Var olan gezilerin açık kalır.' },
+  prep: { title: 'Gezi hazırlığı', detail: 'Bavulunu hazırla, günlük bütçeni hesapla.' },
   dayPlan: { title: 'Sana özel gün planı Orvian Plus’ta', detail: 'Gününü zevkine, saatine ve yola göre Orvian dizer. Rotayı kendin çizmek her zaman ücretsiz.' },
   roadTime: { title: 'Bu haftaki {n} ücretsiz hesabını kullandın', n: quotas.roadTime.n, detail: 'Rota ve navigasyon her zaman ücretsiz.' },
   bestTime: { title: 'Bu haftaki {n} ücretsiz hesabını kullandın', n: quotas.bestTime.n, detail: 'Yol boyu hava ve uyarılar her zaman ücretsiz.' },

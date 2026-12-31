@@ -60,6 +60,7 @@ function comparison(): Row[] {
     { title: t('Harita görünümü'), free: String(open(Object.keys(mapLooks), plusLooks.mapLook)), plus: String(Object.keys(mapLooks).length) },
     { title: t('Araç rengi'), free: String(open(Object.keys(carColors), plusLooks.carColor)), plus: String(Object.keys(carColors).length) },
     { title: t('Kendi grubunu kur'), free: NONE, plus: tn('{n} grup', groupsPerPerson) },
+    { title: t('Bavul listesi ve gezi bütçesi'), free: NONE, plus: has },
     { title: t('Gezi dosyası ve GPX'), free: NONE, plus: has },
   ];
 }

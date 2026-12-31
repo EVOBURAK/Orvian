@@ -275,7 +275,7 @@ export function NavigationHUD(props: Props) {
     [voiceOn,progress?.next?.cue,progress?.after?.cue,sponsor,advisory?.cue]);
   // Hangi uyarıların sesli okunacağı Ayarlar › Navigasyon'dan (hizmet anonsu varsayılan kapalı).
   const prefs = useNavPreferences();
-  const { gpsLost, speaking, replay } = useVoiceGuidance({
+  const { gpsLost, speaking, replay, voiceError } = useVoiceGuidance({
     sponsor,
     progress, rerouting, destination: props.destination, enabled: voiceLoaded && alertsLoaded && voiceOn, alertsOnly, speedMs,
     walking, driving: props.driving, fixAt: props.fixAt, routeRevision: props.routeRevision, services: prefs.serviceAlerts ? services : noServices, advisory,
@@ -409,6 +409,11 @@ export function NavigationHUD(props: Props) {
         <NavGlass radius={22} />
         <Ionicons name="speedometer-outline" size={18} color={nav.label} />
         <Text style={styles.gpsBackText}>{t('Tünel modu · konum tahmin ediliyor')}</Text>
+      </View></Rise> : null}
+      {voiceError && voiceOn && !arrived && !waiting && !gpsBack && !props.estimated ? <Rise><View style={styles.gpsBack} accessibilityLiveRegion="polite">
+        <NavGlass radius={22} />
+        <Ionicons name="volume-mute-outline" size={18} color={nav.label} />
+        <Text style={[styles.gpsBackText, { flexShrink: 1, paddingVertical: 6 }]}>{t('Bu dilin ses paketini cihaz ayarlarından yükleyip tekrar dene.')}</Text>
       </View></Rise> : null}
       {gpsBack && !arrived ? <Rise><View style={styles.gpsBack} accessibilityLiveRegion="polite">
         <NavGlass radius={22} />

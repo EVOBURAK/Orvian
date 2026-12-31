@@ -3,7 +3,7 @@ import { applyAudioMode, keepGuidanceAudible } from './audioMode';
 import { renderedSpeech } from './modelSpeech';
 import { canSpeak, loadPhoneVoices, speakGuidance } from './phoneVoice';
 import { useCallback, useEffect, useRef } from 'react';
-import { currentLanguage } from '../i18n';
+import { currentLanguage, type Language } from '../i18n';
 import type { NavigationVoiceSpeed } from '../data/navigationAudio';
 
 /*
@@ -15,22 +15,24 @@ const AFTER_AD_MS = 240;
 
 // A preview is never allowed to interrupt live navigation. A maneuver can preempt a sponsor.
 let owner: { session:symbol; stop:()=>void; preview:boolean } | undefined;
-export function useNavigationAudio(speed: NavigationVoiceSpeed, {enabled,onPlaying,preview=false,locale}: {
-  enabled:boolean; onPlaying?:(value:boolean)=>void; preview?:boolean; locale?:'en'|'tr';
+export function useNavigationAudio(speed: NavigationVoiceSpeed, {enabled,onPlaying,preview=false,locale,onVoiceError}: {
+  enabled:boolean; onPlaying?:(value:boolean)=>void; preview?:boolean; locale?: Language; onVoiceError?: () => void;
 }) {
   const session = useRef(Symbol('directions'));
   const version = useRef(0);
   const advertising = useRef(false);
   const language = locale ?? currentLanguage();
   const release = useRef<(()=>void)|undefined>(undefined);
+  const error=useRef(onVoiceError);
+  error.current=onVoiceError;
   const notify=useRef(onPlaying);
   notify.current=onPlaying;
   useEffect(()=>{
     if(!enabled)return;
-    void loadPhoneVoices();
+    if (canSpeak(language)) void loadPhoneVoices();
     if(!preview)return keepGuidanceAudible();
     void applyAudioMode().catch(()=>{});
-  },[enabled,preview]);
+  },[enabled,preview,language]);
   const stop = useCallback(() => {
     version.current++;
     if (owner?.session !== session.current) return;
@@ -59,6 +61,7 @@ export function useNavigationAudio(speed: NavigationVoiceSpeed, {enabled,onPlayi
       const quiet=setTimeout(()=>{if(valid())stop();},Math.max(16000,queue.reduce((sum,item)=>sum+item.text.length,0)*250));
       const silence=speakGuidance(queue.map(item=>item.text),language,sponsor?1:Number(speed),{
         start:()=>{if(valid())onStart?.();},
+        failed:()=>{if(valid())error.current?.();},
         ended:()=>{clearTimeout(quiet);if(valid())stop();},
       });
       if(!silence){clearTimeout(quiet);stop();return false;}

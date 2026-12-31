@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useEffect, useRef, useState } from 'react';
 import type { PropsWithChildren } from 'react';
 import { AppState, Linking, Platform } from 'react-native';
 import type { UpdateScreenKind } from '../components/update/AppUpdateScreen';
@@ -11,6 +11,8 @@ import { findStoreUpdate } from '../services/storeVersion';
 import type { StoreRelease } from '../services/storeVersion';
 import { mustUpdate, offerUpdate, RESUME_AFTER_MS } from '../services/updateUrgency';
 import { useAuth } from './AuthContext';
+
+export const UpdateVisibleContext = createContext(false);
 
 const minimumCheckInterval = 5 * 60_000;
 const foregroundCheckInterval = 15 * 60_000;
@@ -196,7 +198,7 @@ export function AppUpdateProvider({ children }: PropsWithChildren) {
     ? (require('../components/update/AppUpdateScreen') as typeof import('../components/update/AppUpdateScreen')).AppUpdateScreen
     : undefined;
   return <>
-    {children}
+    <UpdateVisibleContext.Provider value={Boolean(kind)}>{children}</UpdateVisibleContext.Provider>
     {AppUpdateScreen ? <AppUpdateScreen kind={kind} release={currentRelease} store={store}
       installing={installing} downloaded={ota === 'downloaded'} progress={progress}
       error={kind === 'store' ? storeError : installError} navigationRunning={navigationRunning}

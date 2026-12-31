@@ -14,7 +14,6 @@ export const titles = {
   passport: '81 il yolculuğu',
   trips: 'Gezi araçları',
   social: 'Gezgin meydanı',
-  recap: 'Yılın özeti',
   movie: 'Anı filmi',
   offline: 'Şehir paketleri',
   expenses: 'Ortak masraflar',

@@ -323,7 +323,7 @@ Katmanlar:
   - **Harita sunucuları ayarlanabilir:** `EXPO_PUBLIC_OSRM_URL`, `_VALHALLA_URL`, `_PHOTON_URL`, `_OVERPASS_URL`. Ortak sunucular yayındaki uygulama için değil (kurallar `docs/BULUT_SUNUCU.md`).
   - **Plus** mağaza anahtarı yokken görünmez (`PremiumContext.sold`). Radar metinleri "Hız kontrolü".
   - **`app.json` değişti** (izin metinleri, gizlilik bildirimi): yeni iOS derlemesi ister; eldeki derlemelere OTA hep `ORVIAN_OTA_RUNTIME` ile. Mağaza görselleri: `node scripts/store-screens.mjs` (zorunlu boy 1206×2622, büyük boy `buyuk/` klasöründe); sayfa başı görseli `docs/magaza/header.png` (3840×1646, yazısız, App Store Connect taslağında yüklü).
-    Mağaza derlemesi 34 (31 Aralık, sürüm 2.5, GitHub'ın Mac'i). Uygulama içi güncelleme on çalışma zamanına gider, 34 ile on bir.
+    Mağaza derlemesi 34 (31 Aralık, sürüm 2.5, GitHub'ın Mac'i). Uygulama içi güncelleme on çalışma zamanına gider; 34'ünki 33 ile aynı (`2e9900c9…`).
   - **Yabancı dilde kullanım:** yasal metnin tamamı Türkçe (`legal.ts`) ve İngilizce (`legalEn.ts`), öbür dillerde yalnız başlık ve özet çevrilir. Biri değişince ikisini de yaz, `build-legal-pages.mjs` çalıştır, sunucuyu yayınla.
     iPhone izin pencereleri `src/i18n/permissions/<dil>.json` + `app.json` `locales` (yalnız yeni derlemede). İlk açılış dili `deviceLanguage()`; kilit ekranı metinleri JS'ten hazır gider.
     Sunucu metinleri `server/api/strings.js` (12 dil): e-posta dili `X-Orvian-Lang` başlığından, bildirim dili cihaz kaydından, paylaşım sayfası `Accept-Language`'dan. Küfür süzgeci `server/api/profanity.js`; yeni bir metin alanı ekleyince süzgeçten geçir.

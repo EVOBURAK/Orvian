@@ -26,6 +26,7 @@ import { TravelMaterial, travel } from '../../components/TravelUI';
 import { Orvian } from '../../components/Orvian';
 import { openLegal } from '../../components/LegalSheet';
 
+import { dual } from '../../appearance/darkColors';
 import { t, tSplit, tx } from '../../i18n';
 import { flow } from '../../i18n/direction';
 type Mode = 'signUp' | 'signIn';
@@ -755,7 +756,8 @@ const styles = StyleSheet.create({
   socialButton: { flex: 1, minHeight: 50, alignItems: 'center', justifyContent: 'center', borderRadius: 18, borderCurve: 'continuous',
     borderWidth: 1, borderColor: '#EEE8F2', backgroundColor: '#FFFFFF', boxShadow: '0px 6px 15px #38225308' },
   socialButtonCompact: { minHeight: 46 },
-  appleMark: { width: 44, height: 44 },
+  // Apple marka kuralı: logo yalnız siyah ya da beyaz.
+  appleMark: { width: 44, height: 44, tintColor: dual('#000000', '#FFFFFF') },
   socialMark: { width: 24, height: 24 },
   googleButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 50, borderRadius: 25,
     borderCurve: 'continuous', paddingHorizontal: 12, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#747775', marginTop: 10 },

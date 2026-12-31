@@ -161,6 +161,12 @@ test('Haritada: konumu doğrulanmış yerin canlı OSM kopyası elenir, adaş ye
   const osm = (id, name, point, wikidata) => ({ id, name, coordinateLabel: point, details: wikidata ? { wikidata } : {} });
   const twin = osm('osm-way-1', 'Hagia Sophia', '41.0085, 28.9799', 'Q12506'), same = osm('osm-way-2', 'Ayasofya', '41.0086, 28.9800'), far = osm('osm-way-3', 'Ayasofya', '41.0130, 28.9800');
   assert.deepEqual(collapseTwins([twin, same, sofia, far]).map(({ id }) => id), [sofia.id, far.id]);
+  // OSM'de ikinci kez, başka adla ve kimliksiz çizilmiş yapı: Vikipedi sayfası aynı, 150 m içinde.
+  const page = 'https://tr.wikipedia.org/wiki/Ayasofya';
+  const drawn = { ...osm('osm-relation-1', 'Ayasofya-i Kebir Câmi-i Şerifi', '41.008463, 28.979852'), sourceUrl: page };
+  const museum = { ...osm('osm-node-1', 'Ayasofya Tarih ve Deneyim Müzesi', '41.006455, 28.975367'), sourceUrl: 'https://www.openstreetmap.org/node/1' };
+  assert.deepEqual(collapseTwins([drawn, museum, { ...twin, sourceUrl: page }, sofia]).map(({ id }) => id), [museum.id, sofia.id]);
+  assert.deepEqual(collapseTwins([drawn, museum, { ...twin, sourceUrl: page }]).map(({ id }) => id), [museum.id, twin.id]);
   assert.deepEqual(collapseTwins([twin, sofia], (id) => id === twin.id).map(({ id }) => id), [twin.id, sofia.id]);
 });
 

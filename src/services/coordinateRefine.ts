@@ -526,6 +526,12 @@ export function placeNameKey(name: string) {
   return key;
 }
 
+/** Yerin Vikipedi sayfası ("@tr.wikipedia.org/wiki/Ayasofya"); yoksa boş. */
+function articleKey(place: Place) {
+  const page = /^https?:\/\/([a-z-]+\.)(?:m\.)?(wikipedia\.org\/wiki\/[^?#]+)/.exec(place.sourceUrl ?? '');
+  return page ? '@' + page[1] + page[2] : '';
+}
+
 /**
  * Farklı kaynaklardan gelen aynı yerin kopyalarını teke indirir: OpenStreetMap/Google kaydı (kesin konum) varken,
  * aynı adlı Wikidata/Wikipedia/OpenTripMap kaydı 15 km'ye kadar uzakta olsa da atılır (o kayıt büyük ihtimalle
@@ -551,17 +557,25 @@ export function collapseTwins(places: Place[], keep?: (id: string) => boolean) {
   // Konumu doğrulanmış gömülü yer ile aynı yerin canlı OSM kaydı: ikisi de kesin konumlu olduğundan yukarıdaki kural
   // birini seçemiyor, Ayasofya haritada ve kartlarda iki kez görünüyordu. Kimliği sabit olan (kayıt, ziyaret, tanınırlık) kalır.
   // Kullanıcının kaydettiği ya da gittiği OSM kaydı (keep) gizlenmez.
+  // Ayasofya OSM'de iki kez çizili: kimliksiz olanın adı da farklı ("Ayasofya-i Kebir Câmi-i Şerifi"), yalnız Vikipedi
+  // sayfası aynı. Sayfası aynı olan kimlikli kaydın 150 m içindeyse o da elenir.
+  const articles = new Map<string, Place[]>();
+  places.forEach((place, index) => {
+    const key = qids[index] && trustedFlags[index] ? articleKey(place) : '';
+    if (key) articles.set(key, [...(articles.get(key) ?? []), place]);
+  });
   const verified = new Map<string, Place[]>();
   places.forEach((place, index) => {
     if (!trustedFlags[index] || !place.id.startsWith('wd-')) return;
     for (const key of ['#' + qids[index], lowerTr(place.name.trim())]) verified.set(key, [...(verified.get(key) ?? []), place]);
   });
-  if (verified.size) places.forEach((place, index) => {
+  if (verified.size || articles.size) places.forEach((place, index) => {
     if (!place.id.startsWith('osm-') || place.author || drop.has(place.id) || keep?.(place.id)) return;
     if (qids[index] && verified.has('#' + qids[index])) { drop.add(place.id); return; }
     const point = getPlaceCoordinates(place);
     if (!point || qids[index]) return;
-    if (verified.get(lowerTr(place.name.trim()))?.some((other) => {
+    const same = [...(verified.get(lowerTr(place.name.trim())) ?? []), ...(articles.get(articleKey(place)) ?? [])];
+    if (same.some((other) => {
       const anchor = getPlaceCoordinates(other);
       return anchor && distanceMeters(anchor, point) <= 150;
     })) drop.add(place.id);

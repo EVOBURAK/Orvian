@@ -395,6 +395,14 @@ Katmanlar:
   - **Plus anları** (`components/plus/PlusMoment.tsx`): satın alınca hoş geldin, yenileme kapanınca iptal ekranı (`PremiumContext.noticeCancel`, kişi başına bir kez; navigasyonda çıkmaz).
   - Haritada aranan adres bildiğimiz bir yerse raptiye değil yer kartı açılır (`MapScreen.showFound`).
 
+- **1 Ocak 2027: Plus tek ekran, garaj ve yakıt fiyatı, Apple düzeninde Yol Tarifi** (sürüm notları `orvian-plus-2027-01-01`, `orvian-yol-tarifi-2027-01-01`).
+  - **Yol Tarifi (`MapScreen` `directions`):** `components/route/` içinde `DirectionsHeader` (başlık, seçenek hapı, ulaşım kapsülü), `RouteComposer` (uçlar dahil her satır sürüklenir, sola kaydırınca Çıkar), `RouteCards` (yana kayan rotalar, yeşil Git; panelin dibinde sabit). Alt çubuk bu ekranda çekilir. Panelin orta boyu `planHeight` ve `cardsHeight` ölçümünden gelir; kısa telefonda haritaya ekranın üçte biri kalır.
+  - **Haritadaki süre balonları:** bağlandığı nokta `services/routeBalloons.ts`, ekrandaki yönü `veyoraMapHtml` `layoutBalloons` (dört yönün en az çakışanı; sığmayan gizlenir). Rota uzaktan görünürken yer işaretleri çizilmez (`routeOverviewShown`). Test: `scripts/test-route-panel.mjs`.
+  - **Plus ekranı** `components/plus/vitrin/` (tek sayfa); uygulama içindeki tanıtım kartları `PlusSpot` + `services/plusSpots.ts` (kapatılan kart 21 gün, üçüncüde hep susar). Üye olmayana ikinci açılışta bir kez teklif: `SecondVisitOffer`, `services/plusOffer.ts`.
+  - **Garaj:** ücretsizde yalnız ad ve model, motor ayrıntısı Plus. Günün yakıt fiyatı `server/api/fuel.js` (EPDK; sık istekte 429 verir, seyrek sor).
+  - **Gezi hazırlığı** (`services/tripPrep.ts`, `components/trips/TripPrep.tsx`): bavul listesi ve bütçe, Plus. **Yılın Özeti** ekranlardan kaldırıldı.
+  - **Zorunlu güncelleme** `ORVIAN_OTA_URGENT=2026-12-31T22:04:26Z` ile gönderildi; sonraki birkaç yayında da aynı zamanı ver.
+
 ## 10. Kaldığımız nokta ve yapılacaklar
 
 ### 10.1 Hemen yapılması gerekenler

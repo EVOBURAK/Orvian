@@ -1690,7 +1690,7 @@ body.night,body.night #map{background:#0E1524}
 .vy-bal b{display:block;font-weight:700;font-size:16.5px;line-height:20px;white-space:nowrap}
 .vy-bal span{display:block;opacity:.86}
 .vy-bal.on{--vy-bal:#1F6FEB;color:#fff}
-.night .vy-bal:not(.on){--vy-bal:#2B313C;color:#8FBBFF}
+.night .vy-bal:not(.on){--vy-bal:#3B4454;color:#B9D5FF}
 .vy-bal:before{content:'';position:absolute;width:26px;height:22px;background:var(--vy-bal)}
 .vy-bal.ne,.vy-bal.nw,.vy-bal.se,.vy-bal.sw{opacity:1}
 .vy-bal.ne{left:13px;bottom:13px;border-bottom-left-radius:5px}.vy-bal.ne:before{left:-11px;bottom:-11px;clip-path:polygon(0 100%,42% 0,100% 50%)}

@@ -806,7 +806,8 @@ export function MapScreen({ navigation, route }: {
   const sideRoute = scope === 'Rota' && screenWidth > screenHeight && windowLayout(screenWidth - insets.left - insets.right, 1).split;
   // Rota paneli kademeleri ekrana göre; durum değişince (başka yerden açılıp kapanınca da) panel yaylanarak oturur.
   const composing = !destination.name;
-  const panelCap = Math.max(90, screenHeight - bottomOffset - headerHeight - (composing ? 100 : 250));
+  // Tam açılınca da başlık durum çubuğunun altında kalır.
+  const panelCap = Math.max(90, screenHeight - bottomOffset - Math.max(headerHeight, insets.top + 12) - 112 - (composing ? 0 : cardsHeight));
   const panelTallHeight = sideRoute ? panelCap : Math.min(Math.round(screenHeight * 0.62), panelCap);
   const panelMedium = sideRoute ? panelCap : Math.min(composing ? Math.round(screenHeight * 0.46) : Math.min(planHeight, Math.round(screenHeight * 0.38),
     // Kısa telefonda haritaya en az ekranın üçte biri kalır; listenin devamı yukarı çekince görünür.

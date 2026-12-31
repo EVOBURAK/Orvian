@@ -346,19 +346,20 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
   const distances = useMemo(() => new Map(all.map(({ place, distance }) => [place.id, distance])), [all]);
   // EKRANDA GÖSTERİLEN MESAFE her zaman SENİN konumundan. Eskiden seçilen ilin merkezinden ölçülüyordu: Manisa seçip
   // merkezdeki bir yere bakınca, İzmir'de olsan bile "1 km" yazıyordu. Konum yoksa mesafe hiç gösterilmez (ilçe yazar).
-  // Konum ~100 m adımlarla izlenir; her GPS olayı kartları yeniden çizdirmesin.
-  const originKey = location ? location.latitude.toFixed(3) + ',' + location.longitude.toFixed(3) : nearMe ? 'region' : '';
+  // Ölçü noktası 60 m yer değiştirince yenilenir; her GPS olayı kartları yeniden çizdirmesin. Nokta yuvarlanmaz: aynı yer
+  // öne çıkan kartta 140 m, listede 180 m yazıyordu.
+  const measuredFrom = useRef<typeof location>(null);
+  if (!location || !measuredFrom.current || distanceMeters(measuredFrom.current, location) > 60) measuredFrom.current = location;
+  const origin = measuredFrom.current;
   const shownDistances = useMemo(() => {
-    if (broad || !originKey) return undefined;
-    if (originKey === 'region') return distances;
-    const [latitude, longitude] = originKey.split(',').map(Number);
-    const origin = { latitude, longitude };
+    if (broad || (!origin && !nearMe)) return undefined;
+    if (!origin) return distances;
     return new Map(all.map(({ place }) => {
       const point = getPlaceCoordinates(place);
       return [place.id, point ? distanceMeters(origin, point) : Number.POSITIVE_INFINITY] as const;
     }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [broad, originKey, all, distances]);
+  }, [broad, origin, nearMe, all, distances]);
 
   /* ── Bugünün keşfi: havaya, ışığa, yakınlığa ve fotoğrafa göre puan ── */
   // En iyi üç yer (Günün önerisi kaydırmalı kartları); ilk sıradaki "Günün keşfi".
@@ -549,7 +550,7 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
     return [...byId.values()].slice(0, 3);
   }, [all, picks, region]);
   const featureItems = useMemo<DiscoverEditorialItem[]>(() => {
-    const from = (nearMe ? location : undefined) ?? regionPoint;
+    const from = (nearMe ? origin : undefined) ?? regionPoint;
     // Baş kart (16 Aralık 2026): eskiden hep Kapadokya'ydı. Artık kullanıcıya en yakın iki seçki rotasından biri, gün gün değişir.
     const nearest = leadRoutes.map((route) => ({ route, distance: distanceMeters(from, route.point) }))
       .sort((left, right) => left.distance - right.distance).slice(0, 2);
@@ -569,7 +570,7 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
       ...ads,
       ...places,
     ];
-  }, [nearMe, location, regionPoint, featuredPlaces, houseAds]);
+  }, [nearMe, origin, regionPoint, featuredPlaces, houseAds]);
   useEffect(() => { if (animateEditorial) for (const ad of houseAds) countSponsor(ad.id, 'view'); }, [animateEditorial, houseAds]);
   const openSponsored = useCallback((place: Place) => navigation.navigate('Harita', { focusPlace: place, focusRequest: Date.now() }), [navigation]);
   const openFeature = useCallback((id: string) => {
@@ -631,8 +632,12 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
   }, [planFor]);
   // Yakındaki kartlar ilk geldiklerinde sırayla yükselir.
   const nearbyBorn = useRef(0);
-  const closest = useMemo(() => distinctPlaces((nearMe ? all : famousFirst(localPlaces)).slice(0, 40), savedSet, visitedSet).slice(0, split ? 7 : 3),
-    [all, localPlaces, nearMe, savedSet, visitedSet, split]);
+  // Sıra da yazan mesafeyle aynı noktadan: tarama merkezi 3 km'ye kadar geride kalabiliyor.
+  const closest = useMemo(() => {
+    const away = (id: string) => shownDistances?.get(id) ?? Number.POSITIVE_INFINITY;
+    const source = nearMe ? shownDistances ? [...all].sort((a, b) => away(a.place.id) - away(b.place.id)) : all : famousFirst(localPlaces);
+    return distinctPlaces(source.slice(0, 40), savedSet, visitedSet).slice(0, split ? 7 : 3);
+  }, [all, localPlaces, nearMe, savedSet, visitedSet, split, shownDistances]);
   if (closest.length && !nearbyBorn.current) nearbyBorn.current = Date.now();
   // Eskiden şehir merkezine en yakın altı yer geliyordu; artık açılan yerin gerçekten yakınındakiler.
   const nearSelected = useMemo(() => selected ? placesNear(selected, all.map(({ place }) => place), 6) : undefined, [selected, all]);

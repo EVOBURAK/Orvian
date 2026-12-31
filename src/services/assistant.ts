@@ -1,6 +1,5 @@
 import type { Place } from '../data/places';
 import { getPlaceCoordinates } from '../data/places';
-import { popularityOf } from '../data/popularity';
 import { quotas } from '../data/plus';
 import { currentLanguage, t } from '../i18n';
 import { todayISO } from './dates';
@@ -143,9 +142,18 @@ export async function askAboutPlace(place: Place, question: string, history: rea
 
 /* ───────────── Sohbet ───────────── */
 /** Ekrandaki hesabın modele anlatılması: kartlar cevabın altında durduğu için metin onları yinelemez. */
-function resultText(r: TravelRequest, result: TravelResult) {
-  if (result.kind === 'plan') return 'The app shows the complete ' + result.days.length + '-day itinerary as cards right below your answer; you only see its best-known stops. Do not go through the days one by one and do not use headings. In 3 to 5 sentences: what makes the plan good, up to 3 highlights with one fact each, when to start, one practical or food tip.\n'
-    + result.days.map((day, i) => result.bases[i].name + ' (' + Math.round(day.totalMin / 60) + ' h): ' + [...day.stops].sort((a, b) => popularityOf(b.place) - popularityOf(a.place)).slice(0, 2).map((stop) => stop.place.name).join(', ')).join('\n');
+function resultText(r: TravelRequest, result: TravelResult, followUp: boolean) {
+  if (result.kind === 'plan') {
+    const direction = followUp
+      ? 'Use this earlier itinerary to answer the latest question directly. Only repeat relevant stops. No new card was created.'
+      : 'The itinerary appears below your answer. Give 1–2 highlights, a start time suggestion and a local tip. Do not repeat the list.';
+    const days = result.days.map((day, i) => 'Day ' + (i + 1) + ' ' + result.bases[i].name + ' (' + day.totalMin + ' min): '
+      + day.stops.map(({ place }) => place.name.slice(0, 38)).join(' → ').slice(0, 207));
+    return direction + '\n' + days.join('\n');
+  }
+  if (followUp && result.kind === 'stay') return 'Earlier accommodation options, not live availability: ' + result.hotels.map(({ place }) => place.name).join(', ');
+  if (followUp && result.kind === 'route' && r.from.key === 'konum') return 'Answer the follow-up without inferring the private origin or distance.';
+  if (followUp && result.kind === 'route') return 'Earlier route: ' + r.from.name + ' → ' + r.city.name + ', ' + Math.round(result.km) + ' km, ' + result.minutes + ' min. Answer just the follow-up.';
   if (result.kind === 'stay') return 'The app lists these places to stay right below your answer (straight-line distance from the centre). Do NOT list them again; say which area suits whom and what to check before booking: ' + result.hotels.map((hotel) => hotel.place.name + ' (' + hotel.meters + ' m)').join('; ');
   if (r.from.key === 'konum') return 'The app already shows the road distance and duration to ' + r.city.name + ' from where the user is. You do not know that starting point: state no numbers and do not guess it. Give practical tips for arriving.';
   return 'The app shows this route as a card right below your answer: ' + r.from.name + ' → ' + r.city.name + ', ' + Math.round(result.km) + ' km, about ' + formatDuration(result.minutes * 60) + (r.mode === 'Araç' ? ' by car' : ' on foot')
@@ -166,7 +174,12 @@ export function chatPayload(reading: Reading, result: TravelResult | undefined, 
   const wants = asks(question);
   const others = reading.others.filter((spot) => !isHere(spot));
   const summary = [
-    result && !isEmptyResult(result) && resultText(req, result),
+    result && !isEmptyResult(result) && resultText(req, result, !reading.calculate),
+    result?.kind === 'plan' && 'Preferences: ' + req.days + ' day(s), up to ' + req.count + ' stops per day, '
+      + (req.hours ?? 8) + ' hours/day including travel, ' + (req.mode === 'Yaya' ? 'walking' : 'driving') + ', theme ' + req.interest
+      + '. Respect the latest change. If days are missing, explain the shortfall. Durations are estimates, not verified opening times.',
+    reading.calculate && !result && 'No matching result was calculated. Do not claim there is a card or invent times, availability or distances. Suggest one change and ask one focused question.',
+    result?.kind === 'stay' && result.offline && 'From an offline directory. No live rates or availability are known.',
     first && !req.named && 'The user did not name a place; this uses the area selected in the app (' + first.spot.name + '). Say so briefly.',
     others.length && 'Other places with the same name: ' + others.map((spot) => spot.name + ' (' + spot.province + ')').join(', ') + '. The answer is about the one in ' + req.city.province + '.',
     !first && 'The user has not named a place yet. Answer for Turkey as a whole. When you suggest places, always give their province. Do not assume a city.',

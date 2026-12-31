@@ -14,7 +14,7 @@ import type { IconName } from '../../icons';
 import { haptics } from '../../services/haptics';
 import type { PlusMomentKind } from '../../services/plusGate';
 import { ProgressDial } from '../Flourish';
-import { JellyIcon } from '../JellyIcon';
+import { TravelMark } from '../TravelMark';
 import { mapLooks, useMapLook, type MapLookId } from '../map/mapLooks';
 import { useReduceMotion } from '../motion';
 import { Pressable } from '../Pressable';
@@ -164,12 +164,12 @@ function MemberPass({ name, detail }: { name: string; detail: string }) {
       <Animated.View pointerEvents="none" style={[styles.shine, { transform: [{ translateX: shine.interpolate({ inputRange: [0, 1], outputRange: [-240, 420] }) }, { rotate: '18deg' }] }]}>
         <LinearGradient colors={[pin('#FFFFFF00'), pin('#FFFFFF59'), pin('#FFFFFF00')]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.photo} />
       </Animated.View>
-      <View style={styles.cardTop}><Text style={styles.brand}>Orvian Plus</Text><JellyIcon name="PlusSeal" size={44} autoPlay delay={1300} /></View>
+      <View style={styles.cardTop}><Text style={styles.brand}>Orvian Plus</Text><TravelMark name="plus" size={44} delay={1300} /></View>
       <View><Text numberOfLines={1} style={styles.name}>{name}</Text><Text style={styles.until}>{detail}</Text></View>
     </Animated.View>
     <Animated.View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={[styles.card, styles.reverse, { opacity: back, transform: [...lift, { rotateY: flip('0deg', '200deg') }] }]}>
       <LinearGradient colors={[pin('#FFD76A'), pin('#F5A623'), pin('#D97E0B')]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.photo} />
-      <JellyIcon name="PlusSeal" size={104} />
+      <TravelMark name="plus" size={104} />
     </Animated.View>
   </View>;
 }

@@ -17,10 +17,10 @@ import { travel } from '../TravelUI';
 
 /** Kapak: üyelerin fotoğrafı, yoksa konunun çizimi. */
 export function GroupCover({ group, style, shade, large, children }: { group: Pick<Group, 'topic' | 'cover'>; style?: StyleProp<ViewStyle>; shade?: boolean; large?: boolean; children?: ReactNode }) {
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const topic = topicOf(group.topic);
   return <View style={[styles.cover, style]}>
-    <Image source={group.cover && !failed ? { uri: group.cover } : large ? topic.art : topic.small} onError={() => setFailed(true)} resizeMode="cover" fadeDuration={0} accessible={false} style={styles.fill} />
+    <Image source={group.cover && group.cover !== failed ? { uri: group.cover } : large ? topic.art : topic.logo} onError={() => setFailed(group.cover)} resizeMode="cover" fadeDuration={0} accessible={false} style={styles.fill} />
     {shade ? <LinearGradient pointerEvents="none" colors={[pin('#08122800'), pin('#081228D9')]} locations={[0.28, 1]} style={StyleSheet.absoluteFill} /> : null}
     {children}
   </View>;
@@ -33,7 +33,7 @@ export const memberText = (group: Group) => [memberCount(group), group.city ? tA
 export const GroupCard = memo(function GroupCard({ group, onOpen }: { group: Group; onOpen: (group: Group) => void }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={groupName(group) + ', ' + memberText(group)} onPress={() => onOpen(group)} style={({ pressed }) => pressed && styles.pressed}>
     <GroupCover group={group} shade style={styles.card}>
-      {group.nextEvent ? <View style={styles.when}><Ionicons name="calendar" size={13} color={pin('#FFFFFF')} />
+      {group.nextEvent && (group.open || isMember(group)) ? <View style={styles.when}><Ionicons name="calendar" size={13} color={pin('#FFFFFF')} />
         <Text style={styles.whenText} numberOfLines={1}>{shortDate(new Date(group.nextEvent)) + ' ' + clock(new Date(group.nextEvent))}</Text></View> : null}
       <Text style={styles.cardName} numberOfLines={2}>{groupName(group)}</Text>
       <Text style={styles.cardMeta} numberOfLines={1}>{group.role === 'pending' ? t('İstek gönderildi') : memberCount(group)}</Text>
@@ -47,7 +47,7 @@ export const GroupRow = memo(function GroupRow({ group, busy, onOpen, onJoin }: 
       <GroupCover group={group} style={styles.thumb} />
       <View style={styles.rowCopy}>
         <Text style={styles.rowName} numberOfLines={2}>{groupName(group)}</Text>
-        {group.about ? <Text style={styles.rowAbout} numberOfLines={2}>{groupAbout(group)}</Text> : null}
+        {group.open && group.nextEvent ? <Text style={styles.event}>{shortDate(new Date(group.nextEvent)) + ' · ' + clock(new Date(group.nextEvent))}</Text> : group.about ? <Text style={styles.rowAbout} numberOfLines={2}>{groupAbout(group)}</Text> : null}
         <Text style={styles.rowMeta} numberOfLines={1}>{memberText(group)}</Text>
       </View>
     </Pressable>
@@ -97,15 +97,16 @@ const styles = StyleSheet.create({
   cardMeta: { color: pin('#E3EBFA'), fontSize: 13, lineHeight: 18, fontWeight: '600' },
   when: { position: 'absolute', top: 10, start: 10, maxWidth: 138, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 12, backgroundColor: pin('#081228B8') },
   whenText: { flexShrink: 1, color: pin('#FFFFFF'), fontSize: 12, lineHeight: 16, fontWeight: '700' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  event: { fontWeight: '700', fontSize: 13, lineHeight: 19, color: travel.pine },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 9, padding: 10, backgroundColor: travel.surface, borderRadius: 22, borderCurve: 'continuous', borderWidth: StyleSheet.hairlineWidth, borderColor: travel.line },
   rowOpen: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 13 },
-  thumb: { width: 78, height: 78, borderRadius: 22 },
+  thumb: { width: 68, height: 76, borderRadius: 15 },
   rowCopy: { flex: 1, minWidth: 0, gap: 1 },
   rowName: { color: travel.ink, fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: -0.2 },
   rowAbout: { color: travel.muted, fontSize: 13.5, lineHeight: 18 },
   rowMeta: { color: travel.pine, fontSize: 13, lineHeight: 18, fontWeight: '700' },
-  join: { minHeight: 40, minWidth: 44, paddingHorizontal: 15, borderRadius: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
-  joinWide: { minHeight: 50, borderRadius: 25, flex: 1, paddingHorizontal: 16 },
+  join: { minHeight: 44, minWidth: 44, maxWidth: '32%', paddingHorizontal: 12, borderRadius: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  joinWide: { maxWidth: '100%', minHeight: 50, borderRadius: 25, flex: 1, paddingHorizontal: 16 },
   joinText: { flexShrink: 1, fontSize: 14.5, fontWeight: '800' },
   faces: { flexDirection: 'row', alignItems: 'center' },
   face: { borderWidth: 2, borderColor: travel.surface, backgroundColor: travel.surface },

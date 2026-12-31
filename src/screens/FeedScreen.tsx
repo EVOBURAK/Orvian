@@ -166,7 +166,7 @@ function CommunityFeed() {
   const GroupEditor = creating ? (require('../components/groups/GroupEditor') as typeof import('../components/groups/GroupEditor')).GroupEditor : undefined;
   // Soruya eklenebilecek konum önerisi (sorular şehre göre süzülmez; bütün gezginler bir arada).
   const homeCity = useMemo(() => {
-    if (tab !== 'questions') return '';
+    if (tab !== 'questions' && tab !== 'groups') return '';
     const explicit = provinces.find((p) => p.name === region);
     if (explicit) return explicit.name;
     if (region === 'Türkiye' || region === 'Tüm dünya') return '';
@@ -485,7 +485,7 @@ function CommunityFeed() {
   }, [loadRemote, social.connect, social.status]);
   const header = useMemo(() => <View style={styles.listHeader}>
     {searching && tab !== 'groups' && query.trim().length >= 2 ? <PeopleSearchResults query={query} /> : null}
-    {tab === 'groups' ? <GroupsPanel mine={groups.mine} groups={groups.groups} failed={groups.failed || social.status === 'error'} load={groups.load} query={searching ? query : ''} onOpen={openGroup} onCreate={startGroup} />
+    {tab === 'groups' ? <GroupsPanel home={homeCity} mine={groups.mine} groups={groups.groups} failed={groups.failed || social.status === 'error'} load={groups.load} query={searching ? query : ''} onOpen={openGroup} onCreate={startGroup} />
       : searching || tab === 'saved' ? null : <>
         <ComposeBar name={profileName || social.me?.name || ''} avatar={profilePhotoUri ?? social.me?.avatar} text={t('Bugün nereyi gezdin?')} onPress={() => setComposer('post')} />
         {tab === 'mine' ? null : <StoryRail name={profileName || social.me?.name || ''} avatar={profilePhotoUri ?? social.me?.avatar} people={stories} onAdd={() => setComposer('story')} onOpen={openStory} />}
@@ -501,7 +501,7 @@ function CommunityFeed() {
       <Ionicons name="cloud-offline-outline" size={18} color={travel.pine} />
       <Text style={styles.offlineText}>{t('Topluluk paylaşımları yüklenemedi · Tekrar dene')}</Text>
     </Pressable> : null}
-  </View>, [groups.failed, groups.groups, groups.load, groups.mine, incoming, openGroup, openPeople, openStory, profileName, profilePhotoUri, query, remoteError, retryFeed, rows.length, searching,
+  </View>, [homeCity, groups.failed, groups.groups, groups.load, groups.mine, incoming, openGroup, openPeople, openStory, profileName, profilePhotoUri, query, remoteError, retryFeed, rows.length, searching,
     social.me?.avatar, social.me?.name, social.status, stories, tab]);
   const empty = useMemo(() => tab === 'groups' ? undefined : remote.loading && online
     ? <ActivityIndicator accessibilityLabel={t('Paylaşımlar yükleniyor')} color={travel.pine} style={styles.loadingFeed} />

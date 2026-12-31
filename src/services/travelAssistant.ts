@@ -27,7 +27,7 @@ import type { AssistantTurn } from './assistant';
 
 export type TravelRequest = {
   kind: 'plan' | 'route' | 'stay'; city: Spot; from: Spot;
-  mode: PlanMode; days: number; count: number; interest: PlanInterest;
+  mode: PlanMode; days: number; count: number; hours?: number; interest: PlanInterest;
   /** Bu sohbette bir yer söylendi ya da seçildi; değilse `city` yalnız varsayılan bölgedir. */
   named?: boolean;
   /** Birden çok şehirli gezi ya da bölge turu ("Ege'de 3 gün"): günler bu merkezlere bölünür. */
@@ -59,7 +59,7 @@ export function hereSpot(): Spot | undefined {
   return fix && city ? { key: 'konum', name: t(NEAR_ME), point: { latitude: fix.latitude, longitude: fix.longitude }, plate: city.plate, province: city.name, kind: 'adres' } : undefined;
 }
 
-const NUMBER: Record<string, number> = { iki: 2, uc: 3, dort: 4, bes: 5, two: 2, three: 3, four: 4, five: 5, zwei: 2, drei: 3, vier: 4, funf: 5, deux: 2, trois: 3, quatre: 4, cinq: 5,
+const NUMBER: Record<string, number> = { alti: 6, yedi: 7, sekiz: 8, dokuz: 9, on: 10, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, iki: 2, uc: 3, dort: 4, bes: 5, two: 2, three: 3, four: 4, five: 5, zwei: 2, drei: 3, vier: 4, funf: 5, deux: 2, trois: 3, quatre: 4, cinq: 5,
   dos: 2, tres: 3, cuatro: 4, cinco: 5, due: 2, tre: 3, quattro: 4, cinque: 5 };
 const amount = (text: string, unit: string) => {
   const digits = text.match(new RegExp('\\b(\\d+)\\s*(?:' + unit + ')'))?.[1];
@@ -101,6 +101,10 @@ export function readTrip(previous: TravelRequest, query: string, options: { here
   const ends = mentions.filter((item) => item !== start);
   const target = ends.find((item) => item.role === 'to') ?? ends.at(-1);
 
+  // "2. gün ne yiyelim?" mevcut planla ilgilidir, geziyi iki güne indirmez.
+  const dayQuestion = options.result === 'plan' && !mentions.length && !PLAN.test(text)
+    && /(?:\b\d+\.\s*g[uü]n|\b(?:ilk|ikinci|üçüncü|son)\s+gün|\bday\s+\d+|\bon the (?:first|second|last) day)/iu.test(query);
+  if (dayQuestion) return { req: previous, topics: [], others: [], calculate: false };
   const saidDays = amount(text, 'gun|gece|day|night|tag|jour|dia|giorn|дн|день|дня|日|天|일|أيام|يوم|ليال|ليلة') ?? (/يومين|يومان|ليلتين/.test(text) ? 2 : undefined);
   const planAsked = PLAN.test(text) && !(IS_THERE.test(text) && !PLAN_WORD.test(text));
   const weekend = /hafta sonu|weekend|wochenende|week end|fin de semana|fine settimana|نهاية الأسبوع/.test(text) && planAsked;
@@ -112,9 +116,20 @@ export function readTrip(previous: TravelRequest, query: string, options: { here
 
   const wantsStay = STAY.test(text) && !planAsked && !saidCount;
   const wantsRoute = !saidDays && !wantsStay && (ROUTE.test(text) || (mentions.length > 1 && !planAsked && ROADSIDE.test(text)) || travelTime || bare || Boolean(start && target && (target.role === 'to' || words.length <= 6)));
-  const wantsPlan = !wantsStay && !wantsRoute && !weather && (planAsked || Boolean(saidDays) || Boolean(saidCount));
+  // Yol süresi, açılış saati ve geziye ayrılan zaman ayrı niyetler.
+  const timeBox = /\b(?:yarim gun|half a day|half day)\b/.test(text) ? 4
+    : /\b(?:tum gun|tam gun|full day|all day)\b/.test(text) ? 8
+    : /\b(?:bir saat|one hour|an hour)\b/.test(text) ? 1
+    : amount(text, 'saat|hour|stunde|heure|hora|ore|stunden|час|時間|小时|시간|ساعات');
+  const budget = timeBox && !wantsRoute && !wantsStay && !weather && !/acik|kapan|open for|saat sonra|kac saat|yolculuk|suruyor|how long/.test(text)
+    && (planAsked || /saatim|saatimiz|saatlik|vaktim|vaktimiz|ayirabil|gezmek|only have|hours? (?:to|in|free)|hours? available/.test(text)
+      || (options.result === 'plan' && (words.length <= 5 || /olsun|sigdir|shorten/.test(text)))) ? between(timeBox, 1, 12) : undefined;
+  const revisePlan = options.result === 'plan' && !mentions.length && !weather && !wantsStay && !wantsRoute;
+  const changeCount = revisePlan && /daha az durak|daha az yer|fewer stops|less stops/.test(text) ? previous.count - 1
+    : revisePlan && /daha fazla durak|daha cok yer|bir durak daha|more stops|another stop/.test(text) ? previous.count + 1 : undefined;
+  const wantsPlan = !wantsStay && !wantsRoute && !weather && (planAsked || Boolean(saidDays) || Boolean(saidCount) || budget !== undefined || changeCount !== undefined);
 
-  const interest: PlanInterest = /muze|museum|musee|museo/.test(text) ? 'Müze' : /tarih|histor|antik|ancient|geschicht/.test(text) ? 'Tarih'
+  const interest: PlanInterest = /karisik|mixed|her seyden/.test(text) ? 'Karışık' : /muze|museum|musee|museo/.test(text) ? 'Müze' : /tarih|histor|antik|ancient|geschicht/.test(text) ? 'Tarih'
     : /doga|nature|natur\b/.test(text) ? 'Doğa' : /manzara|viewpoint|aussicht/.test(text) ? 'Manzara' : previous.interest;
   const saidMode: PlanMode | undefined = /yaya|yuru|walk|zu fuss|a pied|a pie|a piedi/.test(text) ? 'Yaya' : /arac|araba|otomobil|drive|driving|car\b/.test(text) ? 'Araç' : undefined;
 
@@ -133,7 +148,7 @@ export function readTrip(previous: TravelRequest, query: string, options: { here
       if (unclear && start) named = previous.named ?? false;
     }
   }
-  const tour = wantsPlan && ends.length > 1 && (saidDays ?? 0) !== 1 ? ends.slice(0, 5).map((item) => item.spot).filter((spot) => spot.kind !== 'bölge') : undefined;
+  const tour = revisePlan && previous.tour && saidDays !== 1 ? previous.tour : wantsPlan && ends.length > 1 && (saidDays ?? 0) !== 1 ? ends.slice(0, 5).map((item) => item.spot).filter((spot) => spot.kind !== 'bölge') : undefined;
   const topics = mentions.slice(0, 3).map((item) => item.spot);
 
   // "Peki Kaş'ta?": yeni yer, aynı istek.
@@ -142,11 +157,16 @@ export function readTrip(previous: TravelRequest, query: string, options: { here
   const req: TravelRequest = {
     ...previous, kind, city, from, interest, named, tour: tour && tour.length > 1 ? tour : undefined,
     days: between(saidDays ?? (weekend ? 2 : previous.days), 1, 5),
-    count: between(saidCount ?? (wantsPlan ? pace(text) : undefined) ?? previous.count, 1, 8),
+    count: between(saidCount ?? changeCount ?? (wantsPlan || revisePlan ? pace(text) : undefined) ?? previous.count, 1, 8),
+    hours: budget ?? (mentions.length && !sameSpot(city, previous.city) ? undefined : previous.hours),
     mode: saidMode ?? previous.mode,
   };
   // Uzun yolda yaya kalması istenmez: "yürüyerek müze gezisi"nden sonra "İzmir'e kaç km" araçla sorulmuştur.
   if (wantsRoute && !saidMode && distanceMeters(from.point, city.point) > 25_000) req.mode = 'Araç';
+  // "Peki yürüyerek?" iki ucu da korur, yeni konumdan rota çizmez.
+  const changeMode = options.result === 'route' && !mentions.length && saidMode && !weather && !wantsStay && !wantsPlan
+    && words.length <= 6 && !/neden|nerede|yemek|ucret|park|where|why/.test(text);
+  if (changeMode) { req.kind = 'route'; req.from = previous.from; req.city = previous.city; unclear = false; }
   const adjusted = options.result === 'plan' && !mentions.length && !weather
     && (req.interest !== previous.interest || req.mode !== previous.mode || req.count !== previous.count || req.days !== previous.days);
   if (adjusted && !wantsRoute && !wantsStay) req.kind = 'plan';
@@ -155,7 +175,7 @@ export function readTrip(previous: TravelRequest, query: string, options: { here
   return {
     req, topics: nearMe ? [nearMe] : topics, unclear: unclear || undefined,
     others: mentions.length === 1 && !nearMe ? mentions[0].others : [],
-    calculate: !wide && (wantsPlan || wantsStay || wantsRoute || Boolean(again) || adjusted),
+    calculate: !wide && (wantsPlan || wantsStay || wantsRoute || Boolean(again) || Boolean(changeMode) || adjusted),
   };
 }
 
@@ -263,7 +283,7 @@ export function planDays(r: TravelRequest, places: Place[] | ((base: Spot) => Pl
     const pool = pools.get(base.key) ?? poolFor(base, r.mode, typeof places === 'function' ? places(base) : places);
     pools.set(base.key, pool);
     const plan = planDay(base.point, pool.filter((place) => !seen.has(planStopNameKey(place.name))), {
-      mode: r.mode, interest: r.interest, maxStops: r.count, hours: 8, strictInterest: true,
+      mode: r.mode, interest: r.interest, maxStops: r.count, hours: r.hours ?? 8, strictInterest: true,
       minimumStartMeters: 15, visited, approximate: (place) => locationStatus(place) === 'approximate',
       excludedPoints: days.flatMap((day) => day.stops.map((stop) => stop.point)),
     });
@@ -312,7 +332,8 @@ export async function calculateTrip(r: TravelRequest, visited: Set<string>, sign
         clearTimeout(timeout);
         signal.removeEventListener('abort', abort);
       });
-      return { kind: 'stay', hotels: closestHotels(city, hotels), offline: false };
+      const nearby = closestHotels(city, hotels);
+      return nearby.length ? { kind: 'stay', hotels: nearby, offline: false } : { kind: 'stay', hotels: local, offline: true };
     } catch (error) {
       if (signal.aborted) throw error;
       return { kind: 'stay', hotels: local, offline: true };
@@ -330,12 +351,13 @@ export async function calculateTrip(r: TravelRequest, visited: Set<string>, sign
   for (let i = 0; i < days.length; i += 2) {
     if (signal.aborted) throw Error('cancelled');
     const refined = await Promise.all(days.slice(i, i + 2).map((day, j) =>
-      refinePlanWithRoads(bases[i + j].point, day, { mode, hours: 8, trim: false }, signal).catch(() => day)));
+      refinePlanWithRoads(bases[i + j].point, day, { mode, hours: r.hours ?? 8, trim: r.hours != null }, signal).catch(() => day)));
     refined.forEach((day, j) => {
-      if (day.roads && day.stops.length === days[i + j].stops.length) days[i + j] = day;
+      if (day.roads && (r.hours != null || day.stops.length === days[i + j].stops.length)) days[i + j] = day;
     });
   }
-  return { kind: 'plan', days: [...days], bases };
+  const keep = days.map((day) => day.stops.length > 0);
+  return { kind: 'plan', days: days.filter((_, i) => keep[i]), bases: bases.filter((_, i) => keep[i]) };
 }
 
 /* ───────────── Cevap ───────────── */

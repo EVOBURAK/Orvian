@@ -78,7 +78,14 @@ export function GroupSheet({ id, initial, onClose, onDirections }: { id: string;
   }, [id]);
   useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [load]);
 
-  const setEvents = (events: GroupEvent[]) => setDetail((current) => current && { ...current, events });
+  const setEvents = (events: GroupEvent[]) => {
+    if (!group) return;
+    const now = Date.now();
+    const nextEvent = events.reduce<number | null>((first, event) =>
+      event.at > now && (first == null || event.at < first) ? event.at : first, null);
+    setDetail((current) => current && { ...current, events, group: { ...current.group, nextEvent } });
+    if (group.nextEvent !== nextEvent) applyGroup(id, { ...group, nextEvent });
+  };
   async function run(action: () => Promise<unknown>) {
     if (busy) return;
     setBusy(true);

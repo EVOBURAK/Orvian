@@ -66,7 +66,7 @@ export function GroupEditor({ group, onClose, onSaved }: { group?: Group; onClos
               const selected = id === topic;
               return <Pressable key={id} accessibilityRole="radio" accessibilityState={{ selected }} accessibilityLabel={t(groupTopics[id].label)} onPress={() => { haptics.selection(); setTopic(id); }}
                 style={({ pressed }) => [styles.topic, selected && styles.topicOn, pressed && styles.pressed]}>
-                <Image source={groupTopics[id].small} resizeMode="cover" fadeDuration={0} style={styles.topicArt} />
+                <Image source={groupTopics[id].small} resizeMode="cover" fadeDuration={0} accessible={false} style={styles.topicArt} />
                 <Text style={[styles.topicText, selected && styles.topicTextOn]} numberOfLines={2}>{t(groupTopics[id].label)}</Text>
               </Pressable>;
             })}

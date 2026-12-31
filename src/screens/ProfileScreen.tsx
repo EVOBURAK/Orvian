@@ -1,6 +1,5 @@
 import { InboxAction } from '../components/social/InboxAction';
 import { JourneyLink } from '../features/journey/JourneyLink';
-import { RecapCard, recapSeason } from '../features/journey/RecapCard';
 import { ProfileIdentity, ProfilePortrait, ProfileStats } from '../components/profile/ProfileIdentity';
 import { useAuth } from '../context/AuthContext';
 import { useStored } from '../features/storage';
@@ -409,7 +408,6 @@ const ProfileContent = memo(function ProfileContent({ homeProvince, tab, setTab,
   const memoryPlace = memoryPost?.placeId ? all.get(memoryPost.placeId) : undefined;
   const level = travelerLevel(visited.length);
   // Yıl sonu kartı: yalnız mevsiminde ve anlatacak kaydı olana.
-  const recapYear = visitedPlaceIds.length || trips.length || photoPosts.length ? recapSeason() : undefined;
   const SettingsSheet = settingsOpened ? (require('./SettingsSheet') as typeof import('./SettingsSheet')).SettingsSheet : undefined;
   const PassportDesigner = panel === 'design'
     ? (require('../components/PassportDesigner') as typeof import('../components/PassportDesigner')).PassportDesigner : undefined;
@@ -472,7 +470,6 @@ const ProfileContent = memo(function ProfileContent({ homeProvince, tab, setTab,
           {tab === 'map' ? <>
             <JourneyLink start="passport" visited={visitedProvinces}>{(open) => <TravelMap provinces={provinceStamps} width={inner} onOpen={open} />}</JourneyLink>
             <DuelCard count={visitedProvinces.length} />
-            {recapYear ? <RecapCard year={recapYear} /> : null}
             <EntryRow image={<Image source={passportArt} style={styles.passportArt} resizeMode="contain" accessible={false} fadeDuration={0} />}
                 title={t('Gezgin pasaportu')} detail={t('Damgaların, kapağın ve fotoğraf çerçeven')} onPress={openPassport} />
             <PlusBanner invite />

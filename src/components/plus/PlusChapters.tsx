@@ -1,10 +1,9 @@
-import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Animated, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { pin } from '../../appearance/darkColors';
 import { carBodies, type CarBody } from '../../data/carBodies';
-import { countLimits, plusLooks, quotas } from '../../data/plus';
+import { countLimits, plusLooks } from '../../data/plus';
 import { t } from '../../i18n';
 import { carColors, type CarColor } from '../../services/garage';
 import { haptics } from '../../services/haptics';
@@ -13,12 +12,9 @@ import { mapLooks, type MapLookId } from '../map/mapLooks';
 import { useReduceMotion } from '../motion';
 import { Pressable } from '../Pressable';
 import { travel } from '../TravelUI';
-import { lookArt, plusPhotos } from './plusArt';
+import { lookArt } from './plusArt';
 
-/*
- * ORVIAN PLUS BÖLÜMLERİ: üyelikle gelen her şey, uygulamadaki gerçek hâliyle gösterilir ve denenir (harita boyanır, araçlar renk değiştirir).
- * Her bölüm: görsel, başlık, bir cümle. Ücretsiz sınır cümlenin içinde yazar; sayılar data/plus.ts'ten gelir.
- */
+// Etkileşimli harita ve araç örnekleri yalnız görünüm bölümü açıldığında yüklenir.
 const looks = Object.keys(lookArt) as MapLookId[];
 const bodies = Object.keys(carBodies) as CarBody[];
 const paints = Object.keys(carColors) as CarColor[];
@@ -27,31 +23,6 @@ export function PlusChapters() {
   return <View style={styles.chapters}>
     <MapLooks />
     <Garage />
-    <Chapter title={t('Orvian’a istediğin kadar sor')} detail={t('Rota, yer, süre, hava: ne merak edersen. Ücretsiz hesapta haftada {n} soru var.', { n: quotas.ask.n })}>
-      <View style={[styles.frame, styles.chat]}>
-        <Image source={plusPhotos.cat} accessible={false} resizeMode="contain" fadeDuration={0} style={styles.cat} />
-        <View style={styles.bubbles}>
-          <View style={styles.mine}><Text style={styles.mineText}>{t('Kaş’ta üç gün ne yapayım?')}</Text></View>
-          <View style={styles.reply}><Text style={styles.replyText}>{t('İlk gün Kaputaş ve Patara, ikinci gün Kekova’ya tekne. Planını hazırlayayım mı?')}</Text></View>
-        </View>
-      </View>
-    </Chapter>
-    <Chapter title={t('Kendi grubunu kur')} detail={t('Adını ve kapağını sen seç, buluşmaları sen ayarla. Gruplara katılmak herkese ücretsiz.')}>
-      <View style={[styles.frame, styles.fan]}>
-        <Image source={plusPhotos.groups[0]} accessible={false} fadeDuration={0} style={[styles.cover, styles.coverLeft]} />
-        <Image source={plusPhotos.groups[2]} accessible={false} fadeDuration={0} style={[styles.cover, styles.coverRight]} />
-        <Image source={plusPhotos.groups[1]} accessible={false} fadeDuration={0} style={styles.cover} />
-      </View>
-    </Chapter>
-    <Chapter title={t('İnternet yokken yerler yanında')} detail={t('Gideceğin bölgenin yerlerini ve fotoğraflarını indir. Ücretsiz hesapta {n} bölge iner.', { n: countLimits.offline })}>
-      <View style={[styles.frame, styles.photo]}>
-        <Image source={plusPhotos.offline} accessible={false} fadeDuration={0} resizeMode="cover" style={styles.fill} />
-        <View style={styles.pill}>
-          <Ionicons name="checkmark-circle" size={18} color={pin('#2FBF71')} />
-          <Text style={styles.pillText}>{t('İndirildi')}</Text>
-        </View>
-      </View>
-    </Chapter>
   </View>;
 }
 
@@ -127,15 +98,14 @@ function Garage() {
 }
 
 const styles = StyleSheet.create({
-  chapters: { gap: 40 },
+  chapters: { gap: 20, paddingBottom: 15 },
   chapter: { gap: 14 },
   words: { gap: 5, paddingHorizontal: 4 },
-  title: { color: travel.ink, fontSize: 25, lineHeight: 31, fontWeight: '800', letterSpacing: -0.6 },
+  title: { color: travel.ink, fontSize: 20, lineHeight: 25, fontWeight: '800', letterSpacing: -0.6 },
   detail: { color: travel.muted, fontSize: 16.5, lineHeight: 23 },
   frame: { borderRadius: 30, borderCurve: 'continuous', overflow: 'hidden' },
   fill: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, width: 'auto', height: 'auto' },
-  map: { aspectRatio: 1.25, backgroundColor: pin('#DDE6EC') },
-  photo: { aspectRatio: 1.5, backgroundColor: pin('#1D5C70') },
+  map: { aspectRatio: 1.8, backgroundColor: pin('#DDE6EC') },
   pill: { position: 'absolute', start: 14, top: 14, minHeight: 34, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 13, borderRadius: 17, backgroundColor: pin('#FFFFFFF2') },
   pillLow: { top: undefined, start: undefined, end: 14, bottom: 14 },
   pillText: { color: pin('#10203C'), fontSize: 15, lineHeight: 20, fontWeight: '700' },
@@ -154,15 +124,4 @@ const styles = StyleSheet.create({
   paint: { width: 42, height: 42, borderRadius: 21, borderWidth: 2.5, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
   paintOn: { borderColor: travel.accent },
   paintDot: { width: 31, height: 31, borderRadius: 15.5, borderWidth: 1, borderColor: pin('#00000024') },
-  chat: { minHeight: 236, backgroundColor: travel.mint, justifyContent: 'flex-end' },
-  cat: { position: 'absolute', end: 8, bottom: -14, width: 150, height: 197 },
-  bubbles: { alignSelf: 'stretch', padding: 16, gap: 10, paddingEnd: 146 },
-  mine: { alignSelf: 'flex-end', borderRadius: 20, borderBottomEndRadius: 6, paddingHorizontal: 14, paddingVertical: 9, backgroundColor: travel.pine },
-  mineText: { color: '#FFFFFF', fontSize: 15.5, lineHeight: 21, fontWeight: '600' },
-  reply: { alignSelf: 'flex-start', borderRadius: 20, borderBottomStartRadius: 6, paddingHorizontal: 14, paddingVertical: 10, backgroundColor: travel.surface },
-  replyText: { color: travel.ink, fontSize: 15.5, lineHeight: 21 },
-  fan: { height: 232, backgroundColor: travel.mint, alignItems: 'center', justifyContent: 'center' },
-  cover: { width: 214, height: 144, borderRadius: 24, borderWidth: 4, borderColor: pin('#FFFFFF') },
-  coverLeft: { position: 'absolute', transform: [{ translateX: -72 }, { translateY: 8 }, { rotate: '-9deg' }, { scale: 0.88 }] },
-  coverRight: { position: 'absolute', transform: [{ translateX: 72 }, { translateY: 8 }, { rotate: '9deg' }, { scale: 0.88 }] },
 });

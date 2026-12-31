@@ -42,7 +42,16 @@ const queuedSet = new Set<string>();
 const failedAt = new Map<string, number>();
 let workers = 0;
 function enqueue(ids: readonly string[], first = false) {
-  const fresh = ids.filter((id) => !clipUri(id) && !queuedSet.has(id) && Date.now() - (failedAt.get(id) ?? 0) > 60_000);
+  // An initial preload may already have queued the next turn behind hundreds of clips.
+  if (first && queued.length) {
+    const wanted = new Set(ids);
+    for (let i = queued.length - 1; i >= 0; i--) {
+      if (!wanted.has(queued[i])) continue;
+      queuedSet.delete(queued[i]);
+      queued.splice(i, 1);
+    }
+  }
+  const fresh = [...new Set(ids)].filter((id) => !clipUri(id) && !queuedSet.has(id) && Date.now() - (failedAt.get(id) ?? 0) > 60_000);
   fresh.forEach((id) => queuedSet.add(id));
   if (first) queued.unshift(...fresh); else queued.push(...fresh);
   while (workers < 3 && queued.length) {
@@ -65,12 +74,13 @@ async function work() {
 /** O dilin bütün hazır kayıtlarını arka planda indirir (inmiş olanları atlar). */
 export function preloadVoice(lang: string = currentLanguage()) {
   if (!apiBase) return;
+  if (lang !== 'tr' && lang !== 'en') return;
   const prefix = lang + '|';
   enqueue(Object.entries(modelClips).filter(([text, id]) => id && text.startsWith(prefix)).map(([, id]) => id!));
 }
 /** Bu cümlelerin kayıtlarını sıranın başına alır. */
 export function prioritizeVoice(texts: readonly string[], lang: string = currentLanguage()) {
-  if (!apiBase) return;
+  if (!apiBase || (lang !== 'tr' && lang !== 'en')) return;
   enqueue(texts.map((text) => modelClips[key(lang, text)]).filter((id): id is string => Boolean(id)), true);
 }
 

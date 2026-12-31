@@ -45,7 +45,7 @@ import type { RootTabParamList } from '../navigation/types';
 import { rootGlow } from '../components/screenGlow';
 import { useTabScrollToTop } from '../navigation/useTabScrollToTop';
 import { accountNeeded } from '../services/accountGate';
-import { countPlus, newTripNeedsPlus } from '../services/plusGate';
+import { countPlus, newTripNeedsPlus, openPlus } from '../services/plusGate';
 import { addDays, parseISODate, todayISO, toISODate } from '../services/dates';
 import { haptics } from '../services/haptics';
 import { searchAddresses } from '../services/geocoding';
@@ -55,7 +55,8 @@ import { sameStop, stopFromLocation } from '../services/stopSearch';
 import { useAppForeground } from '../services/appForeground';
 
 import { currentLanguage, t, tArea, tx, tType } from '../i18n';
-import { railX } from '../i18n/direction';
+import { railX } from '../i18n/direction';
+
 import { JellyIcon } from '../components/JellyIcon';
 import type { JellyName } from '../data/jelly';
 const tripFilters = ['Planlar', 'Geçmiş'] as const;
@@ -285,11 +286,19 @@ function Trips({ navigation, route }: BottomTabScreenProps<RootTabParamList, 'Ge
     ? (require('../components/trips/TripWorkspace') as typeof import('../components/trips/TripWorkspace')).TripWorkspace : undefined;
 
   // Araç sayfası ilk kullanımda yüklenir, sonra kapalı durur (kapanış hareketi ve iOS'ta kapanınca haritaya geçiş için).
-  const [extra, setExtra] = useState<{ id: 'all' | 'meet' | 'reach' | 'recap'; open: boolean }>();
-  const ToolsSheet = extra && extra.id !== 'recap' ? (require('../features/ToolsHub') as typeof import('../features/ToolsHub')).TravelToolsSheet : undefined;
-  const Recap = extra?.id === 'recap' && extra.open ? (require('../features/journey/YearRecap') as typeof import('../features/journey/YearRecap')).YearRecapStory : undefined;
+  const [extra, setExtra] = useState<{ id: 'all' | 'meet' | 'reach'; open: boolean }>();
+  const ToolsSheet = extra ? (require('../features/ToolsHub') as typeof import('../features/ToolsHub')).TravelToolsSheet : undefined;
+  const [prep, setPrep] = useState(false);
+  const { limited, busy: storeBusy } = usePremium();
+  const TripPrep = prep && !limited ? (require('../components/trips/TripPrep') as typeof import('../components/trips/TripPrep')).TripPrep : undefined;
   const closeExtra = useCallback(() => setExtra((current) => current && { ...current, open: false }), []);
   const newTrip = useCallback(() => { if (!accountNeeded('trips') && !newTripNeedsPlus(trips)) setPanel({ page: 'new' }); }, [trips]);
+  const openPrep = useCallback(() => {
+    if (accountNeeded('trips') || storeBusy) return;
+    if (limited) { openPlus('prep'); return; }
+    if (!trips.length) { newTrip(); return; }
+    setPrep(true);
+  }, [limited, storeBusy, trips.length, newTrip]);
   const openRoute = useCallback((id?: string) => {
     requestRoutePlan(id);
     navigation.navigate('Harita');
@@ -304,8 +313,8 @@ function Trips({ navigation, route }: BottomTabScreenProps<RootTabParamList, 'Ge
       : { icon: 'Navigation', title: 'Rota Planla', tint: '#FCEBD7', onPress: planRoute },
     { icon: 'Users', title: 'Ortada Buluşalım', tint: '#E1F4EA', onPress: () => { if (!accountNeeded('tools')) setExtra({ id: 'meet', open: true }); } },
     { icon: 'Clock', title: 'Kaç Saatlik Yol?', tint: '#FBE6EE', onPress: () => { if (!accountNeeded('tools')) setExtra({ id: 'reach', open: true }); } },
-    { icon: 'Sparkles', title: 'Yılın Özeti', tint: '#EAE3FF', onPress: () => { if (!accountNeeded('journey')) setExtra({ id: 'recap', open: true }); } },
-  ] satisfies { icon: JellyName; title: string; tint: string; onPress: () => void }[], [navigation, planRoute, planning]);
+    { icon: 'Briefcase', title: 'Gezi hazırlığı', tint: '#FFF0D1', onPress: openPrep },
+  ] satisfies { icon: JellyName; title: string; tint: string; onPress: () => void }[], [navigation, planRoute, planning, openPrep]);
 
   const listHeader = useMemo(() => <View style={styles.listHeader}>
     {!split && <TravelAssistant />}
@@ -394,7 +403,7 @@ function Trips({ navigation, route }: BottomTabScreenProps<RootTabParamList, 'Ge
       {ToolsSheet && extra ? <ToolsSheet key={extra.id} start={extra.id === 'all' ? undefined : extra.id} visible={extra.open} onClose={closeExtra}
         onOpenPlace={(place) => navigation.navigate('Harita', { focusPlace: place, focusRequest: Date.now() })}
         onDirections={(target) => navigation.navigate('Harita', { directionsTo: target })} /> : null}
-      {Recap ? <Recap onClose={closeExtra} /> : null}
+      {TripPrep ? <TripPrep onClose={() => setPrep(false)} /> : null}
     </>
   );
 }

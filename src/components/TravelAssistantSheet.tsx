@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useDiscovery } from '../context/DiscoveryContext';
 import type { Place } from '../data/places';
 import { catalogPlace } from '../data/turkeyPlaces';
-import { t, tx } from '../i18n';
+import { t, tn, tx } from '../i18n';
 import type { RootTabParamList } from '../navigation/types';
 import { askChat } from '../services/assistant';
 import { todayISO } from '../services/dates';
@@ -36,7 +36,7 @@ import { PlusQuota } from './PlusBanner';
 import { Pressable } from './Pressable';
 import { useShakeToAsk } from './ShakeToAsk';
 import { Notice } from './social/chat/ChatParts';
-import { JellyGlyph } from './JellyIcon';
+import { TravelMark } from './TravelMark';
 
 type Page = { page: 'chat' } | { page: 'history' } | { page: 'form'; start: TravelRequest; picking?: 'city' | 'from'; note?: string };
 const label = (spot: Spot) => [tx(spot.name), spot.kind === 'il' ? t('Türkiye') : spotArea(spot)].filter(Boolean).join(' · ');
@@ -76,7 +76,9 @@ export function TravelAssistantSheet({ close }: { close: () => void }) {
   async function answer(question: string, step: AskTools, given?: unknown): Promise<Omit<ChatMessage, 'id' | 'at' | 'role'>> {
     const { signal } = step;
     const asked = given as Reading | undefined;
-    const earlier = chat.chat.messages.findLast((message) => message.role === 'assistant');
+    // Ara sorudan sonra da aynı yere ait en son hesap bağlamda kalır.
+    const earlier = chat.chat.messages.findLast((message) => message.result && message.request
+      && message.request.kind === request.current.kind && sameSpot(message.request.city, request.current.city));
     const reading = asked ?? await readQuestion(request.current, question, earlier?.result?.kind, signal);
     if (signal.aborted) throw new Error('aborted');
     const { req, calculate } = reading;
@@ -101,7 +103,11 @@ export function TravelAssistantSheet({ close }: { close: () => void }) {
         // Rota ya da liste çıkmazsa sohbette soru yine cevaplanır; formda ise "bulunamadı" yazar.
         .catch((error: unknown) => { if (signal.aborted || asked) throw error; return undefined; });
       if (signal.aborted) throw new Error('aborted');
-      if (isEmptyResult(result)) { if (asked) throw new NotSent(t('Sonuç bulunamadı')); result = undefined; }
+      if (isEmptyResult(result)) {
+        if (asked) throw new NotSent(t('Sonuç bulunamadı'));
+        step.patch({ result: undefined, request: undefined });
+        result = undefined;
+      }
       if (result) step.patch({ result, request: req });
     }
     request.current = req;
@@ -145,7 +151,7 @@ export function TravelAssistantSheet({ close }: { close: () => void }) {
     if (r.kind === 'route' && sameSpot(r.from, r.city)) { show({ page: 'form', start: r, picking: 'city', note: t('Nereye gitmek istediğini seç.') }); return; }
     show({ page: 'chat' });
     const text = (r.kind === 'route' ? tx(r.from.name) + ' → ' : '') + tx(r.city.name) + ' · ' + t(tools.find((tool) => tool.kind === r.kind)!.title)
-      + (r.kind === 'plan' ? ' · ' + r.days + ' ' + t('Gün') + ' · ' + t('Günlük durak') + ' ' + r.count : '');
+      + (r.kind === 'plan' ? ' · ' + r.days + ' ' + t('Gün') + ' · ' + t('Günlük durak') + ' ' + r.count + ' · ' + tn('{n} saat', r.hours ?? 8) : '');
     lastQuestion.current = text;
     send(text, { req: { ...r, named: true, tour: undefined }, topics: [r.city], others: [], calculate: true });
   }
@@ -249,10 +255,10 @@ export function TravelAssistantSheet({ close }: { close: () => void }) {
             {subtitle ? <Text style={s.meta} numberOfLines={1}>{subtitle}</Text> : null}
           </View>
           {view.page === 'chat' ? <Pressable accessibilityRole="button" accessibilityLabel={t('Sohbetler')} onPress={() => { Keyboard.dismiss(); show({ page: 'history' }); }} style={s.round}>
-            <Ionicons name="time-outline" size={22} color={tone.accent} /></Pressable> : null}
+            <TravelMark name="history" size={24} /></Pressable> : null}
           {view.page === 'history' || (view.page === 'chat' && messages.length) ? <Pressable accessibilityRole="button" accessibilityLabel={t('Yeni sohbet')}
             onPress={() => { haptics.selection(); setDraft(''); chat.startNew(); show({ page: 'chat' }); }} style={s.round}>
-            <Ionicons name="create-outline" size={22} color={tone.accent} /></Pressable> : null}
+            <TravelMark name="compose" size={24} /></Pressable> : null}
         </View>
 
         {view.page === 'form' ? <TripForm key={view.start.kind + (view.note ?? '')} start={view.start} picking={view.picking} note={view.note} onRun={runForm} />
@@ -269,8 +275,8 @@ export function TravelAssistantSheet({ close }: { close: () => void }) {
                 <Text accessibilityRole="header" style={s.greeting}>{t('Nereye gidiyoruz?')}</Text>
                 <Text style={s.lead}>{t('Bir yer sor, plan iste ya da aklındakini sesli anlat.')}</Text>
               </View>
-              {tools.map((tool) => <Pressable key={tool.kind} accessibilityRole="button" onPress={() => openForm(tool.kind)} style={s.tool}>
-                <View style={[s.toolIcon, { backgroundColor: tool.tint }]}><JellyGlyph name={tool.icon} size={22} color={tool.color} /></View>
+              {tools.map((tool, index) => <Pressable key={tool.kind} accessibilityRole="button" onPress={() => openForm(tool.kind)} style={s.tool}>
+                <TravelMark name={tool.kind} size={42} delay={100 + index * 65} />
                 <View style={s.flex}><Text style={s.name}>{t(tool.title)}</Text><Text style={s.meta}>{t(tool.example)}</Text></View>
                 <Ionicons name="chevron-forward" size={17} color={tone.accent} />
               </Pressable>)}
@@ -292,7 +298,7 @@ export function TravelAssistantSheet({ close }: { close: () => void }) {
           </ScrollView>
           {messages.length && !busy && !typing ? <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={s.strip} contentContainerStyle={s.stripList}>
             {tools.map((tool) => <Pressable key={tool.kind} accessibilityRole="button" onPress={() => openForm(tool.kind)} style={s.shortcut}>
-              <Ionicons name={tool.icon} color={tone.accent} size={17} /><Text style={s.chipText}>{t(tool.title)}</Text></Pressable>)}
+              <TravelMark name={tool.kind} size={20} /><Text style={s.chipText}>{t(tool.title)}</Text></Pressable>)}
           </ScrollView> : null}
           {!messages.length && chat.consentCard ? <View style={s.pad}>{chat.consentCard}</View> : null}
           {!messages.length && chat.problem ? <Notice text={chat.problem.note} onRetry={chat.problem.retry} onClose={() => chat.note(undefined)} /> : null}
@@ -328,7 +334,6 @@ const s = StyleSheet.create({
   greeting: { color: tone.ink, fontSize: 25, lineHeight: 31, fontWeight: '800', letterSpacing: -0.5, textAlign: 'center' },
   lead: { maxWidth: 320, color: tone.muted, fontSize: 15.5, lineHeight: 22, textAlign: 'center' },
   tool: { minHeight: 66, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 13, paddingVertical: 10, borderRadius: 22, borderCurve: 'continuous', backgroundColor: tone.card, borderWidth: 1, borderColor: tone.line },
-  toolIcon: { width: 42, height: 42, borderRadius: 15, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { minHeight: 44, paddingHorizontal: 14, paddingVertical: 9, justifyContent: 'center', borderRadius: 20, borderCurve: 'continuous', borderWidth: 1, borderColor: '#D9CBF3', backgroundColor: '#FBF9FF' },
   chipText: { color: tone.accent, fontSize: 14.5, lineHeight: 20, fontWeight: '600' },

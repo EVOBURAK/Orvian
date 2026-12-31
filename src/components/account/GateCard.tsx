@@ -14,17 +14,18 @@ import { Pressable } from '../Pressable';
  */
 /** Android'de geri tuşu önce açık kartı kapatır (pencere içindeyken tuş pencereye gider, components/Modal sorar). */
 let closeCard: (() => void) | undefined;
+export const hasOpenGate = () => Boolean(closeCard);
 export function closeGateCard() {
   if (!closeCard) return false;
   closeCard();
   return true;
 }
 
-export function GateCard({ title, onClosed, children, footer, full = false, statusBar = 'light', onScroll }: {
+export function GateCard({ title, onClosed, children, footer, full = false, statusBar = 'light', surface, onScroll }: {
   /** Açılınca ekran okuyucuya okunur. */
   title: string; onClosed: () => void; children: ReactNode; footer?: (close: () => void) => ReactNode;
   /** Orvian Plus sayfası: ekranın tamamını kaplar, kenardan kenara içerik kendi boşluğunu verir. Durum çubuğunun rengini sayfa söyler. */
-  full?: boolean; statusBar?: 'light' | 'dark'; onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
+  full?: boolean; surface?: string; statusBar?: 'light' | 'dark'; onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
 }) {
   const { height } = useWindowDimensions();
   const { bottom } = useSafeAreaInsets();
@@ -51,7 +52,7 @@ export function GateCard({ title, onClosed, children, footer, full = false, stat
     <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, { opacity: shown }]}>
       <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={close} />
     </Animated.View>
-    <Animated.View style={[styles.card, full ? styles.full : { maxHeight: height * 0.9 }, { paddingBottom: Math.max(bottom, 14) + 8,
+    <Animated.View style={[styles.card, full ? styles.full : { maxHeight: height * 0.9 }, surface ? { backgroundColor: surface } : null, { paddingBottom: Math.max(bottom, 14) + 8,
       transform: [{ translateY: shown.interpolate({ inputRange: [0, 1], outputRange: [full ? height : height * 0.6, 0] }) }] }]}>
       {full ? <PinnedStatusBar style={statusBar} /> : <View style={styles.grabber} />}
       <ScrollView bounces={full} onScroll={onScroll} scrollEventThrottle={32} showsVerticalScrollIndicator={false} contentContainerStyle={full ? styles.page : styles.content}>{children}</ScrollView>

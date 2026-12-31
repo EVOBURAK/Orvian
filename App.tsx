@@ -45,6 +45,7 @@ function Tabs({ restored }: { restored: boolean }) {
   const { TabNavigator } = require('./src/navigation/TabNavigator') as typeof import('./src/navigation/TabNavigator');
   const { PassportStampHost } = require('./src/components/PassportStamp') as typeof import('./src/components/PassportStamp');
   const { AccountGateHost } = require('./src/components/account/AccountGate') as typeof import('./src/components/account/AccountGate');
+  const { SecondVisitOffer } = require('./src/components/plus/SecondVisitOffer') as typeof import('./src/components/plus/SecondVisitOffer');
   const { PlusGateHost } = require('./src/components/account/PlusGate') as typeof import('./src/components/account/PlusGate');
   const { NotificationCenter } = require('./src/components/social/NotificationCenter') as typeof import('./src/components/social/NotificationCenter');
   const { VisitSync } = require('./src/components/social/VisitSync') as typeof import('./src/components/social/VisitSync');
@@ -72,6 +73,7 @@ function Tabs({ restored }: { restored: boolean }) {
       <PassportStampHost />
       <AccountGateHost />
       <PlusGateHost />
+      {navReady && <SecondVisitOffer />}
       <VisitSync />
       <WidgetSync />
   </>;

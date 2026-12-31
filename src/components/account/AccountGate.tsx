@@ -37,7 +37,7 @@ const copy: Record<AccountFeature, { art: keyof typeof art; title: string; detai
   ar: { art: 'explorer', title: 'Yönünü kamerada gör', detail: 'Yürürken oklar sokağın üstünde belirir.' },
   tools: { art: 'tools', title: 'Gezgin araçlarını aç', detail: 'Sesli rehber, altın saat, cep sözlüğü ve daha fazlası.' },
   share: { art: 'swallow', title: 'Kendi keşfini paylaş', detail: 'Bulduğun yeri fotoğrafıyla ekle, gezginler görsün.' },
-  journey: { art: 'passport', title: '81 ili gezmeye başla', detail: 'Görevler, şehir rozetleri ve yıllık özetin seni bekliyor.' },
+  journey: { art: 'passport', title: '81 ili gezmeye başla', detail: 'Gittiğin illerin kilidini aç' },
   profile: { art: 'explorer', title: 'Gezgin profilini oluştur', detail: 'Adını, fotoğrafını ve kapağını seç; gezdikçe pasaportun dolsun.' },
 };
 const benefits: { icon: IconName; text: string }[] = [

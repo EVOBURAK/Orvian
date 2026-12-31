@@ -67,6 +67,7 @@ import { distanceMeters } from '../services/mapGeometry';
 import { findNearbyPlaces } from '../services/nearbyPlaces';
 import { cityHighlights } from '../services/cityHighlights';
 import { prepareMapCatalog, reconcileLivePlaces } from '../data/turkeyPlaces';
+import { collapseTwins } from '../services/coordinateRefine';
 import { areaKey, loadCachedPlaces, saveCachedPlaces } from '../services/placeCache';
 import { formatDistance, localRouteText } from '../i18n/routeUnits';
 import { getCachedWeather, getWeatherReport } from '../services/weather';
@@ -131,6 +132,8 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
   const toggleVisit = useVisitToggle();
   const savedSet = useMemo(() => new Set(savedPlaceIds), [savedPlaceIds]);
   const visitedSet = useMemo(() => new Set(visitedPlaceIds), [visitedPlaceIds]);
+  const marks = useRef({ saved: savedSet, visited: visitedSet });
+  marks.current = { saved: savedSet, visited: visitedSet };
 
   /* ── Konum: "Yakınında" modu ── */
   const broad = region === 'Türkiye' || region === 'Tüm dünya';
@@ -330,7 +333,9 @@ const DiscoverContent = memo(function DiscoverContent({ active }: { active: bool
     const kept = new Set(known.map(({ id }) => id));
     const limit = nearMe ? 40_000 : 65_000;
     const ranked: Ranked[] = [];
-    for (const place of unique.values()) {
+    // Aynı yerin canlı OSM kaydı başka adla ikinci kez çıkmaz ("Ayasofya-i Kebir Câmi-i Şerifi"), Harita'daki gibi.
+    const single = collapseTwins([...unique.values()], (id) => marks.current.saved.has(id) || marks.current.visited.has(id));
+    for (const place of single) {
       const point = getPlaceCoordinates(place);
       const distance = point ? distanceMeters(regionPoint, point) : Number.POSITIVE_INFINITY;
       if (broad || distance <= limit || kept.has(place.id)) ranked.push({ place, distance });

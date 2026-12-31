@@ -1,5 +1,6 @@
 import type { ImageSourcePropType } from 'react-native';
 import { parsePlaceCoordinates, type Place } from './places';
+import { provinceNameAt } from './provinceLocation';
 import { lowerTr } from './turkishCase';
 
 /*
@@ -239,6 +240,15 @@ const previews: Record<string, ImageSourcePropType> = {
   '6fe2acda324f4334b2092d12e6c4b4fd': require('../../assets/models3d/6fe2acda.webp'),
 };
 export const modelPreview = (uid: string) => previews[uid];
+/** Yerin ili. Kıyıdaki noktalar (Tophane, Kız Kulesi) sadeleştirilmiş il sınırının dışında kalabiliyor: o zaman çok yakınına bakılır. */
+export function modelProvince({ at: [latitude, longitude] }: ModelSite) {
+  for (const [north, east] of [[0, 0], [0.01, 0], [-0.01, 0], [0, 0.013], [0, -0.013]]) {
+    const name = provinceNameAt({ latitude: latitude + north, longitude: longitude + east }, '');
+    if (name) return name;
+  }
+  return '';
+}
+
 export const modelPage = (uid: string) => 'https://sketchfab.com/3d-models/' + uid;
 
 const byId = new Map(modelSites.flatMap((site) => site.ids.map((id) => [id, site] as const)));

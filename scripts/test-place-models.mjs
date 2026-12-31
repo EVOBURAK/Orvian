@@ -19,7 +19,7 @@ for (const ext of ['.ts', '.tsx']) Module._extensions[ext] = (mod, file) => mod.
 for (const ext of ['.js', '.json', '.node']) { const run = Module._extensions[ext]; delete Module._extensions[ext]; Module._extensions[ext] = run; }
 for (const ext of ['.png', '.jpg', '.webp']) Module._extensions[ext] = (mod, file) => { mod.exports = file; };
 
-const { modelPreview, modelSiteOf, modelSites } = require('../src/data/placeModels.ts');
+const { modelPreview, modelProvince, modelSiteOf, modelSites } = require('../src/data/placeModels.ts');
 const { offlinePlacesIn, offlinePlaceById } = require('../src/data/turkeyPlaces.ts');
 const { getPlaceCoordinates } = require('../src/data/places.ts');
 const { distanceMeters } = require('../src/services/mapGeometry.ts');
@@ -33,6 +33,13 @@ test('her modelin önizleme resmi, yazarı ve ticari kullanıma açık izni var'
     assert.ok(model.author.trim(), site.name);
     assert.ok(['CC BY', 'CC BY-SA'].includes(model.license), site.name);
   }
+});
+
+test('listede her yerin ili yazar', () => {
+  const empty = modelSites.filter((site) => !modelProvince(site)).map((site) => site.name);
+  assert.deepEqual(empty, []);
+  assert.equal(modelProvince(modelSites.find((site) => site.name === 'Tophane Çeşmesi')), 'İstanbul');
+  assert.equal(modelProvince(modelSites.find((site) => site.name === 'Yason Kilisesi')), 'Ordu');
 });
 
 test('kimliğiyle bağlanan her yer gerçekten o yer', () => {

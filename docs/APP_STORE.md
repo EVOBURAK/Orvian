@@ -5,7 +5,7 @@ Metinler doğrudan yapıştırılmak üzere yazıldı ve Apple'ın karakter sın
 
 ## 0. Sıra
 
-App Store Connect'te **2.5** taslağı dolu (31 Aralık): 12 dilde mağaza sayfası (Orvian Plus bölümü ve koşullarıyla), iPhone ve 13 inç iPad görselleri, 110 ülke, iletişim bilgisi, inceleme notu, 17 satırlık gizlilik yanıtı. Derleme 35 bitince ona bağlanır (34 yedekte); iki abonelik aynı gönderime eklenir (abonelik grubunun sayfasındaki “Add for Review”).
+App Store Connect'te **2.5** taslağı dolu (31 Aralık): 12 dilde mağaza sayfası (Orvian Plus bölümü ve koşullarıyla), iPhone ve 13 inç iPad görselleri, 110 ülke, iletişim bilgisi, inceleme notu, 17 satırlık gizlilik yanıtı (31 Aralık sabahı yayınlandı). Derleme 35 bitince ona bağlanır (34 yedekte); iki abonelik aynı gönderime eklenir (abonelik grubunun sayfasındaki “Add for Review”).
 
 iPad görselleri: ham ekranlar 2064×2752 alınır, `scripts/store-ipad.py` çerçeveler.
 
@@ -273,7 +273,7 @@ Taslakta 17 veri türü var, **henüz yayınlanmadı** (sayfadaki Publish düğm
 - Sign-In Information: “Sign-in required” **işaretsiz**. Hesap gerekmez; inceleyen Apple ile ya da kendi e-postasıyla girer. (Sabit kodlu inceleme hesabı istenirse §1'deki `REVIEW_EMAIL` ve `REVIEW_CODE`.)
 - Sürüm yayını: **onaylanınca kendiliğinden yayınlanır**. Günü sen seçmek istersen aynı sayfada “Manually release this version”.
 
-**Notes** (3396/4000)
+**Notes** (3638/4000)
 ```
 WHAT IT IS
 Orvian is a discovery, trip planning and turn-by-turn navigation app for Türkiye. The map and routing cover Türkiye only. Everything except the community features works without an account.
@@ -296,6 +296,9 @@ PERMISSIONS (asked only when the feature is used; the rest keeps working if deni
 
 USER-GENERATED CONTENT (1.2)
 Terms with zero tolerance at sign-up, text filter before posting, Report and Block on posts, comments, profiles and messages, Report on groups and meetups, automatic hiding after several reports, review within 24 hours, contact iletisim@evocorp.dev.
+
+3D VIEW
+Trips tab > All tools > Explore in 3D (also on the cards of those places). The models are shown in Sketchfab's official embedded viewer under their authors' CC BY 4.0 / CC BY-SA 4.0 licences; the author is credited under each model.
 
 ASK ORVIAN (AI, 5.1.2(i))
 Shake the phone, or Explore > Ask Orvian. Before the first written answer the app says what is sent and to whom (Cloudflare Workers AI) and asks for consent; it can be withdrawn in Settings > My data and privacy. Name, email and location are not sent. A spoken question is sent as audio only to be turned into text and is not stored. Every answer can be reported.

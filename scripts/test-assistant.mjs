@@ -77,7 +77,9 @@ test('Sorudaki yer adları tanınır, günlük sözcükler yer sanılmaz', () =>
 });
 
 test('Uygulamanın kendi metinlerinde (bütün sözlük) uydurma yer adı çıkmaz', () => {
-  const keys = Object.keys(JSON.parse(readFileSync(path.join(root, 'src/i18n/locales/en.json'), 'utf8')));
+  // 3B modellerin adları cümle değil, yer adıdır ("Kız Kulesi").
+  const titles = new Set([...readFileSync(path.join(root, 'src/data/placeModels.ts'), 'utf8').matchAll(/(?:name: |[0-9a-f]{32}', )'([^']+)'/g)].map((match) => match[1]));
+  const keys = Object.keys(JSON.parse(readFileSync(path.join(root, 'src/i18n/locales/en.json'), 'utf8'))).filter((key) => !titles.has(key));
   const guesses = keys.flatMap((key) => find(key).filter((item) => item.guessed).map((item) => key.slice(item.start, item.end) + ' → ' + item.spot.name));
   if (show) console.log(guesses);
   assert.ok(guesses.length <= 3, guesses.join(', '));

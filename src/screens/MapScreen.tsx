@@ -47,7 +47,7 @@ import { EmptyGlass, GlassButton, GlassCapsule, GlassIconButton, ListRow, PlaceI
 import { SpringPressable, useReduceMotion } from '../components/motion';
 import { useVisitCelebration } from '../components/PassportStamp';
 import { useVisitToggle } from '../components/useVisit';
-import { offlinePlacesForMap, prepareMapCatalog, reconcileLivePlaces } from '../data/turkeyPlaces';
+import { offlinePlacesForMap, offlinePlacesIn, prepareMapCatalog, reconcileLivePlaces } from '../data/turkeyPlaces';
 import { PhotoCredit } from '../components/PhotoCredit';
 import { JellyGlyph, SaveGlyph } from '../components/JellyIcon';
 import type { JellyName } from '../data/jellyNames';
@@ -79,7 +79,7 @@ import { RouteTowns } from '../components/RouteTowns';
 import { RouteChoices } from '../components/route/RouteChoices';
 import { RouteComposer } from '../components/route/RouteComposer';
 import { RouteIdeas } from '../components/route/RouteIdeas';
-import { stopFromLocation } from '../services/stopSearch';
+import { sameStop, stopFromLocation } from '../services/stopSearch';
 import { RouteExtras, useDestinationAdvice } from '../features/journey/RouteExtras';
 import { TripPlanCard } from '../components/map/TripPlanCard';
 import { timeProfile } from '../services/tripInsights';
@@ -3301,8 +3301,13 @@ export function MapScreen({ navigation, route }: {
   }
 
   /** Aramada seçilen yer. Adres ve işletme (lokanta, market) raptiye kartıyla açılır: eskiden harita oraya kayıyor, yer işaretsiz kalıyordu. */
-  function showFound({ kind, name, subtitle, point, span }: SearchLocation) {
+  function showFound(found: SearchLocation) {
+    const { kind, name, subtitle, point, span } = found;
     clearPin();
+    // Adres sonucu uygulamanın bildiği bir yerse (Celsus Kütüphanesi) raptiye değil o yerin kartı açılır: fotoğraf, kaydet, 3D.
+    const stop = kind === 'address' ? stopFromLocation(found) : undefined;
+    const known = stop && offlinePlacesIn({ ...point, latitudeDelta: 0.01, longitudeDelta: 0.012 }, region, 120).find((place) => sameStop(place, stop));
+    if (known) { select(known, { zoom: true }); return; }
     setSelected(null);
     center({ ...point, latitudeDelta: span, longitudeDelta: span });
     if (kind === 'coordinate') dropPin(point);

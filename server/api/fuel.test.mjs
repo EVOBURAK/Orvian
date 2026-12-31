@@ -63,6 +63,19 @@ sql.exec('DELETE FROM fuel_prices');
 await refreshFuel(env, now, async (path, day) => path.startsWith('lpg') ? (day === '2027-01-01' ? { data: [] } : gas) : petrol);
 const mixed = await (await fuelRoute(env, helpers, now, ask)).json();
 assert.deepEqual([mixed.date, mixed.prices], ['2027-01-01', { benzin: 77.54, dizel: 86.06, lpg: 47.56 }]);
+// LPG hiç gelmediyse üç saat beklenmez: sonraki turda yalnız o bülten sorulur, gelince durulur.
+sql.exec('DELETE FROM fuel_prices');
+const turns = [];
+let throttled = true;
+const slow = async (path, day) => { turns.push(path.slice(0, 3)); if (path.startsWith('lpg')) { if (throttled) throw new Error('EPDK 429'); return day === '2026-12-31' ? gas : { data: [] }; } return petrol; };
+await refreshFuel(env, now, slow);
+turns.length = 0; throttled = false;
+await fuelTick(env, now + 1_800_000, slow);
+assert.deepEqual(turns, ['lpg', 'lpg'], 'yalnız eksik bülten');
+assert.equal((await (await fuelRoute(env, helpers, now, slow)).json()).prices.lpg, 47.56);
+turns.length = 0;
+await fuelTick(env, now + 3_600_000, slow);
+assert.equal(turns.length, 0, 'eksik kalmayınca üç saat beklenir');
 sql.exec("DELETE FROM fuel_prices WHERE day = '2027-01-01'"); sql.exec("UPDATE fuel_prices SET benzin = 77.54, dizel = 86.06");
 
 // Geçen haftanın fiyatı karşılaştırma için gelir; çok eski fiyat güncel diye verilmez; hiçbiri yoksa 503.

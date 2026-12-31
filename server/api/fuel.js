@@ -88,11 +88,16 @@ async function gateway(path, day) {
   }
 }
 
+const REPORTS = [{ path: 'petrolBayiSatisFiyatBulten', fuels: ['benzin', 'dizel'] }, { path: 'lpgBayiSatisFiyatBultenGunluk', fuels: ['lpg'] }];
+/** Peş peşe istekte kapı 429 veriyor: iki istek arasında beklenir. */
+const PAUSE_MS = 4_000;
+
 /** Akaryakıt ve LPG bültenlerini alır; bugünkü henüz yayımlanmadıysa o bültenin dünküsü yazılır. En az biri geldiyse true. */
-export async function refreshFuel(env, now, ask = gateway) {
-  let found = false;
-  for (const path of ['petrolBayiSatisFiyatBulten', 'lpgBayiSatisFiyatBultenGunluk']) {
+export async function refreshFuel(env, now, ask = gateway, reports = REPORTS) {
+  let found = false, asked = 0;
+  for (const { path } of reports) {
     for (const day of [turkishDay(now), turkishDay(now - 24 * HOUR)]) {
+      if (asked++ && ask === gateway) await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
       const report = await ask(path, day).catch((error) => { console.error('yakıt', path, String(error).slice(0, 120)); return null; });
       const { benzin = null, dizel = null, lpg = null } = pricesFrom(report);
       if (benzin === null && dizel === null && lpg === null) continue;
@@ -107,10 +112,13 @@ export async function refreshFuel(env, now, ask = gateway) {
   return found;
 }
 
-/** Zamanlanmış iş: üç saatte bir (EPDK bülteni gün içinde de değişebiliyor). */
+/** Zamanlanmış iş: üç saatte bir (EPDK bülteni gün içinde de değişebiliyor); hiç fiyatı olmayan yakıt her turda (yarım saat) yeniden sorulur. */
 export async function fuelTick(env, now, ask) {
   const last = await env.DB.prepare('SELECT MAX(checked_at) AS at FROM fuel_prices').first();
-  if (now - (last?.at ?? 0) >= EVERY) await refreshFuel(env, now, ask);
+  if (now - (last?.at ?? 0) >= EVERY) { await refreshFuel(env, now, ask); return; }
+  const { prices } = await latest(env.DB, turkishDay(now));
+  const missing = REPORTS.filter(({ fuels }) => fuels.some((fuel) => prices[fuel] === undefined));
+  if (missing.length) await refreshFuel(env, now, ask, missing);
 }
 
 /** Her yakıtın en yeni fiyatı: bir bülten eksik geldiyse o yakıtta bir önceki gün. */

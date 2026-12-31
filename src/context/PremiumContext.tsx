@@ -1,13 +1,15 @@
 import { api, setFreeLimits } from '../services/social/api';
 import { useSocial } from './SocialContext';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { PropsWithChildren } from 'react';
 import { Platform } from 'react-native';
 import Purchases, { INTRO_ELIGIBILITY_STATUS, PURCHASES_ERROR_CODE } from 'react-native-purchases';
 import type { CustomerInfo, PurchasesPackage } from 'react-native-purchases';
 import { t } from '../i18n';
-import { setPlusGate } from '../services/plusGate';
+import { isNavigationRunning } from '../navigation/chrome';
+import { plusMoments, setPlusGate } from '../services/plusGate';
 import { plusPreview } from '../data/plus';
 
 const apiKey = Platform.select({
@@ -16,6 +18,9 @@ const apiKey = Platform.select({
 });
 const supported = Boolean(apiKey && Constants.executionEnvironment !== ExecutionEnvironment.StoreClient);
 const entitlementId = 'veyora_plus';
+
+/** `trial`: ücretsiz deneme sürüyor. `until` mağazanın bildirdiği bitiş anı (ms). */
+type Membership = { until?: number; renews: boolean; trial?: boolean };
 
 type PremiumStore = {
   status: 'preview' | 'loading' | 'ready' | 'error';
@@ -27,7 +32,7 @@ type PremiumStore = {
   /** Ücretsiz sınırlar uygulanıyor mu: abonelik satılıyor ve mağaza "üyelik yok" dedi (services/plusGate.ts). */
   limited: boolean;
   /** Mağazanın bildirdiği bitiş; hesaba elle verilen üyelikte tarih yok. */
-  membership: { until?: number; renews: boolean };
+  membership: Membership;
   busy: boolean;
   loadPlans: () => Promise<PurchasesPackage[]>;
   /** Planların bu kişiye açık ücretsiz deneme süresi (gün). Hakkı olmayan ya da mağazanın emin olmadığı plan listede yoktur. */
@@ -86,7 +91,24 @@ async function trialsOf(plans: readonly PurchasesPackage[]) {
 
 function membershipOf(info: CustomerInfo): PremiumStore['membership'] {
   const plus = info.entitlements.active[entitlementId];
-  return { until: plus?.expirationDateMillis ?? undefined, renews: Boolean(plus?.willRenew) };
+  return { until: plus?.expirationDateMillis ?? undefined, renews: Boolean(plus?.willRenew), trial: plus?.periodType === 'TRIAL' };
+}
+
+/**
+ * Yenileme kapandı mı: mağaza en son "yenilenir" demişken şimdi "yenilenmez" diyorsa iptal ekranı bir kez gelir. İptal iPhone'un
+ * ayarlarından da yapılabildiği için son durum telefonda saklanır. Yolculuk sürerken beklenir, sonraki bildirimde gösterilir.
+ */
+const RENEWAL_KEY = 'roamly.tool.plus.renewal';
+let renewal: { until: number; renews: boolean } | null | undefined;
+async function noticeCancel({ until, renews }: Membership) {
+  if (!until || until <= Date.now()) return;
+  if (renewal === undefined) renewal = await AsyncStorage.getItem(RENEWAL_KEY).then((raw) => (raw ? JSON.parse(raw) as { until: number; renews: boolean } : null), () => null);
+  const cancelled = Boolean(renewal?.renews) && !renews;
+  if (cancelled && isNavigationRunning()) return;
+  if (renewal?.until === until && renewal.renews === renews) return;
+  renewal = { until, renews };
+  void AsyncStorage.setItem(RENEWAL_KEY, JSON.stringify(renewal)).catch(() => undefined);
+  if (cancelled) plusMoments.show('cancelled');
 }
 
 export function PremiumProvider({ children }: PropsWithChildren) {
@@ -119,7 +141,7 @@ export function PremiumProvider({ children }: PropsWithChildren) {
     if (!supported) return;
     let disposed = false;
     let listening = false;
-    const update = (info: CustomerInfo) => { if (!disposed) { setActive(hasPlus(info)); setMembership(membershipOf(info)); } };
+    const update = (info: CustomerInfo) => { if (!disposed) { setActive(hasPlus(info)); setMembership(membershipOf(info)); void noticeCancel(membershipOf(info)); } };
     setActive(false);
     setStatus('loading');
     void (async () => {
@@ -171,6 +193,7 @@ export function PremiumProvider({ children }: PropsWithChildren) {
       const next = hasPlus(info);
       setActive(next);
       setMembership(membershipOf(info));
+      void noticeCancel(membershipOf(info));
       return next;
     } finally {
       transaction.current = false;
@@ -190,7 +213,19 @@ export function PremiumProvider({ children }: PropsWithChildren) {
   const restore = useCallback(() => runTransaction(() => Purchases.restorePurchases()), [runTransaction]);
   const manage = useCallback(async () => {
     await connectStore();
+    const before = membershipOf(await Purchases.getCustomerInfo());
     await Purchases.showManageSubscriptions();
+    // Mağaza sayfası kapanınca yeni durum hemen sorulur; iptalin ulaşması birkaç saniye sürebiliyor. Cevap dinleyiciye de gider.
+    void (async () => {
+      for (const wait of [600, 2500, 5000, 9000]) {
+        await new Promise((done) => { setTimeout(done, wait); });
+        await Purchases.invalidateCustomerInfoCache();
+        const now = membershipOf(await Purchases.getCustomerInfo());
+        setMembership(now);
+        void noticeCancel(now);
+        if (now.renews !== before.renews) return;
+      }
+    })().catch(() => undefined);
   }, []);
   const reconnect = useCallback(() => setAttempt((value) => value + 1), []);
 

@@ -14,6 +14,7 @@ import { countLimits, groupsPerPerson, plannedPrices, plusDailyAsks, plusLooks, 
 import { t, tn, tx } from '../../i18n';
 import { carColors } from '../../services/garage';
 import { haptics } from '../../services/haptics';
+import { plusMoments } from '../../services/plusGate';
 import { GateCard } from '../account/GateCard';
 import { JellyIcon } from '../JellyIcon';
 import { LegalSheet } from '../LegalSheet';
@@ -159,7 +160,7 @@ export function PlusPage({ onClosed }: { onClosed: () => void }) {
     setFeedback('');
     try {
       const bought = await store.buy(chosen.item);
-      if (bought === true) { haptics.success(); setFeedback('Orvian Plus etkin.'); }
+      if (bought === true) { setFeedback('Orvian Plus etkin.'); plusMoments.show('welcome'); }
       else if (bought === false) setFeedback('Mağaza erişimi henüz doğrulamadı. Satın alımları geri yükleyebilirsin.');
     } catch { setFeedback('Satın alma tamamlanamadı. Mağaza bağlantını kontrol edip yeniden dene.'); }
   }

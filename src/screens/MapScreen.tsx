@@ -26,6 +26,8 @@ import { useRouteTraffic } from '../services/traffic';
 import { maneuverArrow, routeFitCoordinates, routeOverview, simplifyForDisplay } from '../services/routeDisplay';
 import { AdaptiveMarker as Marker, AdaptivePolyline as Polyline, AdaptiveTile as UrlTile, OpenMapSurface, setSnapshotMarkers, type LineSpan, type MapArrow, type MapCamera, type MapFocus, type MapImmersive, type MapImmersiveLight } from '../components/OpenMapSurface';
 import { ImmersiveOverlay } from '../components/map/ImmersiveOverlay';
+import { ModelViewer } from '../components/models3d/ModelViewer';
+import { modelSiteOf } from '../data/placeModels';
 import { CityStaysSheet } from '../components/map/CityStaysSheet';
 import { HistoricFoodSheet } from '../components/map/HistoricFoodSheet';
 import { insideProvince, provinceShape } from '../data/provinceLocation';
@@ -3964,7 +3966,7 @@ export function MapScreen({ navigation, route }: {
           onFixLocation={() => { haptics.selection(); setFixing(selected); }}
           saved={savedPlaceIds.includes(selected.id)} visited={visitedPlaceIds.includes(selected.id)} planned={plannedPlaceIds.includes(selected.id)}
           onOpenDetails={selected.sponsored ? undefined : () => { haptics.selection(); setFullPlace(selected); }}
-          onImmersive={veyora && selectedPoint && !selected.sponsored ? () => openImmersivePlace(selected, selectedPoint) : undefined}
+          onImmersive={veyora && selectedPoint && !selected.sponsored && ['Doğa', 'Manzara', 'Yürüyüş'].includes(selected.category) ? () => openImmersivePlace(selected, selectedPoint) : undefined}
           onClose={closePlacePreview} onSave={() => { haptics.light(); registerPlaces([selected]); toggleSaved(selected.id); }} onVisited={() => { void toggleVisit(selected, { onDirections: () => { void directionsTo(selected); } }); }}
           onPlan={() => { haptics.light(); registerPlaces([selected]); togglePlanned(selected.id); }} onDirections={() => { void directionsTo(selected); }}
           onShare={() => { void sharePlace(selected); }} onTrip={() => { if (!accountNeeded('trips')) setTripPicker(selected); }}
@@ -4426,6 +4428,8 @@ function PlaceDetailContents({ place, point, distance, saved, visited, planned, 
   const { source: image, credit: photo } = usePlacePhoto(place, lookupPhoto);
   const showImage = image !== undefined && !failed;
   const area = tArea(place.district || place.region);
+  const model = useMemo(() => modelSiteOf(place), [place]);
+  const [modelOpen, setModelOpen] = useState(false);
   // Yalnız türü tekrarlayan yazı ("Hamam.") bilgi vermez, gösterilmez.
   const about = place.description && place.description.replace(/\.$/, '') !== place.typeLabel ? placeDescription(place.description) : '';
   const phone = place.sponsored ? place.details?.phone : undefined;
@@ -4465,10 +4469,14 @@ function PlaceDetailContents({ place, point, distance, saved, visited, planned, 
         {phone ? <DetailAction icon="call-outline" title={t('Ara')} onPress={() => { countSponsor(place.id, 'call'); void Linking.openURL('tel:' + phone.replace(/[^+\d]/g, '')).catch(() => undefined); }} /> : null}
         {place.sponsored ? null : <DetailAction icon="bookmark-outline" glyph={<SaveGlyph saved={saved} size={21} color={travel.pine} />} title={saved ? t('Kayıtlı') : t('Kaydet')}
           label={saved ? t('Yeri kayıtlardan çıkar') : t('Yeri kaydet')} selected={saved} onPress={onSave} />}
-        {onImmersive ? <DetailAction icon="cube-outline" title={t('3B gez')} onPress={onImmersive} /> : null}
+        {/* "3D" yalnız gerçek modeli olan yerde yazar; doğa yerlerinde arazi havadan gezilir. */}
+        {model ? <DetailAction icon="cube-outline" glyph={<Ionicons name="cube-outline" size={21} color={travel.pine} />} title={t('3D gez')} onPress={() => { haptics.medium(); setModelOpen(true); }} />
+          : onImmersive ? <DetailAction icon="earth-outline" title={t('Havadan bak')} onPress={onImmersive} /> : null}
         {onOpenDetails ? <DetailAction icon="document-text-outline" title={t('Detaylar')} label={t('Yer detayları')} onPress={onOpenDetails} /> : null}
         {place.sponsored ? null : <DetailAction icon={expanded ? 'chevron-up' : 'ellipsis-horizontal'} title={expanded ? t('Kapat') : t('Diğer')} label={t('Diğer işlemler')} selected={expanded} onPress={toggleMore} />}
       </View>
+
+      {model ? <ModelViewer site={model} visible={modelOpen} onClose={() => setModelOpen(false)} /> : null}
 
       {expanded ? <PlaceDetailOptions place={place} point={point} visited={visited} planned={planned} places={places} onNearby={onNearby}
         onVisited={onVisited} onPlan={onPlan} onShare={onShare} onTrip={onTrip} onFixLocation={onFixLocation} /> : null}

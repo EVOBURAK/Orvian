@@ -5,7 +5,7 @@ import { currentLocale, t, tn } from '../../i18n';
 import { isNavigationRunning } from '../../navigation/chrome';
 import { haptics } from '../../services/haptics';
 import { showNotice } from '../../services/inAppNotice';
-import { openPlus, plusHosts, plusSpent, renewsOn } from '../../services/plusGate';
+import { openPlus, plusHosts, plusMoments, plusSpent, renewsOn, type PlusMomentKind } from '../../services/plusGate';
 import { PlusBadge } from '../PlusBadge';
 import { Pressable } from '../Pressable';
 import { TravelButton, travel } from '../TravelUI';
@@ -35,10 +35,23 @@ const mascot = require('../../../assets/experience/orvian-profile-mascot.webp');
 
 export function PlusGateHost() {
   const [feature, setFeature] = useState<PlusFeature | 'page'>();
+  const [moment, setMoment] = useState<PlusMomentKind>();
   useEffect(() => plusHosts.add((next) => { Keyboard.dismiss(); haptics.selection(); setFeature(next); }), []);
   useEffect(() => plusSpent.add(warnQuota), []);
+  useEffect(() => plusMoments.add((next) => { Keyboard.dismiss(); setMoment(next); }), []);
   const close = useCallback(() => setFeature(undefined), []);
-  return feature ? <PlusCard key={feature} feature={feature} onClosed={close} /> : null;
+  // Kutlama bitince üyelik sayfası da kapanmış olur: kişi doğruca uygulamaya döner. İptalde sayfa altta kalır.
+  const closeMoment = useCallback(() => { setMoment((kind) => { if (kind === 'welcome') setFeature(undefined); return undefined; }); }, []);
+  return <>
+    {feature ? <PlusCard key={feature} feature={feature} onClosed={close} /> : null}
+    {moment ? <Moment key={moment} kind={moment} onClosed={closeMoment} /> : null}
+  </>;
+}
+
+/** Ekran ancak gerektiğinde yüklenir (PlusPage ile aynı sebep: açılışı ağırlaştırmasın, içe aktarma döngüsü olmasın). */
+function Moment(props: { kind: PlusMomentKind; onClosed: () => void }) {
+  const { PlusMoment } = require('../plus/PlusMoment') as typeof import('../plus/PlusMoment');
+  return <PlusMoment {...props} />;
 }
 
 /** "5 Ocak Pazartesi" */

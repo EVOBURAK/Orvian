@@ -15,6 +15,7 @@ import { AirQualityTool, GoldenHourTool } from './daylight';
 import { RandomDiscoveryTool, WorldClockTool } from './fun';
 import { AudioGuideTool, PhrasebookTool, RegionalFoodTool } from './guide';
 import { MeetUpTool } from './meet';
+import { ModelTourTool } from './models3d';
 import { UnitsTool } from './money';
 import { ReachTool } from './reach';
 import { EmergencyTool, NearbyEssentialsTool, ShareLocationTool } from './safety';
@@ -23,9 +24,10 @@ import { t, tx } from '../i18n';
 type ToolProps = { onOpenPlace?: (place: Place) => void; onDirections?: (target: { name: string; latitude: number; longitude: number }) => void };
 type Tool = { id: string; title: string; subtitle: string; icon: JellyName; group: 'Keşif' | 'Planlama' | 'Güvenlik'; component: ComponentType<ToolProps> };
 
-/** Araçlar: 13 özellik (3 Aralık 2026 sadeleştirme: anı, para ve kopya planlama araçları kaldırıldı; 27 Aralık: buluşma noktası ve süreye göre keşif). Her biri kendi dosyasında, verisi cihazda (roamly.tool.*). */
+/** Araçlar: 14 özellik (3 Aralık 2026 sadeleştirme: anı, para ve kopya planlama araçları kaldırıldı; 27 Aralık: buluşma noktası ve süreye göre keşif). Her biri kendi dosyasında, verisi cihazda (roamly.tool.*). */
 export const tools: Tool[] = [
   { id: 'random', title: 'Bugün nereye?', subtitle: 'Yakında rastgele bir keşif', icon: 'Compass', group: 'Keşif', component: RandomDiscoveryTool },
+  { id: 'models', title: '3D gez', subtitle: 'Tarihî yerlerin gerçek 3D modelleri', icon: 'Layers', group: 'Keşif', component: ModelTourTool },
   { id: 'audio', title: 'Sesli rehber', subtitle: 'Sesli keşifler ve yer özetleri', icon: 'Headphones', group: 'Keşif', component: AudioGuideTool },
   { id: 'food', title: 'Yöresel lezzetler', subtitle: 'İl il ne yenir?', icon: 'Coffee', group: 'Keşif', component: RegionalFoodTool },
   { id: 'golden', title: 'Altın saat', subtitle: 'Fotoğraf için en güzel ışık', icon: 'Sun', group: 'Keşif', component: GoldenHourTool },

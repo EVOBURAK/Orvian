@@ -13,6 +13,9 @@ import { addDays, parseISODate, todayISO, toISODate } from './dates';
 const KEY = 'roamly.tool.plus.usage';
 /** 'page': üyelik sayfası; gerisi dolan sınırın kartı. */
 export const plusHosts = gateHosts<PlusFeature | 'page'>();
+/** Üyelik başlayınca ve yenilemesi kapanınca bir kez gelen tam ekran (components/plus/PlusMoment.tsx). */
+export type PlusMomentKind = 'welcome' | 'cancelled';
+export const plusMoments = gateHosts<PlusMomentKind>();
 /** Hak azalınca ya da bitince: uyarıyı açık olan en üst pencere gösterir (components/account/PlusGate.tsx). */
 export const plusSpent = gateHosts<{ feature: QuotaFeature; left: number }>();
 export const openPlus = (view: PlusFeature | 'page' = 'page') => plusHosts.show(view);

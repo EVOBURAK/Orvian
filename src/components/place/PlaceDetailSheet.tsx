@@ -30,6 +30,7 @@ import { PlaceAssistant } from './PlaceAssistant';
 import type { GalleryPhoto } from './PlaceDetailPhotography';
 
 import { t, tArea, tx } from '../../i18n';
+import { ModelCard } from '../models3d/ModelCard';
 import { placeDescription } from '../../i18n/places';
 export type PlaceDetailSheetProps = {
   visible: boolean;
@@ -161,6 +162,7 @@ function PlaceDetail({ place, top, bottom, topGap, largeText, distance, saved, v
           </View> : null}
           {place.description ? <Text style={styles.description}>{placeDescription(place.description)}</Text> : null}
         </View>
+        <ModelCard place={place} />
         <MuseumCardRow place={place} />
         <FriendsHere placeId={place.id} />
 

@@ -1332,9 +1332,9 @@ function immersivePoint(point) {
   if (!point) return;
   map.addSource('vy-im-point', { type: 'geojson', data });
   map.addLayer({ id: 'vy-im-glow', type: 'circle', source: 'vy-im-point',
-    paint: { 'circle-radius': 22, 'circle-color': '#7B5CF0', 'circle-opacity': 0.3, 'circle-blur': 0.9, 'circle-pitch-alignment': 'map' } });
+    paint: { 'circle-radius': 22, 'circle-color': '#2F7DE1', 'circle-opacity': 0.3, 'circle-blur': 0.9, 'circle-pitch-alignment': 'map' } });
   map.addLayer({ id: 'vy-im-dot', type: 'circle', source: 'vy-im-point',
-    paint: { 'circle-radius': 7, 'circle-color': '#FFFFFF', 'circle-stroke-width': 3.5, 'circle-stroke-color': '#6A4CE0', 'circle-pitch-alignment': 'map' } });
+    paint: { 'circle-radius': 7, 'circle-color': '#FFFFFF', 'circle-stroke-width': 3.5, 'circle-stroke-color': '#1F6FD6', 'circle-pitch-alignment': 'map' } });
 }
 function setPinsAttached(attached) {
   for (const entry of drawn.values()) {

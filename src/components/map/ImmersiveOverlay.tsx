@@ -52,11 +52,11 @@ export const ImmersiveOverlay = memo(function ImmersiveOverlay({ visible, title,
     </Animated.View>
     <Animated.View pointerEvents="box-none" style={[styles.top, { paddingTop: insets.top + 10, opacity: fade, transform: [{ translateY: slideTop }] }]}>
       <View style={styles.titleBlock} pointerEvents="none">
-        <Text style={styles.kicker} numberOfLines={1}>{t('SÜRÜKLEYİCİ GÖRÜNÜM')}</Text>
+        <Text style={styles.kicker} numberOfLines={1}>{t('HAVADAN GÖRÜNÜM')}</Text>
         <Text accessibilityRole="header" style={styles.title} numberOfLines={2}>{tx(title)}</Text>
         {subtitle ? <Text style={styles.subtitle} numberOfLines={1}>{tx(subtitle)}</Text> : null}
       </View>
-      <TravelIconButton icon="close" label={t('Sürükleyici görünümü kapat')} floating dark={dark} size={46}
+      <TravelIconButton icon="close" label={t('Havadan görünümü kapat')} floating dark={dark} size={46}
         onPress={() => { haptics.selection(); onClose(); }} />
     </Animated.View>
     <Animated.View pointerEvents="box-none" style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, 14) + 10, opacity: fade, transform: [{ translateY: slideBottom }] }]}>

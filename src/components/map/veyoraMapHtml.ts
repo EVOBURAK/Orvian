@@ -235,7 +235,19 @@ function paintPin(outer, layer, animate) {
   const glyph = document.createElement('div');
   const art = layer.artwork;
   const source = art && artOf(art.name);
-  if (layer.glyph === 'signal') {
+  if (layer.balloon) {
+    // Rota süresi balonu (1 Ocak 2027): kuyruğu çizgiye değer, yönünü layoutBalloons seçer.
+    const { title, detail, on, color } = layer.balloon;
+    glyph.className = 'vy-bal' + (on ? ' on' : '');
+    glyph.dir = 'auto';
+    if (on && color) glyph.style.setProperty('--vy-bal', color);
+    const name = document.createElement('b');
+    name.textContent = title;
+    glyph.append(name);
+    if (detail) { const line = document.createElement('span'); line.textContent = detail; glyph.append(line); }
+    outer.style.width = outer.style.height = '0px';
+    outer.style.marginLeft = outer.style.marginTop = '0px';
+  } else if (layer.glyph === 'signal') {
     // Direkli lamba (10 Aralık 2026): direğin dibindeki nokta ışığın OSM'deki gerçek yeri. Eskiden kutu noktanın üstüne
     // ortalanıyordu; eğik (navigasyon) haritada yolun yanında havada duruyor, hangi kavşakta olduğu seçilmiyordu.
     glyph.className = 'vy-signal';
@@ -314,9 +326,9 @@ function layoutNames() {
   nameTimer = 0;
   if (suspended || immersive) return;
   const zoom = map.getZoom(), canvas = map.getCanvas(), width = canvas.clientWidth, height = canvas.clientHeight;
-  const pins = [], boxes = [];
+  const pins = [], boxes = layoutBalloons(width, height);
   for (const entry of drawn.values()) {
-    if (entry.kind !== 'pin') continue;
+    if (entry.kind !== 'pin' || entry.balloon) continue;
     const at = map.project([entry.longitude, entry.latitude]);
     if (at.x < -60 || at.y < -60 || at.x > width + 60 || at.y > height + 60) { if (entry.named) nameShown(entry, false); continue; }
     const box = entry.box, left = at.x + box.left, top = at.y + box.top;
@@ -340,6 +352,65 @@ function layoutNames() {
     if (Boolean(entry.named) !== shown) nameShown(entry, shown);
   }
 }
+/**
+ * Süre balonları: dört yönden (sağ üst, sol üst, sağ alt, sol alt) ekrandan taşmayan, başka balona, uç işaretlerine ve
+ * rota çizgisine en az binen seçilir. Kapladıkları alan döner: yer adları altlarına girmez.
+ */
+const BALLOON_SIDES = ['ne', 'nw', 'se', 'sw'], BALLOON_ARM = 13;
+function layoutBalloons(width, height) {
+  const balloons = [...drawn.values()].filter((entry) => entry.balloon);
+  if (!balloons.length) return [];
+  const own = map.getPadding(), frame = { left: (own.left || 0) + 8, top: (own.top || 0) + 6, right: width - (own.right || 0) - 8, bottom: height - (own.bottom || 0) - 6 };
+  const ends = [], route = [];
+  for (const entry of drawn.values()) {
+    if (entry.kind === 'pin' && !entry.balloon && entry.order >= 10) {
+      const at = map.project([entry.longitude, entry.latitude]);
+      ends.push({ left: at.x - 26, right: at.x + 26, top: at.y - 46, bottom: at.y + 20 });
+    } else if (entry.kind === 'line' && entry.source && entry.source.points && entry.order >= ROUTE_ORDER_MIN && entry.order < ROUTE_ORDER_MAX) {
+      const points = entry.source.points, jump = Math.max(1, Math.floor(points.length / 70));
+      for (let i = 0; i < points.length; i += jump) route.push(map.project(points[i]));
+    }
+  }
+  const cover = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+  // Seçili yol önde; en çok dört balon dört yönden denenir (256 düzen), en az çakışan alınır.
+  const items = [];
+  for (const entry of balloons.sort((a, b) => b.order - a.order).slice(0, 4)) {
+    const glyph = entry.marker.getElement().firstElementChild;
+    if (!glyph) continue;
+    const size = entry.balloonSize || { width: glyph.offsetWidth, height: glyph.offsetHeight };
+    if (!size.width) continue;
+    entry.balloonSize = size;
+    const at = map.project([entry.longitude, entry.latitude]);
+    items.push({ entry, glyph, area: size.width * size.height, options: BALLOON_SIDES.map((side) => {
+      const left = side[1] === 'e' ? at.x + BALLOON_ARM : at.x - BALLOON_ARM - size.width;
+      const top = side[0] === 'n' ? at.y - BALLOON_ARM - size.height : at.y + BALLOON_ARM;
+      const box = { left, top, right: left + size.width, bottom: top + size.height };
+      let cost = (size.width * size.height - cover(box, frame)) * 6 - (side === entry.side ? 260 : 0);
+      for (const other of ends) cost += cover(box, other) * 3;
+      for (const point of route) if (point.x > box.left && point.x < box.right && point.y > box.top && point.y < box.bottom) cost += 260;
+      return { side, box, cost };
+    }) });
+  }
+  let best = [], least = Infinity;
+  const pick = (index, chosen, cost) => {
+    if (cost >= least) return;
+    if (index === items.length) { least = cost; best = chosen; return; }
+    for (const option of items[index].options) {
+      let next = cost + option.cost;
+      for (const other of chosen) next += cover(option.box, other.box) * 9;
+      pick(index + 1, chosen.concat(option), next);
+    }
+  };
+  pick(0, [], -1e6);
+  const placed = [];
+  items.forEach(({ entry, glyph, area }, index) => {
+    // Yer kalmadıysa öbürünün üstüne binmek yerine gizlenir (uzaklaşınca, çok yakın seçeneklerde).
+    const side = placed.some((other) => cover(best[index].box, other) > area * 0.06) ? null : best[index].side;
+    if (entry.side !== side) { if (entry.side) glyph.classList.remove(entry.side); if (side) glyph.classList.add(side); entry.side = side; }
+    if (side) placed.push(best[index].box);
+  });
+  return placed.map((box) => ({ entry: null, ...box }));
+}
 function nameShown(entry, shown) {
   entry.named = shown;
   const name = entry.marker.getElement().querySelector('.vy-name');
@@ -349,6 +420,7 @@ function nameShown(entry, shown) {
 function rememberName(entry, layer) {
   const style = entry.marker.getElement().style;
   entry.box = { width: parseFloat(style.width) || 26, height: parseFloat(style.height) || 26, left: parseFloat(style.marginLeft) || 0, top: parseFloat(style.marginTop) || 0 };
+  entry.balloon = Boolean(layer.balloon); entry.balloonSize = null; entry.side = null;
   if (entry.caption !== layer.caption || entry.tag !== layer.tag) { entry.caption = layer.caption; entry.tag = layer.tag; entry.nameSize = null; }
 }
 function scheduleNames(delay) { clearTimeout(nameTimer); nameTimer = setTimeout(layoutNames, delay); }
@@ -1017,6 +1089,7 @@ function dressLine(entry, layer) {
   if (!routeFlow) paintLine(entry);
 }
 function pinShape(layer) {
+  if (layer.balloon) return 'balloon|' + JSON.stringify(layer.balloon);
   const a = layer.artwork;
   return a ? [a.name, a.size, a.checked ? 1 : 0, a.light, Number.isFinite(a.tilt), layer.glyph, layer.ax, layer.ay, layer.caption, layer.tag].join('|')
     : ['dot', layer.glyph, layer.color, layer.caption, layer.tag].join('|');
@@ -1612,6 +1685,18 @@ body.night,body.night #map{background:#0E1524}
 .vy-far .vy-name.on:not(.vy-name-ad){opacity:0}
 .vy-far [style*="z-index: 110"] .vy-name.on{opacity:1}
 .night .vy-name{color:#F4F6FB;text-shadow:0 0 2px #0B111E,0 0 3px #0B111E,0 0 4px #0B111E,0 1px 3px #0B111E}
+.vy-bal{--vy-bal:#FFFFFF;position:absolute;box-sizing:border-box;width:max-content;max-width:176px;padding:7px 12px 8px;border-radius:14px;background:var(--vy-bal);color:#1F5FD0;
+  font:500 14.5px/18px system-ui;filter:drop-shadow(0 3px 7px #0B172D47);opacity:0;transition:opacity .18s}
+.vy-bal b{display:block;font-weight:700;font-size:16.5px;line-height:20px;white-space:nowrap}
+.vy-bal span{display:block;opacity:.86}
+.vy-bal.on{--vy-bal:#1F6FEB;color:#fff}
+.night .vy-bal:not(.on){--vy-bal:#2B313C;color:#8FBBFF}
+.vy-bal:before{content:'';position:absolute;width:26px;height:22px;background:var(--vy-bal)}
+.vy-bal.ne,.vy-bal.nw,.vy-bal.se,.vy-bal.sw{opacity:1}
+.vy-bal.ne{left:13px;bottom:13px;border-bottom-left-radius:5px}.vy-bal.ne:before{left:-11px;bottom:-11px;clip-path:polygon(0 100%,42% 0,100% 50%)}
+.vy-bal.nw{right:13px;bottom:13px;border-bottom-right-radius:5px}.vy-bal.nw:before{right:-11px;bottom:-11px;clip-path:polygon(100% 100%,58% 0,0 50%)}
+.vy-bal.se{left:13px;top:13px;border-top-left-radius:5px}.vy-bal.se:before{left:-11px;top:-11px;clip-path:polygon(0 0,42% 100%,100% 50%)}
+.vy-bal.sw{right:13px;top:13px;border-top-right-radius:5px}.vy-bal.sw:before{right:-11px;top:-11px;clip-path:polygon(100% 0,58% 100%,0 50%)}
 .vy-name-ad{color:#A8420A;font-weight:800}
 .night .vy-name-ad{color:#FFC08F}
 .vy-name-ad em{display:block;width:max-content;margin:2px auto 0;padding:0 5px;border-radius:6px;background:#C2500F;color:#fff;font:700 9px/13px system-ui;text-shadow:none}

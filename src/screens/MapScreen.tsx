@@ -2,7 +2,7 @@ import { TravelOrb } from '../components/OrvianMotion';
 import { preloadNavigationSponsor } from '../data/houseAds';
 import { preloadVoice, warmVoice } from '../services/modelSpeech';
 import { arrivalTime, durationDelta, formatDistance, formatDuration, routeLabel } from '../i18n/routeUnits';
-import { isRTL, physicalIcon, railX } from '../i18n/direction';
+import { isRTL, physicalIcon, railX, flow } from '../i18n/direction';
 import { shortDate, weekday } from '../i18n/dates';
 import { navText } from '../i18n/navigation';
 import { latitudeIndex } from '../services/latitudeIndex';
@@ -24,7 +24,8 @@ import MapView, { Polygon, PROVIDER_GOOGLE, type MKPointOfInterestCategoryType, 
 import { Accuracy, getForegroundPermissionsAsync, requestForegroundPermissionsAsync, watchHeadingAsync, type LocationSubscription } from 'expo-location';
 import { useRouteTraffic } from '../services/traffic';
 import { maneuverArrow, routeFitCoordinates, routeOverview, simplifyForDisplay } from '../services/routeDisplay';
-import { AdaptiveMarker as Marker, AdaptivePolyline as Polyline, AdaptiveTile as UrlTile, OpenMapSurface, setSnapshotMarkers, type LineSpan, type MapArrow, type MapCamera, type MapFocus, type MapImmersive, type MapImmersiveLight } from '../components/OpenMapSurface';
+import { balloonPoints } from '../services/routeBalloons';
+import { AdaptiveMarker as Marker, AdaptivePolyline as Polyline, AdaptiveTile as UrlTile, MapBalloon, OpenMapSurface, setSnapshotMarkers, type LineSpan, type MapArrow, type MapCamera, type MapFocus, type MapImmersive, type MapImmersiveLight } from '../components/OpenMapSurface';
 import { ImmersiveOverlay } from '../components/map/ImmersiveOverlay';
 import { ModelViewer } from '../components/models3d/ModelViewer';
 import { modelSiteOf } from '../data/placeModels';
@@ -41,7 +42,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AddDiscoveryModal } from '../components/AddDiscoveryModal';
 import { DayPlanSheet } from '../components/DayPlanSheet';
 import { CityBadgeNotice } from '../components/CityBadge';
-import { ButtonMaterial, useGlassMode } from '../components/Glass';
+import { ButtonMaterial, GlassScope, useGlassMode } from '../components/Glass';
 import { liquid } from '../components/liquid';
 import { EmptyGlass, GlassButton, GlassCapsule, GlassIconButton, ListRow, PlaceImage } from '../components/glass/GlassKit';
 import { SpringPressable, useReduceMotion } from '../components/motion';
@@ -76,7 +77,9 @@ import type { TrafficSignal } from '../services/trafficSignals';
 import { routePinImages } from '../data/routePinImages';
 import { clearManualLocation, collapseTwins, loadCoordinateRefinements, locationStatus, onCoordinatesRefined, refinePlaces, setManualLocation, waitForRouteCoordinate } from '../services/coordinateRefine';
 import { RouteTowns } from '../components/RouteTowns';
-import { RouteChoices } from '../components/route/RouteChoices';
+import { DirectionsHeader, ModeCapsule } from '../components/route/DirectionsHeader';
+import { RouteCards } from '../components/route/RouteCards';
+import type { RouteCard } from '../components/route/RouteCards';
 import { RouteComposer } from '../components/route/RouteComposer';
 import { RouteIdeas } from '../components/route/RouteIdeas';
 import { sameStop, stopFromLocation } from '../services/stopSearch';
@@ -176,10 +179,10 @@ const seedPlaces = filterInTurkey(allSeedPlaces.filter((place) => getPlaceCoordi
 type Endpoint = { name: string; point?: GeoPoint; current?: boolean; place?: Place; afterParking?: Endpoint };
 type RoutePhase = 'verifying' | 'location' | 'routing';
 type Field = 'origin' | 'destination' | 'stop';
-/** Rota sonucu sayfaları: yol seçenekleri, yolculuk planı (kalkış, hava, yakıt), yol üstü, adım adım tarif. */
-type RouteTab = 'yollar' | 'plan' | 'yolustu' | 'adimlar';
+/** Panel yukarı çekilince açılan sayfalar: yolculuk planı (kalkış, hava, yakıt), yol üstü, adım adım tarif. */
+type RouteTab = 'plan' | 'yolustu' | 'adimlar';
 const routeTabs: ReadonlyArray<{ id: RouteTab; label: string }> = [
-  { id: 'yollar', label: 'Yollar' }, { id: 'plan', label: 'Yolculuk' }, { id: 'yolustu', label: 'Yol üstü' }, { id: 'adimlar', label: 'Tarif' },
+  { id: 'plan', label: 'Yolculuk' }, { id: 'yolustu', label: 'Yol üstü' }, { id: 'adimlar', label: 'Tarif' },
 ];
 const emptyEndpoint: Endpoint = { name: '' };
 const currentEndpoint: Endpoint = { name: 'Mevcut konum', current: true };
@@ -194,9 +197,9 @@ const modes = [
 
 const travelModes = [
   { mode: 'Araç', label: 'Araç', icon: 'car' },
-  { mode: 'Bisiklet', label: 'Bisiklet', icon: 'bicycle' },
-  // Planlama panelindeki adla aynı ("Yaya"): aynı mod iki panelde farklı adla geçiyordu.
   { mode: 'Yaya', label: 'Yaya', icon: 'walk' },
+  { mode: 'Bisiklet', label: 'Bisiklet', icon: 'bicycle' },
+  { mode: 'Trekking', label: 'Trekking', icon: 'trail-sign' },
 ] as const;
 
 const mapSettingsTabs = [
@@ -465,8 +468,10 @@ export function MapScreen({ navigation, route }: {
   const [panelOpen, setPanelOpen] = useState(true);
   // Rota paneli üç kademe: küçük (yalnızca başlık), orta, geniş. Başlık sürüklenerek değiştirilir.
   const [panelTall, setPanelTall] = useState(false);
-  const [endpointsOpen, setEndpointsOpen] = useState(false);
-  const [routeTab, setRouteTab] = useState<RouteTab>('yollar');
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [routeTab, setRouteTab] = useState<RouteTab>('plan');
+  // Panelin orta boyu, ulaşım kapsülü ile durak kartının gerçek yüksekliğidir (altı yukarı çekince görünür).
+  const [planHeight, setPlanHeight] = useState(250);
   // Durak sırası: boşken yola göre en kısa sıra; kullanıcı elle dizince bu liste (yer ya da "service:" kimlikleri).
   const [stopOrder, setStopOrder] = useState<string[] | null>(null);
   const [editStop, setEditStop] = useState<string | null>(null);
@@ -785,34 +790,41 @@ export function MapScreen({ navigation, route }: {
   const zoomedOut = viewport.latitudeDelta > 3.6 || viewport.longitudeDelta > 5;
   // Alttaki çubuk, yer kartları ve süzgeçler haritaya dokununca da yerinde durur (29 Aralık 2026; eskiden toplanıyordu).
   const dockBottom = Math.max(insets.bottom - 8, 10);
-  const bottomOffset = dockBottom + dockHeight + 10;
-  // iOS 26+: alttaki çubuk Apple'ın kendisi. Navigasyonda ve sürükleyici görünümde çekilir.
-  const barAway = navigating || Boolean(immersive);
+  // Yol tarifinde alt çubuk çekilir, panel ekranın dibine iner (Apple Haritalar gibi). Android'in üç düğmeli çubuğunun üstünde kalır.
+  const directions = scope === 'Rota' && !navigating;
+  const buttonBar = insets.bottom > 40;
+  const bottomOffset = directions ? (buttonBar ? insets.bottom + 6 : 8) : dockBottom + dockHeight + 10;
+  // iOS 26+: alttaki çubuk Apple'ın kendisi. Navigasyonda, yol tarifinde ve sürükleyici görünümde çekilir.
+  const barAway = navigating || directions || Boolean(immersive);
   useLayoutEffect(() => {
     if (!nativeTabs) return;
     setMapBarHidden(barAway);
     return () => setMapBarHidden(false);
   }, [barAway]);
-  // Rota paneli kademeleri ekrana göre; durum değişince (başka yerden açılıp kapanınca da) panel yaylanarak oturur.
-  const composing = !routes.length || endpointsOpen;
-  const panelCap = Math.max(90, screenHeight - bottomOffset - headerHeight - 154);
   // Yatay iPad ve açık katlanır telefon: rota kartları yanda bir sütunda durur, harita yanında bütün kalır.
   const sideRoute = scope === 'Rota' && screenWidth > screenHeight && windowLayout(screenWidth - insets.left - insets.right, 1).split;
+  // Rota paneli kademeleri ekrana göre; durum değişince (başka yerden açılıp kapanınca da) panel yaylanarak oturur.
+  const composing = !destination.name;
+  const panelCap = Math.max(90, screenHeight - bottomOffset - headerHeight - (composing ? 100 : 250));
+  const panelTallHeight = sideRoute ? panelCap : Math.min(Math.round(screenHeight * 0.62), panelCap);
+  const panelMedium = sideRoute ? panelCap : Math.min(composing ? Math.round(screenHeight * 0.46) : Math.min(planHeight, Math.round(screenHeight * 0.38)), panelCap);
   const sideSpace = 14 + SIDE_ROUTE_WIDTH + 14;
   const routeEdges = sideRoute
     ? { top: insets.top + 12, bottom: bottomOffset, left: isRTL ? 0 : insets.left + sideSpace, right: isRTL ? insets.right + sideSpace : 0 }
     : { top: headerHeight, bottom: bottomHeight, left: 0, right: 0 };
   useEffect(() => {
     const g = panelGeometry.current;
-    // Rota kurarken panel daha uzun açılır (durak listesi + öneriler); sonuçta harita ve çizilen yol görünsün diye kısa.
-    g.medium = sideRoute ? panelCap : Math.min(Math.round(screenHeight * (composing ? 0.46 : 0.3)), panelCap);
-    g.tall = sideRoute ? panelCap : Math.min(Math.round(screenHeight * 0.62), panelCap);
+    g.medium = panelMedium;
+    g.tall = Math.max(panelMedium, panelTallHeight);
     springPanel(!panelOpen ? 0 : panelTall ? 2 : 1);
     if (!panelTall && g.scrollY > 0) { panelScroll.current?.scrollTo({ y: 0, animated: false }); g.scrollY = 0; }
-  }, [panelOpen, panelTall, panelCap, screenHeight, springPanel, composing, sideRoute]);
+  }, [panelOpen, panelTall, panelMedium, panelTallHeight, springPanel]);
   const explorePadding = scope === 'Keşif' && !pin && !fixing;
   // Fotoğraf ve kart boyutu değişse de dokunulabilen harita hedefleri yerinde kalır.
   const cameraBottom = explorePadding ? bottomOffset + (zoomedOut ? 0 : CARD_HEIGHT + 8) : bottomHeight;
+  // Panel boydan boya açılırken yanındaki düğmeler ekranın kenarına çekilir.
+  const stackSlide = useMemo(() => panelBody.interpolate({ inputRange: [panelMedium, panelMedium + Math.max(1, (panelTallHeight - panelMedium) * 0.5)],
+    outputRange: [0, 90 * flow], extrapolate: 'clamp' }), [panelBody, panelMedium, panelTallHeight]);
   const mapInset = navigating ? { top: insets.top + 200, right: 0, bottom: 150, left: 0 }
     : sideRoute ? { ...routeEdges, bottom: Math.max(0, routeEdges.bottom - insets.bottom) }
     : { top: headerHeight, right: 0, bottom: Math.max(0, cameraBottom - insets.bottom), left: 0 };
@@ -829,6 +841,10 @@ export function MapScreen({ navigation, route }: {
     { id: 'layers', icon: 'layers-outline', label: t('Harita katmanları'), onPress: () => { haptics.selection(); setLayersOpen(true); } },
     { id: 'locate', icon: located ? 'locate' : 'locate-outline', label: t('Konumuma git'), onPress: () => sideHandlers.current?.locate() },
   ] satisfies MapSideAction[]).slice(-sideCount), [located, sideCount]);
+  const routeActions = useMemo<MapSideAction[]>(() => ([
+    { id: 'layers', icon: 'layers-outline', label: t('Harita katmanları'), onPress: () => { haptics.selection(); setLayersOpen(true); } },
+    { id: 'locate', icon: located ? 'locate' : 'locate-outline', label: t('Konumuma git'), onPress: () => sideHandlers.current?.locate() },
+  ]), [located]);
   const settingsBottom = bottomOffset;
   const settingsInset = Math.max(14, (screenWidth - 560) / 2);
   const settingsBodyMaxHeight = Math.max(108, Math.min(336, Math.round(screenHeight * 0.46),
@@ -1244,31 +1260,41 @@ export function MapScreen({ navigation, route }: {
     applyTrip(list.map(({ place }) => place), last.place, stopOrder?.filter((id) => id !== last.id) ?? null);
   }
 
+  /** Satır sırası: 0 başlangıç, sonda varış. İki uçtan biri taşınınca yeni uç o noktadır; iki nokta varken yerleri değişir. */
   function reorderTrip(from: number, to: number) {
-    const list = tripStops();
-    const rows = [...list.map(({ id, place }) => ({ id, place: place as Place | null })), { id: 'varis', place: pointPlace(destination) }];
+    const rows: Array<{ id: string; end?: Endpoint; place?: Place }> = [{ id: 'baslangic', end: origin },
+      ...tripStops().map(({ id, place }) => ({ id, place })), { id: 'varis', end: destination }];
     const [moved] = rows.splice(from, 1);
     rows.splice(to, 0, moved);
-    if (rows[rows.length - 1].id === 'varis') {
-      setStopOrder(rows.slice(0, -1).map(({ id }) => id));
+    const first = rows[0], last = rows[rows.length - 1], middle = rows.slice(1, -1);
+    if (first.id === 'baslangic' && last.id === 'varis') {
+      setStopOrder(middle.map(({ id }) => id));
       setRecalcRequest((value) => value + 1);
       return;
     }
-    const places = rows.flatMap(({ place }) => place ? [place] : []);
-    const last = places.pop();
-    if (last) applyTrip(places, last, places.map(({ id }) => id));
+    const places = middle.map(({ end, place }) => place ?? (end ? pointPlace(end) : null));
+    // Konumu henüz bilinmeyen bir uç durağa dönüşemez; sıra olduğu gibi kalır.
+    if (places.some((place) => !place)) { haptics.warning(); return; }
+    const asEnd = ({ end, place }: typeof first): Endpoint => end ? { name: end.name, point: end.point, place: end.place, current: end.current }
+      : { name: place!.name, point: getPlaceCoordinates(place!), place: place!.id.startsWith('stop:') ? undefined : place };
+    setOrigin(asEnd(first));
+    setEnds(places as Place[], asEnd(last), places.length > 1 ? places.map((place) => place!.id) : null);
   }
 
   /** Varış da değişti (hizmet durakları yeni varışta silindiği için hepsi sıradan durağa çevrilir). */
-  function applyTrip(places: Place[], last: Place, order: string[] | null) {
+  function setEnds(places: Place[], finish: Endpoint, order: string[] | null) {
     clearRoute();
     preferredAlternative.current = -1;
     setServiceStops([]);
     setDayStops(places);
     setUseStops(false);
     setStopOrder(order);
-    setDestination({ name: last.name, point: getPlaceCoordinates(last), place: last.id.startsWith('stop:') ? undefined : last });
+    setDestination(finish);
     setRecalcRequest((value) => value + 1);
+  }
+
+  function applyTrip(places: Place[], last: Place, order: string[] | null) {
+    setEnds(places, { name: last.name, point: getPlaceCoordinates(last), place: last.id.startsWith('stop:') ? undefined : last }, order);
   }
 
   function pointPlace(endpoint: Endpoint, icon?: string): Place | null {
@@ -1293,7 +1319,7 @@ export function MapScreen({ navigation, route }: {
     setRoutePhase(null);
     setMoreRoutesBusy(false);
     setRouteError('');
-    setRouteTab('yollar');
+    setRouteTab('plan');
     setStepLimit(12);
   }
 
@@ -1517,7 +1543,6 @@ export function MapScreen({ navigation, route }: {
       setPin(null);
       setFixing(null);
       setLayersOpen(false);
-      setEndpointsOpen(false);
       setRecalcRequest((value) => value + 1);
     } else if (savedRoute) {
       setOrigin({ name: savedRoute.origin, point: savedRoute.originPoint });
@@ -2279,7 +2304,7 @@ export function MapScreen({ navigation, route }: {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const routeTimeAt = useMemo(() => current ? timeProfile(current) : undefined, [routeKey]);
   // Yeni rota hesaplanınca panel orta boyda, üst kart tek satır açılır.
-  useEffect(() => { if (routeKey) { setPanelOpen(true); setPanelTall(false); setEndpointsOpen(false); } }, [routeKey]);
+  useEffect(() => { if (routeKey) { setPanelOpen(true); setPanelTall(false); setOptionsOpen(false); } }, [routeKey]);
 
   /** Şehre dokununca: rotanın o şehirden GEÇTİĞİ nokta açılır; oradaki tarihî yerler ve konaklamalar haritada. */
   // Yolculuk planındaki bir noktayı (hava uyarısı, mola şehri) haritada göster; panel küçülür.
@@ -2924,7 +2949,7 @@ export function MapScreen({ navigation, route }: {
   }
 
   // Rota çıkınca panel büyüyor (alternatifler, şehirler): ilk sığdırma eski alt boşlukla yapılıp rota panelin altında
-  // kalıyordu ("rotanın konumlandırması yanlış"). Rota hesaplandıktan sonraki 2 sn içinde panel boyu değişirse yeniden sığdırılır.
+  // kalıyordu ("rotanın konumlandırması yanlış"). Rota hesaplandıktan sonraki 6 sn içinde panel boyu değişirse yeniden sığdırılır; haritaya dokunulduysa hayır.
   const refitUntil = useRef(0);
   const refitTarget = useRef<CalculatedRoute | null>(null);
   useEffect(() => {
@@ -2936,9 +2961,9 @@ export function MapScreen({ navigation, route }: {
   }, [bottomHeight]);
   function fitRoute(target: CalculatedRoute, arm = true) {
     if (target.coordinates.length < 2) return;
-    if (arm) { refitUntil.current = Date.now() + 2000; refitTarget.current = target; }
+    if (arm) { refitUntil.current = Date.now() + 6000; refitTarget.current = target; }
     map.current?.fitToCoordinates(routeFitCoordinates(target.coordinates), {
-      edgePadding: { top: routeEdges.top + 30, right: routeEdges.right + 60, bottom: routeEdges.bottom + 30, left: routeEdges.left + 30 }, animated: true,
+      edgePadding: { top: routeEdges.top + 46, right: routeEdges.right + 66, bottom: routeEdges.bottom + 34, left: routeEdges.left + 44 }, animated: true,
     });
   }
 
@@ -2957,6 +2982,47 @@ export function MapScreen({ navigation, route }: {
   </> : null;
   // Önerilen yol hep en üstte, gerisi süreye göre; rota nesnelerinin kendi sırası (seçim, kayıt) değişmez.
   const routeOrder = routes.map((_, index) => index).sort((a, b) => Number(b === recommendedIndex) - Number(a === recommendedIndex) || routes[a].durationSeconds - routes[b].durationSeconds);
+  function selectRoute(index: number) {
+    if (index === activeIndex || !routes[index]) return;
+    setActiveIndex(index);
+    preferredAlternative.current = index;
+    fitRoute(routes[index]);
+  }
+  /** Haptaki yazı: açık seçenekler; hiçbiri açık değilse boş ("Seçenekler"), bu tür için seçenek yoksa hap da yok. */
+  const routeOption = routePreferences.mode === 'Araç'
+    ? [routePreferences.avoidTolls ? t('Ücretsiz yol') : '', navPrefs.avoidUnpaved ? t('Asfalt yol') : ''].filter(Boolean).join(' · ')
+    : stopOrder && stops.length + serviceStops.length > 1 ? '' : undefined;
+  const routePanelWidth = sideRoute ? SIDE_ROUTE_WIDTH : Math.min(screenWidth - insets.left - insets.right - 16, 660);
+  const tollOf = (index: number) => routeMeta[routes[index].id]?.hasToll ?? routes[index].hasToll;
+  const routeCards: RouteCard[] = routeOrder.map((index, at) => {
+    const item = routes[index], unpaved = item.roads?.unpavedMeters ?? 0, stopCount = stops.length + serviceStops.length;
+    const walk = item.endsAt && resolvedEndpoints.current ? distanceMeters(item.endsAt, resolvedEndpoints.current.finish) : index === activeIndex ? finishWalkMeters : 0;
+    const toll = routePreferences.mode === 'Araç' && tollOf(index);
+    // Ücretsiz yoldayken ücretli olan daha hızlıysa söyle (en az 2 dk).
+    const quicker = toll ? 0 : Math.max(0, ...routes.map((other, place) => (routePreferences.mode === 'Araç' && tollOf(place) ? item.durationSeconds - other.durationSeconds : 0)));
+    return { id: item.id, seconds: item.durationSeconds, meters: item.distanceMeters,
+      delta: at ? durationDelta(item.durationSeconds, routes[routeOrder[0]].durationSeconds) : undefined,
+      detail: [stopCount ? tn('{n} durak', stopCount) : '', routes.length > 1 && index === recommendedIndex ? tx(recommendedLabel) : choiceLabel(item, routeMeta[item.id]?.label ?? item.label, at)].filter(Boolean).join(' · '),
+      notices: [
+        ...(walk >= 250 ? [{ icon: 'walk' as const, text: t('Son {distance} yürüyerek', { distance: formatDistance(walk) }) }] : []),
+        ...(unpaved >= 300 ? [{ icon: 'trail-sign' as const, text: t('{d} toprak yol', { d: formatDistance(unpaved) }) }] : []),
+        ...(toll ? [{ icon: 'card' as const, text: t('Bu yolda ücretli geçiş var.') }] : quicker >= 120 ? [{ icon: 'card' as const, text: t('Ücretli geçişle {d} daha hızlı bir yol var.', { d: formatDuration(quicker) }) }] : []),
+        ...(approximateFinish && index === activeIndex ? [{ icon: 'location' as const, text: t('Rota yaklaşık varış noktasına çizildi.') }] : []),
+      ] };
+  });
+  const balloonsShown = Boolean(directions && current && points && !pin);
+  const balloonPlaces = useMemo(() => (balloonsShown && points ? balloonPoints(routes.map((item) => (overviewLines.get(item.id)?.points ?? item.coordinates)), activeIndex,
+    [points.start, points.finish, ...stops.map(({ point }) => point)]) : []), [balloonsShown, routes, overviewLines, activeIndex, points, stops]);
+  const quickest = Math.min(...routes.map((item) => item.durationSeconds)), shortest = Math.min(...routes.map((item) => item.distanceMeters));
+  const routeBalloons = balloonPlaces.map((place, index) => {
+    const item = routes[index];
+    if (!place || !item) return null;
+    const toll = routePreferences.mode === 'Araç' && tollOf(index), on = index === activeIndex;
+    const detail = toll ? t('Ücretli geçiş') : routes.length < 2 ? undefined : item.durationSeconds === quickest ? t('En hızlı') : item.distanceMeters === shortest ? t('En kısa')
+      : durationDelta(item.durationSeconds, quickest);
+    return <MapBalloon key={'balon-' + item.id} point={place} title={formatDuration(item.durationSeconds)} detail={detail} on={on} color={routeTone}
+      onPress={on ? undefined : () => { haptics.selection(); selectRoute(index); }} />;
+  });
   const savedRoutePlaces = useMemo(() => (scope === 'Rota' ? savedPlaceIds.flatMap((id) => { const place = placesById.get(id); return place ? [place] : []; }) : []),
     [scope, savedPlaceIds, placesById]);
 
@@ -3039,7 +3105,6 @@ export function MapScreen({ navigation, route }: {
     clearRoute();
     setPin(null);
     setCityFocus(null);
-    setEndpointsOpen(false);
     registerPlaces(plan.stops.map(({ place }) => place));
     setDayStops(plan.stops.slice(0, -1).map(({ place }) => place));
     setUseStops(false);
@@ -3407,6 +3472,7 @@ export function MapScreen({ navigation, route }: {
 
   function onMapDrag() {
     carouselLock.current = false;
+    refitUntil.current = 0;
     if (navigating && following) setFollowing(false);
     if (navigating && overview) setOverview(false);
     revealNav();
@@ -3502,13 +3568,15 @@ export function MapScreen({ navigation, route }: {
   // intact when unrelated controls, scan feedback or GPS samples change.
   const onMarkerPress = scope === 'Rota' && (current || destination.point || destination.name) ? routePlacePress : selectById;
   const selectedId = selected?.id;
+  const routeOverviewShown = directions && Boolean(current) && viewport.latitudeDelta > 0.22;
   const placePins = useMemo(() => {
     if (zoomedOut || navigating) return null;
-    const items = hotelMode ? visibleMarkers.filter(({ place }) => place.id === selectedId || place.id === focusedId) : visibleMarkers;
+    // Rota uzaktan görünürken yalnız yol ve süreler; yer işaretleri yakınlaşınca gelir.
+    const items = hotelMode || routeOverviewShown ? visibleMarkers.filter(({ place }) => place.id === selectedId || place.id === focusedId) : visibleMarkers;
     return items.map(({ place, point }) => <PinMarker key={place.id} place={place} point={point}
       active={place.id === selectedId || place.id === focusedId} saved={savedMapPlaces.has(place.id)}
       visited={visitedMapPlaces.has(place.id)} onPressId={onMarkerPress} />);
-  }, [zoomedOut, navigating, hotelMode, visibleMarkers, selectedId, focusedId, savedMapPlaces, visitedMapPlaces, onMarkerPress]);
+  }, [zoomedOut, navigating, hotelMode, routeOverviewShown, visibleMarkers, selectedId, focusedId, savedMapPlaces, visitedMapPlaces, onMarkerPress]);
   const lastMapLayers = useRef<ReactNode>(null);
   const mapContent = !mapRendering ? lastMapLayers.current : <>
         {overlays.trails ? <UrlTile urlTemplate={tileLayers.hikingRoutes.url} maximumZ={17} zIndex={2} tileSize={256} shouldReplaceMapContent={false} /> : null}
@@ -3520,8 +3588,9 @@ export function MapScreen({ navigation, route }: {
           saved={savedMapPlaces.has(place.id)} visited={false} onPressId={selectLodging} />)}
         {current ? <>
           {navigating ? null : routes.map((item, index) => index === activeIndex ? null : <Polyline key={'alt-' + item.id} coordinates={overviewLines.get(item.id)?.points ?? item.coordinates}
-            strokeColor={routeDash ? '#8A969066' : '#8A9690AA'} strokeWidth={routeDash ? 4 : 5}
-            tappable onPress={() => { haptics.selection(); setActiveIndex(index); preferredAlternative.current = index; fitRoute(item); }} zIndex={5} />)}
+            strokeColor={routeTone + (nightMap ? '80' : '6B')} strokeWidth={routeDash ? 5 : 6}
+            tappable onPress={() => { haptics.selection(); selectRoute(index); }} zIndex={5} />)}
+          {navigating ? null : routeBalloons}
           {/* İnce, koyu kenarlık (rotanın kendi renginin koyusu): eskiden kalın beyaz kenarlık mavi çizginin iki yanında
               beyaz şerit gibi görünüyordu; kesikli yürüyüş rotasında kesik aralarından beyaz çıkıyordu. */}
           {/* Kesikli rotada (yaya/trekking) altta açık tonlu düz şerit: rota kesik aralarında da kesintisiz okunur ve
@@ -3539,14 +3608,15 @@ export function MapScreen({ navigation, route }: {
         </> : null}
         {scope === 'Rota' && (current || destination.point || destination.name) ? stops.map(({ place, point }, index) => routePinImages['stop-' + (index + 1)]
           ? <Marker key={'stop-' + place.id} coordinate={point} title={place.name} webGlyph={String(index + 1)} webColor={colors.coral}
-            image={routePinImages['stop-' + (index + 1)]} {...PIN_TIP} tracksViewChanges={false} zIndex={8} />
+            image={routePinImages['stop-' + (index + 1)]} {...PIN_TIP} tracksViewChanges={false} zIndex={navigating ? 8 : 10} caption={navigating ? undefined : tx(place.name)} />
           : <Marker key={'stop-' + place.id} coordinate={point} title={place.name} webGlyph={String(index + 1)} webColor={colors.coral} anchor={{ x: 0.5, y: 0.5 }} tracksViewChanges={trackMarkers}>
             <View style={[styles.stopPin, { backgroundColor: colors.coral }]}><Text style={styles.stopPinText}>{index + 1}</Text></View>
           </Marker>) : null}
         {scope === 'Rota' && points ? <>
           {/* Navigasyonda başlangıç işareti gizli: yeniden rotadan sonra aracın hemen arkasında mor nokta kalıyordu. */}
           {navigating ? null : <Marker coordinate={points.start} title={origin.name} webGlyph="●" webColor={colors.greenDark} image={routePinImages['route-start']} anchor={{ x: 0.5, y: 0.5 }} tracksViewChanges={false} zIndex={8} />}
-          <Marker coordinate={points.finish} title={destination.name} webGlyph="⚑" webColor={colors.greenDark} image={routePinImages['route-finish']} {...PIN_TIP} tracksViewChanges={false} zIndex={9} />
+          <Marker coordinate={points.finish} title={destination.name} webGlyph="⚑" webColor={colors.greenDark} image={routePinImages['route-finish']} {...PIN_TIP} tracksViewChanges={false} zIndex={navigating ? 9 : 10}
+            caption={navigating || destination.current ? undefined : tx(destination.name)} />
         </> : null}
         {scope === 'Rota' && current ? [...serviceStops, ...(navigating
           ? (navServiceKind && progress ? upcoming(services, navServiceKind, progress.along, 8) : [])
@@ -3750,24 +3820,7 @@ export function MapScreen({ navigation, route }: {
           plannedStopCount={plannedPlaceIds.length}
           lenses={mapFilters} selectedLens={filter} onLens={chooseFilter} hotelsOn={overlays.lodging} onHotels={toggleHotels}
           onRetry={() => { haptics.selection(); setRefresh((value) => value + 1); }} onSearch={openPlaceSearch}
-          onRoute={routeScope} /> : <View pointerEvents="box-none" style={[styles.routeTop, sideRoute && styles.routeSide]}>
-          <View pointerEvents="box-none" style={styles.routeToolbar}>
-            <TravelIconButton icon="chevron-back" label={t('Keşfe dön')} floating color={travel.pine} onPress={() => changeScope('Keşif')} />
-            {current ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: endpointsOpen }}
-              accessibilityLabel={t('{from} – {to}. Düzenlemek için dokun', { from: origin.current ? t('Konumun') : tx(origin.name) || t('Başlangıç'), to: tx(destination.name) || t('Varış') })}
-              onPress={() => { haptics.selection(); setEndpointsOpen((value) => !value); setPanelOpen(true); }} style={({ pressed }) => [styles.endpointsPill, pressed && styles.pressed]}>
-              <TravelMaterial radius={23} floating />
-              <View style={styles.pillLines}>
-                <Text style={styles.pillFrom} numberOfLines={1}>{origin.current ? t('Konumun') : tx(origin.name)}{stops.length + serviceStops.length ? ' · ' + tn('{n} durak', stops.length + serviceStops.length) : ''}</Text>
-                <Text style={styles.pillTo} numberOfLines={1}>{tx(destination.name)}</Text>
-              </View>
-              <Ionicons name={endpointsOpen ? 'close' : 'create-outline'} size={18} color={travel.pine} />
-            </Pressable> : <View pointerEvents="none" style={styles.flex} />}
-            <TravelIconButton icon={userPoint ? 'locate' : 'locate-outline'} label={t('Konumuma git')} floating color={travel.pine} onPress={() => { void locateMe(); }} />
-            <TravelIconButton icon={layersOpen ? 'close' : 'layers-outline'} label={layersOpen ? t('Harita katmanlarını kapat') : t('Harita katmanları')}
-              floating color={travel.pine} selected={layersOpen} onPress={() => { haptics.selection(); setLayersOpen((value) => !value); }} />
-          </View>
-        </View>}
+          onRoute={routeScope} /> : null}
         {/* Şehir odağı çubuğu: hangi il, kaç yer, oteller, odaktan çık. */}
         {scope === 'Keşif' && cityFocus ? <View style={styles.cityBar}>
           <TravelMaterial radius={26} floating />
@@ -3791,6 +3844,7 @@ export function MapScreen({ navigation, route }: {
       </View>
 
       {scope === 'Keşif' && !layersOpen ? <MapSideStack top={sideTop} right={insets.right + 14} actions={sideActions} /> : null}
+      {sideRoute && !navigating && !layersOpen ? <MapSideStack top={screenHeight - insets.bottom - 20 - sideStackHeight(2)} right={insets.right + 14} actions={routeActions} /> : null}
 
       {layersOpen ? <View accessibilityViewIsModal style={[styles.layersSheet, { bottom: settingsBottom, left: settingsInset, right: settingsInset }]}>
         <TravelMaterial radius={30} floating />
@@ -3910,7 +3964,7 @@ export function MapScreen({ navigation, route }: {
       <View pointerEvents="box-none" accessibilityElementsHidden={layersOpen} importantForAccessibility={layersOpen ? 'no-hide-descendants' : 'auto'}
         style={[styles.bottom, { bottom: bottomOffset }, layersOpen && styles.offscreen]}
         onLayout={(event) => {
-          const size = Math.round(event.nativeEvent.layout.height + bottomOffset);
+          const size = Math.round(event.nativeEvent.layout.height + bottomOffset - (directions && !pin && !sideRoute ? sideStackHeight(2) + 8 : 0));
           if (bottomResize.current) clearTimeout(bottomResize.current);
           bottomResize.current = setTimeout(() => setBottomHeight(previous => Math.abs(previous-size)>1 ? size : previous), 72);
         }}>
@@ -3983,36 +4037,19 @@ export function MapScreen({ navigation, route }: {
           key={filter} items={carouselCards} width={screenWidth} focusedId={focusedId} saved={savedMapPlaces}
           visited={visitedMapPlaces} location={userPoint} onSelect={selectFromCard} onFocus={focusFromCarousel} /> : null}
 
-        {scope === 'Rota' && !pin ? <Animated.View style={[styles.sheetCard, styles.routePanel, {
-          width: sideRoute ? SIDE_ROUTE_WIDTH : Math.min(screenWidth - insets.left - insets.right - 28, 660),
-        }, sideRoute && [styles.routeSide, { marginStart: 14 + (isRTL ? insets.right : insets.left) }]]}>
-          <LinearGradient pointerEvents="none" colors={['#FEFCFF', '#F2EBFC']} start={{ x: 0.15, y: 0 }} end={{ x: 0.9, y: 1 }} style={StyleSheet.absoluteFill} />
-          <View style={styles.routePanelHeader} {...panelPan.panHandlers}>
-            <View pointerEvents="none" style={styles.routeGrabber} />
-            <Pressable accessibilityRole="button" accessibilityState={{ expanded: panelOpen }}
-              accessibilityHint={panelOpen ? (panelTall ? t('Paneli küçültür') : t('Paneli kapatır')) : t('Paneli açar')}
-              onPress={() => { haptics.selection(); settlePanel(!panelOpen ? 1 : panelTall ? 1 : 0); }}
-              style={({ pressed }) => [styles.panelHead, pressed && styles.pressed]}>
-              <View style={styles.flex}>
-                {current && !endpointsOpen ? <>
-                  <View style={styles.durationRow}>
-                    <Text style={styles.duration}>{currentLanguage() === 'tr' ? formatDuration(current.durationSeconds) : formatDuration(current.durationSeconds).replace(' sa', ' h').replace(' dk', ' min')}</Text>
-                    <Text style={styles.durationSide}>{formatDistance(current.distanceMeters)}</Text>
-                  </View>
-                  <Text style={styles.routePanelSub} numberOfLines={1}>{navText('eta')} {arrivalTime(current.durationSeconds)} · {tx(routePreferences.mode === 'Trekking' ? 'Patika' : routePreferences.mode)}{stops.length + serviceStops.length ? ' · ' + tn('{n} durak', stops.length + serviceStops.length) : ''}</Text>
-                </> : <>
-                  <Text accessibilityRole="header" style={styles.panelTitle}>{current ? t('Rotayı düzenle') : t('Rota planla')}</Text>
-                  <Text accessibilityLiveRegion="polite" style={styles.routePanelSub} numberOfLines={1}>{routeBusy ? tx(routeBusyLabel) : !destination.name ? t('Varışını seç, gerisi kendiliğinden')
-                    : stops.length + serviceStops.length > 1 ? stopOrder ? t('Duraklar senin sıranla') : t('Duraklar en kısa sırada') : t('Durak ekle ya da ulaşım türünü değiştir')}</Text>
-                </>}
-              </View>
-              {current && endpointsOpen ? null : <Ionicons name={panelOpen ? 'chevron-down' : 'chevron-up'} size={19} color={travel.muted} />}
-            </Pressable>
-            {current && endpointsOpen ? <TextAction label={t('Bitti')} onPress={() => setEndpointsOpen(false)} /> : null}
-            {current && !endpointsOpen ? <TravelIconButton icon={isSaved ? 'bookmark' : 'bookmark-outline'} label={isSaved ? t('Rotayı kayıtlardan çıkar') : t('Rotayı kaydet')}
-              color={travel.pine} selected={isSaved} onPress={() => { haptics.selection(); saveRoute(); }} /> : null}
+        {directions && !pin && !sideRoute ? <Animated.View pointerEvents="box-none" style={[styles.routeStack, { transform: [{ translateX: stackSlide }] }]}>
+          <MapSideStack top={0} right={insets.right + 14} actions={routeActions} />
+        </Animated.View> : null}
+        {scope === 'Rota' && !pin ? <View style={[styles.routePanel, { width: routePanelWidth }, sideRoute && [styles.routeSide, { marginStart: 14 + (isRTL ? insets.right : insets.left) }],
+          { paddingBottom: buttonBar || sideRoute ? 12 : Math.max(12, insets.bottom - 6) }]}>
+          <TravelMaterial radius={34} floating />
+          <GlassScope>
+          <View {...panelPan.panHandlers}>
+            <DirectionsHeader expanded={panelOpen} hint={panelOpen ? (panelTall ? t('Paneli küçültür') : t('Paneli kapatır')) : t('Paneli açar')}
+              onToggle={() => settlePanel(!panelOpen ? 1 : panelTall ? 1 : 0)}
+              option={routeOption} optionsOpen={optionsOpen} onOptions={() => { setOptionsOpen((value) => !value); if (!panelOpen) settlePanel(1); }}
+              onShare={current ? () => { void shareRoute(); } : undefined} onClose={() => { if (destination.name || current) deleteRoute(); else { haptics.selection(); changeScope('Keşif'); } }} />
           </View>
-          <>
             <Animated.View style={{ height: panelBody, overflow: 'hidden' }} {...panelContentPan.panHandlers}>
             <ScrollView ref={panelScroll} style={styles.flex} scrollEventThrottle={16} bounces={false} overScrollMode="never" scrollEnabled={panelTall}
               onScroll={(event) => { panelGeometry.current.scrollY = event.nativeEvent.contentOffset.y; }}
@@ -4022,75 +4059,57 @@ export function MapScreen({ navigation, route }: {
                 g.content = height;
                 springPanel(g.level);
               }}
-              contentContainerStyle={styles.panelBody} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
-              {!current || endpointsOpen ? <>
-                <RouteComposer origin={{ name: origin.name, current: origin.current }} hasDestination={Boolean(destination.name)}
-                  points={[...tripStops().map(({ id, name, service }) => ({ id, name, icon: service ? serviceMeta[service.kind].icon : undefined })),
-                    ...(destination.name ? [{ id: 'varis', name: destination.current ? t('Konumun') : destination.name }] : [])]}
-                  onOrigin={() => setSearchField('origin')} onResetOrigin={() => clearEndpoint('origin')}
-                  onPoint={(index) => {
-                    const stop = tripStops()[index];
-                    haptics.selection();
-                    if (stop) { setEditStop(stop.id); setSearchField('stop'); } else setSearchField('destination');
-                  }}
-                  onRemove={removeTripPoint} onReorder={reorderTrip}
-                  onAddStop={() => { haptics.selection(); setEditStop(null); setSearchField('stop'); }}
-                  onSwap={() => { haptics.selection(); setOrigin(destination); setDestination(origin); setRecalcRequest((value) => value + 1); }}
-                  onDragging={(active) => { panelLocked.current = active; }} />
-                <ModeSegment items={travelModes.map(({ mode, label, icon }) => ({ value: mode, label, icon }))} value={routePreferences.mode} onChange={changeRouteMode} />
-                {destination.name && (routePreferences.mode === 'Araç' || (stopOrder && stops.length + serviceStops.length > 1)) ? <View style={styles.optionChips}>
+              keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+              <View style={styles.panelPlan} onLayout={(event) => setPlanHeight(Math.round(event.nativeEvent.layout.height))}>
+                {optionsOpen && routeOption !== undefined ? <View style={styles.optionChips}>
                   {routeOptionChips}
                   {stopOrder && stops.length + serviceStops.length > 1 ? <OptionChip icon="git-compare-outline" label={t('En kısa sıraya diz')} onPress={() => { setStopOrder(null); setRecalcRequest((value) => value + 1); }} /> : null}
                 </View> : null}
-                {destination.name && plannedPlaceIds.length > 0 && !stops.length ? <RowGroup style={styles.routeGroup}>
-                  <ListRow icon="flag" color={routeTone} title={tn('{n} planlı durağın var', plannedPlaceIds.length)} subtitle={t('İstersen bu yolculuğa da eklerim')}
-                    trailing={<TextAction label={t('Rotaya ekle')} onPress={() => commitStops(plannedStops.map(({ place }) => place), null)} />} />
-                </RowGroup> : null}
-                {routePreferences.mode === 'Trekking' ? <Text style={styles.note}>{t('Uygun patikalar yürüyüş ağına göre seçilir. Zemin ve erişim bilgisi yerel kayıtlara bağlıdır.')}</Text> : null}
-                {!destination.name ? <RouteIdeas spots={spots} saved={savedRoutePlaces} near={userPoint} plannedCount={plannedStops.length}
+                <ModeCapsule items={travelModes} value={routePreferences.mode} onChange={changeRouteMode} />
+                <RouteComposer hasDestination={Boolean(destination.name)}
+                  points={[{ id: 'baslangic', kind: 'origin', name: origin.current ? t('Konumun') : origin.name || t('Konum seç'), icon: origin.current ? undefined : 'location', removable: !origin.current },
+                    ...tripStops().map(({ id, name, service }) => ({ id, kind: 'stop' as const, name, icon: service ? serviceMeta[service.kind].icon : undefined })),
+                    ...(destination.name ? [{ id: 'varis', kind: 'finish' as const, name: destination.current ? t('Konumun') : destination.name }] : [])]}
+                  onPoint={(index) => {
+                    haptics.selection();
+                    if (!index) { setSearchField('origin'); return; }
+                    const stop = tripStops()[index - 1];
+                    if (stop) { setEditStop(stop.id); setSearchField('stop'); } else setSearchField('destination');
+                  }}
+                  onRemove={(index) => { if (index) removeTripPoint(index - 1); else clearEndpoint('origin'); }} onReorder={reorderTrip}
+                  onAddStop={() => { haptics.selection(); setEditStop(null); setSearchField('stop'); }}
+                  onDragging={(active) => { panelLocked.current = active; }} />
+              </View>
+              {!destination.name ? <View style={styles.panelBody}><RouteIdeas spots={spots} saved={savedRoutePlaces} near={userPoint} plannedCount={plannedStops.length}
                   onChoose={(target) => setEndpoint('destination', target)}
                   onPlanned={() => {
                     const list = plannedStops.map(({ place }) => place);
                     const last = list.pop();
                     if (last) applyTrip(list, last, null);
-                  }} /> : null}
-              </> : <>
-                {/* Rota hazırken ulaşım türü değiştirilebilir: seçince rota o türe göre hemen yeniden hesaplanır. */}
-                <ModeSegment items={travelModes.map(({ mode, label, icon }) => ({ value: mode, label, icon }))} value={routePreferences.mode}
-                  onChange={changeRouteMode} />
-                <RouteTabBar value={routeTab} onChange={(tab) => { setRouteTab(tab); if (tab !== 'yollar' && !panelTall) settlePanel(2); }} />
-                {routeTab === 'yollar' ? <>
-                <RouteChoices active={routeOrder.indexOf(activeIndex)} busy={routes.length === 1 && moreRoutesBusy}
-                  onSelect={(at) => { const index = routeOrder[at]; setActiveIndex(index); preferredAlternative.current = index; fitRoute(routes[index]); }}
-                  items={routeOrder.map((index, at) => ({ item: routes[index], index, at })).map(({ item, index, at }) => ({
-                    id: item.id, seconds: item.durationSeconds, meters: item.distanceMeters,
-                    label: choiceLabel(item, routeMeta[item.id]?.label ?? item.label, at),
-                    delta: at ? durationDelta(item.durationSeconds, routes[routeOrder[0]].durationSeconds) : undefined,
-                    recommended: index === recommendedIndex && routes.length > 1 ? recommendedLabel : undefined,
-                    toll: routePreferences.mode === 'Araç' ? routeMeta[item.id]?.hasToll ?? item.hasToll : undefined,
-                    unpaved: (item.roads?.unpavedMeters ?? 0) >= 300 ? item.roads!.unpavedMeters : undefined,
-                    walk: item.endsAt && resolvedEndpoints.current ? distanceMeters(item.endsAt, resolvedEndpoints.current.finish) : undefined,
-                  }))} />
-                {routePreferences.mode === 'Araç' ? <View style={styles.optionChips}>{routeOptionChips}</View> : null}
-                <RowGroup style={styles.routeGroup}>
-                  {(current.roads?.unpavedMeters ?? 0) >= 300 ? <ListRow icon="trail-sign" color={colors.coral} title={t('{d} toprak yol', { d: formatDistance(current.roads!.unpavedMeters) })}
-                    subtitle={t('Daha düzgün ve makul bir yol bulunamadı; yavaş git.')} /> : null}
-                  {finishWalkMeters >= 250 ? <ListRow icon="walk" color={colors.coral} title={t('Son {distance} yürüyerek', { distance: formatDistance(finishWalkMeters) })}
-                    subtitle={t(current.endsAt ? 'Buradan sonrası toprak yol; rota asfaltın bittiği yerde biter.' : 'Araç yolu yere kadar gitmiyor; rota en yakın yolda biter.')} /> : null}
-                  {routePreferences.mode === 'Araç' ? <ListRow icon="shield-checkmark" color={colors.greenDark}
-                    title={isNightDriving(new Date(), current.coordinates[0]) ? navText('nightTitle') : navText('route')}
-                    subtitle={navText('caution')} /> : null}
-                </RowGroup>
-                {approximateFinish ? <Text style={styles.note}>{t('Rota yaklaşık varış noktasına çizildi.')}</Text> : null}
-                {routePreferences.mode === 'Araç' ? <Text style={styles.note}>{routePreferences.avoidTolls
-                  ? t('Bilinen ücretli kesimler dışlandı. Ücret bilgisi harita kayıtlarına bağlıdır.')
-                  : navText('previewNote')}</Text> : null}
-                <Text style={styles.routeCredit}>{t('Rota')} · {current.source ?? 'OSRM'} · {mapLabel}</Text>
-                </> : null}
+                  }} /></View> : null}
+              {current ? <View style={[styles.panelBody, { minHeight: Math.max(0, panelTallHeight - planHeight) }]}>
+                <View style={styles.routeTools}>
+                  <RouteTool icon={isSaved ? 'bookmark' : 'bookmark-outline'} title={isSaved ? t('Kaydedildi') : t('Kaydet')} label={isSaved ? t('Rotayı kayıtlardan çıkar') : t('Rotayı kaydet')} on={isSaved} onPress={saveRoute} />
+                  <RouteTool icon="map-outline" title={t('Haritalar')} label={apple ? t('Apple Haritalar’da aç') : t('Google Maps’te aç')} onPress={() => { void openNavigation(); }} />
+                  <RouteTool icon="trash-outline" title={t('Sil')} label={t('Rotayı sil')} onPress={deleteRoute} />
+                </View>
+                {plannedPlaceIds.length > 0 && !stops.length ? <RowGroup style={styles.routeGroup}>
+                  <ListRow icon="flag" color={routeTone} title={tn('{n} planlı durağın var', plannedPlaceIds.length)} subtitle={t('İstersen bu yolculuğa da eklerim')}
+                    trailing={<TextAction label={t('Rotaya ekle')} onPress={() => commitStops(plannedStops.map(({ place }) => place), null)} />} />
+                </RowGroup> : null}
+                <RouteTabBar value={routeTab} onChange={(tab) => { setRouteTab(tab); if (!panelTall) settlePanel(2); }} />
+                {panelTall || sideRoute ? <>
                 {routeTab === 'plan' ? <>
                   {current.distanceMeters < 15_000 && routePreferences.mode !== 'Araç' ? <Text style={styles.note}>{t('Kısa bir yol: yükseklik ve hava planı uzun rotalarda çıkar.')}</Text> : null}
                 {allowRouteEnrichment ? <TripPlanCard route={current} mode={routePreferences.mode} towns={routeTowns} tone={routeTone}
                   onShowPoint={focusRoutePoint} /> : null}
+                {routePreferences.mode === 'Araç' ? <RowGroup style={styles.routeGroup}>
+                  <ListRow icon="shield-checkmark" color={colors.greenDark} title={isNightDriving(new Date(), current.coordinates[0]) ? navText('nightTitle') : navText('route')}
+                    subtitle={navText('caution')} />
+                </RowGroup> : null}
+                <Text style={styles.note}>{routePreferences.mode === 'Trekking' ? t('Uygun patikalar yürüyüş ağına göre seçilir. Zemin ve erişim bilgisi yerel kayıtlara bağlıdır.')
+                  : routePreferences.mode !== 'Araç' ? '' : routePreferences.avoidTolls ? t('Bilinen ücretli kesimler dışlandı. Ücret bilgisi harita kayıtlarına bağlıdır.') : navText('previewNote')}</Text>
+                <Text style={styles.routeCredit}>{t('Rota')} · {current.source ?? 'OSRM'} · {mapLabel}</Text>
                 </> : null}
                 {routeTab === 'yolustu' ? <>
                 {allowRouteEnrichment && !destination.afterParking && <RouteExtras route={current} region={region} mode={routePreferences.mode}
@@ -4154,29 +4173,20 @@ export function MapScreen({ navigation, route }: {
                 {current.steps.length > stepLimit ? <TravelButton secondary title={t('Sonraki adımlar')} icon="chevron-down"
                   onPress={() => { haptics.selection(); setStepLimit(stepLimit + 12); }} /> : null}
                 </> : null}
-              </>}
+                </> : null}
+              </View> : null}
             </ScrollView>
             </Animated.View>
-            {current || routeBusy || routeError || destination.name ? <View style={styles.routeFooter}>
-              {routeError ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.routeError}>{tx(routeError)}</Text> : null}
-              {current ? <RouteReadyActions key={currentKey} apple={apple} onStart={() => { void startNavigation(); }}
-                onOpenMaps={() => { void openNavigation(); }} onShare={() => { void shareRoute(); }} onEdit={() => { setEndpointsOpen(true); setPanelOpen(true); }} onDelete={deleteRoute}
-                note={guest ? guestDrivesLeft(guestDrives) ? tn('Üye olmadan {n} yolculuk daha yapabilirsin.', guestDrivesLeft(guestDrives))
-                  : t('Üye olmadan üç yolculuk hakkın doldu.') : undefined} />
-                : routeBusy ? <View style={styles.routeActions}>
-                <TravelButton icon="navigate" title={routeBusyLabel} busy onPress={() => undefined} style={styles.routeStart} />
-                <TravelIconButton icon="close" label={t('Rota hesaplamayı iptal et')} onPress={clearRoute} />
-              </View> : <View style={styles.routeActions}>
-                <TravelButton icon="navigate" title={routeError ? t('Yeniden dene') : t('Rota hesapla')} onPress={() => { haptics.light(); void calculate(); }} style={styles.routeStart} />
-                {destination.name || stops.length || serviceStops.length ? <TravelIconButton icon="trash-outline" label={t('Rotayı sil')} color={colors.coral} onPress={deleteRoute} /> : null}
-              </View>}
-            </View> : <View style={styles.routeFooterGap} />}
-          </>
-        </Animated.View> : null}
+            {destination.name ? <RouteCards width={routePanelWidth} cards={routeCards} active={routeOrder.indexOf(activeIndex)}
+              onSelect={(at) => selectRoute(routeOrder[at])} onGo={() => { void startNavigation(); }} searching={routes.length === 1 && moreRoutesBusy}
+              busy={routeBusy ? tx(routeBusyLabel) : undefined} onCancel={clearRoute} error={routeError ? tx(routeError) : undefined} onRetry={() => { void calculate(); }}
+              note={guest ? guestDrivesLeft(guestDrives) ? tn('Üye olmadan {n} yolculuk daha yapabilirsin.', guestDrivesLeft(guestDrives)) : t('Üye olmadan üç yolculuk hakkın doldu.') : undefined} /> : null}
+          </GlassScope>
+        </View> : null}
       </View>
-      <View pointerEvents="box-none" style={[styles.dockWrap, { bottom: dockBottom, left: insets.left + 14, right: insets.right + 14 }]}>
+      {directions ? null : <View pointerEvents="box-none" style={[styles.dockWrap, { bottom: dockBottom, left: insets.left + 14, right: insets.right + 14 }]}>
         <MapDock width={Math.min(screenWidth - insets.left - insets.right - 28, 560)} badge={plannedPlaceIds.length} onNavigate={goToTab} />
-      </View>
+      </View>}
       </>}
 
       {/* Yol üstü hizmet kartı: navigasyonda alt panelin üstünü kaplar, planlamada kartların yerinde. */}
@@ -4198,6 +4208,12 @@ export function MapScreen({ navigation, route }: {
         onPlace={(place) => { const point = getPlaceCoordinates(place); if (point) setEndpoint(searchField, { name: place.name, point, place: searchField === 'stop' ? place : undefined }); }}
         onLocation={(result) => setEndpoint(searchField, { name: result.name, point: result.point })}
         leadingAction={<>
+          {searchField === 'stop' && editStop ? <SearchResultRow title={t('Durağı çıkar')} detail={tx(tripStops().find(({ id }) => id === editStop)?.name ?? '')} icon="trash-outline" onPress={() => {
+            const at = tripStops().findIndex(({ id }) => id === editStop);
+            setSearchField(null);
+            setEditStop(null);
+            if (at >= 0) removeTripPoint(at);
+          }} /> : null}
           {searchField === 'origin' ? <SearchResultRow title={t('Mevcut konum')} detail={origin.current ? t('Başlangıç noktası seçili') : t('Buradan yola çık')}
             icon="navigate-outline" onPress={() => setEndpoint('origin', currentEndpoint)} /> : null}
           {spotKinds.some((kind) => spots[kind]) ? <View style={styles.spotRow}>
@@ -4589,22 +4605,6 @@ function TextAction({ label, onPress }: { label: string; onPress: () => void }) 
   </Pressable>;
 }
 
-function ModeSegment<T extends string>({ items, value, onChange }: {
-  items: ReadonlyArray<{ value: T; label: string; icon: IconName }>; value: string; onChange: (value: T) => void;
-}) {
-  return <View style={styles.segment} accessibilityRole="radiogroup" accessibilityLabel={t('Ulaşım türü')}>
-    {items.map((item) => {
-      const active = item.value === value;
-      return <Pressable key={item.value} accessibilityRole="radio" accessibilityState={{ checked: active }} accessibilityLabel={tx(item.label)}
-        onPress={() => { if (active) return; haptics.selection(); onChange(item.value); }}
-        style={({ pressed }) => [styles.segmentItem, active && liquid.selected, active && styles.flat, pressed && styles.pressed]}>
-        <Ionicons name={item.icon} size={19} color={active ? travel.pine : travel.muted} />
-        <Text style={[styles.segmentText, active && styles.segmentTextSelected]} numberOfLines={1}>{tx(item.label)}</Text>
-      </Pressable>;
-    })}
-  </View>;
-}
-
 /** Yol seçeneğinin adı: neden farklı olduğu (asfalt, kapıya kadar), yoksa üstünden gittiği ana yol ("D565 üzerinden"). */
 function choiceLabel(route: CalculatedRoute, label: string | undefined, at: number) {
   if (route.endsAt) return routeLabel('Asfalt yol');
@@ -4660,37 +4660,12 @@ function MapAreaButton({ icon, title, onPress }: { icon: IconName; title: string
   </Pressable>;
 }
 
-function RouteReadyActions({ apple, note, onStart, onOpenMaps, onShare, onEdit, onDelete }: {
-  apple: boolean; onStart: () => void; onOpenMaps: () => void; onShare: () => void; onEdit: () => void; onDelete: () => void;
-  note?: string;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const actions: { icon: IconName; label: string; title: string; onPress: () => void; destructive?: boolean }[] = [
-    { icon: 'map-outline', label: apple ? t('Apple Haritalar’da aç') : t('Google Maps’te aç'), title: t('Haritalar'), onPress: onOpenMaps },
-    { icon: 'share-outline', label: t('Rotayı paylaş'), title: t('Paylaş'), onPress: onShare },
-    { icon: 'options-outline', label: t('Rotayı düzenle'), title: t('Düzenle'), onPress: onEdit },
-    { icon: 'trash-outline', label: t('Rotayı sil'), title: t('Sil'), onPress: onDelete, destructive: true },
-  ];
-  return <>
-    {expanded ? <View style={styles.routeMoreActions}>
-      {actions.map(({ icon, label, title, onPress, destructive }) => <Pressable key={icon} accessibilityRole="button" accessibilityLabel={tx(label)}
-        onPress={() => { haptics.selection(); setExpanded(false); onPress(); }}
-        style={({ pressed }) => [styles.routeMoreAction, pressed && styles.pressed]}>
-        <JellyGlyph name={icon} size={18} color={destructive ? '#922C48' : travel.pine} />
-        <Text style={[styles.routeMoreLabel, destructive && styles.routeErrorColor]} numberOfLines={1}>{tx(title)}</Text>
-      </Pressable>)}
-    </View> : null}
-    <View style={styles.routeActions}>
-      <CardButton icon="navigate" title={t('Başlat')} tone={travel.pine} onPress={onStart} style={styles.routeStart} label={t('Navigasyonu başlat')} />
-      <Pressable accessibilityRole="button" accessibilityLabel={t('Rota işlemleri')} accessibilityState={{ expanded }}
-        onPress={() => { haptics.selection(); setExpanded((value) => !value); }}
-        style={styles.routeMoreToggle}>
-        <ButtonMaterial radius={25} tone={expanded ? 'selected' : 'quiet'} />
-        <Ionicons name={expanded ? 'close' : 'ellipsis-horizontal'} size={22} color={travel.pine} />
-      </Pressable>
-    </View>
-    {note ? <Text style={styles.routeNote}>{note}</Text> : null}
-  </>;
+function RouteTool({ icon, title, label, on, onPress }: { icon: IconName; title: string; label: string; on?: boolean; onPress: () => void }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={on === undefined ? undefined : { selected: on }} onPress={() => { haptics.selection(); onPress(); }}
+    style={({ pressed }) => [styles.routeTool, on && styles.optionChipOn, pressed && styles.pressed]}>
+    <JellyGlyph name={icon} size={18} color={travel.pine} />
+    <Text style={styles.routeToolText} numberOfLines={1}>{title}</Text>
+  </Pressable>;
 }
 
 /** Geziye ekleme sayfası: her gezi beyaz bir kart; günler cam kapsül, eklenmiş gün marka renginde. */
@@ -4753,13 +4728,7 @@ const styles = StyleSheet.create({
   // Üst
   top: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 3 },
   topFade: { position: 'absolute', top: 0, left: 0, right: 0 },
-  routeTop: { width: '100%', maxWidth: 660, alignSelf: 'center', gap: 8 },
   routeSide: { maxWidth: SIDE_ROUTE_WIDTH, alignSelf: 'flex-start' },
-  routeToolbar: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  endpointsPill: { flex: 1, minWidth: 0, minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 15, paddingRight: 13, borderRadius: 23, borderCurve: 'continuous', boxShadow: '0px 4px 18px #25144321' },
-  pillLines: { flex: 1, minWidth: 0 },
-  pillFrom: { fontSize: 11.5, lineHeight: 15, fontWeight: '600', color: travel.muted },
-  pillTo: { fontSize: 15, lineHeight: 19, fontWeight: '800', letterSpacing: -0.2, color: travel.ink },
   // Zemin rengi verme: düğmenin camı arkasındaki haritayı göremez, iOS 26'da düz beyaz daireye dönerdi.
   // Harita sayfası
   layersSheet: { position: 'absolute', zIndex: 6, borderRadius: 30, borderCurve: 'continuous', borderWidth: 1, borderColor: '#FFFFFFE8', boxShadow: '0px 10px 32px #25144326' },
@@ -4898,16 +4867,13 @@ const styles = StyleSheet.create({
   placeMenu: { borderRadius: 19, borderWidth: 1, borderColor: travel.line, overflow: 'hidden' },
   verify: { fontSize: 12, color: colors.muted, fontStyle: 'italic', paddingHorizontal: 4 },
   // Rota paneli
-  routePanel: { alignSelf: 'center', marginHorizontal: 0, borderRadius: 28, borderCurve: 'continuous',
-    borderWidth: 1, borderColor: '#FFFFFFE9', backgroundColor: '#F8F3FE' },
-  routePanelHeader: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 13, paddingBottom: 6, gap: 10 },
-  routeGrabber: { position: 'absolute', top: 6, left: '50%', marginLeft: -16,
-    width: 32, height: 4, borderRadius: 2, backgroundColor: '#A799BC' },
-  panelHead: { flex: 1, minWidth: 0, minHeight: 55, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },
-  panelTitle: { fontSize: 20, lineHeight: 25, fontWeight: '800', letterSpacing: -0.6, color: travel.ink },
-  duration: { fontFamily: systemFont, color: travel.ink, fontWeight: '800', fontSize: 30, lineHeight: 35, letterSpacing: -0.8, fontVariant: ['tabular-nums'] },
-  durationRow: { flexDirection: 'row', alignItems: 'baseline', gap: 9 },
-  durationSide: { fontSize: 17, fontWeight: '700', color: travel.muted, fontVariant: ['tabular-nums'] },
+  routePanel: { alignSelf: 'center', borderRadius: 34, borderCurve: 'continuous', boxShadow: '0px 8px 30px #1C103538' },
+  routeStack: { height: sideStackHeight(2), alignSelf: 'stretch' },
+  panelPlan: { paddingHorizontal: 14, gap: 10, paddingBottom: 2 },
+  routeTools: { flexDirection: 'row', gap: 8 },
+  routeTool: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 8, borderRadius: 22, borderCurve: 'continuous',
+    borderWidth: 1, borderColor: travel.line, backgroundColor: travel.surface },
+  routeToolText: { flexShrink: 1, fontSize: 14, fontWeight: '700', color: travel.pine },
   routeTabs: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: travel.line },
   routeTab: { flex: 1, minHeight: 42, alignItems: 'center', justifyContent: 'center' },
   routeTabText: { fontSize: 14.5, fontWeight: '700', color: travel.muted },
@@ -4919,26 +4885,10 @@ const styles = StyleSheet.create({
   optionChipOn: { backgroundColor: travel.mint, borderColor: '#BCA5E7' },
   optionChipText: { fontSize: 14, fontWeight: '700', color: travel.muted },
   optionChipTextOn: { color: travel.pine },
-  routeFooterGap: { height: 10 },
   steps: { overflow: 'hidden' },
-  routePanelSub: { color: travel.muted, fontSize: 13, lineHeight: 18 },
-  panelBody: { paddingHorizontal: 14, paddingTop: 3, paddingBottom: 9, gap: 11 },
+  panelBody: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 9, gap: 11 },
   routeGroup: { borderRadius: 20, backgroundColor: '#FFFFFFD9', borderWidth: StyleSheet.hairlineWidth, borderColor: travel.line, overflow: 'hidden' },
-  segment: { flexDirection: 'row', padding: 3, gap: 3, borderRadius: 23, backgroundColor: '#FFFDFDFC', borderWidth: 1, borderColor: travel.line },
-  segmentItem: { flex: 1, minHeight: 48, borderRadius: 19, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  segmentText: { fontSize: 12, fontWeight: '600', color: travel.muted },
-  segmentTextSelected: { color: travel.pine, fontWeight: '800' },
   routeAccent: { color: travel.pine },
-  routeFooter: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: travel.line, paddingHorizontal: 14, paddingTop: 9, paddingBottom: 12, gap: 7 },
-  routeError: { color: '#922C48', fontSize: 13, lineHeight: 18, paddingHorizontal: 4 },
-  routeErrorColor: { color: '#922C48' },
-  routeActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  routeNote: { color: travel.muted, fontSize: 13, lineHeight: 17, textAlign: 'center', marginTop: 7 },
-  routeStart: { flex: 1, minWidth: 0, minHeight: 50, borderRadius: 25, paddingHorizontal: 12 },
-  routeMoreToggle: { width: 50, height: 50, borderRadius: 25, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
-  routeMoreActions: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: 18, borderCurve: 'continuous', backgroundColor: '#FFFFFFAC' },
-  routeMoreAction: { flex: 1, minHeight: 50, minWidth: 44, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  routeMoreLabel: { color: travel.pine, fontSize: 12, fontWeight: '700' },
   smallIcon: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   textAction: { minHeight: 44, minWidth: 44, justifyContent: 'center', paddingHorizontal: 4 },
   routeLink: { color: travel.pine, fontWeight: '700', fontSize: 14 },

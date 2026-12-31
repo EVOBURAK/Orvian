@@ -32,7 +32,10 @@ type PinArtwork = {
 type Pin = { kind: 'pin'; point: GeoPoint; label?: string; glyph?: string; color?: string; order?: number;
   artwork?: PinArtwork; ax?: number; ay?: number; tappable?: boolean;
   /** Yakınlaşınca işaretin altında yazan ad; `tag` onun altındaki küçük etiket ("Sponsorlu"). Yalnız Orvian haritasında. */
-  caption?: string; tag?: string };
+  caption?: string; tag?: string;
+  /** Rota çizgisine bağlı süre balonu; `on` seçili yol. Yalnız Orvian haritasında. */
+  balloon?: MapBalloonContent };
+export type MapBalloonContent = { title: string; detail?: string; on?: boolean; color?: string };
 /** Rota çizgisinin farklı renkteki parçası (trafik). start/end [boylam, enlem]; from/to parçanın rotadaki yeri (0–1). */
 export type LineSpan = { from: number; to: number; start: [number, number]; end: [number, number]; color: string };
 type Line = { kind: 'line'; points: GeoPoint[]; color?: string; width?: number; dash?: number[]; order?: number; interactive?: boolean;
@@ -106,6 +109,15 @@ export function AdaptiveMarker({ webGlyph, webColor, artwork, caption, tag, ...p
     </Marker>;
   }
   return <Marker {...props} />;
+}
+
+/** Rota çizgisinin üstündeki süre balonu; ekrandaki yönünü harita sayfası seçer. */
+export function MapBalloon({ point, title, detail, on, color, onPress }: MapBalloonContent & { point: GeoPoint; onPress?: () => void }) {
+  const { latitude, longitude } = point;
+  const pin = useMemo<Pin>(() => ({ kind: 'pin', point: { latitude, longitude }, label: title, order: on ? 14 : 13, tappable: Boolean(onPress),
+    balloon: { title, detail, on, color } }), [latitude, longitude, title, detail, on, color, Boolean(onPress)]);
+  useLayer(pin, onPress);
+  return null;
 }
 
 /**

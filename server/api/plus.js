@@ -47,7 +47,7 @@ export function paidUntil(info, now) {
 
 /** Üyeliği mağazaya sorup yazar. Mağaza cevap vermezse kayıtlı bilgi kalır. Dönen: Plus şu an açık mı. */
 export async function syncPlus(env, id, now) {
-  const info = await subscriber(env, id).catch(() => undefined);
+  const info = await subscriber(env, id).catch((error) => { console.error('RevenueCat sorulamadı', error?.name, error?.message); });
   if (info) {
     await env.DB.prepare('INSERT INTO plus_members (member, until) VALUES (?1, ?2) ON CONFLICT(member) DO UPDATE SET until = excluded.until')
       .bind(id, paidUntil(info, now)).run();

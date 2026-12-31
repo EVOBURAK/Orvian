@@ -13,7 +13,8 @@ export async function subscriber(env, id) {
   const alias = await customerId(env.DB, id);
   const response = await fetch('https://api.revenuecat.com/v1/subscribers/' + encodeURIComponent(alias), {
     headers: { Authorization: 'Bearer ' + env.REVENUECAT_V1_SECRET, Accept: 'application/json' },
-    redirect: 'error',
+    // Cloudflare `redirect: 'error'` değerini tanımaz: istek hiç gitmeden hata verir. 'manual' da anahtarı başka adrese taşımaz.
+    redirect: 'manual',
     signal: AbortSignal.timeout(7000),
   });
   if (!response.ok) {

@@ -385,6 +385,7 @@ Katmanlar:
 
 - **31 Aralık: sürüm 2.5, satış açık, iPad** (sürüm notu yok; mağaza sürümü).
   - **Satış:** sözleşme, banka ve vergi formu etkin; RevenueCat anahtarı EAS'te, sunucuda `JOURNEY_STORE=1`. Sınır yalnız mağaza o telefonda gerçekten plan satıyorsa işler: uygulama `X-Orvian-Limits: 1` başlığını o zaman gönderir (`server/api/plus.js` `canBuyOn`). Hak azalınca ve bitince üstten uyarı gelir (`quotaWarnsAt`).
+  - **Cloudflare `fetch` tuzağı:** `redirect: 'error'` Worker'da çalışmaz (istek gitmeden hata), Node testinde çalışır. RevenueCat'e hiç sorulamamış, alınan üyelik sunucuya yazılmamıştı; `redirect: 'manual'` kullan.
   - **iPad:** sekme çubuğu iPhone'daki gibi altta (`LiquidTabs.tsx`); geniş ekranda Keşfet, Geziler ve Profil iki sütun ya da ortalı sütun. Yeni ekranı 2064×2752 boyda da dene.
   - **Haritada çift yer:** `coordinateRefine.collapseTwins` konumu doğrulanmış gömülü yerin canlı OSM kopyasını eler (aynı Wikidata kimliği ya da aynı ad ve 150 m); kayıtlı ve gidilmiş olan kalır (`keep`).
   - **Yeni harita iğnesi** eklerken dört yer: `assets/cartoon-hd/<ad>@3x.png`, `data/cartoonMapImages.ts`, `CartoonIcon.tsx`, `data/cartoonPlaceIcon.ts`. Resim tablosunda olmayan ad haritada düz turuncu nokta çizer.

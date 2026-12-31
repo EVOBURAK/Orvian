@@ -35,7 +35,9 @@ const open = { ...closed, JOURNEY_STORE: '1', REVENUECAT_V1_SECRET: 'deneme', RE
 const store = new Map();
 let asked = 0;
 let down = false;
-globalThis.fetch = async (address) => {
+globalThis.fetch = async (address, init) => {
+  // Cloudflare'in fetch'i yalnız bu iki değeri tanır; Node hepsini kabul ettiği için hata burada görünmüyordu (31 Aralık 2026).
+  if (!['follow', 'manual', undefined].includes(init?.redirect)) throw new TypeError('Invalid redirect value');
   const alias = decodeURIComponent(String(address).split('/subscribers/')[1] ?? '');
   assert.match(alias, /^[0-9a-f-]{36}$/, 'mağazaya ad ya da e-posta değil, rastgele takma ad gider: ' + address);
   asked += 1;

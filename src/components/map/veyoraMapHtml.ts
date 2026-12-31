@@ -381,7 +381,7 @@ function layoutBalloons(width, height) {
     if (!size.width) continue;
     entry.balloonSize = size;
     const at = map.project([entry.longitude, entry.latitude]);
-    items.push({ entry, glyph, area: size.width * size.height, options: BALLOON_SIDES.map((side) => {
+    items.push({ entry, glyph, inside: (box) => cover(box, frame), area: size.width * size.height, options: BALLOON_SIDES.map((side) => {
       const left = side[1] === 'e' ? at.x + BALLOON_ARM : at.x - BALLOON_ARM - size.width;
       const top = side[0] === 'n' ? at.y - BALLOON_ARM - size.height : at.y + BALLOON_ARM;
       const box = { left, top, right: left + size.width, bottom: top + size.height };
@@ -403,9 +403,9 @@ function layoutBalloons(width, height) {
   };
   pick(0, [], -1e6);
   const placed = [];
-  items.forEach(({ entry, glyph, area }, index) => {
+  items.forEach(({ entry, glyph, area, inside }, index) => {
     // Yer kalmadıysa öbürünün üstüne binmek yerine gizlenir (uzaklaşınca, çok yakın seçeneklerde).
-    const side = placed.some((other) => cover(best[index].box, other) > area * 0.06) ? null : best[index].side;
+    const side = inside(best[index].box) < area * 0.6 || placed.some((other) => cover(best[index].box, other) > area * 0.06) ? null : best[index].side;
     if (entry.side !== side) { if (entry.side) glyph.classList.remove(entry.side); if (side) glyph.classList.add(side); entry.side = side; }
     if (side) placed.push(best[index].box);
   });

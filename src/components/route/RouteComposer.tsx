@@ -77,10 +77,10 @@ export function RouteComposer({ points, hasDestination, onPoint, onRemove, onReo
     </View>
     {points.map((point, index) => <PointRow key={point.id} point={point} index={index} count={points.length} sortable={sortable} dragging={dragging} slot={slot} lift={lift}
       open={swiped === point.id} onOpen={(open) => setSwiped(open ? point.id : null)} onPress={onPoint} onRemove={onRemove} onBegin={begin} onMove={move} onEnd={end} />)}
-    {hasDestination ? <Pressable accessibilityRole="button" onPress={onAddStop} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+    {hasDestination ? <Pressable key="ekle" accessibilityRole="button" accessibilityLabel={t('Durak ekle')} onPress={onAddStop} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
       <Bubble tone="blue" icon="add" size={24} />
       <Text style={[styles.name, styles.blue]}>{t('Durak ekle')}</Text>
-    </Pressable> : <Pressable accessibilityRole="button" accessibilityLabel={t('Nereye') + ', ' + t('konum seçilmedi')} onPress={() => onPoint(points.length)}
+    </Pressable> : <Pressable key="nereye" accessibilityRole="button" accessibilityLabel={t('Nereye') + ', ' + t('konum seçilmedi')} onPress={() => onPoint(points.length)}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
       <Bubble tone="blue" icon="search" size={18} />
       <Text style={[styles.name, styles.blue]} numberOfLines={1}>{t('Nereye gidiyorsun?')}</Text>

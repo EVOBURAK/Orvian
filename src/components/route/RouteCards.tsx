@@ -2,6 +2,7 @@ import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useRef } from 'react';
 import type { ComponentRef } from 'react';
+import type { LayoutChangeEvent } from 'react-native';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { dual, pin } from '../../appearance/darkColors';
 import { t } from '../../i18n';
@@ -43,11 +44,14 @@ type Props = {
   error?: string;
   onRetry: () => void;
   note?: string;
+  /** Kısa ekran: tek uyarı yazılır, harita görünür kalsın. */
+  compact?: boolean;
+  onHeight: (height: number) => void;
 };
 
 const EDGE = 14, GAP = 10, PEEK = 18;
 
-export function RouteCards({ width, cards, active, onSelect, onGo, searching, busy, onCancel, error, onRetry, note }: Props) {
+export function RouteCards({ width, cards, active, onSelect, onGo, searching, busy, onCancel, error, onRetry, note, compact, onHeight }: Props) {
   const rail = useRef<ComponentRef<typeof ScrollView>>(null);
   const many = cards.length > 1;
   const card = width - EDGE * 2 - (many ? PEEK : 0);
@@ -62,7 +66,8 @@ export function RouteCards({ width, cards, active, onSelect, onGo, searching, bu
     if (moved || resized) rail.current?.scrollTo({ x: railX(Math.max(0, active) * step, content, width), animated: moved && !resized });
   }, [active, cards.length, content, step, width]);
 
-  if (!cards.length) return <View style={styles.wrap}>
+  const measure = ({ nativeEvent }: LayoutChangeEvent) => onHeight(Math.round(nativeEvent.layout.height));
+  if (!cards.length) return <View style={styles.wrap} onLayout={measure}>
     <View style={[styles.card, styles.state, { marginHorizontal: EDGE }]}>
       {busy ? <>
         <TravelOrb state="searching" color={travel.pine} size={26} />
@@ -77,7 +82,7 @@ export function RouteCards({ width, cards, active, onSelect, onGo, searching, bu
     </View>
   </View>;
 
-  return <View style={styles.wrap}>
+  return <View style={styles.wrap} onLayout={measure}>
     <ScrollView ref={rail} horizontal showsHorizontalScrollIndicator={false} scrollEnabled={many} snapToInterval={step} disableIntervalMomentum decelerationRate="fast"
       contentOffset={{ x: railX(Math.max(0, active) * step, content, width), y: 0 }} contentContainerStyle={styles.rail}
       onMomentumScrollEnd={({ nativeEvent }) => {
@@ -98,7 +103,7 @@ export function RouteCards({ width, cards, active, onSelect, onGo, searching, bu
                 <Text style={styles.time} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{formatDuration(item.seconds)}</Text>
                 {item.delta ? <Text style={styles.delta}>{item.delta}</Text> : null}
               </View>
-              <Text style={styles.line} numberOfLines={1}>{t('Varış')} {arrivalTime(item.seconds)} · {formatDistance(item.meters)}</Text>
+              <Text style={styles.line} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{t('Varış')} {arrivalTime(item.seconds)} · {formatDistance(item.meters)}</Text>
               {item.detail ? <Text style={styles.line} numberOfLines={1}>{item.detail}</Text> : null}
             </Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel={on ? t('Navigasyonu başlat') : t('Bu yolu seç')}
@@ -109,7 +114,7 @@ export function RouteCards({ width, cards, active, onSelect, onGo, searching, bu
               </LinearGradient>
             </Pressable>
           </View>
-          {item.notices.slice(0, 2).map(({ icon, text }) => <View key={icon} style={styles.notice}>
+          {item.notices.slice(0, compact ? 1 : 2).map(({ icon, text }) => <View key={icon} style={styles.notice}>
             <View style={styles.noticeIcon}><Ionicons name={icon} size={13} color={pin('#FFFFFF')} /></View>
             <Text style={styles.noticeText} numberOfLines={2}>{text}</Text>
           </View>)}

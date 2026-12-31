@@ -472,6 +472,7 @@ export function MapScreen({ navigation, route }: {
   const [routeTab, setRouteTab] = useState<RouteTab>('plan');
   // Panelin orta boyu, ulaşım kapsülü ile durak kartının gerçek yüksekliğidir (altı yukarı çekince görünür).
   const [planHeight, setPlanHeight] = useState(250);
+  const [cardsHeight, setCardsHeight] = useState(190);
   // Durak sırası: boşken yola göre en kısa sıra; kullanıcı elle dizince bu liste (yer ya da "service:" kimlikleri).
   const [stopOrder, setStopOrder] = useState<string[] | null>(null);
   const [editStop, setEditStop] = useState<string | null>(null);
@@ -807,7 +808,9 @@ export function MapScreen({ navigation, route }: {
   const composing = !destination.name;
   const panelCap = Math.max(90, screenHeight - bottomOffset - headerHeight - (composing ? 100 : 250));
   const panelTallHeight = sideRoute ? panelCap : Math.min(Math.round(screenHeight * 0.62), panelCap);
-  const panelMedium = sideRoute ? panelCap : Math.min(composing ? Math.round(screenHeight * 0.46) : Math.min(planHeight, Math.round(screenHeight * 0.38)), panelCap);
+  const panelMedium = sideRoute ? panelCap : Math.min(composing ? Math.round(screenHeight * 0.46) : Math.min(planHeight, Math.round(screenHeight * 0.38),
+    // Kısa telefonda haritaya en az ekranın üçte biri kalır; listenin devamı yukarı çekince görünür.
+    Math.max(150, Math.round(screenHeight * 0.68) - bottomOffset - cardsHeight - 92)), panelCap);
   const sideSpace = 14 + SIDE_ROUTE_WIDTH + 14;
   const routeEdges = sideRoute
     ? { top: insets.top + 12, bottom: bottomOffset, left: isRTL ? 0 : insets.left + sideSpace, right: isRTL ? insets.right + sideSpace : 0 }
@@ -4177,7 +4180,7 @@ export function MapScreen({ navigation, route }: {
               </View> : null}
             </ScrollView>
             </Animated.View>
-            {destination.name ? <RouteCards width={routePanelWidth} cards={routeCards} active={routeOrder.indexOf(activeIndex)}
+            {destination.name ? <RouteCards width={routePanelWidth} cards={routeCards} active={routeOrder.indexOf(activeIndex)} compact={!sideRoute && screenHeight < 740} onHeight={setCardsHeight}
               onSelect={(at) => selectRoute(routeOrder[at])} onGo={() => { void startNavigation(); }} searching={routes.length === 1 && moreRoutesBusy}
               busy={routeBusy ? tx(routeBusyLabel) : undefined} onCancel={clearRoute} error={routeError ? tx(routeError) : undefined} onRetry={() => { void calculate(); }}
               note={guest ? guestDrivesLeft(guestDrives) ? tn('Üye olmadan {n} yolculuk daha yapabilirsin.', guestDrivesLeft(guestDrives)) : t('Üye olmadan üç yolculuk hakkın doldu.') : undefined} /> : null}

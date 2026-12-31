@@ -390,6 +390,11 @@ Katmanlar:
   - **Haritada çift yer:** `coordinateRefine.collapseTwins` konumu doğrulanmış gömülü yerin canlı OSM kopyasını eler (aynı Wikidata kimliği ya da aynı ad ve 150 m); kayıtlı ve gidilmiş olan kalır (`keep`).
   - **Yeni harita iğnesi** eklerken dört yer: `assets/cartoon-hd/<ad>@3x.png`, `data/cartoonMapImages.ts`, `CartoonIcon.tsx`, `data/cartoonPlaceIcon.ts`. Resim tablosunda olmayan ad haritada düz turuncu nokta çizer.
 
+- **31 Aralık (sabah): 3D gez, Plus anları** (derleme 35).
+  - **3D gez** yalnız `data/placeModels.ts` içindeki 49 yerde yazar (gerçek model yoksa 3D denmez, kullanıcı kararı; kendimiz modellemeyiz). Modeller Sketchfab'in kendi görüntüleyicisinde açılır (`components/models3d/`): yalnız CC BY / CC BY-SA, yazar adı ve Sketchfab logosu hep görünür, `dnt`. Yeni model eklerken lisansı `api.sketchfab.com/v3/models/<uid>` ile, görüntüyü gözle denetle; önizleme `assets/models3d/`, test `scripts/test-place-models.mjs`. Doğa yerlerinde eski uçuş görünümü "Havadan bak" adıyla durur.
+  - **Plus anları** (`components/plus/PlusMoment.tsx`): satın alınca hoş geldin, yenileme kapanınca iptal ekranı (`PremiumContext.noticeCancel`, kişi başına bir kez; navigasyonda çıkmaz).
+  - Haritada aranan adres bildiğimiz bir yerse raptiye değil yer kartı açılır (`MapScreen.showFound`).
+
 ## 10. Kaldığımız nokta ve yapılacaklar
 
 ### 10.1 Hemen yapılması gerekenler

@@ -104,7 +104,7 @@ function Welcome({ onClose }: { onClose: () => void }) {
       onLoad={() => { if (!reduce) Animated.timing(fade, { toValue: 1, duration: 520, useNativeDriver: true }).start(); }} />
     <LinearGradient pointerEvents="none" colors={[pin('#061228D9'), pin('#0612288C'), pin('#061228E6'), pin('#061228FA')]} locations={[0, 0.34, 0.62, 1]} style={styles.photo} />
     <ScrollView bounces={false} showsVerticalScrollIndicator={false}
-      contentContainerStyle={[styles.page, { paddingTop: top + (small ? 28 : 64), paddingBottom: Math.max(bottom, 14) + 10 }]}>
+      contentContainerStyle={[styles.page, small && styles.tight, { paddingTop: top + (small ? 18 : 64), paddingBottom: Math.max(bottom, 14) + 10 }]}>
       <MemberPass name={name || t('Gezgin')} detail={until ? t(trial ? 'Denemen {date} tarihine kadar' : 'Üyeliğin {date} tarihine kadar', { date: longDate(until) }) : t('Üyeliğin etkin')} />
       <View style={styles.words}>
         <Step order={6}><Text accessibilityRole="header" style={styles.title}>{name ? t('Hoş geldin {name}', { name: name.split(/\s+/)[0] }) : t('Hoş geldin')}</Text></Step>
@@ -227,6 +227,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   photo: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, width: 'auto', height: 'auto' },
   page: { flexGrow: 1, width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: 22, justifyContent: 'space-between', gap: 26 },
+  tight: { gap: 14 },
   pass: { height: 212, alignItems: 'center', justifyContent: 'center' },
   sparks: { position: 'absolute', alignItems: 'center', justifyContent: 'center' },
   card: { position: 'absolute', width: '100%', maxWidth: 360, height: 212, borderRadius: 30, borderCurve: 'continuous', overflow: 'hidden', padding: 20, justifyContent: 'space-between', backgroundColor: pin('#0C2350') },

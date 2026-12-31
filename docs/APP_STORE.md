@@ -5,7 +5,7 @@ Metinler doğrudan yapıştırılmak üzere yazıldı ve Apple'ın karakter sın
 
 ## 0. Sıra
 
-App Store Connect'te **2.5** taslağı dolu (31 Aralık): 12 dilde mağaza sayfası (Orvian Plus bölümü ve koşullarıyla), iPhone ve 13 inç iPad görselleri, 110 ülke, iletişim bilgisi, inceleme notu, 17 satırlık gizlilik yanıtı. Derleme 34 bitince ona bağlanır; iki abonelik aynı gönderime eklenir (abonelik grubunun sayfasındaki “Add for Review”).
+App Store Connect'te **2.5** taslağı dolu (31 Aralık): 12 dilde mağaza sayfası (Orvian Plus bölümü ve koşullarıyla), iPhone ve 13 inç iPad görselleri, 110 ülke, iletişim bilgisi, inceleme notu, 17 satırlık gizlilik yanıtı. Derleme 35 bitince ona bağlanır (34 yedekte); iki abonelik aynı gönderime eklenir (abonelik grubunun sayfasındaki “Add for Review”).
 
 iPad görselleri: ham ekranlar 2064×2752 alınır, `scripts/store-ipad.py` çerçeveler.
 
@@ -14,7 +14,7 @@ Bütün dillerin metinleri: `docs/magaza/metinler.json`.
 | # | İş | Kim |
 |---|---|---|
 | 1 | Sunucu | ✔ Yayında (30 Aralık) |
-| 2 | Mağaza derlemesi (§2) | Derleme 34, sürüm 2.5 |
+| 2 | Mağaza derlemesi (§2) | Derleme 35, sürüm 2.5 (3D gez, satın alma ve iptal ekranları) |
 | 3 | Ekran görüntüleri, metinler, iletişim bilgisi, inceleme notu | ✔ Taslakta |
 | 4 | ✔ AB tüccar beyanı (§3.5): tüccar değil, AB ülkeleri kapalı | Sen |
 | 5 | ☐ Gizlilik yanıtlarını yayınla: App Privacy › **Publish** (§3.7) | Claude, senin onayınla |

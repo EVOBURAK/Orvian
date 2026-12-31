@@ -227,9 +227,13 @@ export function TravelAssistantSheet({ close }: { close: () => void }) {
   useLayoutEffect(() => {
     atEnd.current = true;
     // Android pencere açılınca odağı seçilebilir ilk yazıya verip listeyi başa alıyor: pencere açıldıktan sonra yinelenir.
-    const timers = [120, 500].map((ms) => setTimeout(() => { if (atEnd.current) scroll.current?.scrollToEnd({ animated: false }); }, ms));
+    // Boş sohbette karşılama ekranı baştan görünür (sona kaydırınca kedinin başı kesiliyordu).
+    const timers = [120, 500].map((ms) => setTimeout(() => {
+      if (atEnd.current && lastId) scroll.current?.scrollToEnd({ animated: false });
+      else if (!lastId) scroll.current?.scrollTo({ y: 0, animated: false });
+    }, ms));
     return () => timers.forEach(clearTimeout);
-  }, [chatId, view.page, opened]);
+  }, [chatId, view.page, opened]); // eslint-disable-line react-hooks/exhaustive-deps
   const [typing, setTyping] = useState(false);
   useEffect(() => {
     const shown = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setTyping(true));

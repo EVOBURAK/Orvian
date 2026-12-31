@@ -4,7 +4,7 @@ import { Image, StyleSheet, Text, View } from 'react-native';
 import { pin } from '../../appearance/darkColors';
 import { modelPreview, modelSiteOf } from '../../data/placeModels';
 import type { Place } from '../../data/places';
-import { t, tx } from '../../i18n';
+import { t, tn, tx } from '../../i18n';
 import { haptics } from '../../services/haptics';
 import { Pressable } from '../Pressable';
 import { travel } from '../TravelUI';
@@ -25,7 +25,7 @@ export function ModelCard({ place }: { place: Place }) {
       </View>
       <View style={styles.copy}>
         <Text style={styles.title}>{t('3D gez')}</Text>
-        <Text style={styles.sub} numberOfLines={2}>{[tx(first.title ?? site.name), more ? t('{n} model daha', { n: more }) : first.kind === 'scan' ? t('Gerçek tarama') : t('3D çizim')].join(' · ')}</Text>
+        <Text style={styles.sub} numberOfLines={2}>{[tx(first.title ?? site.name), more ? tn('{n} model daha', more) : first.kind === 'scan' ? t('Gerçek tarama') : t('3D çizim')].join(' · ')}</Text>
       </View>
       <Ionicons name="chevron-forward" size={18} color={travel.faint} />
     </Pressable>

@@ -70,6 +70,7 @@ export function englishLegal({ contact, entity, address, minAge }: LegalFacts): 
         { title: '9. Intellectual property and data licences', paragraphs: [
           'The Orvian name, logo, design and software belong to Evo Corp. They may not be copied, changed or reverse engineered without permission, except where the law allows it.',
           'Map data is © OpenStreetMap contributors (ODbL); Wikidata data is used under CC0, Wikipedia texts under CC BY-SA and weather data from Open-Meteo under CC BY 4.0. '
+            + '3D models are shown from Sketchfab under their authors’ Creative Commons Attribution licences (CC BY 4.0 and CC BY-SA 4.0); the author’s name is shown below each model. '
             + 'These sources are credited in Settings › About.',
         ] },
         { title: '10. Changes to the service and interruptions', paragraphs: [
@@ -166,6 +167,7 @@ export function englishLegal({ contact, entity, address, minAge }: LegalFacts): 
           'For the map (OpenFreeMap), place data (OpenStreetMap Overpass, Wikidata, Wikipedia, Wikimedia Commons), search (Photon, Nominatim), routes (FOSSGIS OSRM and Valhalla), '
             + 'weather (Open-Meteo) and app updates (Expo), only the information that the feature needs is sent (map area, search text, coordinates). '
             + 'Your name, e-mail address and account details are not added to these requests. For technical reasons, the provider receives the IP address of your device.',
+          'When you tap Explore in 3D, the model is loaded from the servers of Sketchfab (Epic Games) with tracking switched off. Sketchfab receives your IP address; your name, account and location are not sent.',
           'The Orvian server runs on Cloudflare. Notifications are processed through Expo and the notification services of Apple / Google, verification e-mails through Resend, and purchases through Apple / Google and RevenueCat; your card details never reach us. '
             + 'The servers of these providers can be outside Türkiye and outside the country where you live (mostly in the EU and the USA). For these transfers we rely on the safeguards that the law requires, such as the standard contractual clauses in the providers’ data processing terms.',
         ] },
@@ -244,7 +246,8 @@ export function englishLegal({ contact, entity, address, minAge }: LegalFacts): 
             + 'Apple and Google (sign-in, notifications, payment), RevenueCat (subscription check) and Resend (verification code e-mails). '
             + 'The servers of these providers are mostly in the EU and the USA. Transfers are made in line with Article 9 of the KVKK and, where it applies, Chapter V of the GDPR.',
           'Map, search, route and weather services (OpenFreeMap, OpenStreetMap, Wikidata, Photon, Nominatim, FOSSGIS, Open-Meteo) receive only the map area, search text or coordinates that the task needs; '
-            + 'your name, e-mail address and account details are not sent.',
+            + 'your name, e-mail address and account details are not sent. '
+            + '3D models are loaded from Sketchfab only when you open them; Sketchfab receives only your IP address.',
           'Your data can be shared with authorities and courts when the law requires it. We do not sell your data.',
         ] },
         { title: '6. How long we keep data', paragraphs: [

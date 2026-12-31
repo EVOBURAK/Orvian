@@ -193,7 +193,7 @@ function Cancelled({ onClose }: { onClose: () => void }) {
       <View style={styles.dial}>
         <Step order={1}><ProgressDial value={share} size={168} thickness={9} color={pin('#FFC94D')} track={pin('#FFFFFF2E')}>
           <Text style={styles.count}>{left}</Text>
-          <Text style={styles.countText}>{tn('gün daha açık', left)}</Text>
+          <Text style={styles.countText}>{tn('gün kaldı', left)}</Text>
         </ProgressDial></Step>
       </View>
       <View style={styles.words}>
@@ -250,7 +250,7 @@ const styles = StyleSheet.create({
   swatchTextOn: { color: pin('#FFFFFF') },
   dial: { alignItems: 'center' },
   count: { color: pin('#FFFFFF'), fontSize: 54, lineHeight: 60, fontWeight: '800', letterSpacing: -2 },
-  countText: { color: pin('#DCE7F7'), fontSize: 15, lineHeight: 20, fontWeight: '600' },
+  countText: { color: pin('#DCE7F7'), fontSize: 15, lineHeight: 20, fontWeight: '600', textAlign: 'center' },
   facts: { gap: 14, marginTop: 8 },
   fact: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   factWords: { flex: 1, minWidth: 0 },

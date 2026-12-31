@@ -162,7 +162,7 @@ const searchIndex: Array<{ label: string; page: PageId; words: string }> = [
   { label: 'Sürüş raporu', page: 'drives', words: 'günlük yolculuk km kilometre ay istatistik csv excel iş masraf' },
   { label: 'Harita görünümü', page: 'map', words: 'renk tema atlas gün batımı buzul yayla gece lavanta' },
   { label: 'Haritada yer sayısı', page: 'map', words: 'işaret yoğun sade yer sayısı pin çok' },
-  { label: 'Kaynaklar ve lisanslar', page: 'licenses', words: 'openstreetmap wikidata wikipedia photon nominatim kaynak' },
+  { label: 'Kaynaklar ve lisanslar', page: 'licenses', words: 'openstreetmap wikidata wikipedia photon nominatim sketchfab 3d model kaynak' },
   { label: 'Haritayı yenile', page: 'map', words: 'önbellek cache tarama eksik eski yer görünmüyor' },
   { label: 'Otomatik check-in', page: 'history', words: 'gidildi otomatik pasaport il' },
   { label: 'Konum geçmişini sil', page: 'history', words: 'konum noktaları temizle' },
@@ -192,6 +192,7 @@ const sources: Array<{ name: string; detail: string; url: string }> = [
   { name: 'OSRM · Valhalla', detail: 'Araç, yaya ve patika rotaları', url: 'https://routing.openstreetmap.de/about.html' },
   { name: 'Open-Meteo', detail: 'Hava durumu, haftalık tahmin, gün doğumu ve batımı', url: 'https://open-meteo.com/' },
   { name: 'Wikimedia Commons', detail: 'Fotoğraflar ve dosya lisansları', url: 'https://commons.wikimedia.org/wiki/Commons:Licensing' },
+  { name: 'Sketchfab', detail: '3D modeller; her biri kendi yazarının Creative Commons Atıf izniyle', url: 'https://sketchfab.com/' },
   { name: 'Kenney · Interface Sounds', detail: 'Navigasyon ses efektleri · CC0', url: 'https://kenney.nl/assets/interface-sounds' },
 ];
 

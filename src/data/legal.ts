@@ -84,6 +84,7 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
       { title: '9. Fikri mülkiyet ve veri lisansları', paragraphs: [
         'Orvian adı, logosu, tasarımı ve yazılımı Evo Corp’a aittir; izinsiz kopyalanamaz, değiştirilemez, tersine mühendislik yapılamaz.',
         'Harita verisi © OpenStreetMap katkıcıları (ODbL), Wikidata verisi CC0, Wikipedia metinleri CC BY-SA, hava durumu Open-Meteo (CC BY 4.0) lisanslarıyla kullanılır. '
+          + '3D modeller Sketchfab’de, yazarlarının Creative Commons Atıf (CC BY 4.0 ve CC BY-SA 4.0) izniyle gösterilir; yazarın adı modelin altında yazar. '
           + 'Bu verilerin kaynak gösterimi Ayarlar › Hakkında’da yer alır.',
       ] },
       { title: '10. Hizmetin değişmesi ve kesintiler', paragraphs: [
@@ -179,6 +180,7 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
         'Harita (OpenFreeMap), yer verisi (OpenStreetMap Overpass, Wikidata, Wikipedia, Wikimedia Commons), arama (Photon, Nominatim), rota (FOSSGIS OSRM ve Valhalla), '
           + 'hava durumu (Open-Meteo) ve uygulama güncellemeleri (Expo) için yalnızca o özelliğin ihtiyaç duyduğu bilgi (harita bölgesi, arama metni, koordinatlar) gönderilir. '
           + 'Adın, e-postan ya da hesap bilgilerin bu isteklere eklenmez; cihazının IP adresi teknik olarak sağlayıcıya ulaşır.',
+        '3D gez’e bastığında model Sketchfab’in (Epic Games) sunucusundan, izleme kapalı olarak yüklenir. Bu sırada IP adresin Sketchfab’e ulaşır; adın, hesabın ve konumun gönderilmez.',
         'Orvian sunucusu Cloudflare altyapısında çalışır. Bildirimler Expo ve Apple / Google bildirim servisleri üzerinden, satın almalar Apple / Google ve RevenueCat üzerinden işlenir; kart bilgilerin bize ulaşmaz. '
           + 'Doğrulama e-postaları Resend üzerinden gider. Bu sağlayıcıların sunucuları Türkiye dışında (çoğunlukla AB ve ABD) olabilir.',
       ] },
@@ -256,7 +258,8 @@ export const legalDocuments: Record<LegalKind, LegalDocument> = {
           + 'uygulama güncellemeleri), Apple ve Google (giriş, bildirim, ödeme), RevenueCat (abonelik doğrulama), Resend (doğrulama kodu e-postaları). '
           + 'Bu sağlayıcıların sunucuları yurt dışında (çoğunlukla AB ve ABD) bulunduğundan aktarım KVKK’nın 9. maddesine uygun olarak yapılır.',
         'Harita, arama, rota ve hava durumu servislerine (OpenFreeMap, OpenStreetMap, Wikidata, Photon, Nominatim, FOSSGIS, Open-Meteo) yalnızca o işin '
-          + 'gerektirdiği harita bölgesi, arama metni ya da koordinat gönderilir; adın, e-postan ve hesap bilgilerin gönderilmez.',
+          + 'gerektirdiği harita bölgesi, arama metni ya da koordinat gönderilir; adın, e-postan ve hesap bilgilerin gönderilmez. '
+          + '3D modeller, yalnız sen açtığında Sketchfab’den yüklenir; Sketchfab’e yalnız IP adresin ulaşır.',
         'Verilerin, yasal zorunluluk hâlinde yetkili kamu kurum ve kuruluşlarıyla ve yargı mercileriyle paylaşılabilir. Verilerini satmayız.',
       ] },
       { title: '6. Saklama süresi', paragraphs: [

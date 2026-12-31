@@ -43,7 +43,7 @@ function Viewer({ site, onClose }: { site: ModelSite; onClose: () => void }) {
   const cover = useRef(new Animated.Value(1)).current;
   const progress = useRef(new Animated.Value(0.04)).current;
   const model = site.models[index];
-  const source = useMemo(() => ({ html: modelViewerHtml(model.uid, !reduce), baseUrl: PAGE }), [model.uid, reduce]);
+  const source = useMemo(() => ({ html: modelViewerHtml(model.uid, { spin: !reduce, inside: /içeriden/i.test(model.title ?? '') }), baseUrl: PAGE }), [model.title, model.uid, reduce]);
 
   const restart = useCallback((next: number) => {
     setIndex(next);

@@ -1,27 +1,10 @@
 appId: dev.evocorp.orvian
 ---
-- tapOn: { text: "(Aylık|Monthly).*", optional: true }
-- takeScreenshot: m1-aylik
-- tapOn: { text: "Tarih|History", optional: true }
-- takeScreenshot: m2-tarih
-- tapOn: { text: "Harita|Map", optional: true }
-- takeScreenshot: m3-harita
-- swipe: { start: "85%, 45%", end: "15%, 45%", duration: 250 }
-- takeScreenshot: m4-kaydir
-- swipe: { start: "85%, 61%", end: "20%, 61%", duration: 900 }
-- takeScreenshot: m5-mercek
-- tapOn: { text: "Ayrıntılar|Details", optional: true }
-- waitForAnimationToEnd: { timeout: 2500 }
-- takeScreenshot: m6-ayrintilar
-- tapOn: { text: "Kapat|Close", optional: true }
-- waitForAnimationToEnd: { timeout: 2500 }
-- takeScreenshot: m7-ayrinti-kapandi
-- tapOn: { text: "Gizlilik|Privacy", optional: true }
-- waitForAnimationToEnd: { timeout: 2500 }
-- takeScreenshot: m8-gizlilik
-- tapOn: { text: "Kapat|Close", optional: true }
-- waitForAnimationToEnd: { timeout: 2500 }
-- takeScreenshot: m9-sayfa
-- tapOn: { text: "Abone ol|.*ücretsiz dene|Subscribe|Try free.*", optional: true }
-- waitForAnimationToEnd: { timeout: 3500 }
-- takeScreenshot: m10-satin-alindi
+- tapOn: { point: "50%,41%", waitToSettleTimeoutMs: 300, retryTapIfNoChange: false }
+- tapOn: { point: "71%,72%", waitToSettleTimeoutMs: 300, retryTapIfNoChange: false }
+- tapOn: { point: "61%,60%", waitToSettleTimeoutMs: 300, retryTapIfNoChange: false }
+- swipe: { start: "85%,30%", end: "15%,30%", duration: 250, waitToSettleTimeoutMs: 300 }
+- swipe: { start: "84%,60%", end: "20%,60%", duration: 900, waitToSettleTimeoutMs: 300 }
+- tapOn: { point: "22%,93%", waitToSettleTimeoutMs: 300, retryTapIfNoChange: false }
+- tapOn: { point: "89%,11%", waitToSettleTimeoutMs: 300, retryTapIfNoChange: false }
+- tapOn: { point: "50%,82%", waitToSettleTimeoutMs: 300, retryTapIfNoChange: false }

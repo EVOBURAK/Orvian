@@ -1,0 +1,8 @@
+1798786543.0 simulator hazir iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-5
+1798786624.6 acildi
+1798786650.0 ver plus
+1798786654.1 cek 00-once basla
+1798786678.8 cek 00-once bitti
+1798787087.7 maestro 1
+1798787088.0 cek 99-son basla
+1798787122.3 cek 99-son bitti

@@ -34,6 +34,8 @@ const order: readonly { id: SceneId; icon: JellyName; label: string; title: stri
 ];
 const last = order.length - 1;
 const TAB_GAP = 5;
+/** Sayfanın aşağıdan kayarak açılması bu sürede biter (ms). */
+const OPENING = 800;
 /** Bundan geniş ekranda resim ortada durur, iki yanı sayfa rengidir. */
 export const WIDE = 600;
 
@@ -50,12 +52,16 @@ export function Stage({ width, start, member, onScene }: { width: number; start?
   const [below, setBelow] = useState<MapLookId>();
   /** Dokunulana kadar konular kendiliğinden son sahneye ilerler; başa sarıp bütün resimleri bir anda geçirmez. */
   const [auto, setAuto] = useState(reduce ? 0 : last - first);
-  const hold = () => setAuto(0);
+  /** Açılışta yalnız görünen sahne yüklenir; dört tam ekran resim birden yüklenince sayfa yarı yolda takılıyordu. */
+  const [ready, setReady] = useState(false);
+  const shown = (index: number) => ready || index === first;
+  const hold = () => { setAuto(0); setReady(true); };
   // 0 … 3: hangi sahnedeyiz (sağdan sola düzende kaydırma ters sayar).
   const at = useMemo(() => scroll.interpolate({ inputRange: [0, last * width], outputRange: isRTL ? [last, 0] : [0, last] }), [scroll, width]);
   const go = (index: number, animated = true) => pager.current?.scrollTo({ x: xOf(index), animated: animated && !reduce });
 
   useEffect(() => { onScene(order[page].id, look); }, [look, onScene, page]);
+  useEffect(() => { const timer = setTimeout(() => setReady(true), OPENING); return () => clearTimeout(timer); }, []);
   useEffect(() => {
     if (!auto) return undefined;
     const timer = setTimeout(() => { setAuto(auto - 1); go(Math.min(last, page + 1)); }, 4600);
@@ -79,7 +85,7 @@ export function Stage({ width, start, member, onScene }: { width: number; start?
     opacity: index ? at.interpolate({ inputRange: [index - 1, index], outputRange: [0, 1], extrapolate: 'clamp' }) : 1 }]}>
     <Animated.View style={[styles.fill, reduce ? null : { transform: [
       { translateX: at.interpolate({ inputRange: [index - 1, index, index + 1], outputRange: [44 * flow, 0, -44 * flow] }) },
-      { scale: at.interpolate({ inputRange: [index - 1, index, index + 1], outputRange: [1.16, 1.03, 1.16] }) }] }]}>{children}</Animated.View>
+      { scale: at.interpolate({ inputRange: [index - 1, index, index + 1], outputRange: [1.16, 1.03, 1.16] }) }] }]}>{shown(index) ? children : null}</Animated.View>
   </Animated.View>;
   // Çizimin konusu üst üçte ikidedir: kutu kısaysa üstten az, alttan çok kesilir.
   const drawing = (source: ImageRequireSource, lift = 0) => <Image source={source} accessible={false} fadeDuration={0} resizeMode="cover"
@@ -97,7 +103,7 @@ export function Stage({ width, start, member, onScene }: { width: number; start?
     return PanResponder.create({
       onMoveShouldSetPanResponderCapture: (_, { dx, dy }) => Math.abs(dx) > 5 && Math.abs(dx) > Math.abs(dy),
       onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: () => { left = (width - room) / 2 + TAB_GAP; setAuto(0); haptics.selection(); },
+      onPanResponderGrant: () => { left = (width - room) / 2 + TAB_GAP; setAuto(0); setReady(true); haptics.selection(); },
       onPanResponderMove: ({ nativeEvent }) => { follow(nativeEvent.pageX); },
       onPanResponderRelease: ({ nativeEvent }) => { const x = follow(nativeEvent.pageX); pager.current?.scrollTo({ x, animated: !reduce }); haptics.selection(); },
       onPanResponderTerminate: ({ nativeEvent }) => { pager.current?.scrollTo({ x: follow(nativeEvent.pageX), animated: false }); },
@@ -123,18 +129,22 @@ export function Stage({ width, start, member, onScene }: { width: number; start?
         </View>
         {order.map(({ id, glow }, index) => <Animated.View key={id} pointerEvents="none" style={[styles.glow, { top: box - 1,
           opacity: at.interpolate({ inputRange: [index - 1, index, index + 1], outputRange: [0, 1, 0], extrapolate: 'clamp' }) }]}>
-          <LinearGradient colors={[glow[0], soft.clear]} start={{ x: 0, y: 0.35 }} end={{ x: 0.75, y: 0.9 }} style={[styles.fill, styles.glowSoft]} />
-          <LinearGradient colors={[glow[1], soft.clear]} start={{ x: 1, y: 0.75 }} end={{ x: 0.2, y: 0.25 }} style={[styles.fill, styles.glowSoft]} />
-          <LinearGradient colors={[soft.page, soft.clear]} style={styles.glowTop} />
+          {shown(index) ? <>
+            <LinearGradient colors={[glow[0], soft.clear]} start={{ x: 0, y: 0.35 }} end={{ x: 0.75, y: 0.9 }} style={[styles.fill, styles.glowSoft]} />
+            <LinearGradient colors={[glow[1], soft.clear]} start={{ x: 1, y: 0.75 }} end={{ x: 0.2, y: 0.25 }} style={[styles.fill, styles.glowSoft]} />
+            <LinearGradient colors={[soft.page, soft.clear]} style={styles.glowTop} />
+          </> : null}
         </Animated.View>)}
         <Animated.ScrollView ref={pager} horizontal pagingEnabled showsHorizontalScrollIndicator={false} bounces={false} overScrollMode="never" contentOffset={{ x: xOf(first), y: 0 }}
           scrollEventThrottle={16} onScroll={onScroll} onScrollBeginDrag={hold} style={StyleSheet.absoluteFill}>
           {order.map(({ id, title }, index) => <View key={id} accessibilityElementsHidden={index !== page} importantForAccessibility={index === page ? 'auto' : 'no-hide-descendants'}
             style={[styles.page, { width }]}>
-            <Text accessibilityRole="header" numberOfLines={fontScale > 1.3 ? 2 : 1} adjustsFontSizeToFit minimumFontScale={0.7} style={styles.title}>{t(member && !index ? 'Her şey açık, iyi yolculuklar' : title)}</Text>
-            <View style={styles.play} onTouchStart={hold}>
-              {id === 'plan' ? <PlanPlay /> : id === 'garage' ? <FuelPlay /> : id === 'map' ? <LookPlay value={look} onChange={(next) => { setBelow(look); setLook(next); }} /> : <SignalPlay />}
-            </View>
+            {shown(index) ? <>
+              <Text accessibilityRole="header" numberOfLines={fontScale > 1.3 ? 2 : 1} adjustsFontSizeToFit minimumFontScale={0.7} style={styles.title}>{t(member && !index ? 'Her şey açık, iyi yolculuklar' : title)}</Text>
+              <View style={styles.play} onTouchStart={hold}>
+                {id === 'plan' ? <PlanPlay /> : id === 'garage' ? <FuelPlay /> : id === 'map' ? <LookPlay value={look} onChange={(next) => { setBelow(look); setLook(next); }} /> : <SignalPlay />}
+              </View>
+            </> : null}
           </View>)}
         </Animated.ScrollView>
       </> : null}

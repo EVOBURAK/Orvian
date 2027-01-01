@@ -45,12 +45,17 @@ assert.match(first.headers.get('Cache-Control'), /max-age=1800/);
 assert.deepEqual(await first.json(), { date: '2027-01-01', source: 'EPDK', prices: { benzin: 77.54, dizel: 86.06, lpg: 47.56 } });
 assert.equal(asked.length, 2);
 await fuelRoute(env, helpers, now, ask);
-await fuelTick(env, now + 2 * 3_600_000, ask);
-assert.equal(asked.length, 2, 'üç saat dolmadan EPDK’ya gidilmez');
+assert.equal(asked.length, 2, 'saklanan varken EPDK’ya gidilmez');
+
+// Zamanlanmış iş: 24 saatte 48 tur, turda en çok tek istek; fiyat eldeyken üç saatte her bülten bir kez.
+const HALF = 1_800_000;
+asked.length = 0;
+for (let turn = 0; turn < 6; turn += 1) { const before = asked.length; await fuelTick(env, now + turn * HALF, ask); assert.ok(asked.length - before <= 1, 'turda tek istek'); }
+assert.deepEqual(asked.map(([path]) => path.slice(0, 3)).sort(), ['lpg', 'pet']);
 
 // LPG bülteni gelmezse benzin yenilenir, LPG son bilinen fiyatında kalır.
 lpgDown = true;
-await fuelTick(env, now + 26 * 3_600_000, ask);
+for (let turn = 0; turn < 6; turn += 1) await fuelTick(env, now + 26 * 3_600_000 + turn * HALF, ask);
 const next = await (await fuelRoute(env, helpers, now + 26 * 3_600_000, ask)).json();
 assert.deepEqual([next.date, next.prices.lpg, next.prices.benzin], ['2027-01-02', 47.56, 77.54]);
 
@@ -63,19 +68,15 @@ sql.exec('DELETE FROM fuel_prices');
 await refreshFuel(env, now, async (path, day) => path.startsWith('lpg') ? (day === '2027-01-01' ? { data: [] } : gas) : petrol);
 const mixed = await (await fuelRoute(env, helpers, now, ask)).json();
 assert.deepEqual([mixed.date, mixed.prices], ['2027-01-01', { benzin: 77.54, dizel: 86.06, lpg: 47.56 }]);
-// LPG hiç gelmediyse üç saat beklenmez: sonraki turda yalnız o bülten sorulur, gelince durulur.
+// Gerçekte olan (1 Ocak 2027): bugünün LPG bülteni boş, kapı peş peşe ikinci isteği 429 ile çeviriyor. En geç ikinci turda dünkü gelir.
 sql.exec('DELETE FROM fuel_prices');
-const turns = [];
-let throttled = true;
-const slow = async (path, day) => { turns.push(path.slice(0, 3)); if (path.startsWith('lpg')) { if (throttled) throw new Error('EPDK 429'); return day === '2026-12-31' ? gas : { data: [] }; } return petrol; };
-await refreshFuel(env, now, slow);
-turns.length = 0; throttled = false;
-await fuelTick(env, now + 1_800_000, slow);
-assert.deepEqual(turns, ['lpg', 'lpg'], 'yalnız eksik bülten');
-assert.equal((await (await fuelRoute(env, helpers, now, slow)).json()).prices.lpg, 47.56);
-turns.length = 0;
-await fuelTick(env, now + 3_600_000, slow);
-assert.equal(turns.length, 0, 'eksik kalmayınca üç saat beklenir');
+let lastAsk = 0, at = now;
+const gate = async (path, day) => { if (at - lastAsk < 60_000) throw new Error('EPDK 429'); lastAsk = at;
+  return path.startsWith('lpg') ? (day === '2026-12-31' ? gas : { data: [] }) : petrol; };
+await refreshFuel(env, at, gate);
+assert.equal((await (await fuelRoute(env, helpers, now, gate)).json()).prices.lpg, undefined);
+for (const turn of [1, 2]) { at = now + turn * HALF; await fuelTick(env, at, gate); }
+assert.equal((await (await fuelRoute(env, helpers, now, gate)).json()).prices.lpg, 47.56);
 sql.exec("DELETE FROM fuel_prices WHERE day = '2027-01-01'"); sql.exec("UPDATE fuel_prices SET benzin = 77.54, dizel = 86.06");
 
 // Geçen haftanın fiyatı karşılaştırma için gelir; çok eski fiyat güncel diye verilmez; hiçbiri yoksa 503.

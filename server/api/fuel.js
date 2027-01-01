@@ -8,6 +8,7 @@
  */
 const HOST = 'apigateway.epdk.gov.tr';
 const HOUR = 3_600_000;
+const TICK = HOUR / 2;
 const EVERY = 3 * HOUR;
 const KEEP_DAYS = 60;
 const TIMEOUT_MS = 12_000;
@@ -89,36 +90,42 @@ async function gateway(path, day) {
 }
 
 const REPORTS = [{ path: 'petrolBayiSatisFiyatBulten', fuels: ['benzin', 'dizel'] }, { path: 'lpgBayiSatisFiyatBultenGunluk', fuels: ['lpg'] }];
-/** Peş peşe istekte kapı 429 veriyor: iki istek arasında beklenir. */
-const PAUSE_MS = 4_000;
 
-/** Akaryakıt ve LPG bültenlerini alır; bugünkü henüz yayımlanmadıysa o bültenin dünküsü yazılır. En az biri geldiyse true. */
-export async function refreshFuel(env, now, ask = gateway, reports = REPORTS) {
-  let found = false, asked = 0;
-  for (const { path } of reports) {
-    for (const day of [turkishDay(now), turkishDay(now - 24 * HOUR)]) {
-      if (asked++ && ask === gateway) await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
-      const report = await ask(path, day).catch((error) => { console.error('yakıt', path, String(error).slice(0, 120)); return null; });
-      const { benzin = null, dizel = null, lpg = null } = pricesFrom(report);
-      if (benzin === null && dizel === null && lpg === null) continue;
-      await env.DB.prepare('INSERT INTO fuel_prices (day, benzin, dizel, lpg, checked_at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(day) DO UPDATE SET '
-        + 'benzin = COALESCE(excluded.benzin, benzin), dizel = COALESCE(excluded.dizel, dizel), lpg = COALESCE(excluded.lpg, lpg), checked_at = excluded.checked_at')
-        .bind(day, benzin, dizel, lpg, now).run();
-      found = true;
-      break;
-    }
+/** Bir bültenin bir gününü sorup saklar; fiyat geldiyse true. */
+async function fetchDay(env, now, ask, path, day) {
+  const report = await ask(path, day).catch((error) => { console.error('yakıt', path, day, String(error).slice(0, 120)); return null; });
+  const { benzin = null, dizel = null, lpg = null } = pricesFrom(report);
+  if (benzin === null && dizel === null && lpg === null) return false;
+  await env.DB.prepare('INSERT INTO fuel_prices (day, benzin, dizel, lpg, checked_at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(day) DO UPDATE SET '
+    + 'benzin = COALESCE(excluded.benzin, benzin), dizel = COALESCE(excluded.dizel, dizel), lpg = COALESCE(excluded.lpg, lpg), checked_at = excluded.checked_at')
+    .bind(day, benzin, dizel, lpg, now).run();
+  return true;
+}
+
+/** Hiç kayıt yokken iki bülteni birden alır; bugünkü henüz yayımlanmadıysa dünküsü yazılır. En az biri geldiyse true. */
+export async function refreshFuel(env, now, ask = gateway) {
+  let found = false;
+  for (const { path } of REPORTS) {
+    for (const day of [turkishDay(now), turkishDay(now - 24 * HOUR)]) if (await fetchDay(env, now, ask, path, day)) { found = true; break; }
   }
-  if (found) await env.DB.prepare('DELETE FROM fuel_prices WHERE day < ?1').bind(turkishDay(now - KEEP_DAYS * 24 * HOUR)).run();
   return found;
 }
 
-/** Zamanlanmış iş: üç saatte bir (EPDK bülteni gün içinde de değişebiliyor); hiç fiyatı olmayan yakıt her turda (yarım saat) yeniden sorulur. */
-export async function fuelTick(env, now, ask) {
-  const last = await env.DB.prepare('SELECT MAX(checked_at) AS at FROM fuel_prices').first();
-  if (now - (last?.at ?? 0) >= EVERY) { await refreshFuel(env, now, ask); return; }
-  const { prices } = await latest(env.DB, turkishDay(now));
-  const missing = REPORTS.filter(({ fuels }) => fuels.some((fuel) => prices[fuel] === undefined));
-  if (missing.length) await refreshFuel(env, now, ask, missing);
+/**
+ * Zamanlanmış iş (yarım saatte bir). Kapı ikinci isteği birkaç saniye sonra bile 429 ile çeviriyor (1 Ocak 2027'de LPG bu yüzden
+ * hiç gelmiyordu): her turda TEK istek, sırayla akaryakıt ve LPG. Üç saatlik dönemin ilk iki turu bugünü tazeler, kalanlar yalnız
+ * eksik günü tamamlar: elde hiçbir fiyat yoksa yayımlandığı kesin olan dün, sonra bugün.
+ */
+export async function fuelTick(env, now, ask = gateway) {
+  const turn = Math.floor(now / TICK) % (EVERY / TICK);
+  const { path, fuels } = REPORTS[turn % REPORTS.length];
+  const today = turkishDay(now), yesterday = turkishDay(now - 24 * HOUR);
+  const { results } = await env.DB.prepare('SELECT day, benzin, dizel, lpg FROM fuel_prices WHERE day IN (?1, ?2)').bind(today, yesterday).all();
+  const has = (day) => results.some((row) => row.day === day && fuels.every((fuel) => row[fuel] !== null));
+  const day = !has(today) && !has(yesterday) ? yesterday : turn < REPORTS.length || !has(today) ? today : null;
+  if (!day) return;
+  await fetchDay(env, now, ask, path, day);
+  await env.DB.prepare('DELETE FROM fuel_prices WHERE day < ?1').bind(turkishDay(now - KEEP_DAYS * 24 * HOUR)).run();
 }
 
 /** Her yakıtın en yeni fiyatı: bir bülten eksik geldiyse o yakıtta bir önceki gün. */

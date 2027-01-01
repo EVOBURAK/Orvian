@@ -1,0 +1,5 @@
+Note: No display specified. Defaulting to display: FBC5B4C7-1F1D-443B-A416-A655F0224E2A (screenID: 1, name: LCD)
+Recording started
+Recording completed. Writing to disk.
+
+Wrote video to: /Users/runner/work/Orvian/Orvian/../sonuc/pencere.mp4

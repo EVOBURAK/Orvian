@@ -1,0 +1,30 @@
+1798786606.9 simulator hazir iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-5
+1798786715.9 acildi
+1798786741.2 cek 00-acilis basla
+1798786755.8 cek 00-acilis bitti
+1798786757.6 kayit basladi
+1798786760.0 ver plus
+1798786763.8 ver ayrinti
+1798786767.2 ver kapat
+1798786769.4 ver ayrintiKapat
+1798786772.9 ver kosul
+1798786777.2 ver kosulKapat
+1798786780.2 ver satinal
+1798786786.2 ver kapat
+1798786789.8 ver kapat
+1798786793.1 ver uyeDegil
+1798786795.3 ver plus
+1798786799.7 ver kapat
+1798786822.4 kayit bitti
+1798786822.6 ver plus
+1798786826.9 ver ayrinti
+1798786829.9 cek 50-ayrinti basla
+1798786844.2 cek 50-ayrinti bitti
+1798786844.3 ver ayrintiKapat
+1798786846.6 ver kosul
+1798786849.4 cek 51-kosul basla
+1798786858.4 cek 51-kosul bitti
+1798786858.6 ver kosulKapat
+1798786860.9 ver satinal
+1798786865.1 cek 52-hosgeldin basla
+1798786866.2 cek 52-hosgeldin bitti

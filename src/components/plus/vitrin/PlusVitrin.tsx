@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PurchasesPackage } from 'react-native-purchases';
 import { ActivityIndicator, Animated, Easing, Linking, Platform, ScrollView, StyleSheet, Switch, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { isDark } from '../../../appearance/appearance';
 import { pin } from '../../../appearance/darkColors';
 import { usePremium } from '../../../context/PremiumContext';
 import type { LegalKind } from '../../../data/legal';
@@ -31,7 +32,7 @@ import { Pressable } from '../../Pressable';
 import { Sheet } from '../../Sheet';
 import { travel } from '../../TravelUI';
 import { deep, soft } from './look';
-import { Stage } from './Stage';
+import { Stage, WIDE } from './Stage';
 
 /*
  * ORVIAN PLUS EKRANI (1 Ocak 2027, kullanıcı: "çok uzun; kısa, net, öz, Liquid Glass, interaktif").
@@ -89,13 +90,16 @@ function storePlan(item: PurchasesPackage, all: readonly PurchasesPackage[], tri
     monthly: yearly ? product.pricePerMonthString ?? undefined : undefined };
 }
 
+/** Mağazanın son verdiği planlar: sayfa yeniden açılınca hemen görünür, arkada tazelenir. */
+let known: { items: PurchasesPackage[]; trials: Record<string, number> } | undefined;
+
 export function PlusVitrin({ onClosed }: { onClosed: () => void }) {
   const store = usePremium();
   const { loadPlans, loadTrials, status, active, membership } = store;
   const { top, bottom, left, right } = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const [items, setItems] = useState<PurchasesPackage[]>();
-  const [trials, setTrials] = useState<Record<string, number>>({});
+  const [items, setItems] = useState(known?.items);
+  const [trials, setTrials] = useState(known?.trials ?? {});
   const [selectedId, setSelectedId] = useState<string>();
   const [plansError, setPlansError] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -103,23 +107,23 @@ export function PlusVitrin({ onClosed }: { onClosed: () => void }) {
   const [legal, setLegal] = useState<LegalKind | null>(null);
   const [details, setDetails] = useState(false);
   const [start] = useState(takeStart);
-  // Açık renkli harita sahnesinde durum çubuğu koyulaşır.
+  // Açık renkli harita sahnesinde durum çubuğu koyulaşır. Geniş ekranda köşeler sayfa rengindedir, çubuk temaya uyar.
   const [bright, setBright] = useState(false);
   const onScene = useCallback((scene: SceneId, look: MapLookId) => setBright(scene === 'map' && look !== 'gece'), []);
 
   useEffect(() => {
     if (status !== 'ready' || active) return undefined;
     let current = true;
-    setItems(undefined);
     setPlansError(false);
     void loadPlans().then(async (list) => {
       const free = await loadTrials(list);
       if (!current) return;
-      setTrials(free);
       const sorted = [...list].sort((a, b) => Number(b.product.subscriptionPeriod === 'P1Y') - Number(a.product.subscriptionPeriod === 'P1Y'));
+      known = sorted.length ? { items: sorted, trials: free } : undefined;
+      setTrials(free);
       setItems(sorted);
-      setSelectedId(sorted[0]?.identifier);
-    }).catch(() => { if (current) setPlansError(true); });
+      setSelectedId((id) => sorted.some(({ identifier }) => identifier === id) ? id : sorted[0]?.identifier);
+    }).catch(() => { if (current) setPlansError(!known); });
     return () => { current = false; };
   }, [active, status, loadPlans, loadTrials, retry]);
 
@@ -165,14 +169,15 @@ export function PlusVitrin({ onClosed }: { onClosed: () => void }) {
   </> : preview ? <>{picker}<PlusButton title={t('Çok yakında')} disabled onPress={() => undefined} /></>
     : status === 'error' ? <PlusButton quiet title={t('Mağazaya yeniden bağlan')} onPress={store.reconnect} />
       : plansError ? <PlusButton quiet title={t('Planları yeniden yükle')} onPress={() => setRetry((value) => value + 1)} />
-        : !plans ? <PlusButton title={t('Mağaza planları yükleniyor…')} busy onPress={() => undefined} />
+        : !plans ? <><PlanSkeleton /><PlusButton title={t('Mağaza planları yükleniyor…')} busy onPress={() => undefined} /><View style={styles.termsRoom} /></>
           : !chosen ? <Text style={styles.terms}>{t('Mağazada şu anda bir abonelik planı bulunamadı.')}</Text>
             : <>{picker}<PlusButton title={trial ? tn('{n} gün ücretsiz dene', trial) : t('Abone ol')} busy={store.busy} onPress={() => { haptics.selection(); void buy(); }} /></>;
 
-  return <GateCard full surface={soft.page} title="Orvian Plus" onClosed={onClosed} statusBar={bright ? 'dark' : 'light'} footer={(close) => <View style={styles.root}>
+  return <GateCard full surface={soft.page} title="Orvian Plus" onClosed={onClosed} statusBar={(width < WIDE ? bright : !isDark()) ? 'dark' : 'light'} footer={(close) => <View style={styles.root}>
     <ScrollView bounces={false} showsVerticalScrollIndicator={false} contentContainerStyle={{ minHeight: height, paddingBottom: Math.max(bottom, 12) }}>
       <Stage width={width} start={start} member={active} onScene={onScene} />
-      <Glass radius={34} style={[styles.panel, { marginStart: Math.max(12, left), marginEnd: Math.max(12, right) }]}>
+      {/* Genişlik açıkça verilir: ortalanan panel yoksa içindeki en uzun yazıya kadar daralıyor (üye ekranı, planlar yüklenirken). */}
+      <Glass radius={34} style={[styles.panel, { width: Math.min(460, width - Math.max(12, left) - Math.max(12, right)) }]}>
         {action}
         {feedback || (!active && terms) ? <Text accessibilityLiveRegion="polite" style={[styles.terms, feedback ? styles.feedback : null]}>{feedback ? tx(feedback) : terms}</Text> : null}
         <View style={styles.links}>
@@ -182,11 +187,11 @@ export function PlusVitrin({ onClosed }: { onClosed: () => void }) {
           <Link label={t('Gizlilik')} url={privacyUrl} onPress={() => setLegal('privacy')} />
         </View>
       </Glass>
+      <View pointerEvents="none" style={[styles.brand, { top: top + 8 }]}>
+        <MediaGlass radius={22} fill="#0A162A8C" />
+        <PlusBadge size={20} /><Text style={styles.brandText}>Orvian Plus</Text>
+      </View>
     </ScrollView>
-    <View pointerEvents="none" style={[styles.brand, { top: top + 8 }]}>
-      <MediaGlass radius={22} fill="#0A162A8C" />
-      <PlusBadge size={20} /><Text style={styles.brandText}>Orvian Plus</Text>
-    </View>
     <Pressable accessibilityRole="button" accessibilityLabel={t('Kapat')} onPress={close} hitSlop={8} style={[styles.close, { top: top + 8 }]}>
       <MediaGlass radius={22} fill="#0A162A8C" />
       <Ionicons name="close" size={23} color={deep.ink} />
@@ -196,6 +201,15 @@ export function PlusVitrin({ onClosed }: { onClosed: () => void }) {
     </Sheet>
     <LegalSheet kind={legal} onClose={() => setLegal(null)} />
   </View>} />;
+}
+
+/** Planlar gelene kadar aynı yükseklikte boş yuva: sayfa sonradan zıplamaz. */
+function PlanSkeleton() {
+  return <View accessible={false} importantForAccessibility="no-hide-descendants" style={styles.plans}>{[0, 1].map((key) => <View key={key} style={styles.plan}>
+    <View style={styles.planTop}><View style={[styles.bone, { width: 54, height: 12 }]} /></View>
+    <View style={styles.boneRow}><View style={[styles.bone, { width: 104, height: 20 }]} /></View>
+    <View style={[styles.bone, { width: 78, height: 11, marginVertical: 3 }]} />
+  </View>)}</View>;
 }
 
 /** İki plan tek cam yuvada; seçim mercek gibi birinden ötekine kayar. */
@@ -296,7 +310,7 @@ const styles = StyleSheet.create({
   brand: { position: 'absolute', start: 16, height: 44, flexDirection: 'row', alignItems: 'center', gap: 7, paddingStart: 11, paddingEnd: 16 },
   brandText: { color: deep.ink, fontSize: 16, lineHeight: 21, fontWeight: '800' },
   close: { position: 'absolute', end: 16, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  panel: { alignSelf: 'center', maxWidth: 460, marginTop: 12, padding: 12, gap: 11, boxShadow: '0px 14px 34px #0E1B3326' },
+  panel: { alignSelf: 'center', marginTop: 12, padding: 12, gap: 11, boxShadow: '0px 14px 34px #0E1B3326' },
   plans: { flexDirection: 'row', padding: 4, borderRadius: 26, borderCurve: 'continuous', backgroundColor: soft.fill },
   planLens: { position: 'absolute', start: 4, top: 4, bottom: 4, borderRadius: 22, borderCurve: 'continuous', borderWidth: 2, borderColor: deep.gold, backgroundColor: soft.lens, boxShadow: '0px 5px 16px #0E1B3326' },
   plan: { flex: 1, minWidth: 0, paddingHorizontal: 14, paddingVertical: 10 },
@@ -312,6 +326,9 @@ const styles = StyleSheet.create({
   buttonTextQuiet: { color: soft.ink },
   dim: { opacity: 0.65 },
   shine: { position: 'absolute', left: 0, top: -30, bottom: -30, width: 90 },
+  bone: { borderRadius: 7, backgroundColor: soft.line },
+  boneRow: { height: 31, justifyContent: 'center' },
+  termsRoom: { height: 36 },
   terms: { color: soft.muted, fontSize: 13, lineHeight: 18, textAlign: 'center', paddingHorizontal: 6 },
   feedback: { color: soft.ink, fontSize: 14.5, lineHeight: 20, fontWeight: '700' },
   links: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 20, rowGap: 8, paddingBottom: 4 },

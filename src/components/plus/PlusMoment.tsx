@@ -2,7 +2,7 @@ import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { AccessibilityInfo, Animated, BackHandler, Easing, Image, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Image, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { pin } from '../../appearance/darkColors';
 import { PinnedStatusBar } from '../../appearance/pinned';
@@ -13,6 +13,7 @@ import { currentLocale, t, tn } from '../../i18n';
 import type { IconName } from '../../icons';
 import { haptics } from '../../services/haptics';
 import type { PlusMomentKind } from '../../services/plusGate';
+import { useBackClose } from '../account/GateCard';
 import { ProgressDial } from '../Flourish';
 import { TravelMark } from '../TravelMark';
 import { mapLooks, useMapLook, type MapLookId } from '../map/mapLooks';
@@ -43,9 +44,8 @@ export function PlusMoment({ kind, onClosed }: { kind: PlusMomentKind; onClosed:
 
   useEffect(() => {
     Animated.timing(shown, { toValue: 1, duration: reduce ? 120 : 340, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
-    const back = BackHandler.addEventListener('hardwareBackPress', () => { close(); return true; });
-    return () => back.remove();
-  }, [close, reduce, shown]);
+  }, [reduce, shown]);
+  useBackClose(close);
 
   return <Animated.View accessibilityViewIsModal style={[styles.layer, { opacity: shown }]}>
     <PinnedStatusBar style="light" />

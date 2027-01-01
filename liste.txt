@@ -1,0 +1,7 @@
+-rw-r--r--  1 runner  staff    197906 Jan  1 07:12 ./00-acilis.jpg
+-rw-r--r--  1 runner  staff        25 Jan  1 07:10 ./gunluk.txt
+-rw-r--r--  1 runner  staff       240 Jan  1 07:11 ./kayit.txt
+-rw-r--r--  1 runner  staff         0 Jan  1 07:12 ./liste.txt
+-rw-r--r--  1 runner  staff      2922 Jan  1 07:05 ./maestro-kurulum.log
+-rw-r--r--@ 1 runner  staff  11539539 Jan  1 07:11 ./pencere.mp4
+-rw-r--r--  1 runner  staff       380 Jan  1 07:11 ./zaman.txt

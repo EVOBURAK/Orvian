@@ -23,6 +23,7 @@ export function SimSurucu() {
       lpgYok: () => { (globalThis as any).lpgYok = true; }, denemeYok: () => { (globalThis as any).denemeYok = true; }, karanlik: () => setThemeChoice('dark'), aydinlik: () => setThemeChoice('light'),
       ayrinti: () => (globalThis as any).plusSim.setDetails(true), ayrintiKapat: () => (globalThis as any).plusSim.setDetails(false),
       kosul: () => (globalThis as any).plusSim.setLegal('terms'), kosulKapat: () => (globalThis as any).plusSim.setLegal(null), satinal: () => (globalThis as any).plusSim.buy(),
+      eski: () => { (globalThis as any).eskiAcilis = true; openPlus(); }, yeni: () => { (globalThis as any).eskiAcilis = false; openPlus(); },
       hosgeldin: () => plusMoments.show('welcome'), iptal: () => plusMoments.show('cancelled'),
     };
     const saat = setInterval(() => {

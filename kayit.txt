@@ -1,0 +1,5 @@
+Note: No display specified. Defaulting to display: 009F8F22-05E3-4593-A856-2AE16F817879 (screenID: 1, name: LCD)
+Recording started
+Recording completed. Writing to disk.
+
+Wrote video to: /Users/runner/work/Orvian/Orvian/../sonuc/6-yeni.mp4

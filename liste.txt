@@ -1,0 +1,11 @@
+-rw-r--r--@ 1 runner  staff  4918003 Jan  1 07:23 ./1-eski.mp4
+-rw-r--r--@ 1 runner  staff  7683444 Jan  1 07:24 ./2-yeni.mp4
+-rw-r--r--@ 1 runner  staff  5008708 Jan  1 07:25 ./3-yeni.mp4
+-rw-r--r--@ 1 runner  staff  5772319 Jan  1 07:26 ./4-eski.mp4
+-rw-r--r--@ 1 runner  staff  7573104 Jan  1 07:26 ./5-eski.mp4
+-rw-r--r--@ 1 runner  staff  4500932 Jan  1 07:27 ./6-yeni.mp4
+-rw-r--r--  1 runner  staff      180 Jan  1 07:26 ./gunluk.txt
+-rw-r--r--  1 runner  staff      239 Jan  1 07:27 ./kayit.txt
+-rw-r--r--  1 runner  staff        0 Jan  1 07:27 ./liste.txt
+-rw-r--r--  1 runner  staff     3562 Jan  1 07:15 ./maestro-kurulum.log
+-rw-r--r--  1 runner  staff      686 Jan  1 07:27 ./zaman.txt

@@ -1,0 +1,28 @@
+1798788010.5 simulator hazir iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-5
+1798788142.7 acildi
+1798788173.6 ver yeni
+1798788181.1 ver kapat
+1798788183.5 ver bos
+1798788197.0 acildi
+1798788223.2 ver eski
+1798788232.2 bitti 1 eski
+1798788232.4 ver bos
+1798788243.3 acildi
+1798788277.5 ver yeni
+1798788282.1 bitti 2 yeni
+1798788283.4 ver bos
+1798788296.2 acildi
+1798788322.1 ver yeni
+1798788331.1 bitti 3 yeni
+1798788331.3 ver bos
+1798788339.1 acildi
+1798788363.1 ver eski
+1798788368.8 bitti 4 eski
+1798788368.9 ver bos
+1798788372.5 acildi
+1798788396.7 ver eski
+1798788402.5 bitti 5 eski
+1798788402.6 ver bos
+1798788407.3 acildi
+1798788431.7 ver yeni
+1798788436.4 bitti 6 yeni

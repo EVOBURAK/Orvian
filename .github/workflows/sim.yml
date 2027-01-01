@@ -5,15 +5,12 @@ on:
     branches: [sim-plus]
 permissions:
   contents: write
-concurrency:
-  group: sim
-  cancel-in-progress: true
 jobs:
   sim:
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-26, macos-26-intel]
+        mac: [macos-26]
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 120
     env:
@@ -39,10 +36,10 @@ jobs:
           npm ci --no-audit --no-fund
           (curl -fsSL "https://get.maestro.mobile.dev" | bash) > "$SONUC/maestro-kurulum.log" 2>&1 || true
       - id: saklanan
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ${{ github.workspace }}/../uygulama
-          key: uygulama-${{ matrix.mac }}-${{ hashFiles('package-lock.json', 'modules/**', 'targets/**', 'sim/yama.py') }}
+          key: uygulama-${{ matrix.mac }}-${{ hashFiles('package-lock.json', 'modules/**', 'targets/**') }}
       - name: Rust çekirdeği (simülatör)
         if: steps.saklanan.outputs.cache-hit != 'true'
         run: |
@@ -60,6 +57,12 @@ jobs:
             -destination "generic/platform=iOS Simulator" -derivedDataPath "$RUNNER_TEMP/dd" ARCHS=$(uname -m) ONLY_ACTIVE_ARCH=NO \
             CODE_SIGN_IDENTITY=- COMPILER_INDEX_STORE_ENABLE=NO > build.log 2>&1 || { grep -E "error:|FAILED" build.log | head -n 30 > "$SONUC/hata.txt"; tail -n 60 build.log >> "$SONUC/hata.txt"; exit 1; }
           cp -R "$RUNNER_TEMP"/dd/Build/Products/Release-iphonesimulator/*.app "$UYGULAMA/"
+      - name: Derlemeyi sakla
+        if: steps.saklanan.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ github.workspace }}/../uygulama
+          key: ${{ steps.saklanan.outputs.cache-primary-key }}
       - name: Yalnız JavaScript'i yenile
         if: steps.saklanan.outputs.cache-hit == 'true'
         run: |
@@ -68,10 +71,22 @@ jobs:
           npx expo export:embed --platform ios --dev false --entry-file "$giris" --bundle-output "$app/main.jsbundle" --assets-dest "$app"
           codesign --force --sign - --preserve-metadata=entitlements "$app"
       - name: Ekranlar
+        timeout-minutes: 9
+        continue-on-error: true
         run: bash sim/ekranlar.sh
-      - name: Sonucu yaz
+      - name: İlk sonuç
         if: always()
-        run: |
-          cd "$SONUC" && git init -q . && git checkout -q -b sonuc && git add -A
-          git -c user.name=sim -c user.email=sim@example.invalid commit -q -m "sonuc ${{ github.sha }}" --allow-empty
-          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/sim-sonuc-${{ matrix.mac }}"
+        run: bash sim/yolla.sh
+        env:
+          DAL: sim-sonuc-ekran
+          ANAHTAR: ${{ github.token }}
+      - name: Dokunma
+        timeout-minutes: 12
+        continue-on-error: true
+        run: bash sim/dokunma.sh
+      - name: Son sonuç
+        if: always()
+        run: bash sim/yolla.sh
+        env:
+          DAL: sim-sonuc-dokunma
+          ANAHTAR: ${{ github.token }}

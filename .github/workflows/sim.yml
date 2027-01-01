@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         mac: [macos-26]
-        parca: [ekran, dokunma, kucuk]
+        parca: [dokunma]
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 120
     env:
@@ -20,7 +20,6 @@ jobs:
       EXPO_NO_TELEMETRY: "1"
       ORVIAN_APPLE_TEAM_ID: FG2GTV3JLB
       SONUC: ${{ github.workspace }}/../sonuc
-      UYGULAMA: ${{ github.workspace }}/../uygulama
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -32,6 +31,7 @@ jobs:
           xcode-version: latest-stable
       - name: Hazırlık
         run: |
+          export UYGULAMA="$HOME/uygulama"; echo "UYGULAMA=$UYGULAMA" >> "$GITHUB_ENV"
           mkdir -p "$SONUC" "$UYGULAMA"
           PYTHONUTF8=1 python3 sim/yama.py .
           npm ci --no-audit --no-fund
@@ -39,7 +39,7 @@ jobs:
       - id: saklanan
         uses: actions/cache/restore@v4
         with:
-          path: ${{ github.workspace }}/../uygulama
+          path: ~/uygulama
           key: uygulama-${{ matrix.mac }}-${{ hashFiles('package-lock.json', 'modules/**', 'targets/**') }}
       - name: Rust çekirdeği (simülatör)
         if: steps.saklanan.outputs.cache-hit != 'true'
@@ -62,7 +62,7 @@ jobs:
         if: steps.saklanan.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: ${{ github.workspace }}/../uygulama
+          path: ~/uygulama
           key: ${{ steps.saklanan.outputs.cache-primary-key }}
       - name: Yalnız JavaScript'i yenile
         if: steps.saklanan.outputs.cache-hit == 'true'
@@ -79,5 +79,5 @@ jobs:
         if: always()
         run: bash sim/yolla.sh
         env:
-          DAL: sim-u3-${{ matrix.parca }}
+          DAL: sim-u4-${{ matrix.parca }}
           ANAHTAR: ${{ github.token }}

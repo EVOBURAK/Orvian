@@ -1,27 +1,27 @@
 appId: dev.evocorp.orvian
 ---
-- tapOn: { text: "Aylık.*", optional: true }
+- tapOn: { text: "(Aylık|Monthly).*", optional: true }
 - takeScreenshot: m1-aylik
-- tapOn: { text: "Tarih", optional: true }
+- tapOn: { text: "Tarih|History", optional: true }
 - takeScreenshot: m2-tarih
-- tapOn: { text: "Harita", optional: true }
+- tapOn: { text: "Harita|Map", optional: true }
 - takeScreenshot: m3-harita
 - swipe: { start: "85%, 45%", end: "15%, 45%", duration: 250 }
 - takeScreenshot: m4-kaydir
 - swipe: { start: "85%, 61%", end: "20%, 61%", duration: 900 }
 - takeScreenshot: m5-mercek
-- tapOn: { text: "Ayrıntılar", optional: true }
+- tapOn: { text: "Ayrıntılar|Details", optional: true }
 - waitForAnimationToEnd: { timeout: 2500 }
 - takeScreenshot: m6-ayrintilar
-- tapOn: { text: "Kapat", optional: true }
+- tapOn: { text: "Kapat|Close", optional: true }
 - waitForAnimationToEnd: { timeout: 2500 }
 - takeScreenshot: m7-ayrinti-kapandi
-- tapOn: { text: "Gizlilik", optional: true }
+- tapOn: { text: "Gizlilik|Privacy", optional: true }
 - waitForAnimationToEnd: { timeout: 2500 }
 - takeScreenshot: m8-gizlilik
-- tapOn: { text: "Kapat", optional: true }
+- tapOn: { text: "Kapat|Close", optional: true }
 - waitForAnimationToEnd: { timeout: 2500 }
 - takeScreenshot: m9-sayfa
-- tapOn: { text: "Abone ol|.*ücretsiz dene", optional: true }
+- tapOn: { text: "Abone ol|.*ücretsiz dene|Subscribe|Try free.*", optional: true }
 - waitForAnimationToEnd: { timeout: 3500 }
 - takeScreenshot: m10-satin-alindi

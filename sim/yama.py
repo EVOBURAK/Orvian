@@ -18,8 +18,8 @@ degis('src/context/PremiumContext.tsx',
   ("trialsOf(plans).catch(() => ({}))", "Promise.resolve(((globalThis as any).denemeYok ? {} : Object.fromEntries(plans.map((plan) => [plan.identifier, 14]))) as Record<string, number>)"))
 degis('src/context/AuthContext.tsx', ("if (session?.mode === 'guest') {", "if (Date.now() > 0) {"))
 degis('src/components/IntroGate.tsx', ("  const {status}=useAuth();\n", "  if (Date.now() > 0) return <>{children}</>;\n  const {status}=useAuth();\n"))
-degis('src/services/fuelPrices.ts', ("  return useSyncExternalStore(subscribe, () => bulletin);", "  return sahteFiyat;"),
-  ("export function useFuelPrices() {", "const sahteFiyat: FuelBulletin = { date: '2027-01-01', prices: { benzin: 77.54, dizel: 84.39, lpg: 47.56 } };\nexport function useFuelPrices() {"))
+degis('src/services/fuelPrices.ts', ("  return useSyncExternalStore(subscribe, () => bulletin);", "  return (globalThis as any).lpgYok ? lpgsizFiyat : sahteFiyat;"),
+  ("export function useFuelPrices() {", "const sahteFiyat: FuelBulletin = { date: '2027-01-01', prices: { benzin: 77.54, dizel: 84.39, lpg: 47.56 } };\nconst lpgsizFiyat: FuelBulletin = { date: '2027-01-01', prices: { benzin: 77.54, dizel: 84.39 } };\nexport function useFuelPrices() {"))
 degis('App.tsx', ("      <VisitSync />\n", "      <VisitSync />\n      {navReady && <SimSurucu />}\n"), ("/** Sekmeler ve pencereler.", "import { SimSurucu } from './sim/Surucu';\n/** Sekmeler ve pencereler."))
 app = json.load(open('app.json', encoding='utf-8'))
 app['expo']['updates'] = {'enabled': False, 'checkAutomatically': 'NEVER'}

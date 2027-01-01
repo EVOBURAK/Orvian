@@ -20,7 +20,7 @@ export function SimSurucu() {
       uye: () => { magaza().setActive(true); magaza().setMembership({ renews: true, until: Date.now() + 14 * gun, trial: true }); },
       uyeDegil: () => { magaza().setActive(false); magaza().setMembership({ renews: false }); },
       yukleniyor: () => magaza().setStatus('loading'), hazir: () => magaza().setStatus('ready'), hata: () => magaza().setStatus('error'), yakinda: () => magaza().setStatus('preview'),
-      denemeYok: () => { (globalThis as any).denemeYok = true; }, karanlik: () => setThemeChoice('dark'), aydinlik: () => setThemeChoice('light'),
+      lpgYok: () => { (globalThis as any).lpgYok = true; }, denemeYok: () => { (globalThis as any).denemeYok = true; }, karanlik: () => setThemeChoice('dark'), aydinlik: () => setThemeChoice('light'),
       hosgeldin: () => plusMoments.show('welcome'), iptal: () => plusMoments.show('cancelled'),
     };
     const saat = setInterval(() => {

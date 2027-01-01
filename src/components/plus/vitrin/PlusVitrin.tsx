@@ -142,7 +142,8 @@ export function PlusVitrin({ onClosed }: { onClosed: () => void }) {
     : [chosen.price, periodLabel(period)].filter(Boolean).join(' / ');
   const trial = chosen?.trialDays;
   const prepaid = chosen?.item?.product.defaultOption?.isPrepaid;
-  const terms = !chosen ? '' : [trial ? tn('İlk {n} gün ücretsiz, sonra {price}.', trial, { price: billed }) : billed + '.',
+  // Fiyat cümlesi yalnız planlar ekrandayken yazar: mağaza bağlantısı yokken tek başına kalıyordu.
+  const terms = !chosen || status === 'error' || plansError ? '' : [trial ? tn('İlk {n} gün ücretsiz, sonra {price}.', trial, { price: billed }) : billed + '.',
     t(prepaid ? 'Otomatik yenilenmez.' : 'İptal edene kadar yenilenir.')].join(' ');
 
   async function buy() {

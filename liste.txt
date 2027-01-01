@@ -1,0 +1,2 @@
+-rw-r--r--  1 runner  staff     0 Jan  1 06:50 ./liste.txt
+-rw-r--r--  1 runner  staff  3322 Jan  1 06:50 ./maestro-kurulum.log

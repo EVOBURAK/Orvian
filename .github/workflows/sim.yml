@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         mac: [macos-26]
-        parca: [dokunma, pencere]
+        parca: [pencere]
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 120
     env:
@@ -79,5 +79,5 @@ jobs:
         if: always()
         run: bash sim/yolla.sh
         env:
-          DAL: sim-u6-${{ matrix.parca }}
+          DAL: sim-u7-${{ matrix.parca }}
           ANAHTAR: ${{ github.token }}

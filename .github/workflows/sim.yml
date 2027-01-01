@@ -68,7 +68,7 @@ jobs:
         if: steps.saklanan.outputs.cache-hit == 'true'
         run: |
           app=$(ls -d "$UYGULAMA"/*.app | head -1)
-          giris=$(node -p "require('./package.json').main")
+          giris=node_modules/expo/AppEntry.js
           npx expo export:embed --platform ios --dev false --entry-file "$giris" --bundle-output "$app/main.jsbundle" --assets-dest "$app"
           codesign --force --sign - --preserve-metadata=entitlements "$app"
       - name: Ekranlar
@@ -79,5 +79,5 @@ jobs:
         if: always()
         run: bash sim/yolla.sh
         env:
-          DAL: sim-u5-${{ matrix.parca }}
+          DAL: sim-u6-${{ matrix.parca }}
           ANAHTAR: ${{ github.token }}

@@ -1,0 +1,77 @@
+# iPhone simülatöründe ekran denemesi. Yalnız `sim-plus` dalında durur, mağazaya hiçbir şey göndermez, sır kullanmaz.
+name: iPhone simülatörü
+on:
+  push:
+    branches: [sim-plus]
+permissions:
+  contents: write
+concurrency:
+  group: sim
+  cancel-in-progress: true
+jobs:
+  sim:
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 120
+    env:
+      CI: "1"
+      EXPO_NO_DOTENV: "1"
+      EXPO_NO_TELEMETRY: "1"
+      ORVIAN_APPLE_TEAM_ID: FG2GTV3JLB
+      SONUC: ${{ github.workspace }}/../sonuc
+      UYGULAMA: ${{ github.workspace }}/../uygulama
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Hazırlık
+        run: |
+          mkdir -p "$SONUC" "$UYGULAMA"
+          PYTHONUTF8=1 python3 sim/yama.py .
+          npm ci --no-audit --no-fund
+          (curl -fsSL "https://get.maestro.mobile.dev" | bash) > "$SONUC/maestro-kurulum.log" 2>&1 || true
+      - id: saklanan
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/../uygulama
+          key: uygulama-${{ matrix.mac }}-${{ hashFiles('package-lock.json', 'modules/**', 'targets/**', 'sim/yama.py') }}
+      - name: Rust çekirdeği (simülatör)
+        if: steps.saklanan.outputs.cache-hit != 'true'
+        run: |
+          [ "$(uname -m)" = arm64 ] && hedef=aarch64-apple-ios-sim || hedef=x86_64-apple-ios
+          rustup target add $hedef
+          cd core/orvian-core && IPHONEOS_DEPLOYMENT_TARGET=15.1 cargo rustc --release --lib --target $hedef --crate-type staticlib
+          cp target/$hedef/release/liborvian_core.a ../../modules/orvian-core/ios/lib/liborvian_core.a
+      - name: Derle
+        if: steps.saklanan.outputs.cache-hit != 'true'
+        run: |
+          set -o pipefail
+          npx expo prebuild --platform ios --clean 2>&1 | tail -n 30
+          ws=$(ls -d ios/*.xcworkspace | head -1); scheme=$(basename "$ws" .xcworkspace)
+          xcodebuild build -workspace "$ws" -scheme "$scheme" -configuration Release -sdk iphonesimulator \
+            -destination "generic/platform=iOS Simulator" -derivedDataPath "$RUNNER_TEMP/dd" ARCHS=$(uname -m) ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY=- COMPILER_INDEX_STORE_ENABLE=NO > build.log 2>&1 || { grep -E "error:|FAILED" build.log | head -n 30 > "$SONUC/hata.txt"; tail -n 60 build.log >> "$SONUC/hata.txt"; exit 1; }
+          cp -R "$RUNNER_TEMP"/dd/Build/Products/Release-iphonesimulator/*.app "$UYGULAMA/"
+      - name: Yalnız JavaScript'i yenile
+        if: steps.saklanan.outputs.cache-hit == 'true'
+        run: |
+          app=$(ls -d "$UYGULAMA"/*.app | head -1)
+          giris=$(node -p "require('./package.json').main")
+          npx expo export:embed --platform ios --dev false --entry-file "$giris" --bundle-output "$app/main.jsbundle" --assets-dest "$app"
+          codesign --force --sign - --preserve-metadata=entitlements "$app"
+      - name: Ekranlar
+        run: bash sim/ekranlar.sh
+      - name: Sonucu yaz
+        if: always()
+        run: |
+          cd "$SONUC" && git init -q . && git checkout -q -b sonuc && git add -A
+          git -c user.name=sim -c user.email=sim@example.invalid commit -q -m "sonuc ${{ github.sha }}" --allow-empty
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/sim-sonuc-${{ matrix.mac }}"

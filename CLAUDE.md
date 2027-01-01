@@ -401,6 +401,7 @@ Katmanlar:
   - **Plus ekranı** `components/plus/vitrin/` (tek sayfa); uygulama içindeki tanıtım kartları `PlusSpot` + `services/plusSpots.ts` (kapatılan kart 21 gün, üçüncüde hep susar). Üye olmayana ikinci açılışta bir kez teklif: `SecondVisitOffer`, `services/plusOffer.ts`.
   - **Garaj:** ücretsizde yalnız ad ve model, motor ayrıntısı Plus. Günün yakıt fiyatı `server/api/fuel.js` (EPDK; sık istekte 429 verir, seyrek sor).
   - **Gezi hazırlığı** (`services/tripPrep.ts`, `components/trips/TripPrep.tsx`): bavul listesi ve bütçe, Plus. **Yılın Özeti** ekranlardan kaldırıldı.
+  - **Plus sayfasında** ortalanan cam panele genişliği açıkça ver (`PlusVitrin.tsx`): vermezsen içindeki yazı kadar daralıyor. Üst üste açılan kartlarda Android geri tuşu `GateCard.tsx` `useBackClose` ile yalnız en üsttekini kapatır.
   - **Zorunlu güncelleme** `ORVIAN_OTA_URGENT=2026-12-31T22:04:26Z` ile gönderildi; sonraki birkaç yayında da aynı zamanı ver.
 
 ## 10. Kaldığımız nokta ve yapılacaklar

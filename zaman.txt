@@ -1,0 +1,37 @@
+1798787432.9 simulator hazir iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-5
+1798787503.6 acildi
+1798787529.1 cek 00-acilis basla
+1798787548.4 cek 00-acilis bitti
+1798787558.9 ver plus
+1798787561.2 bas 01-tarih 201,358
+1798787570.9 cek 01-tarih basla
+1798787582.3 cek 01-tarih bitti
+1798787582.6 bas 02-aylik 285,632
+1798787587.9 cek 02-aylik basla
+1798787600.1 cek 02-aylik bitti
+1798787600.2 bas 03-harita 245,526
+1798787603.3 cek 03-harita basla
+1798787615.0 cek 03-harita bitti
+1798787615.1 kaydir
+1798787619.9 cek 04-kaydir basla
+1798787661.8 cek 04-kaydir bitti
+1798787662.1 mercek
+1798787670.0 cek 05-mercek basla
+1798787674.7 cek 05-mercek bitti
+1798787674.8 bas 06-ayrinti 90,815
+1798787678.9 cek 06-ayrinti basla
+1798787680.5 cek 06-ayrinti bitti
+1798787680.6 bas 07-ayrinti-kapat 359,93
+1798787683.3 cek 07-ayrinti-kapat basla
+1798787684.6 cek 07-ayrinti-kapat bitti
+1798787684.7 bas 08-deneme 201,718
+1798787687.1 cek 08-deneme basla
+1798787688.4 cek 08-deneme bitti
+1798787690.6 cek 09-hosgeldin basla
+1798787691.3 cek 09-hosgeldin bitti
+1798787691.4 bas 10-basla 201,804
+1798787693.7 cek 10-basla basla
+1798787694.8 cek 10-basla bitti
+1798787694.8 bas 11-sayfa-kapat 363,92
+1798787697.5 cek 11-sayfa-kapat basla
+1798787698.4 cek 11-sayfa-kapat bitti

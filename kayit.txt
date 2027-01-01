@@ -1,0 +1,5 @@
+Note: No display specified. Defaulting to display: 23233C50-CC55-4F80-B244-77FF88B138F1 (screenID: 1, name: LCD)
+Recording started
+Recording completed. Writing to disk.
+
+Wrote video to: /Users/runner/work/Orvian/Orvian/../sonuc/plus.mp4

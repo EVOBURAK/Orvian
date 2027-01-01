@@ -1,0 +1,32 @@
+1798783404.2 simulator hazir iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-5
+1798783682.5 acildi
+1798783709.2 cek 00-acilis basla
+1798783742.9 cek 00-acilis bitti
+1798783745.6 kayit basladi
+1798783750.0 ver plus
+1798783774.3 ver kapat
+1798783776.5 ver plus
+1798783784.3 ver kapat
+1798783788.2 kayit bitti
+1798783788.2 ver hata
+1798783790.6 ver plus
+1798783793.8 cek 13-hata basla
+1798783797.3 cek 13-hata bitti
+1798783797.4 ver yukleniyor
+1798783799.5 cek 12-yukleniyor basla
+1798783801.9 cek 12-yukleniyor bitti
+1798783802.0 ver hazir
+1798783804.5 ver kapat
+1798783806.8 ver uye
+1798783807.9 ver plus
+1798783811.1 cek 10-uye basla
+1798783812.3 cek 10-uye bitti
+1798783812.3 ver kapat
+1798783814.5 ver uyeDegil
+1798783815.7 ver karanlik
+1798783822.9 ver plus
+1798783826.5 cek 30-k-plan basla
+1798783828.9 cek 30-k-plan bitti
+1798783829.3 ver uye
+1798783831.8 cek 34-k-uye basla
+1798783834.5 cek 34-k-uye bitti

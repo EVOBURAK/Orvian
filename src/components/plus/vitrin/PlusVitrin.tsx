@@ -198,7 +198,8 @@ export function PlusVitrin({ onClosed }: { onClosed: () => void }) {
       <Ionicons name="close" size={23} color={deep.ink} />
     </Pressable>
     <Sheet title={t('Orvian Plus ayrıntıları')} appearance="minimal" visible={details} onClose={() => setDetails(false)}>
-      {details ? <Details trial={active ? undefined : trial} billed={billed} /> : null}
+      {/* Koşula bağlanmaz: kapanırken liste silinip boş sayfa kayıyordu. Pencere kapalıyken zaten çizilmez. */}
+      <Details trial={active ? undefined : trial} billed={billed} />
     </Sheet>
     <LegalSheet kind={legal} onClose={() => setLegal(null)} />
   </View>} />;

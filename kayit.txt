@@ -1,0 +1,5 @@
+Note: No display specified. Defaulting to display: 89BFB256-6A79-401F-9F5F-C843EBB3BC70 (screenID: 1, name: LCD)
+Recording started
+Recording completed. Writing to disk.
+
+Wrote video to: /Users/runner/work/Orvian/Orvian/../sonuc/dokunma.mp4

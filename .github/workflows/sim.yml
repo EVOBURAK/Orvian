@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         mac: [macos-26]
-        parca: [dokunma]
+        parca: [dokunma, pencere]
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 120
     env:
@@ -72,12 +72,12 @@ jobs:
           npx expo export:embed --platform ios --dev false --entry-file "$giris" --bundle-output "$app/main.jsbundle" --assets-dest "$app"
           codesign --force --sign - --preserve-metadata=entitlements "$app"
       - name: Ekranlar
-        timeout-minutes: 14
+        timeout-minutes: 22
         continue-on-error: true
         run: bash sim/${{ matrix.parca }}.sh > "$SONUC/gunluk.txt" 2>&1
       - name: Sonuç
         if: always()
         run: bash sim/yolla.sh
         env:
-          DAL: sim-u4-${{ matrix.parca }}
+          DAL: sim-u5-${{ matrix.parca }}
           ANAHTAR: ${{ github.token }}

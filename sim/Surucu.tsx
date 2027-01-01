@@ -21,6 +21,8 @@ export function SimSurucu() {
       uyeDegil: () => { magaza().setActive(false); magaza().setMembership({ renews: false }); },
       yukleniyor: () => magaza().setStatus('loading'), hazir: () => magaza().setStatus('ready'), hata: () => magaza().setStatus('error'), yakinda: () => magaza().setStatus('preview'),
       lpgYok: () => { (globalThis as any).lpgYok = true; }, denemeYok: () => { (globalThis as any).denemeYok = true; }, karanlik: () => setThemeChoice('dark'), aydinlik: () => setThemeChoice('light'),
+      ayrinti: () => (globalThis as any).plusSim.setDetails(true), ayrintiKapat: () => (globalThis as any).plusSim.setDetails(false),
+      kosul: () => (globalThis as any).plusSim.setLegal('terms'), kosulKapat: () => (globalThis as any).plusSim.setLegal(null), satinal: () => (globalThis as any).plusSim.buy(),
       hosgeldin: () => plusMoments.show('welcome'), iptal: () => plusMoments.show('cancelled'),
     };
     const saat = setInterval(() => {

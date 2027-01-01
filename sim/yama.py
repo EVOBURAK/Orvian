@@ -21,6 +21,7 @@ degis('src/components/IntroGate.tsx', ("  const {status}=useAuth();\n", "  if (D
 degis('src/services/fuelPrices.ts', ("  return useSyncExternalStore(subscribe, () => bulletin);", "  return (globalThis as any).lpgYok ? lpgsizFiyat : sahteFiyat;"),
   ("export function useFuelPrices() {", "const sahteFiyat: FuelBulletin = { date: '2027-01-01', prices: { benzin: 77.54, dizel: 84.39, lpg: 47.56 } };\nconst lpgsizFiyat: FuelBulletin = { date: '2027-01-01', prices: { benzin: 77.54, dizel: 84.39 } };\nexport function useFuelPrices() {"))
 degis('App.tsx', ("      <VisitSync />\n", "      <VisitSync />\n      {navReady && <SimSurucu />}\n"), ("/** Sekmeler ve pencereler.", "import { SimSurucu } from './sim/Surucu';\n/** Sekmeler ve pencereler."))
+degis('src/components/plus/vitrin/PlusVitrin.tsx', ("  const [details, setDetails] = useState(false);\n", "  const [details, setDetails] = useState(false);\n  (globalThis as any).plusSim = { setDetails, setLegal, buy: () => buy() };\n"))
 app = json.load(open('app.json', encoding='utf-8'))
 app['expo']['updates'] = {'enabled': False, 'checkAutomatically': 'NEVER'}
 app['expo'].pop('runtimeVersion', None)

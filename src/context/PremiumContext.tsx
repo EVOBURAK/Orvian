@@ -156,8 +156,12 @@ export function PremiumProvider({ children }: PropsWithChildren) {
           if (alias && (await Purchases.getAppUserID()) !== alias) await Purchases.logIn(alias);
         } else if (!await Purchases.isAnonymous()) {
           // Never expose a named customer's entitlements while reconnecting or switching accounts.
-          if (!disposed) setStatus(social.status==='connecting' ? 'loading' : 'error');
-          return;
+          if (social.status !== 'guest') {
+            if (!disposed) setStatus(social.status==='connecting' ? 'loading' : 'error');
+            return;
+          }
+          // Hesaptan çıkıp misafir devam eden kişi: mağaza adsız müşteriye döner, sayfa "yeniden bağlan" yazıp kalmaz.
+          await Purchases.logOut();
         }
         if (disposed) return;
         Purchases.addCustomerInfoUpdateListener(update);
@@ -236,7 +240,10 @@ export function PremiumProvider({ children }: PropsWithChildren) {
       }
     })().catch(() => undefined);
   }, []);
-  const reconnect = useCallback(() => setAttempt((value) => value + 1), []);
+  // Hesap bağlantısı koptuğu için mağaza açılamadıysa önce o denenir; yalnız mağazaya sormak aynı hatayı döndürürdü.
+  const link = useRef(social);
+  link.current = social;
+  const reconnect = useCallback(() => { if (link.current.status === 'error') link.current.connect(); setAttempt((value) => value + 1); }, []);
 
   return <PremiumContext.Provider value={{ status, active, sold: forSale === true, shown: paid || forSale === true || plusPreview, limited, membership, busy, loadPlans, loadTrials, buy, restore, manage, reconnect }}>{children}</PremiumContext.Provider>;
 }

@@ -34,6 +34,8 @@ const order: readonly { id: SceneId; icon: JellyName; label: string; title: stri
 ];
 const last = order.length - 1;
 const TAB_GAP = 5;
+/** Bundan geniş ekranda resim ortada durur, iki yanı sayfa rengidir. */
+export const WIDE = 600;
 
 export function Stage({ width, start, member, onScene }: { width: number; start?: SceneId; member?: boolean; onScene: (scene: SceneId, look: MapLookId) => void }) {
   const reduce = useReduceMotion();
@@ -46,8 +48,8 @@ export function Stage({ width, start, member, onScene }: { width: number; start?
   const [height, setHeight] = useState(0);
   const [look, setLook] = useState<MapLookId>('orvian');
   const [below, setBelow] = useState<MapLookId>();
-  /** Dokunulana kadar konular kendiliğinden bir tur döner. */
-  const [auto, setAuto] = useState(reduce ? 0 : order.length);
+  /** Dokunulana kadar konular kendiliğinden son sahneye ilerler; başa sarıp bütün resimleri bir anda geçirmez. */
+  const [auto, setAuto] = useState(reduce ? 0 : last - first);
   const hold = () => setAuto(0);
   // 0 … 3: hangi sahnedeyiz (sağdan sola düzende kaydırma ters sayar).
   const at = useMemo(() => scroll.interpolate({ inputRange: [0, last * width], outputRange: isRTL ? [last, 0] : [0, last] }), [scroll, width]);
@@ -56,7 +58,7 @@ export function Stage({ width, start, member, onScene }: { width: number; start?
   useEffect(() => { onScene(order[page].id, look); }, [look, onScene, page]);
   useEffect(() => {
     if (!auto) return undefined;
-    const timer = setTimeout(() => { setAuto(auto - 1); go((page + 1) % order.length); }, 4600);
+    const timer = setTimeout(() => { setAuto(auto - 1); go(Math.min(last, page + 1)); }, 4600);
     return () => clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auto, page]);
@@ -70,9 +72,9 @@ export function Stage({ width, start, member, onScene }: { width: number; start?
     setPage(Math.min(last, Math.max(0, isRTL ? last - raw : raw)));
   } }), [scroll, width]);
 
-  // Resim yazının üst yarısına kadar iner ve orada zemine karışır. Geniş ekranda ortada durur.
+  // Resim yazının üst yarısına kadar iner ve orada zemine karışır. Telefonda kenardan kenara, geniş ekranda ortada durur.
   const box = Math.max(260, height - 96);
-  const art = Math.min(width, Math.round(box * 1.12));
+  const art = width < WIDE ? width : Math.min(width, Math.round(box * 1.12));
   const layer = (index: number, children: ReactNode) => <Animated.View key={order[index].id} style={[styles.layer, { width: art, height: box, start: (width - art) / 2,
     opacity: index ? at.interpolate({ inputRange: [index - 1, index], outputRange: [0, 1], extrapolate: 'clamp' }) : 1 }]}>
     <Animated.View style={[styles.fill, reduce ? null : { transform: [
@@ -106,7 +108,7 @@ export function Stage({ width, start, member, onScene }: { width: number; start?
     <View style={styles.body} onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}>
       {height ? <>
         <View pointerEvents="none" style={[styles.arts, { height: box }]}>
-          {layer(0, drawing(member ? scenes.cover : scenes.plan))}
+          {layer(0, drawing(member ? scenes.cover : scenes.plan, 0.05))}
           {layer(1, drawing(scenes.garage, 0.09))}
           {layer(2, <View style={styles.map}>
             {below ? <Image source={lookArt[below].map} accessible={false} fadeDuration={0} resizeMode="cover" style={styles.photo} /> : null}
@@ -114,7 +116,7 @@ export function Stage({ width, start, member, onScene }: { width: number; start?
             <CarArt body="hatchback" color={carColors.kirmizi.paint} size={104} style={styles.car} />
           </View>)}
           {layer(3, drawing(scenes.night))}
-          <LinearGradient colors={[pin('#0A162A66'), pin('#0A162A00')]} style={styles.topShade} />
+          <LinearGradient colors={[pin('#0A162A66'), pin('#0A162A00')]} style={[styles.topShade, { width: art, start: (width - art) / 2 }]} />
           {art < width ? <LinearGradient colors={[soft.page, soft.clear, soft.clear, soft.page]} locations={[0, 0.14, 0.86, 1]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
             style={[styles.layer, { width: art + 2, height: box, start: (width - art) / 2 - 1 }]} /> : null}
           <LinearGradient colors={[soft.clear, soft.haze, soft.page, soft.page]} locations={[0, 0.5, 0.9, 1]} style={styles.fade} />
@@ -210,13 +212,17 @@ function PlanPlay() {
 type Pump = 'benzin' | 'lpg' | 'dizel';
 /** Örnek aracın 100 km'si (litre). LPG'de ilk 2 km benzinle gider (services/tripInsights). */
 const burn: Record<Pump, number> = { benzin: 7.2, lpg: 9, dizel: 5.6 };
+const pumpChips: readonly (readonly [Pump, string, IconName])[] = [['benzin', 'Benzin', 'water'], ['lpg', 'LPG', 'flame'], ['dizel', 'Dizel', 'water']];
 function FuelPlay() {
-  const [pump, setPump] = useState<Pump>('lpg');
+  const [chosen, setPump] = useState<Pump>('lpg');
   const prices = useFuelPrices()?.prices;
+  // O gün fiyatı gelmeyen yakıt seçeneklerde durmaz; hiç fiyat yoksa örnek litreyle gösterilir.
+  const pumps = pumpChips.filter(([id]) => !prices || prices[id]);
+  const pump = pumps.some(([id]) => id === chosen) ? chosen : pumps[0][0];
   const number = (value: number, digits = 0) => value.toLocaleString(currentLocale(), { maximumFractionDigits: digits });
   const price = prices?.[pump];
   return <>
-    <Chips items={[['benzin', 'Benzin', 'water'], ['lpg', 'LPG', 'flame'], ['dizel', 'Dizel', 'water']]} value={pump} onChange={setPump} />
+    <Chips items={pumps} value={pump} onChange={setPump} />
     <Card of={pump}>
       <Text style={styles.big} maxFontSizeMultiplier={1.3}>{price ? number(burn[pump] * price) + ' ₺' : number(burn[pump], 1) + ' L'}</Text>
       <View style={styles.flex}>
@@ -262,7 +268,7 @@ const styles = StyleSheet.create({
   layer: { position: 'absolute', top: 0, overflow: 'hidden' },
   map: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   car: { transform: [{ rotate: '28deg' }], marginBottom: 24 },
-  topShade: { position: 'absolute', left: 0, right: 0, top: 0, height: 120 },
+  topShade: { position: 'absolute', top: 0, height: 120 },
   fade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 190 },
   /** Zemindeki renkli ışık: camların arkasında durur, sahneyle birlikte değişir. */
   glow: { position: 'absolute', left: 0, right: 0, height: 560 },

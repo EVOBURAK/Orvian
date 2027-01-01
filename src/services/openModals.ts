@@ -8,6 +8,8 @@ export function trackModal(leave: () => void) {
 
 /** Ekranda açık bir pencere var mı? Sallama gibi genel hareketler üstüne ikinci pencere açmaz (iOS bunu zaten gösteremez). */
 export const hasOpenModal = () => open.length > 0;
+/** Üst üste kaç pencere açık. */
+export const modalDepth = () => open.length;
 
 /** Bir pencere kapanıp yenisi açılana kadar beklenecek süre: iOS kapanan pencerenin üstüne yenisini açmaz. */
 const CLOSING_MS = 450;

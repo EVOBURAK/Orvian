@@ -227,8 +227,8 @@ function PlanPicker({ plans, value, disabled, onChange }: { plans: Plan[]; value
       accessibilityLabel={[plan.title, plan.price, plan.trialDays ? tn('{n} gün ücretsiz', plan.trialDays) : '', plan.saving ? t('%{n} kazanç', { n: plan.saving }) : ''].filter(Boolean).join(', ')}
       onPress={() => { haptics.selection(); onChange(plan.id); }} style={styles.plan}>
       <View style={styles.planTop}>
-        <Text style={styles.planTitle} numberOfLines={1}>{plan.title}</Text>
-        {plan.saving ? <View style={styles.saving}><Text style={styles.savingText} maxFontSizeMultiplier={1.3}>{t('%{n} kazanç', { n: plan.saving })}</Text></View> : null}
+        <Text style={styles.planTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={1.15}>{plan.title}</Text>
+        {plan.saving ? <View style={styles.saving}><Text style={styles.savingText} numberOfLines={1} maxFontSizeMultiplier={1.05}>{t('%{n} kazanç', { n: plan.saving })}</Text></View> : null}
       </View>
       <Text style={styles.price} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{plan.price}</Text>
       <Text style={styles.monthly} numberOfLines={1} adjustsFontSizeToFit>{plan.monthly ? t('ayda {price}', { price: plan.monthly }) : t('Her ay yenilenir')}</Text>
@@ -318,7 +318,7 @@ const styles = StyleSheet.create({
   planTitle: { flexShrink: 1, color: soft.muted, fontSize: 14.5, lineHeight: 19, fontWeight: '700' },
   price: { color: soft.ink, fontSize: 25, lineHeight: 31, fontWeight: '800', letterSpacing: -0.7 },
   monthly: { color: soft.muted, fontSize: 13, lineHeight: 17 },
-  saving: { paddingHorizontal: 7, paddingVertical: 1.5, borderRadius: 9, backgroundColor: deep.gold },
+  saving: { flexShrink: 0, paddingHorizontal: 7, paddingVertical: 1.5, borderRadius: 9, backgroundColor: deep.gold },
   savingText: { color: deep.onGold, fontSize: 11.5, lineHeight: 15, fontWeight: '800' },
   button: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 18, borderRadius: 28, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: deep.gold },
   buttonQuiet: { backgroundColor: soft.fill },

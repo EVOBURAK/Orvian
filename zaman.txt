@@ -1,0 +1,18 @@
+1798784019.5 simulator hazir iPhone-SE-3rd-generation com.apple.CoreSimulator.SimRuntime.iOS-26-5
+1798784064.1 acildi
+1798784089.6 ver plus
+1798784092.8 cek 40-kucuk basla
+1798784111.9 cek 40-kucuk bitti
+1798784112.8 ver uye
+1798784115.0 cek 41-kucuk-uye basla
+1798784119.9 cek 41-kucuk-uye bitti
+1798784120.0 ver uyeDegil
+1798784121.9 ver kapat
+1798784126.0 ver sinir
+1798784129.2 cek 42-kucuk-sinir basla
+1798784131.5 cek 42-kucuk-sinir bitti
+1798784131.6 ver kapat
+1798784133.8 ver karanlik
+1798784143.1 ver plus
+1798784147.4 cek 43-kucuk-karanlik basla
+1798784150.1 cek 43-kucuk-karanlik bitti
